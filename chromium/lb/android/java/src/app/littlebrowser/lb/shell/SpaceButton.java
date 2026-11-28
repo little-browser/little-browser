@@ -12,7 +12,6 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.ImageView;
 
@@ -40,11 +39,50 @@ public final class SpaceButton {
         // The theme's tint stays on the button: Chromium's toolbar reads it back when it
         // snapshots the bar. The emoji ignores it and keeps its own colours.
         image.setImageDrawable(new EmojiDrawable(space.icon));
-        // The space's tint on the bar: a disc in its colour behind the emoji.
-        GradientDrawable disc = new GradientDrawable();
-        disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(withAlpha(SpaceStore.tint(space.hue), 0x55));
-        image.setBackground(disc);
+        // The space's tint on the bar: a disc in its colour behind the emoji, round however wide
+        // the button is.
+        image.setBackground(new DiscDrawable(withAlpha(SpaceStore.tint(space.hue), 0x55)));
+    }
+
+    /** The largest circle that fits {@code bounds}, centred in them: its square bounds. */
+    static Rect discBounds(Rect bounds) {
+        int size = Math.min(bounds.width(), bounds.height());
+        int left = bounds.left + (bounds.width() - size) / 2;
+        int top = bounds.top + (bounds.height() - size) / 2;
+        return new Rect(left, top, left + size, top + size);
+    }
+
+    /** A disc in one colour, round in any bounds (an oval shape would stretch with the button). */
+    static final class DiscDrawable extends Drawable {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        DiscDrawable(int argb) {
+            mPaint.setColor(argb);
+        }
+
+        int color() {
+            return mPaint.getColor();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect disc = discBounds(getBounds());
+            if (disc.isEmpty()) return;
+            canvas.drawCircle(disc.exactCenterX(), disc.exactCenterY(), disc.width() / 2f, mPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            mPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter filter) {}
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     /** {@code argb} with its alpha replaced. */

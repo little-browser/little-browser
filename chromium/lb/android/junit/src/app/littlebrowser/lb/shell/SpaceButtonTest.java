@@ -12,7 +12,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Rect;
 import android.widget.ImageButton;
 
 import androidx.core.widget.ImageViewCompat;
@@ -60,10 +60,20 @@ public class SpaceButtonTest {
                 mContext.getString(R.string.lb_space_button, "Work"),
                 button.getContentDescription().toString());
         // The disc behind it is the space's tint, lighter.
-        assertTrue(button.getBackground() instanceof GradientDrawable);
-        assertEquals(
-                0x55d99862,
-                ((GradientDrawable) button.getBackground()).getColor().getDefaultColor());
+        assertTrue(button.getBackground() instanceof SpaceButton.DiscDrawable);
+        assertEquals(0x55d99862, ((SpaceButton.DiscDrawable) button.getBackground()).color());
+    }
+
+    @Test
+    public void theDiscStaysRoundOnAButtonWiderOrTallerThanItIs() {
+        // Chromium's home button is taller than it is wide on a tablet's toolbar: a circle as wide
+        // as the button, centred, not an oval filling it.
+        assertEquals(new Rect(0, 10, 48, 58), SpaceButton.discBounds(new Rect(0, 0, 48, 68)));
+        assertEquals(new Rect(16, 0, 56, 40), SpaceButton.discBounds(new Rect(0, 0, 72, 40)));
+        assertEquals(new Rect(5, 5, 45, 45), SpaceButton.discBounds(new Rect(5, 5, 45, 45)));
+        SpaceButton.DiscDrawable disc = new SpaceButton.DiscDrawable(0x55d99862);
+        disc.setBounds(0, 0, 48, 68);
+        disc.draw(new Canvas(Bitmap.createBitmap(48, 68, Bitmap.Config.ARGB_8888)));
     }
 
     @Test
