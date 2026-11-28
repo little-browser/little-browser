@@ -138,6 +138,8 @@ platform_prebuild() {
   mkdir -p "$out_rel/sdk" && ln -sfn "$sdk" "$out_rel/sdk/selected_macos_sdk"
   echo "mac_sdk_path = \"//$out_rel/sdk/selected_macos_sdk\"" >> "$out_rel/args.gn"
 
+  mac_devtools_tools
+
   # DevTools frontend needs the Homebrew esbuild binary as a node module.
   esbuild_version="$(esbuild --version)"
   esbuild_module="$DESKTOP/build/esbuild-node/node_modules/esbuild"
@@ -152,6 +154,37 @@ platform_prebuild() {
   mac_bootstrap_gn
   [ -x third_party/rust-toolchain/bin/bindgen ] || ./tools/rust/build_bindgen.py --skip-test
   [ -x third_party/rust-toolchain/crubit/bin/cc_bindings_from_rs ] || "$PU/build_crubit.sh"
+}
+
+# The macOS repo's patches point the DevTools frontend at Homebrew's tsc and esbuild under
+# /opt/homebrew/bin, where Homebrew lives on Apple silicon; on an Intel Mac it is /usr/local/bin.
+# Point those files at the tsc and esbuild on PATH instead. A file is only written when it still
+# names /opt/homebrew and the tool is elsewhere, so a build that changes nothing doesn't touch it.
+# Run in $SRC.
+mac_devtools_tools() {
+  local tsc esbuild dt=third_party/devtools-frontend/src
+  tsc="$(command -v tsc)" || die "tsc isn't on PATH: brew install typescript"
+  esbuild="$(command -v esbuild)" || die "esbuild isn't on PATH: brew install esbuild"
+  if [ "$tsc" != /opt/homebrew/bin/tsc ]; then
+    mac_repoint /opt/homebrew/bin/tsc "$tsc" \
+      "$dt/scripts/build/typescript/typescript_vars.gni" "$dt/third_party/typescript/typescript.py"
+  fi
+  [ "$esbuild" != /opt/homebrew/bin/esbuild ] || return 0
+  mac_repoint /opt/homebrew/bin/esbuild "$esbuild" \
+    "$dt/scripts/build/ninja/bundle.gni" "$dt/scripts/devtools_paths.py"
+  # esbuild.js spells the folder as path.join('/', 'opt', 'homebrew', 'bin', binaryName).
+  mac_repoint "'/',\s*'opt',\s*'homebrew',\s*'bin'," "'$(dirname "$esbuild")'," "$dt/scripts/build/esbuild.js"
+}
+
+# mac_repoint <perl regex> <replacement text> <file...>: replace the regex in each file that
+# matches it (perl, not sed: BSD and GNU sed disagree on -i).
+mac_repoint() {
+  local from="$1" to="$2" f
+  shift 2
+  for f in "$@"; do
+    LB_FROM="$from" perl -0ne 'exit(/$ENV{LB_FROM}/ ? 0 : 1)' "$f" || continue
+    LB_FROM="$from" LB_TO="$to" perl -0pi -e 's/$ENV{LB_FROM}/$ENV{LB_TO}/g' "$f"
+  done
 }
 
 # gn, built once into $PLATFORM_GN (out/Default/gn) for every build of the tree. Its bootstrap

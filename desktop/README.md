@@ -36,7 +36,9 @@ brew install ninja coreutils esbuild typescript go python
 ```
 
 - Python 3.10 or newer as `python3`: macOS's own `/usr/bin/python3` (3.9) fails Chromium's build
-  scripts, so `/opt/homebrew/bin` has to come before `/usr/bin` in `PATH`
+  scripts, so Homebrew's `bin` (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel)
+  has to come before `/usr/bin` in `PATH`. The DevTools frontend builds with the `tsc` and
+  `esbuild` found on `PATH`
 
 ## Build
 
