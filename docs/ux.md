@@ -4,23 +4,18 @@
 > keyboard-first), trimmed to our minimal feature set. How the desktop sidebar is built:
 > [desktop-ui.md](desktop-ui.md).
 
-**Built so far (macOS desktop):** the sidebar layout on upstream's vertical tabs, the command bar,
-spaces and profiles (new-space dialog, switching by shortcut, swipe or footer, per-space tint, saved
-tabs per space), pinned tabs as a list, the first-run search-engine and password-manager choices,
-the ad blocker, Peek, the little window, the quit warning, Chromium's own tab groups and pinned
-groups, bookmarks in the command bar, and import from other browsers with its first-run offer
-(section 13). Everything else here — auto-archive, group suggestions and auto-grouping, the distinct
-incognito look, top-mode additions, the Cmd+S shortcut to hide the sidebar, Cmd+D to pin, the ⌥⌘G shortcut
-for groups, the footer's Downloads button and the whole mobile section — is specified but not built.
+This describes what the browser does on macOS and, for phones and tablets, on Android
+(section 10). What is specified but not built yet, on any platform, is listed in the last
+section, [Not built yet](#not-built-yet).
 
 ---
 
 ## 1. Principles
 
 1. **Content first.** The page fills almost the whole window. No bookmarks bar, no status bar.
-   Browser chrome lives in one sidebar (or one slim row in top mode); on desktop the toolbar (back,
-   forward, reload, address, extensions, menu) is at the sidebar's top, and nothing is above the
-   page ([desktop-ui.md](desktop-ui.md)).
+   Browser chrome lives in one sidebar (or Chromium's tab row and toolbar with tabs on top); on
+   desktop the toolbar (back, forward, reload, address, extensions, menu) is at the sidebar's top,
+   and nothing is above the page ([desktop-ui.md](desktop-ui.md)).
 2. **One place for everything.** Tabs, spaces and the address are all in the sidebar.
 3. **Keyboard first.** A command bar opens everything: new tab, search, switch tab, commands.
    Every action has a shortcut; nothing needs a mouse.
@@ -28,8 +23,8 @@ for groups, the footer's Downloads button and the whole mobile section — is sp
    the user caused it.
 5. **Fluent.** Every transition is animated, short (≤ 240 ms), interruptible, and spatially
    consistent: spaces sit left→right, so swiping and animations always move the same way.
-6. **Forgiving, not undoable.** Tabs left alone are archived and stay searchable, and pinned tabs
-   never disappear. Closing is deliberate and final: there is no Reopen Closed Tab, group or window.
+6. **Forgiving, not undoable.** Pinned tabs never disappear: closing one puts it to sleep. Other
+   closing is deliberate and final: there is no Reopen Closed Tab, group or window.
 
 ---
 
@@ -49,7 +44,7 @@ for groups, the footer's Downloads button and the whole mobile section — is sp
 │   ◦ MDN: flexbox  ││                                                ││
 │                   ││                                                ││
 │                   ││                                                ││
-│     ● ○ ○      ＋ │╰────────────────────────────────────────────────╯│
+│    🏠 💼 🎨    ＋ │╰────────────────────────────────────────────────╯│
 └───────────────────┴──────────────────────────────────────────────────┘
 ```
 
@@ -77,12 +72,13 @@ Sidebar zones, top to bottom:
 | Space header | Icon + name of the current space; a profile badge (🔒 and the profile's name) if it isn't the default profile | Space colour tints the sidebar |
 | Pinned tabs | Per space, persistent; **list rows** (icon and title), not tiles, and pinned tab groups among them (section 6.1). Drag to reorder; drag across "+ New Tab" (or use the right-click menu) to pin and unpin | Each keeps a link, the page it goes back to when closed; asleep, its row shows its link's title (section 6) |
 | Divider + New tab | "+ New Tab" row, opens the command bar (Cmd+T) | The divider shows only when the space has pinned tabs |
-| Today tabs | Unpinned tabs, newest first | Optional auto-archive (section 6) |
-| Footer | Space switcher (each space's icon, the current one highlighted), **＋** in the bottom-right corner; a Downloads button on the left (not built yet) | ＋ opens a menu: New space, then, set apart, the tab actions: New tab, New split view (only while a page is open), New tab group |
+| Today tabs | Unpinned tabs, in the tab strip's order | |
+| Footer | Space switcher (each space's icon, the current one highlighted; right-click for its menu, section 5), **＋** in the bottom-right corner | ＋ opens a menu: New space, then, set apart, the tab actions: New tab, New split view (only while a page is open), New tab group |
 
 - **Page area** is inset by 8 px on every side with rounded corners and a soft shadow; this frames the page and
   makes the sidebar feel like part of the window, not a toolbar.
-- **Hide the sidebar** with its toggle in the title row, or Cmd+S. The page then fills the window
+- **Hide the sidebar** with its toggle in the title row, or Shift+Cmd+L (the View menu's Collapse
+  Vertical Tabs). The page then fills the window
   but for an 8 px margin on the left, the same as on its right and below it, and nothing of the
   sidebar stays on screen, not even the window controls: they show again when the sidebar slides in
   or is shown. Resting the pointer on the window's left edge (that margin), or up to 60 pt to the
@@ -120,7 +116,7 @@ full address — upstream Chromium's own layout:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [Personal ▾] (W)(GH)(YT) │ 📌 📌 │ GitHub ✕ │ Hacker News │ +   │
+│ ● ● ●  (📌)(📌) │ GitHub ✕ │ Hacker News │ +                         │
 │ ‹ › ⟳  🔒 github.com                                                 │
 ├──────────────────────────────────────────────────────────────────────┤
 │                               page                                   │
@@ -128,10 +124,11 @@ full address — upstream Chromium's own layout:
 ```
 
 - Pinned tabs shrink to icons; today tabs are chips with titles.
-- Command bar, Peek, Little window and all shortcuts work the same as in sidebar mode. A sideways
-  swipe on the tab row switches space.
-- In the real browser this is Chromium's upstream horizontal tab strip and toolbar plus our space
-  controls; no layout patches.
+- The command bar, Peek and the little window work the same as in sidebar mode. The tab row has
+  no space controls: spaces are switched from the command bar ("Next space", "Previous space").
+- In the real browser this is Chromium's upstream horizontal tab strip and toolbar; no layout
+  patches. The command bar's "Tabs on top" turns it on; the View menu's Show Tabs Vertically
+  brings the sidebar back.
 
 ## 4. Command bar
 
@@ -142,11 +139,16 @@ The centre of the browser. A floating palette in the middle of the window.
 | Cmd+T | New tab: empty input |
 | Cmd+L | Edit current URL: full URL, selected |
 
-- Results, in one list, ranked by fuzzy match: **open tabs** (switch, across the spaces of the window's profile; another profile's tabs stay out, as its history does) ·
-  pinned · bookmarks (by title or address; the folder they're in shown beside them) · history ·
-  archived tabs · **commands** (“Toggle sidebar”, “New space”, “Tabs on top”, “Incognito window”,
-  “New little window”, “Copy URL”, “Allow ads on this site” / “Block ads on this site”, “Import
-  from another browser”…).
+- Results, in one list, ranked by fuzzy match: **open tabs**, pinned ones included (switch,
+  across the spaces of the window's profile; another profile's tabs stay out, as its history
+  does) · bookmarks (by title or address; the folder they're in shown beside them) · history ·
+  **commands** (“New space”, “Rename space”, “Next space” / “Previous space”, “Change space
+  icon”, “Change space colour”, “Delete space”, “Rename tab”, “Tabs on top”, “New little window”,
+  “Copy URL”, “New incognito window”, “Import from another browser”, “History”, “Downloads”,
+  “Settings”, “Developer tools”; for the shown tab, when it is pinned, “Edit pinned link” and,
+  once it shows another page, “Use current page as pinned link”; and “Allow ads on this site” /
+  “Block ads on this site”).
+- With nothing typed it lists the open tabs: this space's, then the other spaces'.
 - The typed text's own rows lead the list: an address comes first, then “Search with ‹engine›”
   (the other way round for text that only may be an address, such as “node.js”). Other text puts
   “Search with ‹engine›” first, unless the best result is a strong match, such as a tab whose
@@ -154,26 +156,30 @@ The centre of the browser. A floating palette in the middle of the window.
   bar always puts such a search first (section 8).
 - Enter takes the top result; ↑/↓ moves; Esc closes and returns focus to the page.
 - Opens in < 50 ms; it's a native/overlay view, not a page.
-- Search suggestions from the engine appear only if the user turns them on (privacy default).
+- It asks the search engine for no suggestions: what it lists is all on the device.
 
 ## 5. Spaces and profiles
 
 - A **space** is a set of pinned and today tabs with a name, icon (emoji) and colour. There are 32
   icons to pick from (lb-core's `SPACE_ICONS`); new spaces take the first eight in turn. Icons are
-  emoji only, not images: they show at the size of a letter and sync as text.
-- Switch: Ctrl+1…9, Ctrl+Option+← / →, the footer dots, or a **two-finger sideways swipe on the sidebar**
-  (on the tab row in top mode). The sidebar contents slide in the swipe direction; the page
-  cross-fades to that space's last active tab. On the page itself the swipe stays **back /
-  forward**, as in Chrome and Safari, and sideways-scrolling content keeps working.
+  emoji only, not images: they show at the size of a letter and are stored as text.
+- Switch: Ctrl+1…9, Ctrl+Option+← / →, the footer's space icons, the command bar ("Next space",
+  "Previous space"), or a **two-finger sideways swipe on the sidebar**, once per gesture and
+  without wrapping around. The sidebar's contents slide in from the side of the new space and
+  fade in; the page shows that space's last active tab. On the page itself the swipe stays
+  **back / forward**, as in Chrome and Safari, and sideways-scrolling content keeps working.
 - A **profile** is one set of logins, cookies and history. Every space uses a
   profile; several spaces can share one. Everyone starts with just the **default profile**, named
   **Personal** like its first space, so the concept stays out of sight until it's needed.
 - The toolbar has no profile button: the space's icon is in the footer and beside its name
   already. Profiles (switch, add, manage) are in the ⋮ menu's **Profile** submenu, and
   Cmd+Shift+M, Chromium's shortcut for its profile menu, opens the ⋮ menu.
-- Space menu (right-click its dot or header) → **Profile ▸** Personal / Work / … / New profile. A space
-  outside the default profile shows a small 🔒 badge with the profile's name, so it's clear its logins
-  are separate. Moving a space or tab to another profile reloads it in that profile's cookie jar.
+- Space menu (right-click its icon in the footer): **Rename…**, **Icon ▸**, **Colour ▸** and, when
+  every window showing it has another space to go to, **Delete “‹name›”**. A space outside the
+  default profile shows a small 🔒 badge with the profile's name in its header, so it's clear its
+  logins are separate. On the desktop a
+  space's profile is chosen when it is made; on Android a space's options also move it to another
+  profile (section 10).
 - **New space** (the footer's ＋ menu, or the command bar) opens a small dialog: **name**, **profile**
   (an existing one, preselected to the current space's, or **New profile…** with its name, offered
   as "Profile 2", the way a new space is "Space 2") and **theme** (colour and icon); **Cancel** or
@@ -186,16 +192,17 @@ The centre of the browser. A floating palette in the middle of the window.
 - Each space keeps its tabs across restarts: the browser continues where you left off by default,
   and every window comes back on its space. Closing a window keeps its space's tabs too; closing
   all of a window's tabs leaves its space empty.
-- Tabs of inactive spaces go to sleep after a while (memory goal); sleeping tabs look dimmed and
-  wake on click.
-- Right-click a tab → “Move to space ▸”.
+- Tabs of a space that isn't shown are frozen: their pages run no scripts or timers until the
+  space is shown again. After a restart they aren't loaded until they are shown.
+- On Android a tab's hold menu and the ⋯ menu have **Move to Space** (section 10).
 
 ## 6. Tabs
 
 - A link opened in a tab behind the page (Cmd+click or a middle click; on phones, a link's "Open
-  in new tab") shows a short **"Opened in a new tab"** notice, in the accent colour, since the
-  new tab is out of sight: at the page's top right on the desktop, where macOS shows its
-  notifications, and at the bottom on phones. A click on it (on phones, its **Show**) brings that
+  in new tab") shows a short **"Opened in a new tab"** notice, filled with colour (the accent on
+  the desktop, Chromium's blue on phones), since the new tab is out of sight: at the page's top
+  right on the desktop, where macOS shows its notifications (left of an open Peek's buttons), and
+  at the bottom on phones. A click on it (on phones, its **Show**) brings that
   tab up. It stays
   while the pointer is on it. A link in a Peek opened that way, a target=_blank one included,
   shows it too, above the Peek. A little window's links open their tabs in the window with tabs:
@@ -211,7 +218,7 @@ The centre of the browser. A floating palette in the middle of the window.
   unloaded; closing it
   again closes it once the page has asked, and so does closing it while it isn't shown. A pinned
   tab in a split view closes as usual. A pinned tab that hasn't loaded since a
-  restart or a space switch counts as sleeping. Cmd+D pins/unpins.
+  restart or a space switch counts as sleeping.
 - A tab that loads its page again when it is shown (a sleeping pinned tab, a tab restored at
   startup or by a space switch) asks the site for a newer version, as a reload does, rather than
   showing the copy it had, and gets its scripts and styles as a reload does too; its scroll
@@ -232,11 +239,7 @@ The centre of the browser. A floating palette in the middle of the window.
   and **Use Current Page as Link**, enabled once the tab shows another page; the command bar
   offers the same for the shown tab. There is no "Back to Pinned Page": closing the tab does that.
   Unpinning drops the link; a drag that takes a pinned tab across "+ New Tab" and back keeps it.
-- **Today** tabs are everything else. **Auto-archive**: today tabs not used for a while are
-  closed and moved to the archive (searchable in the command bar). This keeps the sidebar short and
-  memory low. Choices: 12 h, **24 h (default)**, 7 days, 30 days, or Never. The first-run screen asks
-  for it right after the search engine and password manager choices (section 12), with 24 h
-  suggested; Settings can change it later.
+- **Today** tabs are everything else. They stay until they are closed.
 - Drag to reorder pinned tabs, today tabs and groups. Dragging a tab across "+ New Tab" pins or
   unpins it, live, and it can go anywhere in the other area, a group included; the right-click
   menu pins and unpins too. A tab group dragged across "+ New Tab" is pinned or unpinned whole.
@@ -262,55 +265,30 @@ Named, collapsible runs of tabs — Arc-style folders — among today's tabs or 
 │ › 📁 Google Sheets       3  │  ← collapsed: only the count (and the active tab, if inside)
 ```
 
-**Making a group** — groups appear only when the user acts, except for one narrow automatic rule:
-- Select tabs with ⌘-click / ⇧-click, then **⌥⌘G** (⌘G stays *Find next*, as in every Mac
-  browser), or right-click → *Add to New Group*. The group starts with an editable name.
-- **Drag a tab onto the middle of another tab** → a new group of the two (or join its group).
-  Dragging onto a group header, or between its members, joins; dragging out leaves.
-- **One-click suggestion**: when **3** today tabs share a project or site (fixed, no setting),
-  hovering one shows a quiet group button (it outlines the tabs it would take), and the command bar
-  offers *"Group 3 tabs from gitlab.com/civic/pipelines"*. One click groups them **in place** — at
-  the first tab's position — with an editable suggested name (*Civic Pipelines*). Loose tabs that
-  match an existing group are offered as *"Add 2 tabs to “Civic Pipelines”"*.
-- **Opened one after another** (on by default): when the **3rd** new tab in a row comes from the
-  same project or site (no other new tab in between; searches don't count), the three group
-  themselves in place, named from the key; later tabs from the same run join.
-- **Auto-group tabs by site** (a setting, **off** by default): also gathers matching tabs opened
-  at different times. Groups still form in place; nothing else in the sidebar moves.
-
-**What "the same project or site" means** — a key per tab:
-- Hosts that hold many projects use host + project path: github.com, bitbucket.org, codeberg.org
-  (`owner/repo`), gitlab.com and **self-hosted GitLab** (everything before GitLab's `/-/`),
-  Jira / Confluence on `*.atlassian.net` (project or space key), docs.google.com (Docs / Sheets /
-  Slides / Forms), notion.so (workspace), figma.com (file). The built-in list is updated with
-  releases.
-- Users can add their own: right-click a tab → *Group by Project on ‹host›* (synced with settings;
-  the same item turns it off).
-- Everything else uses the registrable domain (Public Suffix List).
-- Example: GitLab job tabs of one project become *Civic Pipelines*; grouping by domain alone would
-  have mixed in every other gitlab.com project.
+**Making a group** — groups appear only when the user acts:
+- Select tabs with ⌘-click / ⇧-click, then right-click → *Add Tab(s) to New Group*, or the Tab
+  menu's *Group Tab*. The group starts with an editable name.
+- Dragging a tab between a group's members joins the group; dragging it out leaves.
 
 **Living with groups**
 - **New Tab Group** (the footer's ＋ menu) makes a group with one blank placeholder tab; clicking it opens the command bar, and the chosen page opens in the placeholder, inside the group. That bar lists pages only (bookmarks, history, the address or search), not open tabs or commands, so a page that is also a pinned tab opens in the group rather than switching to the pinned tab. The placeholder closes by itself when another tab joins the group.
-- Click the header to collapse / expand; double-click (or its ⋯ menu) to rename; the menu also has
-  Ungroup and Delete group. Deleting a group closes its tabs for good: it doesn't stay behind as a
-  hidden saved group, and nothing reopens it. Tabs removed from a group are never auto-grouped again.
-- Collapsed groups' tabs **sleep sooner**: after a third of the normal sleep time, at least
-  1 minute.
-- **Archive**: a group is archived **as a unit**, once none of its tabs has been used for the
-  auto-archive time; the command bar finds it by name and restores the whole named group.
-- Moving a tab to another space, or pinning or unpinning it alone, takes it out of its group.
-- **Phones**: groups sync, pinned groups too. On home each group is a collapsible
-  section (name, count) among today's cards, and a pinned group is one among the pinned rows; a
-  tab's hold menu has *Add to New Group*, *Add to Group ▸* and *Remove from Group*. No
-  suggestions or drag-to-group on phones; the "opened one after another" rule applies there too.
+- Click the header to collapse / expand. A today group's menu (right-click the header, or its
+  button on hover) has its name and colour, New tab in group, Move group to new window,
+  *Pin Group*, Ungroup and Delete group. Deleting a group closes its tabs for good: it doesn't
+  stay behind as a hidden saved group, and nothing reopens it.
+- Pinning or unpinning a tab alone takes it out of its group, and so does moving it to another
+  space (on Android).
+- **Phones**: on home each group is a collapsible section (name, count) among today's cards, and
+  a pinned group is one among the pinned rows; a tab's hold menu has *Add to New Group*, *Add to
+  Group ▸* and *Remove from Group*.
 
-**Pinned groups** — a group in the pinned area. Its tabs are pinned tabs: they stay, closing one
-puts it to sleep, and they are never archived. It looks and works like any group: name, colour,
-collapsing, renaming and Ungroup are the same.
-- **Making one**: the same ways as a today group, with pinned tabs (select them, then ⌥⌘G,
-  right-click → *Add to New Group* or Tab → *Group Tab*); it goes where the first of them is, but
-  never inside another group. Or pin a whole today group (drag it across "+ New Tab", or its menu's
+**Pinned groups** — a group in the pinned area. Its tabs are pinned tabs: they stay, and closing
+one puts it to sleep. It looks and works like any group: name, colour, collapsing and Ungroup are
+the same. Its menu (right-click the header) has Rename Group, Colour, *Unpin Group*, Ungroup and
+Close Group; a double click on the header renames it too.
+- **Making one**: the same ways as a today group, with pinned tabs (select them, then
+  right-click → *Add Tab(s) to New Group* or Tab → *Group Tab*); it goes where the first of them
+  is, but never inside another group. Or pin a whole today group (drag it across "+ New Tab", or its menu's
   *Pin Group*). *Unpin Group*, or dragging it back across, makes it a today group again with the
   same name, colour and collapsed state (expanded if it holds the shown tab). A tab dragged into a
   pinned group from the today tabs is pinned on the way.
@@ -323,7 +301,6 @@ collapsing, renaming and Ungroup are the same.
   comes apart, as a sleeping tab can't be shown in one); the group keeps its place, name and
   colour. Once all its tabs are asleep the menu offers **Remove group** instead, which removes the
   group with its tabs.
-- One-click suggestions and both automatic rules group only today tabs.
 - A hidden sidebar slid in over the page shows its pinned tabs and pinned groups as the shown
   sidebar does. With tabs on top, and in Chromium's column of icons (a hidden sidebar with expand
   on hover off), a pinned group's tabs show as ordinary pinned tabs, in order, and grouping pinned
@@ -332,10 +309,10 @@ collapsing, renaming and Ungroup are the same.
   today groups).
 
 **Real browser** — built on **Chromium's own tab groups** (`TabGroupModel` / saved tab groups), so
-extensions (`chrome.tabGroups`), session restore and sync of open tabs keep working; our sidebar and
-suggestion logic sit on top. Pinned groups are our own, on top of Chromium's pinned tabs, because
-Chromium can't group pinned tabs. A new group starts in the Chromium group colour nearest its space's colour (a Blue space makes
-blue groups, Teal makes cyan); the group menu changes it.
+extensions (`chrome.tabGroups`) and session restore keep working; our sidebar sits on top. Pinned
+groups are our own, on top of Chromium's pinned tabs, because Chromium can't group pinned tabs. A
+new group starts in the Chromium group colour nearest its space's colour (a Blue space makes blue
+groups, Teal makes cyan); the group menu changes it.
 
 ## 7. Peek (link preview)
 
@@ -370,8 +347,6 @@ blue groups, Teal makes cyan); the group menu changes it.
   confirm), as in a tab. It can't ask for permissions (camera, location, notifications, ...),
   sign in to a server or open another app, and it can't go fullscreen: those are refused until it
   is opened as a tab.
-- Not built yet: Option+click as a setting instead of Shift+click, and links that leave the site of
-  a pinned tab always opening in Peek.
 
 ## 8. Little window
 
@@ -403,18 +378,20 @@ blue groups, Teal makes cyan); the group menu changes it.
 
 ## 9. Incognito
 
-- Its own window, Cmd+Shift+N. Visually distinct: dark tint, “Incognito” label in the sidebar.
-- No spaces in the sidebar — only today tabs, so it's obvious nothing is saved.
+- Its own window, Cmd+Shift+N (or the command bar's “New incognito window”), in Chromium's
+  incognito colours: no space tint.
+- Its sidebar has one space, 🕶️ **Private**, and nothing to change about it: no other spaces, no
+  New space in the ＋ menu, no space menu. Nothing in it is saved.
 
 ## 10. Mobile (phones)
 
-Same model as desktop — profiles, spaces, pinned and today tabs, archive —
-arranged for one thumb. Everything touched often sits in the bottom third.
+Same model as desktop — profiles, spaces, pinned and today tabs — arranged for one thumb.
+Everything touched often sits in the bottom third. Built on Android; there is no iOS app yet.
 
 ```
 ┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
 │ 9:41               ▮▮ ◔  │   │ 9:41               ▮▮ ◔  │   │ 9:41               ▮▮ ◔  │
-│                          │   │ 🕶  (🏠 Personal) 💼 Work ⋯ │   │                          │
+│                          │   │ 🕶 (🏠 Personal) 💼 Work │   │                          │
 │                          │   │ PINNED                   │   │                          │
 │          page            │   │  ▢ Calendar           ✕  │   │  recent tabs / results   │
 │                          │   │ TODAY                    │   │  (best match lowest)     │
@@ -427,71 +404,83 @@ arranged for one thumb. Everything touched often sits in the bottom third.
       page + bar                  home (a new tab)                    search
 ```
 
-**The bar** (bottom by default, top in Settings) — space icon · address pill (domain only) ·
-tab count · ⋯ menu.
-- Tap the address → **search**: full screen, the input sits right above the keyboard, results grow
-  upward with the best match nearest the thumb. Empty input shows recent tabs.
-- **Drag the address sideways** → previous / next tab in the space, pinned first, then today.
+**The bar** (bottom by default, top in Settings) — space button (the space's icon on a disc of its
+colour) · address (domain only) · tab count · ⋯ menu.
+- Tap the address → **search**: the input sits right above the keyboard, and results grow upward
+  with the best match nearest the thumb. Tabs come first, nearest the input: with nothing typed the
+  recent tabs (this space's, then the other spaces' of the window's profile), with text the tabs it
+  finds by name, page title
+  or address; then Chromium's suggestions (history, bookmarks, the search).
+- **Swipe the bar sideways** → previous / next tab in the space, pinned first, then today.
 - **Drag the bar up** (or tap the tab count) → **home**, over the page.
-- Tap the space icon → **spaces sheet**: switch space, incognito, new space, space options
-  (rename, icon, colour, **profile**).
-- ⋯ → back / forward / reload / copy link, pin, move to space, new (incognito)
-  tab, archive now, settings. No "new window" anywhere: a link's menu opens it in a tab (new, in
-  a group, or incognito), and incognito is tabs, never a window.
-- While reading, scrolling down **hides the bar completely**; scrolling up, or tapping the
-  bottom edge, brings it back.
+- Tap the space button → **spaces sheet**: switch space, incognito tabs, new space; hold a space
+  for its options (rename, icon, colour, **profile**, delete).
+- ⋯ → Chromium's menu (forward, reload, new tab, new incognito tab, history, settings, …) with
+  **Pin** / **Unpin**, **Move to Space** (when there is another space) and **Import bookmarks…**.
+  No "new window" anywhere: a link's menu opens it in a tab (new, in a group, or incognito), and
+  incognito is tabs, never a window.
+- While reading, scrolling down **hides the bar completely**; scrolling up brings it back.
 
 **Home** — the space's tabs, above the bar, whose address is its input: a new tab shows it in
-place of a new tab page (no search box, no shortcuts), with the address in focus, as ⌘T opens the
-command bar on the desktop; typing there searches as on the desktop (section 4). Picking a tab
-from a new tab's home closes that blank tab. Over a page, Back takes home away. One page per
-space; drag sideways to move between spaces (the space names on top also jump). Each page: pinned tabs (rows), today's tabs as
-**cards with page previews** (rows in Settings), each with its title and, for a web page, its site
-without "www.". A space with no tabs (blank new tabs aren't kept) shows **＋ New tab**, which opens
-it with one. Hold a tab for pin / move / close.
-Footer: ＋ (new tab), in the accent — only tab actions here; new spaces come from the spaces sheet. The mask button switches to incognito tabs (dark tint, "Close all").
+place of Chromium's new tab page (no search box, no shortcuts), and doesn't list that new tab
+itself. Typing in the address searches as above: home steps aside while the search is up, and over
+a page it goes. Showing another tab (picking one, or the incognito tabs) takes it away unless that
+tab is a new tab too; picking a tab from a new tab's home closes that new tab. Over a page, Back
+takes home away. One page per space; drag sideways to
+move between spaces (the space names on top also jump). Each page: pinned tabs (rows), today's
+tabs as **cards with page previews**, each with its title and, for a web page, its site without
+"www.". A space with no tabs (blank new tabs aren't kept) shows **＋ New tab**, which opens it with
+one. Hold a tab for its menu: pin / unpin, rename and the pinned link's items, move to space,
+the group items (section 6.1), close.
+Footer: ＋ (new tab), in the accent — only tab actions here; new spaces come from the spaces sheet;
+**Done** too while no bar is laid out to dock to, as home then takes the whole screen.
+The mask button at the top left switches to incognito tabs (dark tint, "Close all").
 Previews are kept in memory only.
 
-**Pages** — back / forward with the system edge swipe. Only a few pages stay loaded (memory);
-the rest sleep and keep their preview.
+**Pages** — Back is the system's back gesture. Switching space closes the shown space's tabs and
+brings back the other's unloaded, each loading when it is shown; back history isn't kept across a
+switch.
 
-**Peek** — on **iPhone**, holding a link shows the **system link preview** (UIContextMenu via
-`WKUIDelegate`) with our actions: Open in New Tab (also: tap the preview), Open in Background, Copy Link, Share. On **Android** it opens our **Peek sheet**: a scrollable bottom
-sheet; drag up or tap Open = open as tab (no reload), drag down = close. Auto-peek from pinned
-tabs works as on desktop.
+**Peek** — holding a link and picking **Preview page** opens our **Peek sheet**: a scrollable
+bottom sheet, its header naming the site; its open-in-tab button opens it as a tab (no reload),
+and dragging it down or Back closes it.
 
 **Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back
-to its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename Tab…, and for a
-pinned tab Edit Link… and Use Current Page as Link. Pinned groups are rows among the pinned tabs. Closed tabs can't be reopened: no Recently
-closed list and no Undo after a close.
+to its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename
+Tab…, and for a pinned tab Edit Link… and Use Current Page as Link. Pinned groups are rows among
+the pinned tabs. Closed tabs can't be reopened: no Recently closed list and no Undo after a close.
+A link opened in a new tab shows the "Opened in a new tab" notice (section 6).
 
 **Ads** — the blocker works as on desktop; page info (the icon left of the address) → Cookies and
 site data has the **Ads** switch next to third-party cookies.
 
-**Profiles** — a space's options choose its profile, as on desktop (section 5). Switching to a
-space in another profile shows that profile's own window of tabs; on a phone the switch looks the
-same as any space switch.
+**Profiles** — a space's options choose its profile, and the new-space dialog has the profile as
+on desktop (section 5). Switching to a space in another profile shows that profile's own window
+of tabs; on a phone the switch looks the same as any space switch.
 
-**Tablets** — at ~700 pt width and above (iPad, Android tablets, open foldables) the **desktop
-sidebar layout** is used (section 2), on Android over Chromium's own vertical tabs; narrower
-(Split View, Slide Over) uses the phone layout. Split view on a tablet is the system's: two
-windows side by side.
+**Tablets** — at 600 dp and wider (Chromium's tablet width: Android tablets, open foldables) the
+**desktop sidebar layout**
+is used (section 2), over Chromium's own vertical tabs, with the shown space in the rail's header
+(tap: the spaces sheet) and every space in its footer; the toolbar stays above the page. Narrower
+windows use the phone layout. There is no split view: no second window of a profile is offered.
 
-**Little window** — on Android, Custom Tabs for links from other apps (design.md §7.4); none on iOS.
+**Little window** — Custom Tabs for links from other apps (design.md §7.4): its one row above the
+page has the address, Copy URL and "Open in ‹space›", which moves the page into the browser's
+window on that space without reloading it.
 
 ## 11. Motion & responsiveness budget
 
 | Thing | Budget |
 |---|---|
 | Hover / press feedback | Next frame |
-| Command bar open | < 50 ms, 120 ms fade/scale |
+| Command bar open | < 50 ms, no animation |
 | Tab switch (loaded tab) | First paint < 50 ms, no animation |
-| Space switch | 180 ms slide |
+| Space switch | 180 ms slide and fade of the sidebar's contents |
 | Peek open / expand | 200 / 240 ms |
 | Load progress line catching up / fading out | 200 / 250 ms |
-| Sidebar show / hide | 180 ms |
-| Easing | `cubic-bezier(.2, .8, .2, 1)` (fast out, soft landing); no animation > 300 ms |
-| Reduced motion | Respect the OS setting: replace slides with fades |
+| Sidebar show / hide | Chromium's own collapse animation |
+| Easing | Peek: `cubic-bezier(.2, .8, .2, 1)` (fast out, soft landing); the others ease out; no animation > 300 ms |
+| Reduced motion | Peek fades in where it ends up, and the load progress line jumps and disappears without a fade |
 
 Animate only transform and opacity, so animations run on the compositor and never wait for page
 work.
@@ -527,14 +516,13 @@ very first run. A window that was waiting goes on with its own questions.
    skipped if one of the three is already installed and isn't asked again; any extension can be
    added from the store later.
 
-Auto-archive's question comes after these (section 6).
-
-**On phones** the two questions are full screens, one after the other, before the first page. The
-search engine screen offers the same engines. Android's password-manager screen offers the same
-three as Android's autofill service: picking one opens its Play Store page if it isn't installed,
-then Android's autofill picker, and the browser fills forms through that service. There is no
-import offer at first run: other browsers' data can't be read on a phone (section 13's bookmarks
-file can be imported later).
+**On phones** the two questions are full screens, one after the other, once the window is up
+after Chromium's own first-run screens. The search engine screen offers the same engines and has
+no "Not now": Chromium's default engine stands in until one is picked, and the question comes back
+until then. Android's password-manager screen offers the same three as Android's autofill service:
+picking one opens its Play Store page if it isn't installed, then Android's autofill picker, and
+the browser fills forms through that service. There is no import offer at first run: other
+browsers' data can't be read on a phone (section 13's bookmarks file can be imported later).
 
 ## 13. Import from another browser
 
@@ -659,10 +647,55 @@ try again.
 Importing the same source again adds its spaces and tabs again; bookmarks and history merge as
 described above.
 
-Mobile has no import dialog: a bookmarks file can be imported from Settings, and everything else
-comes from a desktop through sync (design.md §7.6).
+Mobile has no import dialog: a bookmarks file can be imported from the ⋯ menu's **Import
+bookmarks…** (Android's file picker); its bookmarks merge as above, and its keyword searches
+become search engines.
 
 ## 14. What we leave out of Arc
 
 Boosts, Easels, Notes, Library media view, AI features, accounts, Air Traffic Control (rule-based link
 routing), right/bottom tabs. Candidate for later: link routing rules.
+
+## Not built yet
+
+Specified, so the intent isn't lost, but not in the browser on any platform yet:
+
+- **Auto-archive** (section 6): today tabs not used for a while (12 h, 24 h by default, 7 days,
+  30 days or Never; asked at first run after the two questions, changed in Settings) close and go
+  to an archive the command bar searches. A group is archived as a unit and restored whole by
+  name. Phones get **Archive Now** in the ⋯ menu.
+- **Group suggestions and auto-grouping** (section 6.1), today tabs only: when 3 tabs share a
+  project or site, a quiet group button on hover and a command-bar offer ("Group 3 tabs from …")
+  group them in place with a suggested name; the 3rd new tab in a row from the same project or
+  site groups the three by itself (on by default, phones too); a setting, off by default, also
+  gathers matching tabs opened at different times. "The same project or site" is host plus
+  project path on hosts that hold many projects (GitHub, GitLab and self-hosted GitLab, Bitbucket,
+  Codeberg, Atlassian, Google Docs, Notion, Figma), a host the user adds from a tab's menu
+  (*Group by Project on ‹host›*), and otherwise the registrable domain. Tabs taken out of a group
+  are never grouped by these rules again.
+- **Drag a tab onto the middle of another** to make a group of the two (or join its group).
+- **Shortcuts**: ⌥⌘G to group the selected tabs (⌘G stays Find next), Cmd+D to pin or unpin
+  (Chromium's Bookmark This Tab has it now), Cmd+S to hide or show the sidebar (Chromium's Save
+  Page has it now).
+- **Sleep**: tabs left alone go to sleep after a while, dimmed, waking on click; a collapsed
+  group's tabs sooner (a third of the time, at least 1 minute).
+- **The footer's Downloads button**, on its left.
+- **Incognito's own look on desktop**: a dark tint and an "Incognito" label in the sidebar.
+- **Tabs on top** (section 3): the space controls in the tab row (the space's name and menu, its
+  spaces' icons) and a sideways swipe there to switch space.
+- **On desktop, as Android has them**: a tab's *Move to space ▸*, and a space's *Profile ▸* to
+  move it to another profile, reloading it in that profile's cookie jar.
+- **Space switch**: the page cross-fading to the space's last active tab.
+- **Command bar**: a 120 ms fade and scale as it opens; archived tabs among its results; search
+  suggestions from the engine, only if the user turns them on. On phones, the search screen's
+  commands.
+- **Peek**: Option+click as a setting instead of Shift+click, and links that leave the site of a
+  pinned tab always opening in Peek (phones too).
+- **Phones**: home's tabs as rows instead of cards (a Settings choice); tapping the bottom edge to
+  bring the hidden bar back.
+- **Sync** (design.md §8): groups and pinned groups, and everything a phone can't import, come from
+  a desktop through it.
+- **iOS** (iPhone and iPad): the whole app. On iPhone, holding a link shows the system link
+  preview (UIContextMenu via `WKUIDelegate`) with our actions (Open in New Tab, also a tap on the
+  preview; Open in Background; Copy Link; Share); iPad uses the desktop sidebar layout at
+  ~700 pt and wider; there is no little window on iOS.

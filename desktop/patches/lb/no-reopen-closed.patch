@@ -1,7 +1,7 @@
 # Little Browser: closing is final. There is no Reopen Closed Tab (or Group, or Window): not in the
 # File menu, not in the right-click menu of the window, no Cmd+Shift+T, and no Recently Closed list
-# in the History menu, the app menu's History submenu or Tab Search. A tab put away for later is
-# archived, and history keeps the pages visited. Extensions can still reopen closed tabs
+# in the History menu, the app menu's History submenu or Tab Search. History keeps the pages
+# visited. Extensions can still reopen closed tabs
 # (chrome.sessions). (Other systems bind the shortcut in chrome/browser/ui/accelerator_table.cc,
 # not patched yet.)
 --- a/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
