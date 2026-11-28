@@ -134,6 +134,8 @@ TEST(SearchGoesFirstTest, LittleWindowSearchesFirst) {
   EXPECT_FALSE(SearchGoesFirst(CommandBarMode::kNewTab, 3.5));
   EXPECT_TRUE(SearchGoesFirst(CommandBarMode::kLittleWindow, 3.5));
   EXPECT_TRUE(SearchGoesFirst(CommandBarMode::kLittleWindow, std::nullopt));
+  // A New Tab Group's first tab only opens pages too.
+  EXPECT_TRUE(SearchGoesFirst(CommandBarMode::kOpenHere, 3.5));
 }
 
 TEST(OffersResultTest, LittleWindowModeListsOnlyPagesToOpen) {
@@ -146,9 +148,19 @@ TEST(OffersResultTest, LittleWindowModeListsOnlyPagesToOpen) {
   EXPECT_TRUE(OffersResult(CommandBarMode::kLittleWindow, CommandBarResult::kSearch));
 }
 
+// A New Tab Group's first tab: what is picked opens in it, so no open tab (a pinned one with the
+// same address) to switch to instead, and no commands.
+TEST(OffersResultTest, OpenHereModeListsOnlyPagesToOpen) {
+  EXPECT_FALSE(OffersResult(CommandBarMode::kOpenHere, CommandBarResult::kOpenTab));
+  EXPECT_FALSE(OffersResult(CommandBarMode::kOpenHere, CommandBarResult::kCommand));
+  for (CommandBarResult kind : {CommandBarResult::kBookmark, CommandBarResult::kHistory,
+                                CommandBarResult::kAddress, CommandBarResult::kSearch}) {
+    EXPECT_TRUE(OffersResult(CommandBarMode::kOpenHere, kind));
+  }
+}
+
 TEST(OffersResultTest, OtherModesListEverything) {
-  for (CommandBarMode mode :
-       {CommandBarMode::kNewTab, CommandBarMode::kOpenHere, CommandBarMode::kEditAddress}) {
+  for (CommandBarMode mode : {CommandBarMode::kNewTab, CommandBarMode::kEditAddress}) {
     for (CommandBarResult kind :
          {CommandBarResult::kOpenTab, CommandBarResult::kCommand, CommandBarResult::kBookmark,
           CommandBarResult::kHistory, CommandBarResult::kAddress, CommandBarResult::kSearch}) {

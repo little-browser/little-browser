@@ -102,7 +102,8 @@ written and read by the same `lb::WriteTabCustom` and `lb::ReadTabCustom` as the
 remembers the blank tab the group starts with. When another tab joins that group the controller
 closes the placeholder, but not while a tab drag is under way (a dragged tab passes through groups).
 Clicking the placeholder opens the command bar in `kOpenHere` mode, so the chosen page opens in the
-placeholder, inside its group: `patches/lb/tab-click-hook.patch` reports every tab row click to
+placeholder, inside its group; like the little window's bar it offers only pages, no open tabs or
+commands (lb-core's `offers_result`): `patches/lb/tab-click-hook.patch` reports every tab row click to
 `lb::OnTabClicked`, also on the tab already active, which sends no tab strip notification.
 Placeholders work in private windows too.
 

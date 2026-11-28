@@ -369,11 +369,12 @@ class AdBlockerDemo : public content::WebContentsObserver {
     Later(&AdBlockerDemo::ProbeWhenLoaded);
   }
 
-  // Blocks ads again with the command bar's "Block ads on this site", as the user does.
+  // Blocks ads again with the command bar's "Block ads on this site", as the user does: the bar
+  // on the page's address (⌘L), which lists commands as ⌘T's does.
   void OpenCommandBar() {
     SidebarController* sidebar =
         browser_ ? SidebarController::FromBrowser(browser_.get()) : nullptr;
-    if (!sidebar || !sidebar->ShowCommandBar(CommandBarMode::kOpenHere)) {
+    if (!sidebar || !sidebar->ShowCommandBar(CommandBarMode::kEditAddress)) {
       Fail("no command bar");
       return;
     }

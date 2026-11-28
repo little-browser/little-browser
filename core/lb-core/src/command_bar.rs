@@ -28,6 +28,12 @@ impl Mode {
             Mode::RenameSpace | Mode::RenameTab | Mode::EditPinnedUrl
         )
     }
+
+    /// Whether everything chosen in the bar opens a page somewhere it decides: in a new little
+    /// window, or in the current tab (a New Tab Group's blank first tab, which the page fills).
+    pub fn opens_pages_only(self) -> bool {
+        matches!(self, Mode::LittleWindow | Mode::OpenHere)
+    }
 }
 
 /// The kinds of result the command bar lists.
@@ -41,14 +47,15 @@ pub enum ResultKind {
     Search,
 }
 
-/// Whether the bar in `mode` lists results of `kind`. In the little-window mode everything
-/// chosen opens a page in a new little window, so it lists no open tabs (they'd switch the window
-/// behind) and no commands (they'd act on it). A bar editing a name or a link lists none.
+/// Whether the bar in `mode` lists results of `kind`. Where everything chosen opens a page (a new
+/// little window, or a New Tab Group's first tab: [`Mode::opens_pages_only`]) it lists no open
+/// tabs (they'd switch to that tab instead, a pinned one say) and no commands (they'd act on the
+/// window). A bar editing a name or a link lists none.
 pub fn offers_result(mode: Mode, kind: ResultKind) -> bool {
     if mode.is_editing() {
         return false;
     }
-    mode != Mode::LittleWindow || !matches!(kind, ResultKind::OpenTab | ResultKind::Command)
+    !mode.opens_pages_only() || !matches!(kind, ResultKind::OpenTab | ResultKind::Command)
 }
 
 /// What is added to a result's match score for its kind, so that among equally good matches
@@ -70,11 +77,11 @@ pub const STRONG_MATCH: f64 = 3.0;
 /// Whether "Search with ‹engine›" comes first when the typed text isn't an address; otherwise
 /// it comes second, after the best result (`top_score`, if there is one). It comes second only
 /// after a strong match in a bar that also switches tabs or runs commands, where a title
-/// starting with the text is most likely what was meant. The little window's bar only opens
-/// pages, so typing there means searching unless a result is picked: its search is first.
+/// starting with the text is most likely what was meant. A bar that only opens pages (the little
+/// window's, a New Tab Group's) means searching unless a result is picked: its search is first.
 pub fn search_goes_first(mode: Mode, top_score: Option<f64>) -> bool {
     match top_score {
-        Some(score) if score >= STRONG_MATCH => mode == Mode::LittleWindow,
+        Some(score) if score >= STRONG_MATCH => mode.opens_pages_only(),
         _ => true,
     }
 }
@@ -144,9 +151,10 @@ mod tests {
         assert!(search_goes_first(Mode::NewTab, None));
         assert!(search_goes_first(Mode::NewTab, Some(STRONG_MATCH - 0.5)));
         assert!(!search_goes_first(Mode::NewTab, Some(STRONG_MATCH)));
-        assert!(!search_goes_first(Mode::OpenHere, Some(4.2)));
-        // The little window searches what was typed first, whatever matches.
+        assert!(!search_goes_first(Mode::EditAddress, Some(4.2)));
+        // A bar that only opens pages searches what was typed first, whatever matches.
         assert!(search_goes_first(Mode::LittleWindow, Some(4.2)));
+        assert!(search_goes_first(Mode::OpenHere, Some(4.2)));
         assert!(search_goes_first(Mode::LittleWindow, None));
     }
 
@@ -171,18 +179,19 @@ mod tests {
     ];
 
     #[test]
-    fn little_window_lists_no_tabs_or_commands() {
-        for kind in KINDS {
-            let expected = !matches!(kind, ResultKind::OpenTab | ResultKind::Command);
-            assert_eq!(
-                offers_result(Mode::LittleWindow, kind),
-                expected,
-                "{kind:?}"
-            );
+    fn bars_that_only_open_pages_list_no_tabs_or_commands() {
+        // A New Tab Group's first tab: a page picked opens in it, never switching to a pinned tab
+        // with the same address.
+        for mode in [Mode::LittleWindow, Mode::OpenHere] {
+            assert!(mode.opens_pages_only(), "{mode:?}");
+            for kind in KINDS {
+                let expected = !matches!(kind, ResultKind::OpenTab | ResultKind::Command);
+                assert_eq!(offers_result(mode, kind), expected, "{mode:?} {kind:?}");
+            }
         }
         for mode in MODES
             .into_iter()
-            .filter(|&m| m != Mode::LittleWindow && !m.is_editing())
+            .filter(|&m| !m.opens_pages_only() && !m.is_editing())
         {
             for kind in KINDS {
                 assert!(offers_result(mode, kind), "{mode:?} {kind:?}");

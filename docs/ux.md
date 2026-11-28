@@ -287,7 +287,7 @@ Named, collapsible runs of tabs — Arc-style folders — among today's tabs or 
   have mixed in every other gitlab.com project.
 
 **Living with groups**
-- **New Tab Group** (the footer's ＋ menu) makes a group with one blank placeholder tab; clicking it opens the command bar, and the chosen page opens in the placeholder, inside the group. The placeholder closes by itself when another tab joins the group.
+- **New Tab Group** (the footer's ＋ menu) makes a group with one blank placeholder tab; clicking it opens the command bar, and the chosen page opens in the placeholder, inside the group. That bar lists pages only (bookmarks, history, the address or search), not open tabs or commands, so a page that is also a pinned tab opens in the group rather than switching to the pinned tab. The placeholder closes by itself when another tab joins the group.
 - Click the header to collapse / expand; double-click (or its ⋯ menu) to rename; the menu also has
   Ungroup and Delete group. Deleting a group closes its tabs for good: it doesn't stay behind as a
   hidden saved group, and nothing reopens it. Tabs removed from a group are never auto-grouped again.
