@@ -1,0 +1,141 @@
+# Little Browser: Settings has no Google account, sync or Google services (docs/design.md §5), and
+# Chromium doesn't save passwords: that is a password manager's job (lb/browser/prefs). So the
+# "You and Google" page is "Profile", without its sign-in, sync, Google services and Google
+# Account rows, and "Autofill and passwords" is "Autofill", without the account card, the Password
+# Manager card or "Related services" (Password Manager, Google Wallet, Google Account). Search
+# suggestions' switch, which only the Google services page had, is on the Search engine page. Other
+# languages fall back to English for these strings until they are translated.
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -470,8 +470,8 @@
+     <message name="IDS_PASSWORDS_PAGE_DELETE_ALL_DATA_AUTHENTICATION_PROMPT_BIOMETRIC_SUFFIX" desc="Shown on MacOS after 'Google Chrome is trying to ' (or in some languages, 'Google Chrome wants to ') in a dialog message. Text for the dialog box that prompts the user for the biometric authentication before deleting all Google Password Manager data.">
+       delete your <ph name="BRAND">$1<ex>Google Password Manager</ex></ph> data
+     </message>
+-    <message name="IDS_SETTINGS_AUTOFILL_AND_PASSWORDS" desc="Name of the settings page which allows managing passwords, payment methods and addresses settings.">
+-      Autofill and passwords
++    <message name="IDS_SETTINGS_AUTOFILL_AND_PASSWORDS" desc="Name of the settings page which allows managing payment methods and addresses settings (passwords are a password manager's).">
++      Autofill
+     </message>
+     <message name="IDS_IDENTITY_DOCS_SUBMENU_OPTION" desc="Text label of the Identity docs item in the Your saved info 3-dot submenu">
+       Identity docs
+@@ -517,7 +517,7 @@
+       Clear custom shortcut for enhanced autofill
+     </message>
+     <message name="IDS_SETTINGS_YOUR_SAVED_INFO_DESCRIPTION" desc="Description of the 'Your saved info' page.">
+-      Manage your autofill info for faster browsing &#x2014; info like passwords, payment methods, addresses, and ID cards
++      Manage your autofill info for faster browsing &#x2014; info like payment methods, addresses, and ID cards
+     </message>
+     <message name="IDS_SETTINGS_YOUR_SAVED_INFO_AUTOFILL_SETTINGS_LABEL" desc="Title of the Autofill settings section on 'Your saved info' page.">
+       Autofill settings
+@@ -3626,8 +3626,8 @@
+     </message>
+ 
+     <!-- Sync / People Page -->
+-    <message name="IDS_SETTINGS_PEOPLE" desc="Name of the settings page which manages the user's relationship to Google.">
+-      You and Google
++    <message name="IDS_SETTINGS_PEOPLE" desc="Name of the settings page with the profile's name and picture, and import.">
++      Profile
+     </message>
+     <message name="IDS_SETTINGS_CHANGE_PICTURE_PROFILE_PHOTO" desc="The text on the Google profile photo of the user.">
+       Google Profile photo
+--- a/chrome/browser/resources/settings/people_page/people_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
+@@ -14,7 +14,7 @@
+       <div>
+ 
+ <if expr="not is_chromeos">
+-        ${this.shouldShowSyncAccountControl_() ? html`
++        ${false && this.shouldShowSyncAccountControl_() ? html`
+           <settings-sync-account-control
+               .syncStatus="${this.syncStatus!}"
+               promo-label-with-account="$i18n{peopleSignInPrompt}"
+@@ -83,7 +83,7 @@
+             .subLabel="${this.getAccountRowSubtitle_()}"
+             role-description="$i18n{subpageArrowRoleDescription}"
+             button-aria-description="$i18n{accountPageTitle}"
+-            ?hidden="${!this.shouldLinkToAccountSettingsPage_()}">
++            ?hidden="${true || !this.shouldLinkToAccountSettingsPage_()}">
+           <div id="profile-icon"
+               style="background-image: ${this.getIconImageSet_(
+                   this.primaryAccountIconUrl_)}">
+@@ -95,21 +95,21 @@
+             .subLabel="${this.getSyncAndNonPersonalizedServicesSubtext_()}"
+             @click="${this.onSyncClick_}"
+             role-description="$i18n{subpageArrowRoleDescription}"
+-            ?hidden="${this.shouldHideSyncSetupLinkRow_()}">
++            hidden>
+         </cr-link-row>
+ 
+         <cr-link-row id="google-services"
+             label="$i18n{googleServicesPageTitle}"
+             @click="${this.onGoogleServicesClick_}"
+             role-description="$i18n{subpageArrowRoleDescription}"
+-            ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
++            hidden>
+         </cr-link-row>
+ 
+ <if expr="not is_chromeos">
+         ${this.signinAllowed_ ? html`
+           <cr-link-row id="manage-google-account"
+               label="$i18n{manageGoogleAccount}"
+-              ?hidden="${!this.shouldShowGoogleAccount_}"
++              hidden
+               @click="${this.onGoogleAccountClick_}" external>
+           </cr-link-row>
+ 
+--- a/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
++++ b/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
+@@ -10,7 +10,7 @@
+   return html`<!--_html_template_start_-->
+ <h1 id="title">$i18n{autofillPageTitle}</h1>
+ <div id="subtitle" class="secondary">$i18n{yourSavedInfoPageDescription}</div>
+-<settings-account-card></settings-account-card>
++<settings-account-card hidden></settings-account-card>
+ 
+ <h2 id="autofillPageTitle" class="section-header">
+   $i18n{autofillPageTitle}
+@@ -18,7 +18,7 @@
+ <div class="card-container" @data-category-click="${this.onDataCategoryClick_}"
+     @data-chip-click="${this.onDataChipClick_}">
+   <category-reference-card card-title="$i18n{localPasswordManager}"
+-      is-external
++      hidden is-external
+       .categoryId="${this.hierarchy_.passwordManager.id}"
+       .chips="${this.getVisibleChips_(this.hierarchy_.passwordManager.chips)}">
+   </category-reference-card>
+@@ -68,7 +68,7 @@
+   <collapsible-autofill-settings-card></collapsible-autofill-settings-card>
+ </settings-section>
+ 
+-<settings-section page-title="$i18n{yourSavedInfoRelatedServicesTitle}">
++<settings-section page-title="$i18n{yourSavedInfoRelatedServicesTitle}" hidden>
+   <div route-path="default">
+     <cr-link-row id="passwordManagerButton" label="$i18n{localPasswordManager}"
+         @click="${this.onPasswordManagerRelatedServiceClick_}"
+--- a/chrome/browser/resources/settings/search_page/search_page.html.ts
++++ b/chrome/browser/resources/settings/search_page/search_page.html.ts
+@@ -72,6 +72,14 @@
+       `}
+     ` : ''}
+ 
++    <!-- Little Browser: search suggestions (off by default), whose switch is otherwise only on
++         the Google services page that Settings doesn't show. -->
++    <settings-toggle-button id="searchSuggestToggle" class="hr"
++        pref-key="search.suggest_enabled"
++        label="$i18n{searchSuggestPref}"
++        sub-label="$i18n{searchSuggestPrefDesc}">
++    </settings-toggle-button>
++
+     ${!this.searchSettingsUpdateEnabled_ ? html`
+       <!-- Manage search engines -->
+       <cr-link-row class="hr" id="enginesSubpageTrigger"
+--- a/chrome/browser/resources/settings/search_page/search_page.ts
++++ b/chrome/browser/resources/settings/search_page/search_page.ts
+@@ -14,6 +14,7 @@
+ import './extension_controlled_message.js';
+ import './search_engine_icon.js';
+ import './search_engine_list_dialog.js';
++import '../controls/settings_toggle_button.js';
+ import '../settings_page/settings_section.js';
+ 
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';

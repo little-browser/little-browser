@@ -87,6 +87,7 @@
 #include "lb/browser/adblock/element_hiding_demo.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/extensions/extension_icons.h"
+#include "lb/browser/settings/settings_demo.h"
 #include "lb/browser/extensions/extensions_demo.h"
 #include "lb/browser/importer/import_demo.h"
 #include "lb/browser/peek/peek_demo.h"
@@ -1973,6 +1974,9 @@ void SidebarController::SeedDemoData() {
             }
             if (MaybeRunExtensionsDemo(self->browser(), demo)) {
               return;  // Modes: lb/browser/extensions/extensions_demo.h.
+            }
+            if (MaybeRunSettingsDemo(self->browser(), demo)) {
+              return;  // Modes: lb/browser/settings/settings_demo.h.
             }
             if (MaybeRunImportDemo(self->browser(), demo)) {
               return;  // Modes: lb/browser/importer/import_demo.h.

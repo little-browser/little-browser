@@ -74,3 +74,4 @@ lb/slid-in-pinned-list-ui.patch       # a hidden sidebar slid in shows pinned ta
 lb/address-domain-only.patch          # a web page's address shows its domain only
 lb/no-install-icon.patch              # no Install icon in the address; the menu still installs a site as an app
 lb/address-extensions-ui.patch        # in the sidebar, the extensions' icons are at the address's end
+lb/settings-no-google-ui.patch       # Settings: "Profile" without Google rows, "Autofill" without passwords or Google services

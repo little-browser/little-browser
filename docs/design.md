@@ -379,7 +379,10 @@ specified but not built. How Android gets each macOS feature, and how far each i
 - Desktop: Chromium address autofill, **off by default** (`chromium/lb/browser/prefs/pref_defaults.*`),
   so a form gives no "Save address?" prompt; Settings' "Save and fill addresses" turns it on. The
   import dialog brings addresses along only while it is on. **Payment cards disabled**, **password manager disabled and
-  hidden** (pref off + UI removed, rather than deleting code — far cheaper to maintain). Passwords
+  hidden** (pref off + UI removed, rather than deleting code — far cheaper to maintain): Settings'
+  page is "Autofill", with no Password Manager card and no "Related services" (Password Manager,
+  Google Wallet, Google Account), and "You and Google" is "Profile", with no sign-in, sync, Google
+  services or Google Account rows (`desktop/patches/lb/settings-no-google-ui.patch`). Passwords
   are an extension's job: on first run the user can pick 1Password, Bitwarden or Proton Pass, which
   installs from the Chrome Web Store after Chromium's install prompt ([ux.md](ux.md) §12).
 - Android: Android Autofill framework (password managers plug in here) + Chromium addresses.

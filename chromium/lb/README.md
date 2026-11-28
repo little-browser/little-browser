@@ -116,6 +116,8 @@ lb/browser/extensions/
   update_check_unittest.cc          update checks: extensions' go out bare, others stay blocked
   extensions_demo.*                 --lb-sidebar-demo=<extension modes> (below)
   extension_icons.*                 which extensions' icons to pin, once per profile (unit tested)
+lb/browser/settings/
+  settings_demo.*                   --lb-sidebar-demo=settings-pages (below)
 lb/browser/ui/
   lb_ui_snapshot.*                  --lb-ui-snapshot=<png>: save the window's UI and quit (dev tool)
   tabs/pinned_tab_sleep.*           closing a pinned tab puts it to sleep instead
@@ -262,6 +264,9 @@ with the new page it gets, its unnamed title must be its link's, and it must be 
 its link), checks the space's saved tabs, and shows it again (it must load its link); with
 `--lb-ui-snapshot-sidebar=<png>` the first captures the slid-in sidebar after the drag (and stops
 there), the second the named rows at the end;
+`=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profile"
+with nothing about Google or sync, and "Autofill" with no passwords, Password Manager or Related
+services;
 `=sidebar-header` checks the sidebar header holds the space name alone (no address field) and that
 ⌘L opens the command bar with the page's full address;
 `=tracking-params` (needs the network) loads a page whose address has tracking parameters (it
