@@ -17,6 +17,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "lb/browser/spaces/space_model.h"
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -206,7 +207,13 @@ class NewSpaceDialog : public BrowserModalDialog, public views::TextfieldControl
   void OnProfileChanged() {
     new_profile_->SetVisible(IsNewProfile());
     if (IsNewProfile()) {
-      new_profile_->SetText(std::u16string(base::TrimWhitespace(name_->GetText(), base::TRIM_ALL)));
+      // "Profile 2", as a new space is "Space 2" (lb-core's next_profile_name).
+      std::vector<std::string> names;
+      for (const auto& profile : profiles_) {
+        names.push_back(base::UTF16ToUTF8(profile.name));
+      }
+      new_profile_->SetText(base::UTF8ToUTF16(NextProfileName(names)));
+      new_profile_->SelectAll(/*reversed=*/false);
       new_profile_->RequestFocus();
     }
     DialogModelChanged();

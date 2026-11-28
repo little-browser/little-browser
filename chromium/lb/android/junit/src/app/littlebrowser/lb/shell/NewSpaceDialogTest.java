@@ -7,6 +7,7 @@ package app.littlebrowser.lb.shell;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -63,6 +64,7 @@ public class NewSpaceDialogTest {
     public void setUp() {
         SpaceStore.setNativesForTesting(mStore);
         doReturn("Space 2").when(mStore).nextName();
+        doReturn("Profile 3").when(mStore).nextProfileName(any());
         doReturn("💼").when(mStore).nextIcon();
         doReturn(30).when(mStore).nextHue();
         doReturn(new String[] {"🏠", "💼", "📚"}).when(mStore).offeredIcons();
@@ -125,12 +127,39 @@ public class NewSpaceDialogTest {
     }
 
     @Test
-    public void aNewProfileNeedsAName() {
+    public void aNewProfileIsOfferedTheNextProfileName() {
         PropertyModel model = show();
-        // "New profile…" is last.
+        // "New profile…" is last; it offers "Profile 3", counting Personal and Work.
         profiles(model).getChildAt(2).performClick();
+        verify(mStore).nextProfileName(new String[] {"Personal", "Work"});
         EditText profileName = (EditText) body(model).getChildAt(4);
         assertEquals(View.VISIBLE, profileName.getVisibility());
+        assertEquals("Profile 3", profileName.getText().toString());
+        create(model);
+        assertNull(mProfile);
+        assertEquals("Profile 3", mNewProfileName);
+    }
+
+    @Test
+    public void tappingNewProfileAgainKeepsTheNameTyped() {
+        PropertyModel model = show();
+        profiles(model).getChildAt(2).performClick();
+        EditText profileName = (EditText) body(model).getChildAt(4);
+        profileName.setText("Clients");
+        profiles(model).getChildAt(2).performClick();
+        assertEquals("Clients", profileName.getText().toString());
+        // Another profile and back: offered again.
+        profiles(model).getChildAt(0).performClick();
+        profiles(model).getChildAt(2).performClick();
+        assertEquals("Profile 3", profileName.getText().toString());
+    }
+
+    @Test
+    public void aNewProfileNeedsAName() {
+        PropertyModel model = show();
+        profiles(model).getChildAt(2).performClick();
+        EditText profileName = (EditText) body(model).getChildAt(4);
+        profileName.setText("");
         create(model);
         assertEquals("", mName);
         verify(mDialogs, never())

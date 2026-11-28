@@ -277,6 +277,11 @@ public final class SpaceStore {
         return SpaceStoreJni.get().nextName();
     }
 
+    /** The name a new profile is offered, beside profiles called {@code names}: "Profile 2". */
+    public static String nextProfileName(String[] names) {
+        return SpaceStoreJni.get().nextProfileName(names);
+    }
+
     public static String nextIcon() {
         return SpaceStoreJni.get().nextIcon();
     }
@@ -396,6 +401,9 @@ public final class SpaceStore {
 
         @JniType("std::string")
         String nextName();
+
+        @JniType("std::string")
+        String nextProfileName(@JniType("std::vector<std::string>") String[] names);
 
         @JniType("std::string")
         String nextIcon();

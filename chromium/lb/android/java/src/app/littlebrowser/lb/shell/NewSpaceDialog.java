@@ -32,7 +32,8 @@ import java.util.Objects;
 /**
  * The new-space dialog (docs/ux.md §5): a name, an icon, a colour and a profile, preset to the
  * next space's defaults (SpaceStore's, the desktop's rules) and the window's profile; the profile
- * can be an existing one or "New profile…" with its name. Cancel or Create.
+ * can be an existing one or "New profile…" with its name, offered as "Profile 2" the way a new
+ * space is "Space 2". Cancel or Create.
  */
 @NullMarked
 final class NewSpaceDialog {
@@ -139,7 +140,8 @@ final class NewSpaceDialog {
         colourScroller.addView(colours);
         body.addView(colourScroller);
 
-        // The profile: each one, then "New profile…", which asks for its name below.
+        // The profile: each one, then "New profile…", which asks for its name below, offered as
+        // "Profile 2".
         LinearLayout profileRow = new LinearLayout(context);
         EditText newProfileName = new EditText(context);
         newProfileName.setSingleLine(true);
@@ -152,6 +154,8 @@ final class NewSpaceDialog {
             dirs.add(entry.dir);
             labels.add(entry.name);
         }
+        String offeredProfileName =
+                SpaceStore.nextProfileName(labels.toArray(new String[0]));
         dirs.add(null);
         labels.add(context.getString(R.string.lb_new_profile));
         for (int i = 0; i < dirs.size(); i++) {
@@ -163,8 +167,16 @@ final class NewSpaceDialog {
             chip.setAlpha(Objects.equals(dir, choice.profile) ? 1f : 0.4f);
             chip.setOnClickListener(
                     v -> {
+                        // Offered only when "New profile…" becomes the choice: tapped again, it
+                        // keeps the name typed.
+                        boolean becomesNew = dir == null && choice.profile != null;
                         choice.profile = dir;
                         newProfileName.setVisibility(dir == null ? View.VISIBLE : View.GONE);
+                        if (becomesNew) {
+                            newProfileName.setText(offeredProfileName);
+                            newProfileName.selectAll();
+                            newProfileName.requestFocus();
+                        }
                         for (int c = 0; c < profileRow.getChildCount(); c++) {
                             profileRow
                                     .getChildAt(c)

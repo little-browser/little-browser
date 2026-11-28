@@ -242,6 +242,11 @@ static std::string JNI_SpaceStore_NextName(JNIEnv* env) {
   return NextSpaceName(Spaces());
 }
 
+static std::string JNI_SpaceStore_NextProfileName(JNIEnv* env,
+                                                  const std::vector<std::string>& names) {
+  return NextProfileName(names);
+}
+
 static std::string JNI_SpaceStore_NextIcon(JNIEnv* env) {
   return NextSpaceIcon(Spaces());
 }

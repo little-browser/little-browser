@@ -13,6 +13,7 @@
 
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
+#include "lb/browser/rust_strings.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/core_bridge/rules.rs.h"
 #include "url/gurl.h"
@@ -139,6 +140,10 @@ const Space* FindActiveSpace(const std::vector<Space>& spaces, std::string_view 
 
 std::string NextSpaceName(const std::vector<Space>& spaces) {
   return std::string(core::next_space_name(spaces.size()));
+}
+
+std::string NextProfileName(const std::vector<std::string>& profile_names) {
+  return std::string(core::next_profile_name(ToRustStrings(profile_names)));
 }
 
 uint32_t SpaceTintArgb(int hue) {

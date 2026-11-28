@@ -139,6 +139,7 @@ mod ffi {
         fn next_space_hue(has_last: bool, last_hue: i32) -> i32;
         fn next_space_icon(count: usize) -> &'static str;
         fn next_space_name(count: usize) -> String;
+        fn next_profile_name(names: &Vec<String>) -> String;
         fn normalize_hue(hue: i32) -> i32;
         fn space_tint(hue: i32) -> u32;
         fn hue_distance(a: i32, b: i32) -> i32;
@@ -267,6 +268,10 @@ fn next_space_icon(count: usize) -> &'static str {
 
 fn next_space_name(count: usize) -> String {
     spaces::next_space_name(count)
+}
+
+fn next_profile_name(names: &Vec<String>) -> String {
+    spaces::next_profile_name(names)
 }
 
 fn normalize_hue(hue: i32) -> i32 {

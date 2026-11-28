@@ -171,6 +171,9 @@ public class SpaceStoreTest {
         assertArrayEquals(new String[] {"Blue", "Orange"}, SpaceStore.colourNames());
         assertArrayEquals(new int[] {220, 30}, SpaceStore.colourHues());
         assertEquals(1, SpaceStore.nearestColour(40));
+        String[] profileNames = {"Personal"};
+        doReturn("Profile 2").when(mNatives).nextProfileName(profileNames);
+        assertEquals("Profile 2", SpaceStore.nextProfileName(profileNames));
         doReturn(0xff6285d9).when(mNatives).tint(222);
         assertEquals(0xff6285d9, SpaceStore.tint(222));
         doReturn(true).when(mNatives).isBlankUrl("about:blank");

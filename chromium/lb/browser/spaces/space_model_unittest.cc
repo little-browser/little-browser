@@ -75,6 +75,11 @@ TEST(SpaceModelTest, NextSpaceDefaults) {
   EXPECT_EQ(NextSpaceName(spaces), "Space 2");
 }
 
+TEST(SpaceModelTest, ANewProfileIsOfferedTheNextProfileNumber) {
+  EXPECT_EQ(NextProfileName({"Personal"}), "Profile 2");
+  EXPECT_EQ(NextProfileName({"Personal", "Profile 2"}), "Profile 3");
+}
+
 TEST(SpaceModelTest, FindActiveSpace) {
   EXPECT_EQ(FindActiveSpace({}, "a"), nullptr);
   std::vector<Space> spaces = {MakeSpace("a", "Default"), MakeSpace("b", "Default")};

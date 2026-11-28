@@ -423,6 +423,7 @@ public class LbPhoneShellTest {
         }
 
         @Override public String nextName() { return "Space"; }
+        @Override public String nextProfileName(String[] names) { return "Profile"; }
         @Override public String nextIcon() { return "•"; }
         @Override public int nextHue() { return 0; }
         @Override public String[] offeredIcons() { return new String[0]; }

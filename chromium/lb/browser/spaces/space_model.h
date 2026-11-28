@@ -63,6 +63,9 @@ const Space* FindActiveSpace(const std::vector<Space>& spaces, std::string_view 
 int NextSpaceHue(const std::vector<Space>& spaces);
 std::string NextSpaceIcon(const std::vector<Space>& spaces);
 std::string NextSpaceName(const std::vector<Space>& spaces);
+// The name a new profile is offered, given the existing profiles' names: "Profile 2" beside
+// "Personal" alone (lb-core's next_profile_name).
+std::string NextProfileName(const std::vector<std::string>& profile_names);
 
 // A space's tint (lb-core's space_tint): opaque ARGB, the colour its header, bar and pages take.
 uint32_t SpaceTintArgb(int hue);

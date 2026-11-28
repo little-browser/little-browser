@@ -85,6 +85,16 @@ pub fn next_space_name(count: usize) -> String {
     format!("Space {}", count + 1)
 }
 
+/// The name a new profile is offered, as a new space is "Space 3": "Profile <n>", counting the
+/// existing profiles `names` (the default one, "Personal", among them), so beside it alone
+/// "Profile 2"; the next number up if a profile already has that name.
+pub fn next_profile_name(names: &[String]) -> String {
+    (names.len() + 1..)
+        .map(|n| format!("Profile {n}"))
+        .find(|name| !names.contains(name))
+        .expect("an unused number")
+}
+
 /// A space's tint, the colour its header, bar and pages take on: its hue at 55% saturation and
 /// 85% value, as opaque ARGB (0xAARRGGBB), the same on every platform.
 pub fn space_tint(hue: i32) -> u32 {
@@ -262,6 +272,26 @@ mod tests {
         assert_eq!(next_space_icon(SPACE_ICONS.len()), SPACE_ICONS[0]);
         assert_eq!(next_space_name(0), "Space 1");
         assert_eq!(next_space_name(2), "Space 3");
+    }
+
+    #[test]
+    fn a_new_profile_is_offered_the_next_profile_number() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(next_profile_name(&[]), "Profile 1");
+        assert_eq!(next_profile_name(&names(&["Personal"])), "Profile 2");
+        assert_eq!(
+            next_profile_name(&names(&["Personal", "Work"])),
+            "Profile 3"
+        );
+        // A name already taken moves on to the next number.
+        assert_eq!(
+            next_profile_name(&names(&["Personal", "Profile 2"])),
+            "Profile 3"
+        );
+        assert_eq!(
+            next_profile_name(&names(&["Profile 3", "Personal", "Profile 4"])),
+            "Profile 5"
+        );
     }
 
     #[test]

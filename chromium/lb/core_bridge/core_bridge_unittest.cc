@@ -376,6 +376,9 @@ TEST(CoreBridgeTest, SearchChoiceEngines) {
 
 TEST(CoreBridgeTest, SpaceRules) {
   EXPECT_EQ(core::space_icons().size(), core::space_colours().size());
+  rust::Vec<rust::String> profiles;
+  profiles.push_back("Personal");
+  EXPECT_EQ(std::string(core::next_profile_name(profiles)), "Profile 2");
   EXPECT_EQ(core::first_space_hue(), 222);
   EXPECT_EQ(core::next_space_hue(false, 0), 222);
   EXPECT_EQ(std::string(core::next_space_name(2)), "Space 3");

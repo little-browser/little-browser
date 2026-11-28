@@ -93,6 +93,13 @@ final class SpacesSheet implements BottomSheetContent {
         mSheets.hideContent(this, /* animate= */ true);
     }
 
+    /** The names of {@code profiles}, in order. */
+    static String[] profileNames(List<Profiles.Entry> profiles) {
+        String[] names = new String[profiles.size()];
+        for (int i = 0; i < names.length; i++) names[i] = profiles.get(i).name;
+        return names;
+    }
+
     private TextView row(String text) {
         TextView row = new TextView(mActivity);
         row.setText(text);
@@ -181,7 +188,8 @@ final class SpacesSheet implements BottomSheetContent {
                                     mActivity,
                                     mDialogs,
                                     mActivity.getString(R.string.lb_new_profile_name),
-                                    "",
+                                    // "Profile 2", as a new space is "Space 2".
+                                    SpaceStore.nextProfileName(profileNames(profileList)),
                                     name -> {
                                         if (TextPrompt.trim(name).isEmpty()) return false;
                                         // Moved once the profile is made: its window needs it

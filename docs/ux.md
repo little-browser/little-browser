@@ -173,8 +173,9 @@ The centre of the browser. A floating palette in the middle of the window.
   outside the default profile shows a small 🔒 badge with the profile's name, so it's clear its logins
   are separate. Moving a space or tab to another profile reloads it in that profile's cookie jar.
 - **New space** (the footer's ＋ menu, or the command bar) opens a small dialog: **name**, **profile**
-  (an existing one, preselected to the current space's, or **New profile…** with its name) and
-  **theme** (colour and icon); **Cancel** or **Create**.
+  (an existing one, preselected to the current space's, or **New profile…** with its name, offered
+  as "Profile 2", the way a new space is "Space 2") and **theme** (colour and icon); **Cancel** or
+  **Create**.
 - The search engine belongs to the profile: spaces that share a profile share it. A new profile
   asks for its search engine the first time it opens, as first run does.
 - Spaces are browser-wide. A Chromium window belongs to one profile, so switching to a space in

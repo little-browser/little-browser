@@ -4,6 +4,7 @@
 
 package app.littlebrowser.lb.shell;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -211,6 +212,23 @@ public class SpacesSheetTest {
         verify(mShell, never()).moveSpaceToProfile(any(), any());
         ready.getValue().onResult(mock(Profile.class));
         verify(mShell).moveSpaceToProfile("b", "Profile 2");
+    }
+
+    // A space's "New profile…" offers the next profile name, counting the profiles by their names.
+    @Test
+    public void aNewProfileIsOfferedTheNextProfileName() {
+        doReturn("Profile 3").when(mStore).nextProfileName(new String[] {"Personal", "Work"});
+        rows().getChildAt(1).performLongClick();
+        SubMenu profiles = option(ShadowPopupMenu.getLatestPopupMenu(), R.string.lb_profile)
+                .getSubMenu();
+        profiles.performIdentifierAction(profiles.getItem(2).getItemId(), 0);
+        ArgumentCaptor<PropertyModel> dialog = ArgumentCaptor.forClass(PropertyModel.class);
+        verify(mDialogs).showDialog(dialog.capture(), anyInt());
+        ViewGroup frame = (ViewGroup) dialog.getValue().get(ModalDialogProperties.CUSTOM_VIEW);
+        assertEquals("Profile 3", ((EditText) frame.getChildAt(0)).getText().toString());
+        assertArrayEquals(
+                new String[] {"Personal", "Work"},
+                SpacesSheet.profileNames(Profiles.list()));
     }
 
     // A new profile's name made only of Unicode spaces counts as empty, as on the desktop.
