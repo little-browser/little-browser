@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Grupos de abas que se sugerem sozinhos, na barra lateral — Little Browser</title>
-  <meta name="description" content="Agrupe abas por projeto ou site em uma barra lateral vertical. O Little Browser sugere um grupo quando três abas combinam, e os grupos fixados ficam no lugar.">
+  <title>Grupos de abas e grupos fixados na barra lateral — Little Browser</title>
+  <meta name="description" content="Agrupe abas em pastas com nome e recolhíveis em uma barra lateral vertical, entre as abas de hoje ou as fixadas, onde elas ficam no lugar.">
   <link rel="canonical" href="https://littlebrowser.app/pt-br/features/tab-groups">
   <meta property="og:url" content="https://littlebrowser.app/pt-br/features/tab-groups">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="pt_BR">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Grupos de abas que se sugerem sozinhos, na barra lateral — Little Browser">
-  <meta property="og:description" content="Agrupe abas por projeto ou site em uma barra lateral vertical. O Little Browser sugere um grupo quando três abas combinam, e os grupos fixados ficam no lugar.">
+  <meta property="og:title" content="Grupos de abas e grupos fixados na barra lateral — Little Browser">
+  <meta property="og:description" content="Agrupe abas em pastas com nome e recolhíveis em uma barra lateral vertical, entre as abas de hoje ou as fixadas, onde elas ficam no lugar.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -69,7 +69,7 @@
           "name": "Como agrupo abas?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Selecione abas e aperte \u2325\u2318G, clique com o bot\u00e3o direito em uma aba e escolha Adicionar a novo grupo, ou arraste uma aba sobre outra. O Little Browser tamb\u00e9m sugere um grupo quando tr\u00eas abas compartilham um projeto ou site."
+            "text": "Selecione abas, clique com o bot\u00e3o direito em uma e escolha Adicionar a novo grupo, ou arraste uma aba sobre outra. Novo grupo de abas, no menu \uff0b da barra lateral, come\u00e7a um novo."
           }
         },
         {
@@ -77,7 +77,7 @@
           "name": "Grupos podem ser fixados?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Sim. Um grupo fixado fica entre as suas abas fixadas, suas abas hibernam em vez de fechar e ele nunca \u00e9 arquivado. Arraste um grupo por cima de Nova aba para fix\u00e1-lo ou desafix\u00e1-lo por inteiro."
+            "text": "Sim. Um grupo fixado fica entre as suas abas fixadas, e as abas dele hibernam em vez de fechar. Arraste um grupo por cima de Nova aba para fix\u00e1-lo ou desafix\u00e1-lo inteiro."
           }
         },
         {
@@ -85,7 +85,7 @@
           "name": "O Little Browser agrupa abas automaticamente?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "S\u00f3 em um caso restrito, ativado por padr\u00e3o: a terceira aba nova seguida do mesmo projeto ou site agrupa as tr\u00eas. Agrupar todas as abas correspondentes \u00e9 uma configura\u00e7\u00e3o desativada por padr\u00e3o."
+            "text": "N\u00e3o. Um grupo s\u00f3 aparece quando voc\u00ea cria um."
           }
         }
       ]
@@ -187,32 +187,26 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Trilha de navegação"><a href="/pt-br/features">Recursos</a> <span aria-hidden="true">/</span> <span>Grupos de abas</span></nav>
-      <h1>Grupos de abas que se sugerem sozinhos, na barra lateral</h1>
-      <p class="lead">Sequências de abas com nome e recolhíveis, entre as abas de hoje ou as fixadas, sugeridas quando três abas combinam.</p>
+      <h1>Grupos de abas e grupos fixados na barra lateral</h1>
+      <p class="lead">Sequências de abas com nome e recolhíveis, como pastas, entre as abas de hoje ou as fixadas.</p>
       <p>Um grupo de abas é uma sequência de abas com nome e recolhível, como uma pasta na barra lateral. Eles são construídos sobre os grupos de abas do próprio Chromium, então extensões, restauração de sessão e o resto continuam funcionando.</p>
       <h2>Criando um grupo</h2>
       <ul>
-        <li><b>À mão.</b> Selecione abas e aperte <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>G</kbd>, clique com o botão direito e escolha Adicionar a novo grupo, ou arraste uma aba até o meio de outra.</li>
-        <li><b>Sugestão com um clique.</b> Quando três abas de hoje compartilham um projeto ou site, passar o ponteiro sobre uma mostra um discreto botão de grupo, e a <a href="/pt-br/features/command-bar">barra de comandos</a> oferece “Agrupar 3 abas de…”.</li>
-        <li><b>Abertas uma após a outra.</b> Ativado por padrão: a terceira aba seguida do mesmo projeto ou site agrupa as três no lugar.</li>
-        <li><b>Agrupar automaticamente por site.</b> Desativado por padrão; também reúne abas correspondentes abertas em momentos diferentes.</li>
+        <li><b>Com abas que você já tem.</b> Selecione abas, clique com o botão direito e escolha Adicionar a novo grupo.</li>
+        <li><b>Do zero.</b> Novo grupo de abas, no menu ＋ na parte de baixo da barra lateral, cria um grupo com uma aba em branco, e a <a href="/pt-br/features/command-bar">barra de comandos</a> se abre para preenchê-la.</li>
       </ul>
-      <p>Os grupos se formam no lugar e nada mais na barra lateral se move. Uma aba que você tira de um grupo nunca é agrupada de novo sozinha.</p>
-      <h2>O mesmo projeto, não só o mesmo site</h2>
-      <p>No GitHub, GitLab (inclusive hospedado por você), Bitbucket, Jira, Confluence, Google Docs, Notion e Figma, as abas são combinadas por projeto e não por domínio, então dois repositórios no mesmo host não acabam no mesmo grupo. Em todos os outros lugares vale o site. Você pode adicionar um host seu pelo menu de clique com o botão direito de uma aba.</p>
+      <p>Os grupos só aparecem quando você cria um, e um grupo novo fica com a cor mais próxima da do seu espaço.</p>
       <h2>Convivendo com grupos</h2>
       <ul>
         <li>Clique em um cabeçalho para recolhê-lo; clique duas vezes para renomeá-lo. O menu dele tem Desagrupar e Excluir grupo.</li>
-        <li>As abas de um grupo recolhido hibernam mais cedo.</li>
-        <li>Grupos sem uso são arquivados como um só e restaurados inteiros pelo nome.</li>
       </ul>
       <h2>Grupos fixados</h2>
-      <p>Um grupo pode ficar entre as suas <a href="/pt-br/features/tabs">abas fixadas</a>. As abas dele continuam fixadas: fechar uma a faz hibernar, e elas nunca são arquivadas. Fixe um grupo inteiro arrastando-o por cima de “+ Nova aba”.</p>
+      <p>Um grupo pode ficar entre as suas <a href="/pt-br/features/tabs">abas fixadas</a>. As abas dele continuam fixadas: fechar uma a faz hibernar. Fixe um grupo inteiro arrastando-o por cima de “+ Nova aba”, ou com Fixar grupo no menu dele.</p>
 
       <h2>Disponibilidade</h2>
       <p>Cada recurso deve chegar a todas as plataformas. Veja em que ponto estão hoje os grupos de abas.</p>
       <table class="avail"><caption class="visually-hidden">Disponibilidade por plataforma</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs com Apple silicon</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs com Apple silicon e Intel</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Planejado</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Planejado</span></td></tr>
           <tr><th scope="row">iPhone e iPad</th><td><span class="state plan">Planejado: grupos sincronizados, mostrados como seções recolhíveis</span></td></tr>
@@ -221,15 +215,15 @@
 
       <h2>Relacionados</h2>
       <div class="related">
-        <a class="rel" href="/pt-br/features/tabs"><b>Abas fixadas e nomes de abas</b><span>Abas fixadas que permanecem, nomes que você escolhe e um arquivo que mantém a lista de hoje curta.</span></a>
+        <a class="rel" href="/pt-br/features/tabs"><b>Abas fixadas e nomes de abas</b><span>Abas fixadas que ficam e lembram a sua página, e nomes que você escolhe para qualquer aba.</span></a>
         <a class="rel" href="/pt-br/features/spaces"><b>Espaços</b><span>Pessoal, trabalho, um hobby: cada espaço tem suas próprias abas, nome e cor, e volta depois de reiniciar.</span></a>
         <a class="rel" href="/pt-br/features/command-bar"><b>Barra de comandos</b><span>Uma paleta no meio da janela para abas abertas, favoritos, histórico, comandos e pesquisas, tudo pelo teclado.</span></a>
       </div>
 
       <h2>Perguntas</h2>
-      <details class="faq"><summary>Como agrupo abas?</summary><p>Selecione abas e aperte ⌥⌘G, clique com o botão direito em uma aba e escolha Adicionar a novo grupo, ou arraste uma aba sobre outra. O Little Browser também sugere um grupo quando três abas compartilham um projeto ou site.</p></details>
-      <details class="faq"><summary>Grupos podem ser fixados?</summary><p>Sim. Um grupo fixado fica entre as suas abas fixadas, suas abas hibernam em vez de fechar e ele nunca é arquivado. Arraste um grupo por cima de Nova aba para fixá-lo ou desafixá-lo por inteiro.</p></details>
-      <details class="faq"><summary>O Little Browser agrupa abas automaticamente?</summary><p>Só em um caso restrito, ativado por padrão: a terceira aba nova seguida do mesmo projeto ou site agrupa as três. Agrupar todas as abas correspondentes é uma configuração desativada por padrão.</p></details>
+      <details class="faq"><summary>Como agrupo abas?</summary><p>Selecione abas, clique com o botão direito em uma e escolha Adicionar a novo grupo, ou arraste uma aba sobre outra. Novo grupo de abas, no menu ＋ da barra lateral, começa um novo.</p></details>
+      <details class="faq"><summary>Grupos podem ser fixados?</summary><p>Sim. Um grupo fixado fica entre as suas abas fixadas, e as abas dele hibernam em vez de fechar. Arraste um grupo por cima de Nova aba para fixá-lo ou desafixá-lo inteiro.</p></details>
+      <details class="faq"><summary>O Little Browser agrupa abas automaticamente?</summary><p>Não. Um grupo só aparece quando você cria um.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/pt-br/downloads">Baixar o Little Browser</a>

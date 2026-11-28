@@ -6,14 +6,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pinned tabs, tab names and auto-archive — Little Browser</title>
-  <meta name="description" content="Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and let old tabs archive themselves.">
+  <title>Pinned tabs and tab names — Little Browser</title>
+  <meta name="description" content="Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.">
   <link rel="canonical" href="https://littlebrowser.app/features/tabs">
   <meta property="og:url" content="https://littlebrowser.app/features/tabs">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Pinned tabs, tab names and auto-archive — Little Browser">
-  <meta property="og:description" content="Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and let old tabs archive themselves.">
+  <meta property="og:title" content="Pinned tabs and tab names — Little Browser">
+  <meta property="og:description" content="Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -84,7 +84,7 @@
           "name": "Does Little Browser close my old tabs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Only today\u2019s tabs, and only if you leave auto-archive on. Tabs you haven\u2019t used for 24 hours by default move to an archive that the command bar can search. Pinned tabs are never archived."
+            "text": "No. Today\u2019s tabs stay until you close them, and closing a pinned tab only puts it to sleep."
           }
         }
       ]
@@ -185,19 +185,17 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/features">Features</a> <span aria-hidden="true">/</span> <span>Pinned tabs and tab names</span></nav>
-      <h1>Pinned tabs, tab names and auto-archive</h1>
-      <p class="lead">Pinned tabs that stay, names you choose, and an archive that keeps today’s list short.</p>
+      <h1>Pinned tabs and tab names</h1>
+      <p class="lead">Pinned tabs that stay and remember their page, and names you choose for any tab.</p>
       <p>Every <a href="/features/spaces">space</a> has two kinds of tabs: pinned tabs, which are its permanent set, and today's tabs, which are everything else.</p>
       <h2>Pinned tabs</h2>
       <ul>
         <li><b>Closing puts them to sleep.</b> Close a pinned tab and it keeps its place, unloads its page and fades. Click it and the page loads again.</li>
         <li><b>They remember a link.</b> A pinned tab goes back to the page it was pinned on, even after you've wandered off it, and even after a restart. Use <b>Use Current Page as Link</b> or <b>Edit Link…</b> to change it.</li>
-        <li><b>Pin with a drag or a key.</b> Drag a tab across "+ New Tab", press <kbd>⌘</kbd> <kbd>D</kbd>, or use the right-click menu.</li>
+        <li><b>Pin with a drag or a click.</b> Drag a tab across "+ New Tab", or use the right-click menu.</li>
       </ul>
       <h2>Names</h2>
       <p>Right-click any tab and choose <b>Rename Tab…</b>. Your name replaces the page's title in the sidebar and the command bar, and the command bar finds the tab by its name and by the page's title. Names stay through restarts, space switches and sleep.</p>
-      <h2>Auto-archive</h2>
-      <p>Today's tabs you haven't used for a while are closed and moved to the archive, which the <a href="/features/command-bar">command bar</a> can search. That keeps the sidebar short and memory low. Choose 12 hours, <b>24 hours (the default)</b>, 7 days, 30 days or never. Pinned tabs are never archived.</p>
       <h2>Also in the sidebar</h2>
       <ul>
         <li><b>Split view</b>, Chromium's own: two tabs side by side in one row.</li>
@@ -208,7 +206,7 @@
       <h2>Availability</h2>
       <p>Every feature is meant to reach every platform. This is where Pinned tabs and tab names is today.</p>
       <table class="avail"><caption class="visually-hidden">Availability by platform</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs with Apple silicon</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Apple silicon and Intel Macs</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Planned</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Planned</span></td></tr>
           <tr><th scope="row">iPhone and iPad</th><td><span class="state plan">Planned: pinned rows and today’s tabs as cards</span></td></tr>
@@ -217,7 +215,7 @@
 
       <h2>Related</h2>
       <div class="related">
-        <a class="rel" href="/features/tab-groups"><b>Tab groups</b><span>Named, collapsible runs of tabs among today’s tabs or your pinned ones, offered when three tabs belong together.</span></a>
+        <a class="rel" href="/features/tab-groups"><b>Tab groups</b><span>Named, collapsible runs of tabs, like folders, among today’s tabs or your pinned ones.</span></a>
         <a class="rel" href="/features/spaces"><b>Spaces</b><span>Personal, work, a hobby: each space has its own tabs, name and colour, and comes back after a restart.</span></a>
         <a class="rel" href="/features/command-bar"><b>Command bar</b><span>One palette in the middle of the window for open tabs, bookmarks, history, commands and searches, all from the keyboard.</span></a>
       </div>
@@ -225,7 +223,7 @@
       <h2>Questions</h2>
       <details class="faq"><summary>What happens when I close a pinned tab?</summary><p>It goes to sleep: it keeps its place, its page unloads and it fades. Clicking it loads its page again. Removing a pinned tab takes a second step, so you can’t lose one by accident.</p></details>
       <details class="faq"><summary>Can I rename a tab?</summary><p>Yes. Right-click it and choose Rename Tab. The name replaces the page title in the sidebar and the command bar, and it is kept across restarts.</p></details>
-      <details class="faq"><summary>Does Little Browser close my old tabs?</summary><p>Only today’s tabs, and only if you leave auto-archive on. Tabs you haven’t used for 24 hours by default move to an archive that the command bar can search. Pinned tabs are never archived.</p></details>
+      <details class="faq"><summary>Does Little Browser close my old tabs?</summary><p>No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/downloads">Download Little Browser</a>

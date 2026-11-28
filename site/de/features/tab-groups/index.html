@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tab-Gruppen, die sich selbst vorschlagen, in der Seitenleiste — Little Browser</title>
-  <meta name="description" content="Gruppiere Tabs nach Projekt oder Website in einer vertikalen Seitenleiste. Little Browser schlägt eine Gruppe vor, wenn drei Tabs zusammengehören, und angeheftete Gruppen bleiben, wo sie sind.">
+  <title>Tab-Gruppen und angeheftete Gruppen in der Seitenleiste — Little Browser</title>
+  <meta name="description" content="Gruppiere Tabs in benannte, einklappbare Ordner in einer vertikalen Seitenleiste, zwischen den Tabs von heute oder angehefteten, wo sie an ihrem Platz bleiben.">
   <link rel="canonical" href="https://littlebrowser.app/de/features/tab-groups">
   <meta property="og:url" content="https://littlebrowser.app/de/features/tab-groups">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="de">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Tab-Gruppen, die sich selbst vorschlagen, in der Seitenleiste — Little Browser">
-  <meta property="og:description" content="Gruppiere Tabs nach Projekt oder Website in einer vertikalen Seitenleiste. Little Browser schlägt eine Gruppe vor, wenn drei Tabs zusammengehören, und angeheftete Gruppen bleiben, wo sie sind.">
+  <meta property="og:title" content="Tab-Gruppen und angeheftete Gruppen in der Seitenleiste — Little Browser">
+  <meta property="og:description" content="Gruppiere Tabs in benannte, einklappbare Ordner in einer vertikalen Seitenleiste, zwischen den Tabs von heute oder angehefteten, wo sie an ihrem Platz bleiben.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -69,7 +69,7 @@
           "name": "Wie gruppiere ich Tabs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "W\u00e4hle Tabs aus und dr\u00fccke \u2325\u2318G, klicke mit der rechten Maustaste auf einen Tab und w\u00e4hle \u201eZu neuer Gruppe hinzuf\u00fcgen\u201c oder ziehe einen Tab auf einen anderen. Little Browser schl\u00e4gt auch eine Gruppe vor, wenn drei Tabs ein Projekt oder eine Website teilen."
+            "text": "W\u00e4hle Tabs aus, klicke mit der rechten Maustaste auf einen und w\u00e4hle \u201eZu neuer Gruppe hinzuf\u00fcgen\u201c oder ziehe einen Tab auf einen anderen. \u201eNeue Tab-Gruppe\u201c im \uff0b-Men\u00fc der Seitenleiste legt eine neue an."
           }
         },
         {
@@ -77,7 +77,7 @@
           "name": "K\u00f6nnen Gruppen angeheftet werden?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Ja. Eine angeheftete Gruppe liegt zwischen deinen angehefteten Tabs, ihre Tabs gehen schlafen, statt zu schlie\u00dfen, und sie wird nie archiviert. Ziehe eine Gruppe \u00fcber \u201eNeuer Tab\u201c, um sie als Ganzes an- oder abzuheften."
+            "text": "Ja. Eine angeheftete Gruppe liegt zwischen deinen angehefteten Tabs, und ihre Tabs gehen schlafen, statt zu schlie\u00dfen. Ziehe eine Gruppe \u00fcber \u201eNeuer Tab\u201c, um sie als Ganzes anzuheften oder zu l\u00f6sen."
           }
         },
         {
@@ -85,7 +85,7 @@
           "name": "Gruppiert Little Browser Tabs automatisch?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Nur in einem engen Fall, standardm\u00e4\u00dfig an: Der dritte neue Tab in Folge vom selben Projekt oder von derselben Website gruppiert die drei. Jeden passenden Tab zu gruppieren ist eine Einstellung, die standardm\u00e4\u00dfig aus ist."
+            "text": "Nein. Eine Gruppe entsteht nur, wenn du eine anlegst."
           }
         }
       ]
@@ -187,32 +187,26 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Brotkrumen-Navigation"><a href="/de/features">Funktionen</a> <span aria-hidden="true">/</span> <span>Tab-Gruppen</span></nav>
-      <h1>Tab-Gruppen, die sich selbst vorschlagen, in der Seitenleiste</h1>
-      <p class="lead">Benannte, einklappbare Reihen von Tabs zwischen den heutigen oder den angehefteten Tabs, vorgeschlagen, wenn drei Tabs zusammengehören.</p>
+      <h1>Tab-Gruppen und angeheftete Gruppen in der Seitenleiste</h1>
+      <p class="lead">Benannte, einklappbare Reihen von Tabs, wie Ordner, zwischen den Tabs von heute oder deinen angehefteten.</p>
       <p>Eine Tab-Gruppe ist eine benannte, einklappbare Reihe von Tabs, wie ein Ordner in der Seitenleiste. Sie basieren auf den Tab-Gruppen von Chromium, sodass Erweiterungen, Sitzungswiederherstellung und der Rest weiter funktionieren.</p>
       <h2>Eine Gruppe anlegen</h2>
       <ul>
-        <li><b>Von Hand.</b> Wähle Tabs aus und drücke <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>G</kbd>, klicke mit der rechten Maustaste und wähle „Zu neuer Gruppe hinzufügen“ oder ziehe einen Tab auf die Mitte eines anderen.</li>
-        <li><b>Vorschlag mit einem Klick.</b> Wenn drei Tabs von heute dasselbe Projekt oder dieselbe Website teilen, zeigt der Zeiger über einem eine dezente Gruppen-Schaltfläche, und die <a href="/de/features/command-bar">Befehlsleiste</a> bietet „3 Tabs von … gruppieren“ an.</li>
-        <li><b>Nacheinander geöffnet.</b> Standardmäßig an: Der dritte Tab in Folge vom selben Projekt oder von derselben Website gruppiert die drei an Ort und Stelle.</li>
-        <li><b>Automatisch nach Website gruppieren.</b> Standardmäßig aus; sie sammelt auch passende Tabs, die zu verschiedenen Zeiten geöffnet wurden.</li>
+        <li><b>Aus vorhandenen Tabs.</b> Wähle Tabs aus, klicke mit der rechten Maustaste und wähle „Zu neuer Gruppe hinzufügen“.</li>
+        <li><b>Ganz neu.</b> „Neue Tab-Gruppe“ im ＋-Menü unten in der Seitenleiste legt eine Gruppe mit einem leeren Tab an, und die <a href="/de/features/command-bar">Befehlsleiste</a> öffnet sich, um ihn zu füllen.</li>
       </ul>
-      <p>Gruppen bilden sich an Ort und Stelle, und nichts anderes in der Seitenleiste bewegt sich. Ein Tab, den du aus einer Gruppe nimmst, wird nie wieder von selbst gruppiert.</p>
-      <h2>Dasselbe Projekt, nicht nur dieselbe Website</h2>
-      <p>Auf GitHub, GitLab (auch selbst gehostet), Bitbucket, Jira, Confluence, Google Docs, Notion und Figma werden Tabs nach Projekt statt nach Domain zugeordnet, sodass zwei Repositories auf einem Host nicht in einer Gruppe landen. Überall sonst gilt die Website. Über das Rechtsklickmenü eines Tabs kannst du einen eigenen Host hinzufügen.</p>
+      <p>Gruppen entstehen nur, wenn du eine anlegst, und eine neue Gruppe nimmt die Farbe, die der ihres Space am nächsten kommt.</p>
       <h2>Mit Gruppen arbeiten</h2>
       <ul>
         <li>Klicke auf eine Kopfzeile, um sie einzuklappen; doppelklicke, um sie umzubenennen. Ihr Menü hat „Gruppierung aufheben“ und „Gruppe löschen“.</li>
-        <li>Tabs in einer eingeklappten Gruppe gehen früher schlafen.</li>
-        <li>Ungenutzte Gruppen werden als Ganzes archiviert und über ihren Namen komplett wiederhergestellt.</li>
       </ul>
       <h2>Angeheftete Gruppen</h2>
-      <p>Eine Gruppe kann zwischen deinen <a href="/de/features/tabs">angehefteten Tabs</a> liegen. Ihre Tabs bleiben angeheftet: Schließt du einen, geht er schlafen, und sie werden nie archiviert. Hefte eine ganze Gruppe an, indem du sie über „+ Neuer Tab“ ziehst.</p>
+      <p>Eine Gruppe kann zwischen deinen <a href="/de/features/tabs">angehefteten Tabs</a> liegen. Ihre Tabs bleiben angeheftet: Schließt du einen, geht er schlafen. Hefte eine ganze Gruppe an, indem du sie über „+ Neuer Tab“ ziehst oder in ihrem Menü „Gruppe anheften“ wählst.</p>
 
       <h2>Verfügbarkeit</h2>
       <p>Jede Funktion soll jede Plattform erreichen. So steht es heute um Tab-Gruppen.</p>
       <table class="avail"><caption class="visually-hidden">Verfügbarkeit nach Plattform</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs mit Apple-Chip</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs mit Apple-Chip und Intel-Macs</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Geplant</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Geplant</span></td></tr>
           <tr><th scope="row">iPhone und iPad</th><td><span class="state plan">Geplant: Gruppen werden synchronisiert, als einklappbare Abschnitte dargestellt</span></td></tr>
@@ -221,15 +215,15 @@
 
       <h2>Verwandt</h2>
       <div class="related">
-        <a class="rel" href="/de/features/tabs"><b>Angeheftete Tabs und Tab-Namen</b><span>Angeheftete Tabs, die bleiben, Namen, die du wählst, und ein Archiv, das die Liste von heute kurz hält.</span></a>
+        <a class="rel" href="/de/features/tabs"><b>Angeheftete Tabs und Tab-Namen</b><span>Angeheftete Tabs, die bleiben und sich ihre Seite merken, und Namen, die du für jeden Tab wählst.</span></a>
         <a class="rel" href="/de/features/spaces"><b>Spaces</b><span>Privat, Arbeit, ein Hobby: Jeder Space hat eigene Tabs, einen Namen und eine Farbe und ist nach einem Neustart wieder da.</span></a>
         <a class="rel" href="/de/features/command-bar"><b>Befehlsleiste</b><span>Eine Palette in der Mitte des Fensters für offene Tabs, Lesezeichen, Verlauf, Befehle und Suchen, alles per Tastatur.</span></a>
       </div>
 
       <h2>Fragen</h2>
-      <details class="faq"><summary>Wie gruppiere ich Tabs?</summary><p>Wähle Tabs aus und drücke ⌥⌘G, klicke mit der rechten Maustaste auf einen Tab und wähle „Zu neuer Gruppe hinzufügen“ oder ziehe einen Tab auf einen anderen. Little Browser schlägt auch eine Gruppe vor, wenn drei Tabs ein Projekt oder eine Website teilen.</p></details>
-      <details class="faq"><summary>Können Gruppen angeheftet werden?</summary><p>Ja. Eine angeheftete Gruppe liegt zwischen deinen angehefteten Tabs, ihre Tabs gehen schlafen, statt zu schließen, und sie wird nie archiviert. Ziehe eine Gruppe über „Neuer Tab“, um sie als Ganzes an- oder abzuheften.</p></details>
-      <details class="faq"><summary>Gruppiert Little Browser Tabs automatisch?</summary><p>Nur in einem engen Fall, standardmäßig an: Der dritte neue Tab in Folge vom selben Projekt oder von derselben Website gruppiert die drei. Jeden passenden Tab zu gruppieren ist eine Einstellung, die standardmäßig aus ist.</p></details>
+      <details class="faq"><summary>Wie gruppiere ich Tabs?</summary><p>Wähle Tabs aus, klicke mit der rechten Maustaste auf einen und wähle „Zu neuer Gruppe hinzufügen“ oder ziehe einen Tab auf einen anderen. „Neue Tab-Gruppe“ im ＋-Menü der Seitenleiste legt eine neue an.</p></details>
+      <details class="faq"><summary>Können Gruppen angeheftet werden?</summary><p>Ja. Eine angeheftete Gruppe liegt zwischen deinen angehefteten Tabs, und ihre Tabs gehen schlafen, statt zu schließen. Ziehe eine Gruppe über „Neuer Tab“, um sie als Ganzes anzuheften oder zu lösen.</p></details>
+      <details class="faq"><summary>Gruppiert Little Browser Tabs automatisch?</summary><p>Nein. Eine Gruppe entsteht nur, wenn du eine anlegst.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/de/downloads">Little Browser herunterladen</a>

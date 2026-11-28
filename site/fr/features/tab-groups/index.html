@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Des groupes d’onglets qui se proposent d’eux-mêmes, dans la barre latérale — Little Browser</title>
-  <meta name="description" content="Groupez les onglets par projet ou par site dans une barre latérale verticale. Little Browser propose un groupe quand trois onglets vont ensemble, et les groupes épinglés restent en place.">
+  <title>Groupes d’onglets et groupes épinglés dans la barre latérale — Little Browser</title>
+  <meta name="description" content="Regroupez vos onglets dans des dossiers nommés et repliables d’une barre latérale verticale, parmi les onglets du jour ou les onglets épinglés, où ils restent en place.">
   <link rel="canonical" href="https://littlebrowser.app/fr/features/tab-groups">
   <meta property="og:url" content="https://littlebrowser.app/fr/features/tab-groups">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="fr">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Des groupes d’onglets qui se proposent d’eux-mêmes, dans la barre latérale — Little Browser">
-  <meta property="og:description" content="Groupez les onglets par projet ou par site dans une barre latérale verticale. Little Browser propose un groupe quand trois onglets vont ensemble, et les groupes épinglés restent en place.">
+  <meta property="og:title" content="Groupes d’onglets et groupes épinglés dans la barre latérale — Little Browser">
+  <meta property="og:description" content="Regroupez vos onglets dans des dossiers nommés et repliables d’une barre latérale verticale, parmi les onglets du jour ou les onglets épinglés, où ils restent en place.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -69,7 +69,7 @@
           "name": "Comment grouper des onglets ?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "S\u00e9lectionner des onglets et appuyer sur \u2325\u2318G, faire un clic droit sur un onglet et choisir Ajouter \u00e0 un nouveau groupe, ou faire glisser un onglet sur un autre. Little Browser propose aussi un groupe quand trois onglets partagent un projet ou un site."
+            "text": "S\u00e9lectionnez des onglets, faites un clic droit sur l\u2019un d\u2019eux et choisissez Ajouter \u00e0 un nouveau groupe, ou faites glisser un onglet sur un autre. Nouveau groupe d\u2019onglets, dans le menu \uff0b de la barre lat\u00e9rale, en cr\u00e9e un nouveau."
           }
         },
         {
@@ -77,7 +77,7 @@
           "name": "Peut-on \u00e9pingler des groupes ?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Oui. Un groupe \u00e9pingl\u00e9 se place parmi les onglets \u00e9pingl\u00e9s, ses onglets se mettent en veille au lieu de se fermer, et il n\u2019est jamais archiv\u00e9. On fait glisser un groupe de l\u2019autre c\u00f4t\u00e9 de Nouvel onglet pour l\u2019\u00e9pingler ou le d\u00e9s\u00e9pingler en entier."
+            "text": "Oui. Un groupe \u00e9pingl\u00e9 se place parmi vos onglets \u00e9pingl\u00e9s, et ses onglets se mettent en veille au lieu de se fermer. Faites glisser un groupe de l\u2019autre c\u00f4t\u00e9 de Nouvel onglet pour l\u2019\u00e9pingler ou le d\u00e9s\u00e9pingler en entier."
           }
         },
         {
@@ -85,7 +85,7 @@
           "name": "Little Browser groupe-t-il les onglets automatiquement ?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Seulement dans un cas pr\u00e9cis, activ\u00e9 par d\u00e9faut : le troisi\u00e8me nouvel onglet de suite du m\u00eame projet ou site regroupe les trois. Grouper chaque onglet correspondant est un r\u00e9glage d\u00e9sactiv\u00e9 par d\u00e9faut."
+            "text": "Non. Un groupe n\u2019appara\u00eet que quand vous en cr\u00e9ez un."
           }
         }
       ]
@@ -187,32 +187,26 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Fil d’Ariane"><a href="/fr/features">Fonctionnalités</a> <span aria-hidden="true">/</span> <span>Groupes d’onglets</span></nav>
-      <h1>Des groupes d’onglets qui se proposent d’eux-mêmes, dans la barre latérale</h1>
-      <p class="lead">Des séries d’onglets nommées et repliables, parmi les onglets du jour ou les onglets épinglés, proposées quand trois onglets vont ensemble.</p>
+      <h1>Groupes d’onglets et groupes épinglés dans la barre latérale</h1>
+      <p class="lead">Des suites d’onglets nommées et repliables, comme des dossiers, parmi les onglets du jour ou les onglets épinglés.</p>
       <p>Un groupe d’onglets est une série d’onglets nommée et repliable, comme un dossier dans la barre latérale. Ils reposent sur les groupes d’onglets de Chromium : extensions, restauration de session et le reste continuent de fonctionner.</p>
       <h2>Créer un groupe</h2>
       <ul>
-        <li><b>À la main.</b> Sélectionner des onglets et appuyer sur <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>G</kbd>, faire un clic droit et choisir Ajouter à un nouveau groupe, ou faire glisser un onglet sur le milieu d’un autre.</li>
-        <li><b>Suggestion en un clic.</b> Quand trois onglets du jour partagent un projet ou un site, survoler l’un d’eux montre un discret bouton de groupe, et la <a href="/fr/features/command-bar">barre de commandes</a> propose « Grouper 3 onglets de… ».</li>
-        <li><b>Ouverts l’un après l’autre.</b> Activé par défaut : le troisième onglet de suite du même projet ou site regroupe les trois sur place.</li>
-        <li><b>Groupement automatique par site.</b> Désactivé par défaut ; il rassemble aussi les onglets correspondants ouverts à des moments différents.</li>
+        <li><b>Avec des onglets existants.</b> Sélectionner des onglets, faire un clic droit et choisir Ajouter à un nouveau groupe.</li>
+        <li><b>À partir de rien.</b> Nouveau groupe d’onglets, dans le menu ＋ en bas de la barre latérale, crée un groupe avec un onglet vide, et la <a href="/fr/features/command-bar">barre de commandes</a> s’ouvre pour le remplir.</li>
       </ul>
-      <p>Les groupes se forment sur place et rien d’autre ne bouge dans la barre latérale. Un onglet retiré d’un groupe n’est jamais regroupé de lui-même.</p>
-      <h2>Le même projet, pas seulement le même site</h2>
-      <p>Sur GitHub, GitLab (y compris auto-hébergé), Bitbucket, Jira, Confluence, Google Docs, Notion et Figma, les onglets sont appariés par projet plutôt que par domaine : deux dépôts d’un même hôte ne finissent pas dans un même groupe. Partout ailleurs, c’est le site. On peut ajouter un hôte personnel depuis le menu contextuel d’un onglet.</p>
+      <p>Les groupes n’apparaissent que quand on en crée un, et un nouveau groupe prend la couleur la plus proche de celle de son espace.</p>
       <h2>Vivre avec les groupes</h2>
       <ul>
         <li>Cliquer sur un en-tête pour le replier ; double-cliquer pour le renommer. Son menu propose Dissocier et Supprimer le groupe.</li>
-        <li>Les onglets d’un groupe replié se mettent en veille plus tôt.</li>
-        <li>Les groupes inutilisés sont archivés d’un bloc, et restaurés entiers par leur nom.</li>
       </ul>
       <h2>Groupes épinglés</h2>
-      <p>Un groupe peut vivre parmi les <a href="/fr/features/tabs">onglets épinglés</a>. Ses onglets restent épinglés : en fermer un le met en veille, et ils ne sont jamais archivés. Pour épingler un groupe entier, on le fait glisser de l’autre côté de « + Nouvel onglet ».</p>
+      <p>Un groupe peut vivre parmi les <a href="/fr/features/tabs">onglets épinglés</a>. Ses onglets restent épinglés : en fermer un le met en veille. Pour épingler un groupe entier, on le fait glisser de l’autre côté de « + Nouvel onglet », ou on choisit Épingler le groupe dans son menu.</p>
 
       <h2>Disponibilité</h2>
       <p>Chaque fonctionnalité est destinée à toutes les plateformes. Voici où en sont les groupes d’onglets aujourd’hui.</p>
       <table class="avail"><caption class="visually-hidden">Disponibilité par plateforme</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Bêta</span> Mac avec puce Apple</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Bêta</span> Mac avec puce Apple et Mac Intel</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Prévu</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Prévu</span></td></tr>
           <tr><th scope="row">iPhone et iPad</th><td><span class="state plan">Prévu : les groupes se synchronisent, affichés comme sections repliables</span></td></tr>
@@ -221,15 +215,15 @@
 
       <h2>À voir aussi</h2>
       <div class="related">
-        <a class="rel" href="/fr/features/tabs"><b>Onglets épinglés et noms d’onglets</b><span>Des onglets épinglés qui restent, des noms au choix, et une archive qui garde la liste du jour courte.</span></a>
+        <a class="rel" href="/fr/features/tabs"><b>Onglets épinglés et noms d’onglets</b><span>Des onglets épinglés qui restent et retiennent leur page, et des noms au choix pour n’importe quel onglet.</span></a>
         <a class="rel" href="/fr/features/spaces"><b>Espaces</b><span>Perso, travail, loisir : chaque espace a ses onglets, son nom et sa couleur, et revient après un redémarrage.</span></a>
         <a class="rel" href="/fr/features/command-bar"><b>Barre de commandes</b><span>Une palette au milieu de la fenêtre pour les onglets ouverts, favoris, historique, commandes et recherches, le tout au clavier.</span></a>
       </div>
 
       <h2>Questions</h2>
-      <details class="faq"><summary>Comment grouper des onglets ?</summary><p>Sélectionner des onglets et appuyer sur ⌥⌘G, faire un clic droit sur un onglet et choisir Ajouter à un nouveau groupe, ou faire glisser un onglet sur un autre. Little Browser propose aussi un groupe quand trois onglets partagent un projet ou un site.</p></details>
-      <details class="faq"><summary>Peut-on épingler des groupes ?</summary><p>Oui. Un groupe épinglé se place parmi les onglets épinglés, ses onglets se mettent en veille au lieu de se fermer, et il n’est jamais archivé. On fait glisser un groupe de l’autre côté de Nouvel onglet pour l’épingler ou le désépingler en entier.</p></details>
-      <details class="faq"><summary>Little Browser groupe-t-il les onglets automatiquement ?</summary><p>Seulement dans un cas précis, activé par défaut : le troisième nouvel onglet de suite du même projet ou site regroupe les trois. Grouper chaque onglet correspondant est un réglage désactivé par défaut.</p></details>
+      <details class="faq"><summary>Comment grouper des onglets ?</summary><p>Sélectionnez des onglets, faites un clic droit sur l’un d’eux et choisissez Ajouter à un nouveau groupe, ou faites glisser un onglet sur un autre. Nouveau groupe d’onglets, dans le menu ＋ de la barre latérale, en crée un nouveau.</p></details>
+      <details class="faq"><summary>Peut-on épingler des groupes ?</summary><p>Oui. Un groupe épinglé se place parmi vos onglets épinglés, et ses onglets se mettent en veille au lieu de se fermer. Faites glisser un groupe de l’autre côté de Nouvel onglet pour l’épingler ou le désépingler en entier.</p></details>
+      <details class="faq"><summary>Little Browser groupe-t-il les onglets automatiquement ?</summary><p>Non. Un groupe n’apparaît que quand vous en créez un.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/fr/downloads">Télécharger Little Browser</a>

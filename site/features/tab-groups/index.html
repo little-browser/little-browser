@@ -6,14 +6,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tab groups that suggest themselves, in the sidebar — Little Browser</title>
-  <meta name="description" content="Group tabs by project or site in a vertical sidebar. Little Browser offers a group when three tabs belong together, and pinned groups stay put.">
+  <title>Tab groups and pinned groups in the sidebar — Little Browser</title>
+  <meta name="description" content="Group tabs into named, collapsible folders in a vertical sidebar, among today’s tabs or pinned ones, where they stay put.">
   <link rel="canonical" href="https://littlebrowser.app/features/tab-groups">
   <meta property="og:url" content="https://littlebrowser.app/features/tab-groups">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Tab groups that suggest themselves, in the sidebar — Little Browser">
-  <meta property="og:description" content="Group tabs by project or site in a vertical sidebar. Little Browser offers a group when three tabs belong together, and pinned groups stay put.">
+  <meta property="og:title" content="Tab groups and pinned groups in the sidebar — Little Browser">
+  <meta property="og:description" content="Group tabs into named, collapsible folders in a vertical sidebar, among today’s tabs or pinned ones, where they stay put.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -68,7 +68,7 @@
           "name": "How do I group tabs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Select tabs and press \u2325\u2318G, right-click a tab and choose Add to New Group, or drag one tab onto another. Little Browser also suggests a group when three tabs share a project or site."
+            "text": "Select tabs, right-click one and choose Add to New Group, or drag one tab onto another. New Tab Group in the sidebar\u2019s \uff0b menu starts a new one."
           }
         },
         {
@@ -76,7 +76,7 @@
           "name": "Can groups be pinned?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. A pinned group sits among your pinned tabs, its tabs go to sleep instead of closing, and it is never archived. Drag a group across New Tab to pin or unpin it whole."
+            "text": "Yes. A pinned group sits among your pinned tabs, and its tabs go to sleep instead of closing. Drag a group across New Tab to pin or unpin it whole."
           }
         },
         {
@@ -84,7 +84,7 @@
           "name": "Does Little Browser group tabs automatically?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Only in one narrow case, on by default: the third new tab in a row from the same project or site groups the three. Grouping every matching tab is a setting that is off by default."
+            "text": "No. A group appears only when you make one."
           }
         }
       ]
@@ -185,32 +185,26 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/features">Features</a> <span aria-hidden="true">/</span> <span>Tab groups</span></nav>
-      <h1>Tab groups that suggest themselves, in the sidebar</h1>
-      <p class="lead">Named, collapsible runs of tabs among today’s tabs or your pinned ones, offered when three tabs belong together.</p>
+      <h1>Tab groups and pinned groups in the sidebar</h1>
+      <p class="lead">Named, collapsible runs of tabs, like folders, among today’s tabs or your pinned ones.</p>
       <p>A tab group is a named, collapsible run of tabs, like a folder in the sidebar. They're built on Chromium's own tab groups, so extensions, session restore and the rest keep working.</p>
       <h2>Making a group</h2>
       <ul>
-        <li><b>By hand.</b> Select tabs and press <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>G</kbd>, right-click and choose Add to New Group, or drag a tab onto the middle of another.</li>
-        <li><b>One-click suggestion.</b> When three of today's tabs share a project or site, hovering one shows a quiet group button, and the <a href="/features/command-bar">command bar</a> offers "Group 3 tabs from…".</li>
-        <li><b>Opened one after another.</b> On by default: the third tab in a row from the same project or site groups the three in place.</li>
-        <li><b>Auto-group by site.</b> Off by default; it also gathers matching tabs opened at different times.</li>
+        <li><b>From tabs you have.</b> Select tabs, right-click and choose Add to New Group.</li>
+        <li><b>From scratch.</b> New Tab Group in the ＋ menu at the bottom of the sidebar makes a group with a blank tab, and the <a href="/features/command-bar">command bar</a> opens to fill it.</li>
       </ul>
-      <p>Groups form in place and nothing else in the sidebar moves. A tab you take out of a group is never grouped again by itself.</p>
-      <h2>The same project, not just the same site</h2>
-      <p>On GitHub, GitLab (including self-hosted), Bitbucket, Jira, Confluence, Google Docs, Notion and Figma, tabs are matched by project rather than by domain, so two repositories on one host don't end up in one group. Everywhere else it's the site. You can add a host of your own from a tab's right-click menu.</p>
+      <p>Groups appear only when you make one, and a new group takes the colour nearest its space's.</p>
       <h2>Living with groups</h2>
       <ul>
         <li>Click a header to collapse it; double-click to rename it. Its menu has Ungroup and Delete group.</li>
-        <li>Tabs in a collapsed group go to sleep sooner.</li>
-        <li>Unused groups are archived as one, and restored whole by name.</li>
       </ul>
       <h2>Pinned groups</h2>
-      <p>A group can live among your <a href="/features/tabs">pinned tabs</a>. Its tabs stay pinned: closing one puts it to sleep, and they're never archived. Pin a whole group by dragging it across "+ New Tab".</p>
+      <p>A group can live among your <a href="/features/tabs">pinned tabs</a>. Its tabs stay pinned: closing one puts it to sleep. Pin a whole group by dragging it across "+ New Tab", or with Pin Group in its menu.</p>
 
       <h2>Availability</h2>
       <p>Every feature is meant to reach every platform. This is where Tab groups is today.</p>
       <table class="avail"><caption class="visually-hidden">Availability by platform</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs with Apple silicon</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Apple silicon and Intel Macs</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Planned</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Planned</span></td></tr>
           <tr><th scope="row">iPhone and iPad</th><td><span class="state plan">Planned: groups sync, shown as collapsible sections</span></td></tr>
@@ -219,15 +213,15 @@
 
       <h2>Related</h2>
       <div class="related">
-        <a class="rel" href="/features/tabs"><b>Pinned tabs and tab names</b><span>Pinned tabs that stay, names you choose, and an archive that keeps today’s list short.</span></a>
+        <a class="rel" href="/features/tabs"><b>Pinned tabs and tab names</b><span>Pinned tabs that stay and remember their page, and names you choose for any tab.</span></a>
         <a class="rel" href="/features/spaces"><b>Spaces</b><span>Personal, work, a hobby: each space has its own tabs, name and colour, and comes back after a restart.</span></a>
         <a class="rel" href="/features/command-bar"><b>Command bar</b><span>One palette in the middle of the window for open tabs, bookmarks, history, commands and searches, all from the keyboard.</span></a>
       </div>
 
       <h2>Questions</h2>
-      <details class="faq"><summary>How do I group tabs?</summary><p>Select tabs and press ⌥⌘G, right-click a tab and choose Add to New Group, or drag one tab onto another. Little Browser also suggests a group when three tabs share a project or site.</p></details>
-      <details class="faq"><summary>Can groups be pinned?</summary><p>Yes. A pinned group sits among your pinned tabs, its tabs go to sleep instead of closing, and it is never archived. Drag a group across New Tab to pin or unpin it whole.</p></details>
-      <details class="faq"><summary>Does Little Browser group tabs automatically?</summary><p>Only in one narrow case, on by default: the third new tab in a row from the same project or site groups the three. Grouping every matching tab is a setting that is off by default.</p></details>
+      <details class="faq"><summary>How do I group tabs?</summary><p>Select tabs, right-click one and choose Add to New Group, or drag one tab onto another. New Tab Group in the sidebar’s ＋ menu starts a new one.</p></details>
+      <details class="faq"><summary>Can groups be pinned?</summary><p>Yes. A pinned group sits among your pinned tabs, and its tabs go to sleep instead of closing. Drag a group across New Tab to pin or unpin it whole.</p></details>
+      <details class="faq"><summary>Does Little Browser group tabs automatically?</summary><p>No. A group appears only when you make one.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/downloads">Download Little Browser</a>

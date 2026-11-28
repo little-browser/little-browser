@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Angeheftete Tabs, Tab-Namen und Auto-Archivierung — Little Browser</title>
-  <meta name="description" content="Angeheftete Tabs gehen schlafen, statt zu schließen, und merken sich die Seite, zu der sie gehören. Benenne jeden Tab um und lass alte Tabs sich selbst archivieren.">
+  <title>Angeheftete Tabs und Tab-Namen — Little Browser</title>
+  <meta name="description" content="Angeheftete Tabs schlafen, statt zu schließen, und merken sich die Seite, zu der sie gehören. Benenne jeden Tab um und zeige zwei nebeneinander in der geteilten Ansicht.">
   <link rel="canonical" href="https://littlebrowser.app/de/features/tabs">
   <meta property="og:url" content="https://littlebrowser.app/de/features/tabs">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="de">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Angeheftete Tabs, Tab-Namen und Auto-Archivierung — Little Browser">
-  <meta property="og:description" content="Angeheftete Tabs gehen schlafen, statt zu schließen, und merken sich die Seite, zu der sie gehören. Benenne jeden Tab um und lass alte Tabs sich selbst archivieren.">
+  <meta property="og:title" content="Angeheftete Tabs und Tab-Namen — Little Browser">
+  <meta property="og:description" content="Angeheftete Tabs schlafen, statt zu schließen, und merken sich die Seite, zu der sie gehören. Benenne jeden Tab um und zeige zwei nebeneinander in der geteilten Ansicht.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -85,7 +85,7 @@
           "name": "Schlie\u00dft Little Browser meine alten Tabs?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Nur die Tabs von heute, und nur, wenn du die Auto-Archivierung eingeschaltet l\u00e4sst. Tabs, die du standardm\u00e4\u00dfig 24 Stunden nicht benutzt hast, wandern in ein Archiv, das die Befehlsleiste durchsuchen kann. Angeheftete Tabs werden nie archiviert."
+            "text": "Nein. Die Tabs von heute bleiben, bis du sie schlie\u00dft, und ein angehefteter Tab geht beim Schlie\u00dfen nur schlafen."
           }
         }
       ]
@@ -187,19 +187,17 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Brotkrumen-Navigation"><a href="/de/features">Funktionen</a> <span aria-hidden="true">/</span> <span>Angeheftete Tabs und Tab-Namen</span></nav>
-      <h1>Angeheftete Tabs, Tab-Namen und Auto-Archivierung</h1>
-      <p class="lead">Angeheftete Tabs, die bleiben, Namen, die du wählst, und ein Archiv, das die Liste von heute kurz hält.</p>
+      <h1>Angeheftete Tabs und Tab-Namen</h1>
+      <p class="lead">Angeheftete Tabs, die bleiben und sich ihre Seite merken, und Namen, die du für jeden Tab wählst.</p>
       <p>Jeder <a href="/de/features/spaces">Space</a> hat zwei Arten von Tabs: angeheftete Tabs, sein fester Bestand, und die Tabs von heute, alles andere.</p>
       <h2>Angeheftete Tabs</h2>
       <ul>
         <li><b>Schließen schickt sie schlafen.</b> Schließe einen angehefteten Tab, und er behält seinen Platz, entlädt seine Seite und wird blass. Klicke ihn an, und die Seite lädt wieder.</li>
         <li><b>Sie merken sich einen Link.</b> Ein angehefteter Tab kehrt zu der Seite zurück, an die er angeheftet wurde, auch wenn du dich davon entfernt hast und auch nach einem Neustart. Nutze <b>Aktuelle Seite als Link verwenden</b> oder <b>Link bearbeiten …</b>, um ihn zu ändern.</li>
-        <li><b>Anheften per Ziehen oder Taste.</b> Ziehe einen Tab über „+ Neuer Tab“, drücke <kbd>⌘</kbd> <kbd>D</kbd> oder nutze das Rechtsklickmenü.</li>
+        <li><b>Anheften per Ziehen oder Klick.</b> Ziehe einen Tab über „+ Neuer Tab“ oder nutze das Rechtsklickmenü.</li>
       </ul>
       <h2>Namen</h2>
       <p>Klicke mit der rechten Maustaste auf einen Tab und wähle <b>Tab umbenennen …</b>. Dein Name ersetzt den Titel der Seite in der Seitenleiste und der Befehlsleiste, und die Befehlsleiste findet den Tab über seinen Namen und den Titel der Seite. Namen bleiben über Neustarts, Space-Wechsel und Schlaf hinweg erhalten.</p>
-      <h2>Auto-Archivierung</h2>
-      <p>Tabs von heute, die du eine Weile nicht benutzt hast, werden geschlossen und ins Archiv verschoben, das die <a href="/de/features/command-bar">Befehlsleiste</a> durchsuchen kann. So bleibt die Seitenleiste kurz und der Speicherverbrauch niedrig. Wähle 12 Stunden, <b>24 Stunden (Standard)</b>, 7 Tage, 30 Tage oder nie. Angeheftete Tabs werden nie archiviert.</p>
       <h2>Außerdem in der Seitenleiste</h2>
       <ul>
         <li><b>Geteilte Ansicht</b>, die von Chromium: zwei Tabs nebeneinander in einer Zeile.</li>
@@ -210,7 +208,7 @@
       <h2>Verfügbarkeit</h2>
       <p>Jede Funktion soll jede Plattform erreichen. So steht es heute um angeheftete Tabs und Tab-Namen.</p>
       <table class="avail"><caption class="visually-hidden">Verfügbarkeit nach Plattform</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs mit Apple-Chip</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Beta</span> Macs mit Apple-Chip und Intel-Macs</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Geplant</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Geplant</span></td></tr>
           <tr><th scope="row">iPhone und iPad</th><td><span class="state plan">Geplant: angeheftete Zeilen und Tabs von heute als Karten</span></td></tr>
@@ -219,7 +217,7 @@
 
       <h2>Verwandt</h2>
       <div class="related">
-        <a class="rel" href="/de/features/tab-groups"><b>Tab-Gruppen</b><span>Benannte, einklappbare Reihen von Tabs zwischen den heutigen oder den angehefteten Tabs, vorgeschlagen, wenn drei Tabs zusammengehören.</span></a>
+        <a class="rel" href="/de/features/tab-groups"><b>Tab-Gruppen</b><span>Benannte, einklappbare Reihen von Tabs, wie Ordner, zwischen den Tabs von heute oder deinen angehefteten.</span></a>
         <a class="rel" href="/de/features/spaces"><b>Spaces</b><span>Privat, Arbeit, ein Hobby: Jeder Space hat eigene Tabs, einen Namen und eine Farbe und ist nach einem Neustart wieder da.</span></a>
         <a class="rel" href="/de/features/command-bar"><b>Befehlsleiste</b><span>Eine Palette in der Mitte des Fensters für offene Tabs, Lesezeichen, Verlauf, Befehle und Suchen, alles per Tastatur.</span></a>
       </div>
@@ -227,7 +225,7 @@
       <h2>Fragen</h2>
       <details class="faq"><summary>Was passiert, wenn ich einen angehefteten Tab schließe?</summary><p>Er geht schlafen: Er behält seinen Platz, seine Seite wird entladen und er wird blass. Ein Klick lädt seine Seite wieder. Einen angehefteten Tab zu entfernen erfordert einen zweiten Schritt, sodass du keinen versehentlich verlierst.</p></details>
       <details class="faq"><summary>Kann ich einen Tab umbenennen?</summary><p>Ja. Klicke mit der rechten Maustaste darauf und wähle „Tab umbenennen“. Der Name ersetzt den Seitentitel in der Seitenleiste und der Befehlsleiste und bleibt über Neustarts hinweg erhalten.</p></details>
-      <details class="faq"><summary>Schließt Little Browser meine alten Tabs?</summary><p>Nur die Tabs von heute, und nur, wenn du die Auto-Archivierung eingeschaltet lässt. Tabs, die du standardmäßig 24 Stunden nicht benutzt hast, wandern in ein Archiv, das die Befehlsleiste durchsuchen kann. Angeheftete Tabs werden nie archiviert.</p></details>
+      <details class="faq"><summary>Schließt Little Browser meine alten Tabs?</summary><p>Nein. Die Tabs von heute bleiben, bis du sie schließt, und ein angehefteter Tab geht beim Schließen nur schlafen.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/de/downloads">Little Browser herunterladen</a>

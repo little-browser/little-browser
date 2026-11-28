@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Onglets épinglés, noms d’onglets et archivage automatique — Little Browser</title>
-  <meta name="description" content="Les onglets épinglés se mettent en veille au lieu de se fermer et retiennent leur page. On peut renommer n’importe quel onglet et laisser les anciens s’archiver tout seuls.">
+  <title>Onglets épinglés et noms d’onglets — Little Browser</title>
+  <meta name="description" content="Les onglets épinglés se mettent en veille au lieu de se fermer et retiennent la page à laquelle ils appartiennent. Renommez n’importe quel onglet, et affichez-en deux côte à côte en vue scindée.">
   <link rel="canonical" href="https://littlebrowser.app/fr/features/tabs">
   <meta property="og:url" content="https://littlebrowser.app/fr/features/tabs">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="fr">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="Onglets épinglés, noms d’onglets et archivage automatique — Little Browser">
-  <meta property="og:description" content="Les onglets épinglés se mettent en veille au lieu de se fermer et retiennent leur page. On peut renommer n’importe quel onglet et laisser les anciens s’archiver tout seuls.">
+  <meta property="og:title" content="Onglets épinglés et noms d’onglets — Little Browser">
+  <meta property="og:description" content="Les onglets épinglés se mettent en veille au lieu de se fermer et retiennent la page à laquelle ils appartiennent. Renommez n’importe quel onglet, et affichez-en deux côte à côte en vue scindée.">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -85,7 +85,7 @@
           "name": "Little Browser ferme-t-il les anciens onglets ?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Seulement les onglets du jour, et seulement si l\u2019archivage automatique reste activ\u00e9. Les onglets inutilis\u00e9s depuis 24 heures par d\u00e9faut passent dans une archive que la barre de commandes sait interroger. Les onglets \u00e9pingl\u00e9s ne sont jamais archiv\u00e9s."
+            "text": "Non. Les onglets du jour restent jusqu\u2019\u00e0 ce que vous les fermiez, et fermer un onglet \u00e9pingl\u00e9 ne fait que le mettre en veille."
           }
         }
       ]
@@ -187,19 +187,17 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="Fil d’Ariane"><a href="/fr/features">Fonctionnalités</a> <span aria-hidden="true">/</span> <span>Onglets épinglés et noms d’onglets</span></nav>
-      <h1>Onglets épinglés, noms d’onglets et archivage automatique</h1>
-      <p class="lead">Des onglets épinglés qui restent, des noms au choix, et une archive qui garde la liste du jour courte.</p>
+      <h1>Onglets épinglés et noms d’onglets</h1>
+      <p class="lead">Des onglets épinglés qui restent et retiennent leur page, et des noms au choix pour n’importe quel onglet.</p>
       <p>Chaque <a href="/fr/features/spaces">espace</a> a deux sortes d’onglets : les onglets épinglés, son ensemble permanent, et les onglets du jour, tout le reste.</p>
       <h2>Onglets épinglés</h2>
       <ul>
         <li><b>Les fermer les met en veille.</b> Un onglet épinglé fermé garde sa place, décharge sa page et s’estompe. Un clic dessus recharge la page.</li>
         <li><b>Ils retiennent un lien.</b> Un onglet épinglé revient à la page sur laquelle il a été épinglé, même après s’en être éloigné, et même après un redémarrage. <b>Utiliser la page actuelle comme lien</b> ou <b>Modifier le lien…</b> permettent de le changer.</li>
-        <li><b>Épingler d’un glisser ou d’une touche.</b> Faire glisser un onglet de l’autre côté de « + Nouvel onglet », appuyer sur <kbd>⌘</kbd> <kbd>D</kbd>, ou passer par le menu contextuel.</li>
+        <li><b>Épingler d’un glisser ou d’un clic.</b> Faire glisser un onglet de l’autre côté de « + Nouvel onglet », ou passer par le menu contextuel.</li>
       </ul>
       <h2>Noms</h2>
       <p>Clic droit sur un onglet, puis <b>Renommer l’onglet…</b>. Votre nom remplace le titre de la page dans la barre latérale et la barre de commandes, et la barre de commandes retrouve l’onglet par son nom comme par le titre de la page. Les noms restent après redémarrage, changement d’espace et mise en veille.</p>
-      <h2>Archivage automatique</h2>
-      <p>Les onglets du jour inutilisés depuis un moment sont fermés et déplacés dans l’archive, que la <a href="/fr/features/command-bar">barre de commandes</a> sait interroger. La barre latérale reste courte et la mémoire légère. Au choix : 12 heures, <b>24 heures (par défaut)</b>, 7 jours, 30 jours ou jamais. Les onglets épinglés ne sont jamais archivés.</p>
       <h2>Aussi dans la barre latérale</h2>
       <ul>
         <li><b>La vue scindée</b>, celle de Chromium : deux onglets côte à côte sur une même ligne.</li>
@@ -210,7 +208,7 @@
       <h2>Disponibilité</h2>
       <p>Chaque fonctionnalité est destinée à toutes les plateformes. Voici où en sont les onglets épinglés et les noms d’onglets aujourd’hui.</p>
       <table class="avail"><caption class="visually-hidden">Disponibilité par plateforme</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">Bêta</span> Mac avec puce Apple</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">Bêta</span> Mac avec puce Apple et Mac Intel</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">Prévu</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">Prévu</span></td></tr>
           <tr><th scope="row">iPhone et iPad</th><td><span class="state plan">Prévu : onglets épinglés en lignes et onglets du jour en cartes</span></td></tr>
@@ -219,7 +217,7 @@
 
       <h2>À voir aussi</h2>
       <div class="related">
-        <a class="rel" href="/fr/features/tab-groups"><b>Groupes d’onglets</b><span>Des séries d’onglets nommées et repliables, parmi les onglets du jour ou les onglets épinglés, proposées quand trois onglets vont ensemble.</span></a>
+        <a class="rel" href="/fr/features/tab-groups"><b>Groupes d’onglets</b><span>Des suites d’onglets nommées et repliables, comme des dossiers, parmi les onglets du jour ou les onglets épinglés.</span></a>
         <a class="rel" href="/fr/features/spaces"><b>Espaces</b><span>Perso, travail, loisir : chaque espace a ses onglets, son nom et sa couleur, et revient après un redémarrage.</span></a>
         <a class="rel" href="/fr/features/command-bar"><b>Barre de commandes</b><span>Une palette au milieu de la fenêtre pour les onglets ouverts, favoris, historique, commandes et recherches, le tout au clavier.</span></a>
       </div>
@@ -227,7 +225,7 @@
       <h2>Questions</h2>
       <details class="faq"><summary>Que se passe-t-il quand on ferme un onglet épinglé ?</summary><p>Il se met en veille : il garde sa place, sa page se décharge et il s’estompe. Un clic recharge sa page. Retirer un onglet épinglé demande une seconde étape, on ne peut donc pas en perdre un par accident.</p></details>
       <details class="faq"><summary>Peut-on renommer un onglet ?</summary><p>Oui. Clic droit dessus, puis Renommer l’onglet. Le nom remplace le titre de la page dans la barre latérale et la barre de commandes, et il est conservé après redémarrage.</p></details>
-      <details class="faq"><summary>Little Browser ferme-t-il les anciens onglets ?</summary><p>Seulement les onglets du jour, et seulement si l’archivage automatique reste activé. Les onglets inutilisés depuis 24 heures par défaut passent dans une archive que la barre de commandes sait interroger. Les onglets épinglés ne sont jamais archivés.</p></details>
+      <details class="faq"><summary>Little Browser ferme-t-il les anciens onglets ?</summary><p>Non. Les onglets du jour restent jusqu’à ce que vous les fermiez, et fermer un onglet épinglé ne fait que le mettre en veille.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/fr/downloads">Télécharger Little Browser</a>

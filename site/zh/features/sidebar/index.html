@@ -77,7 +77,7 @@
           "name": "\u5982\u4f55\u9690\u85cf\u4fa7\u8fb9\u680f\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u6309 \u2318S\uff0c\u6216\u4f7f\u7528\u4fa7\u8fb9\u680f\u6807\u9898\u884c\u91cc\u7684\u5f00\u5173\u3002\u628a\u6307\u9488\u505c\u5728\u7a97\u53e3\u5de6\u8fb9\u7f18\uff0c\u5b83\u4f1a\u6ed1\u5165\u9875\u9762\u4e0a\u65b9\uff0c\u6307\u9488\u79bb\u5f00\u540e\u53c8\u6ed1\u8d70\u3002"
+            "text": "\u4f7f\u7528\u4fa7\u8fb9\u680f\u6807\u9898\u884c\u91cc\u7684\u5f00\u5173\u3002\u628a\u6307\u9488\u505c\u5728\u7a97\u53e3\u5de6\u8fb9\u7f18\uff0c\u5b83\u4f1a\u6ed1\u5165\u9875\u9762\u4e0a\u65b9\uff0c\u6307\u9488\u79bb\u5f00\u540e\u53c8\u6ed1\u8d70\u3002"
           }
         },
         {
@@ -189,18 +189,18 @@
       <nav class="crumbs" aria-label="面包屑导航"><a href="/zh/features">功能</a> <span aria-hidden="true">/</span> <span>垂直标签页侧边栏</span></nav>
       <h1>浏览器的垂直标签页侧边栏</h1>
       <p class="lead">标签页和空间集中在网页旁边的一处。隐藏之后，网页占满窗口，侧边栏只需把指针移过去就会出现。</p>
-      <p>Little Browser 把标签页放在垂直侧边栏中，基于 Chromium 自带的垂直标签页。工具栏位于侧边栏顶部：后退、前进、刷新、扩展程序、下载和菜单排在窗口按钮旁的一行，地址在它们下方。页面上方什么也没有，没有书签栏，也没有角标。</p>
+      <p>Little Browser 把标签页放在垂直侧边栏中，基于 Chromium 自带的垂直标签页。工具栏位于侧边栏顶部：侧边栏开关、后退、前进、刷新、标签页搜索、下载和菜单排在窗口按钮旁的一行。下方的地址只显示网站的域名，扩展程序的图标排在它的末尾。页面上方什么也没有，没有书签栏，也没有角标。</p>
       <h2>侧边栏里有什么</h2>
       <ul>
         <li><b>空间标题。</b>当前空间的图标和名称，以该空间的颜色着色。空间运行在独立的<a href="/zh/features/spaces">配置文件</a>中时，会显示一个小锁标记。</li>
         <li><b>固定标签页。</b>是带图标和标题的行，而不是磁贴，按空间保存。参见<a href="/zh/features/tabs">固定标签页</a>。</li>
         <li><b>今日标签页。</b>其余的所有标签页，最新的在前，其中有<a href="/zh/features/tab-groups">标签页组</a>。</li>
-        <li><b>页脚。</b>用圆点切换空间，＋ 菜单用于新建空间、标签页、分屏或标签页组。</li>
+        <li><b>页脚。</b>用各个空间的图标切换空间，＋ 菜单用于新建空间、标签页、分屏或标签页组。</li>
       </ul>
       <h2>需要时，页面更大</h2>
       <ul>
-        <li><b>隐藏它</b>：用标题行里的开关，或按 <kbd>⌘</kbd> <kbd>S</kbd>。侧边栏不会在屏幕上留下任何东西。</li>
-        <li><b>滑入。</b>把指针停在窗口左边缘，侧边栏就会滑入页面上方，指针离开后又滑走。</li>
+        <li><b>隐藏它</b>：用标题行里的开关。侧边栏不会在屏幕上留下任何东西。</li>
+        <li><b>滑入。</b>把指针停在窗口左边缘，侧边栏就会连同固定的文件夹一起滑入页面上方，指针离开后又滑走。</li>
         <li><b>调整宽度：</b>拖动它的边缘，无论是显示状态还是滑入状态都可以。</li>
       </ul>
       <h2>更喜欢标签页在顶部？</h2>
@@ -215,7 +215,7 @@
       <h2>平台支持</h2>
       <p>每项功能都计划覆盖所有平台。以下是垂直标签页侧边栏目前的情况。</p>
       <table class="avail"><caption class="visually-hidden">各平台支持情况</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片 Mac</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片和 Intel 芯片 Mac</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">iPhone 和 iPad</th><td><span class="state plan">计划中：手机上是底部栏和标签页卡片，平板上是侧边栏</span></td></tr>
@@ -225,13 +225,13 @@
       <h2>相关内容</h2>
       <div class="related">
         <a class="rel" href="/zh/features/spaces"><b>空间</b><span>个人、工作、爱好：每个空间有自己的标签页、名称和颜色，重启后依然保留。</span></a>
-        <a class="rel" href="/zh/features/tabs"><b>固定标签页和标签页名称</b><span>固定的标签页会留着，名称由你决定，归档让今日列表保持简短。</span></a>
+        <a class="rel" href="/zh/features/tabs"><b>固定标签页和标签页名称</b><span>固定标签页会一直留着并记住自己的页面，任何标签页都可以起你想要的名称。</span></a>
         <a class="rel" href="/zh/features/command-bar"><b>命令栏</b><span>窗口中央的一个面板，用键盘即可搜索打开的标签页、书签、历史记录、命令和网络搜索。</span></a>
       </div>
 
       <h2>常见问题</h2>
       <details class="faq"><summary>Little Browser 有垂直标签页吗？</summary><p>有。标签页放在左侧的侧边栏中，基于 Chromium 自带的垂直标签页。你可以用“标签页置顶”命令切换为水平标签栏。</p></details>
-      <details class="faq"><summary>如何隐藏侧边栏？</summary><p>按 ⌘S，或使用侧边栏标题行里的开关。把指针停在窗口左边缘，它会滑入页面上方，指针离开后又滑走。</p></details>
+      <details class="faq"><summary>如何隐藏侧边栏？</summary><p>使用侧边栏标题行里的开关。把指针停在窗口左边缘，它会滑入页面上方，指针离开后又滑走。</p></details>
       <details class="faq"><summary>可以把侧边栏调宽吗？</summary><p>可以。拖动它的边缘即可，宽度从 312 像素（刚好放下那一行按钮）到 600 像素。</p></details>
 
       <div class="ctas">

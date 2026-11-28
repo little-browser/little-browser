@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>固定标签页、标签页名称和自动归档 — Little Browser</title>
-  <meta name="description" content="固定标签页会休眠而不是关闭，并记住自己所属的页面。可以给任意标签页重命名，让旧标签页自动归档。">
+  <title>固定标签页和标签页名称 — Little Browser</title>
+  <meta name="description" content="固定标签页会休眠而不是关闭，并记住它所属的页面。任何标签页都可以重命名，还能在分屏中并排显示两个。">
   <link rel="canonical" href="https://littlebrowser.app/zh/features/tabs">
   <meta property="og:url" content="https://littlebrowser.app/zh/features/tabs">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="zh_Hans">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="固定标签页、标签页名称和自动归档 — Little Browser">
-  <meta property="og:description" content="固定标签页会休眠而不是关闭，并记住自己所属的页面。可以给任意标签页重命名，让旧标签页自动归档。">
+  <meta property="og:title" content="固定标签页和标签页名称 — Little Browser">
+  <meta property="og:description" content="固定标签页会休眠而不是关闭，并记住它所属的页面。任何标签页都可以重命名，还能在分屏中并排显示两个。">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -85,7 +85,7 @@
           "name": "Little Browser \u4f1a\u5173\u95ed\u6211\u7684\u65e7\u6807\u7b7e\u9875\u5417\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u53ea\u4f1a\u5173\u95ed\u4eca\u65e5\u6807\u7b7e\u9875\uff0c\u800c\u4e14\u53ea\u6709\u5728\u4f60\u4fdd\u6301\u81ea\u52a8\u5f52\u6863\u5f00\u542f\u65f6\u3002\u9ed8\u8ba4\u60c5\u51b5\u4e0b\uff0c24 \u5c0f\u65f6\u6ca1\u7528\u8fc7\u7684\u6807\u7b7e\u9875\u4f1a\u79fb\u5165\u5f52\u6863\uff0c\u547d\u4ee4\u680f\u53ef\u4ee5\u641c\u7d22\u5f52\u6863\u3002\u56fa\u5b9a\u6807\u7b7e\u9875\u6c38\u8fdc\u4e0d\u4f1a\u88ab\u5f52\u6863\u3002"
+            "text": "\u4e0d\u4f1a\u3002\u4eca\u65e5\u6807\u7b7e\u9875\u4f1a\u4e00\u76f4\u7559\u7740\uff0c\u76f4\u5230\u4f60\u5173\u95ed\u5b83\u4eec\uff1b\u5173\u95ed\u56fa\u5b9a\u6807\u7b7e\u9875\u53ea\u4f1a\u8ba9\u5b83\u4f11\u7720\u3002"
           }
         }
       ]
@@ -187,19 +187,17 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="面包屑导航"><a href="/zh/features">功能</a> <span aria-hidden="true">/</span> <span>固定标签页和标签页名称</span></nav>
-      <h1>固定标签页、标签页名称和自动归档</h1>
-      <p class="lead">固定的标签页会留着，名称由你决定，归档让今日列表保持简短。</p>
+      <h1>固定标签页和标签页名称</h1>
+      <p class="lead">固定标签页会一直留着并记住自己的页面，任何标签页都可以起你想要的名称。</p>
       <p>每个<a href="/zh/features/spaces">空间</a>都有两种标签页：固定标签页是它的长期成员，今日标签页是其余所有的标签页。</p>
       <h2>固定标签页</h2>
       <ul>
         <li><b>关闭即休眠。</b>关闭固定标签页后，它保留在原位，卸载页面并变淡。点击它，页面会重新加载。</li>
         <li><b>它们会记住一个链接。</b>固定标签页会回到被固定时的页面，即使你已经浏览到别处，甚至重启之后也一样。用<b>将当前页面设为链接</b>或<b>编辑链接…</b>可以更改。</li>
-        <li><b>拖动或按键固定。</b>把标签页拖过“+ 新标签页”，按 <kbd>⌘</kbd> <kbd>D</kbd>，或使用右键菜单。</li>
+        <li><b>拖动或点击即可固定。</b>把标签页拖过“+ 新标签页”，或使用右键菜单。</li>
       </ul>
       <h2>名称</h2>
       <p>右键点击任意标签页，选择<b>重命名标签页…</b>。你的名称会取代页面标题，显示在侧边栏和命令栏中，命令栏既能按名称也能按页面标题找到该标签页。名称在重启、切换空间和休眠之后依然保留。</p>
-      <h2>自动归档</h2>
-      <p>一段时间没用的今日标签页会被关闭并移入归档，<a href="/zh/features/command-bar">命令栏</a>可以搜索归档。这样侧边栏保持简短，内存占用也低。可选择 12 小时、<b>24 小时（默认）</b>、7 天、30 天或从不。固定标签页永远不会被归档。</p>
       <h2>侧边栏里还有</h2>
       <ul>
         <li><b>分屏</b>，Chromium 自带的：两个标签页在同一行并排显示。</li>
@@ -210,7 +208,7 @@
       <h2>平台支持</h2>
       <p>每项功能都计划覆盖所有平台。以下是固定标签页和标签页名称目前的情况。</p>
       <table class="avail"><caption class="visually-hidden">各平台支持情况</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片 Mac</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片和 Intel 芯片 Mac</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">iPhone 和 iPad</th><td><span class="state plan">计划中：固定行和今日标签页以卡片显示</span></td></tr>
@@ -219,7 +217,7 @@
 
       <h2>相关内容</h2>
       <div class="related">
-        <a class="rel" href="/zh/features/tab-groups"><b>标签页组</b><span>有名称、可折叠的一组标签页，可放在今日标签页或固定标签页中，三个标签页相关时会主动提议。</span></a>
+        <a class="rel" href="/zh/features/tab-groups"><b>标签页组</b><span>有名称、可折叠的一串标签页，就像文件夹，可以放在今日标签页或固定标签页中。</span></a>
         <a class="rel" href="/zh/features/spaces"><b>空间</b><span>个人、工作、爱好：每个空间有自己的标签页、名称和颜色，重启后依然保留。</span></a>
         <a class="rel" href="/zh/features/command-bar"><b>命令栏</b><span>窗口中央的一个面板，用键盘即可搜索打开的标签页、书签、历史记录、命令和网络搜索。</span></a>
       </div>
@@ -227,7 +225,7 @@
       <h2>常见问题</h2>
       <details class="faq"><summary>关闭固定标签页会怎样？</summary><p>它会休眠：保留在原位，页面卸载并变淡。点击后会重新加载页面。移除固定标签页需要再多一步，所以不会不小心弄丢。</p></details>
       <details class="faq"><summary>可以重命名标签页吗？</summary><p>可以。右键点击它，选择“重命名标签页”。名称会取代页面标题，显示在侧边栏和命令栏中，重启后依然保留。</p></details>
-      <details class="faq"><summary>Little Browser 会关闭我的旧标签页吗？</summary><p>只会关闭今日标签页，而且只有在你保持自动归档开启时。默认情况下，24 小时没用过的标签页会移入归档，命令栏可以搜索归档。固定标签页永远不会被归档。</p></details>
+      <details class="faq"><summary>Little Browser 会关闭我的旧标签页吗？</summary><p>不会。今日标签页会一直留着，直到你关闭它们；关闭固定标签页只会让它休眠。</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/zh/downloads">下载 Little Browser</a>

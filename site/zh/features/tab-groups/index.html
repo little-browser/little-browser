@@ -6,15 +6,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>自动建议的标签页组，就在侧边栏中 — Little Browser</title>
-  <meta name="description" content="在垂直侧边栏中按项目或网站给标签页分组。三个标签页属于同一类时，Little Browser 会提议分组，固定的标签页组会一直保留。">
+  <title>侧边栏中的标签页组和固定标签页组 — Little Browser</title>
+  <meta name="description" content="在垂直侧边栏中把标签页整理成有名称、可折叠的文件夹，放在今日标签页或固定标签页中，并留在原位。">
   <link rel="canonical" href="https://littlebrowser.app/zh/features/tab-groups">
   <meta property="og:url" content="https://littlebrowser.app/zh/features/tab-groups">
   <meta property="og:type" content="article">
   <meta property="og:locale" content="zh_Hans">
   <meta property="og:site_name" content="Little Browser">
-  <meta property="og:title" content="自动建议的标签页组，就在侧边栏中 — Little Browser">
-  <meta property="og:description" content="在垂直侧边栏中按项目或网站给标签页分组。三个标签页属于同一类时，Little Browser 会提议分组，固定的标签页组会一直保留。">
+  <meta property="og:title" content="侧边栏中的标签页组和固定标签页组 — Little Browser">
+  <meta property="og:description" content="在垂直侧边栏中把标签页整理成有名称、可折叠的文件夹，放在今日标签页或固定标签页中，并留在原位。">
   <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
@@ -69,7 +69,7 @@
           "name": "\u5982\u4f55\u7ed9\u6807\u7b7e\u9875\u5206\u7ec4\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u9009\u4e2d\u6807\u7b7e\u9875\u540e\u6309 \u2325\u2318G\uff0c\u6216\u53f3\u952e\u70b9\u51fb\u6807\u7b7e\u9875\u9009\u62e9\u201c\u6dfb\u52a0\u5230\u65b0\u7ec4\u201d\uff0c\u6216\u628a\u4e00\u4e2a\u6807\u7b7e\u9875\u62d6\u5230\u53e6\u4e00\u4e2a\u4e0a\u3002\u4e09\u4e2a\u6807\u7b7e\u9875\u5c5e\u4e8e\u540c\u4e00\u9879\u76ee\u6216\u7f51\u7ad9\u65f6\uff0cLittle Browser \u4e5f\u4f1a\u5efa\u8bae\u521b\u5efa\u5206\u7ec4\u3002"
+            "text": "\u9009\u4e2d\u6807\u7b7e\u9875\uff0c\u53f3\u952e\u70b9\u51fb\u5176\u4e2d\u4e00\u4e2a\u5e76\u9009\u62e9\u201c\u6dfb\u52a0\u5230\u65b0\u7ec4\u201d\uff0c\u6216\u628a\u4e00\u4e2a\u6807\u7b7e\u9875\u62d6\u5230\u53e6\u4e00\u4e2a\u4e0a\u9762\u3002\u4fa7\u8fb9\u680f \uff0b \u83dc\u5355\u4e2d\u7684\u201c\u65b0\u5efa\u6807\u7b7e\u9875\u7ec4\u201d\u53ef\u4ee5\u65b0\u5efa\u4e00\u4e2a\u7ec4\u3002"
           }
         },
         {
@@ -77,7 +77,7 @@
           "name": "\u6807\u7b7e\u9875\u7ec4\u53ef\u4ee5\u56fa\u5b9a\u5417\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u53ef\u4ee5\u3002\u56fa\u5b9a\u7684\u6807\u7b7e\u9875\u7ec4\u4f4d\u4e8e\u56fa\u5b9a\u6807\u7b7e\u9875\u4e4b\u95f4\uff0c\u5176\u4e2d\u7684\u6807\u7b7e\u9875\u4f1a\u4f11\u7720\u800c\u4e0d\u662f\u5173\u95ed\uff0c\u800c\u4e14\u6c38\u8fdc\u4e0d\u4f1a\u88ab\u5f52\u6863\u3002\u628a\u6807\u7b7e\u9875\u7ec4\u62d6\u8fc7\u201c\u65b0\u6807\u7b7e\u9875\u201d\uff0c\u5373\u53ef\u6574\u7ec4\u56fa\u5b9a\u6216\u53d6\u6d88\u56fa\u5b9a\u3002"
+            "text": "\u53ef\u4ee5\u3002\u56fa\u5b9a\u7684\u6807\u7b7e\u9875\u7ec4\u4f4d\u4e8e\u56fa\u5b9a\u6807\u7b7e\u9875\u4e4b\u95f4\uff0c\u5176\u4e2d\u7684\u6807\u7b7e\u9875\u4f1a\u4f11\u7720\u800c\u4e0d\u662f\u5173\u95ed\u3002\u628a\u7ec4\u62d6\u8fc7\u201c\u65b0\u6807\u7b7e\u9875\u201d\u5373\u53ef\u6574\u7ec4\u56fa\u5b9a\u6216\u53d6\u6d88\u56fa\u5b9a\u3002"
           }
         },
         {
@@ -85,7 +85,7 @@
           "name": "Little Browser \u4f1a\u81ea\u52a8\u7ed9\u6807\u7b7e\u9875\u5206\u7ec4\u5417\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u53ea\u5728\u4e00\u79cd\u5f88\u7a84\u7684\u60c5\u51b5\u4e0b\uff0c\u4e14\u9ed8\u8ba4\u5f00\u542f\uff1a\u6765\u81ea\u540c\u4e00\u9879\u76ee\u6216\u7f51\u7ad9\u7684\u7b2c\u4e09\u4e2a\u8fde\u7eed\u65b0\u6807\u7b7e\u9875\uff0c\u4f1a\u628a\u8fd9\u4e09\u4e2a\u5206\u6210\u4e00\u7ec4\u3002\u5bf9\u6240\u6709\u5339\u914d\u7684\u6807\u7b7e\u9875\u90fd\u5206\u7ec4\uff0c\u662f\u4e00\u9879\u9ed8\u8ba4\u5173\u95ed\u7684\u8bbe\u7f6e\u3002"
+            "text": "\u4e0d\u4f1a\u3002\u53ea\u6709\u4f60\u81ea\u5df1\u521b\u5efa\u65f6\u624d\u4f1a\u51fa\u73b0\u7ec4\u3002"
           }
         }
       ]
@@ -187,32 +187,26 @@
   <section class="legal feature">
     <div class="wrap">
       <nav class="crumbs" aria-label="面包屑导航"><a href="/zh/features">功能</a> <span aria-hidden="true">/</span> <span>标签页组</span></nav>
-      <h1>自动建议的标签页组，就在侧边栏中</h1>
-      <p class="lead">有名称、可折叠的一组标签页，可放在今日标签页或固定标签页中，三个标签页相关时会主动提议。</p>
+      <h1>侧边栏中的标签页组和固定标签页组</h1>
+      <p class="lead">有名称、可折叠的一串标签页，就像文件夹，可以放在今日标签页或固定标签页中。</p>
       <p>标签页组是有名称、可折叠的一组标签页，像侧边栏里的文件夹。它们基于 Chromium 自带的标签页组，所以扩展程序、会话恢复等功能都照常工作。</p>
       <h2>创建标签页组</h2>
       <ul>
-        <li><b>手动创建。</b>选中标签页后按 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>G</kbd>，或右键选择“添加到新组”，或把一个标签页拖到另一个的中间。</li>
-        <li><b>一键建议。</b>今日标签页中有三个属于同一项目或网站时，把指针停在其中一个上会出现不显眼的分组按钮，<a href="/zh/features/command-bar">命令栏</a>也会提供“将来自……的 3 个标签页分组”。</li>
-        <li><b>接连打开时。</b>默认开启：来自同一项目或网站的第三个连续标签页，会把这三个标签页就地分成一组。</li>
-        <li><b>按网站自动分组。</b>默认关闭；开启后，也会把不同时间打开的匹配标签页归到一起。</li>
+        <li><b>用已有的标签页。</b>选中标签页后右键选择“添加到新组”。</li>
+        <li><b>从头开始。</b>侧边栏底部 ＋ 菜单中的“新建标签页组”会创建一个带空白标签页的组，并打开<a href="/zh/features/command-bar">命令栏</a>来填充它。</li>
       </ul>
-      <p>分组就地形成，侧边栏里的其他内容不会移动。从组里拖出来的标签页，不会再被自动分进组。</p>
-      <h2>同一个项目，而不只是同一个网站</h2>
-      <p>在 GitHub、GitLab（包括自建的）、Bitbucket、Jira、Confluence、Google Docs、Notion 和 Figma 上，标签页按项目而不是按域名匹配，所以同一主机上的两个仓库不会被分到同一组。其他地方则按网站匹配。你可以从标签页的右键菜单中添加自己的主机。</p>
+      <p>只有你创建时才会出现组，新组会使用最接近所在空间颜色的颜色。</p>
       <h2>使用标签页组</h2>
       <ul>
         <li>点击标题可折叠，双击可重命名。它的菜单中有“取消分组”和“删除组”。</li>
-        <li>折叠的组中的标签页会更早进入休眠。</li>
-        <li>长期不用的组会整组归档，并可按名称整组恢复。</li>
       </ul>
       <h2>固定的标签页组</h2>
-      <p>标签页组可以放在<a href="/zh/features/tabs">固定标签页</a>之间。它的标签页保持固定：关闭其中一个只会让它休眠，而且永远不会被归档。把整个组拖过“+ 新标签页”，就能整组固定。</p>
+      <p>标签页组可以放在<a href="/zh/features/tabs">固定标签页</a>之间。它的标签页保持固定：关闭其中一个只会让它休眠。把整个组拖过“+ 新标签页”，或在组的菜单中选择“固定组”，就能整组固定。</p>
 
       <h2>平台支持</h2>
       <p>每项功能都计划覆盖所有平台。以下是标签页组目前的情况。</p>
       <table class="avail"><caption class="visually-hidden">各平台支持情况</caption><tbody>
-          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片 Mac</td></tr>
+          <tr><th scope="row">macOS</th><td><span class="state on">测试版</span> Apple 芯片和 Intel 芯片 Mac</td></tr>
           <tr><th scope="row">Windows</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">Linux</th><td><span class="state plan">计划中</span></td></tr>
           <tr><th scope="row">iPhone 和 iPad</th><td><span class="state plan">计划中：标签页组同步，以可折叠分区显示</span></td></tr>
@@ -221,15 +215,15 @@
 
       <h2>相关内容</h2>
       <div class="related">
-        <a class="rel" href="/zh/features/tabs"><b>固定标签页和标签页名称</b><span>固定的标签页会留着，名称由你决定，归档让今日列表保持简短。</span></a>
+        <a class="rel" href="/zh/features/tabs"><b>固定标签页和标签页名称</b><span>固定标签页会一直留着并记住自己的页面，任何标签页都可以起你想要的名称。</span></a>
         <a class="rel" href="/zh/features/spaces"><b>空间</b><span>个人、工作、爱好：每个空间有自己的标签页、名称和颜色，重启后依然保留。</span></a>
         <a class="rel" href="/zh/features/command-bar"><b>命令栏</b><span>窗口中央的一个面板，用键盘即可搜索打开的标签页、书签、历史记录、命令和网络搜索。</span></a>
       </div>
 
       <h2>常见问题</h2>
-      <details class="faq"><summary>如何给标签页分组？</summary><p>选中标签页后按 ⌥⌘G，或右键点击标签页选择“添加到新组”，或把一个标签页拖到另一个上。三个标签页属于同一项目或网站时，Little Browser 也会建议创建分组。</p></details>
-      <details class="faq"><summary>标签页组可以固定吗？</summary><p>可以。固定的标签页组位于固定标签页之间，其中的标签页会休眠而不是关闭，而且永远不会被归档。把标签页组拖过“新标签页”，即可整组固定或取消固定。</p></details>
-      <details class="faq"><summary>Little Browser 会自动给标签页分组吗？</summary><p>只在一种很窄的情况下，且默认开启：来自同一项目或网站的第三个连续新标签页，会把这三个分成一组。对所有匹配的标签页都分组，是一项默认关闭的设置。</p></details>
+      <details class="faq"><summary>如何给标签页分组？</summary><p>选中标签页，右键点击其中一个并选择“添加到新组”，或把一个标签页拖到另一个上面。侧边栏 ＋ 菜单中的“新建标签页组”可以新建一个组。</p></details>
+      <details class="faq"><summary>标签页组可以固定吗？</summary><p>可以。固定的标签页组位于固定标签页之间，其中的标签页会休眠而不是关闭。把组拖过“新标签页”即可整组固定或取消固定。</p></details>
+      <details class="faq"><summary>Little Browser 会自动给标签页分组吗？</summary><p>不会。只有你自己创建时才会出现组。</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/zh/downloads">下载 Little Browser</a>
