@@ -27,6 +27,7 @@
 #include "components/tabs/public/tab_group.h"
 #include "content/public/browser/web_contents.h"
 #include "lb/browser/spaces/space_model.h"
+#include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
@@ -114,8 +115,10 @@ std::vector<tabs::TabInterface*> TabOrSplitOf(const TabStripModel& model, tabs::
 bool PinnedGroupsShown(BrowserWindowInterface* browser) {
   const tabs::VerticalTabStripStateController* state =
       browser ? tabs::VerticalTabStripStateController::From(browser) : nullptr;
-  return state && state->ShouldDisplayVerticalTabs() &&
-         state->GetCollapseState() == tabs::VerticalTabStripCollapseState::kExpanded;
+  return state && PinnedGroupsShownFor(
+                      state->ShouldDisplayVerticalTabs(),
+                      state->GetCollapseState() != tabs::VerticalTabStripCollapseState::kExpanded,
+                      state->IsExpandOnHoverEnabled());
 }
 
 PinnedGroupTracker::PinnedGroupTracker(BrowserWindowInterface* browser,

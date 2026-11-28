@@ -104,6 +104,18 @@ bool SlidInTopRow(bool collapsed, bool slides_in, int width, int snap_width);
 // already is), so a drag to the left stops at `min`.
 int SlidInSidebarWidth(int proposed, int min, int max);
 
+// Whether pinned tabs show as a list (rows with titles, under their pinned groups' headers)
+// rather than as Chromium's icon tiles: on a shown sidebar, and on a collapsed one that is wider
+// than `collapsed_width` (Chromium's collapsed width, less its padding), that is slid in over the
+// page or on its way there. Chromium still calls a slid-in strip collapsed.
+bool PinnedTabsAsList(bool collapsed, int width, int collapsed_width);
+
+// Whether a window has pinned groups (their headers, Pin Group, grouping pinned tabs into one):
+// with vertical tabs, while the sidebar is shown or hidden but slides in over the page, where it
+// shows them. With tabs on top, or a collapsed strip that stays Chromium's column of icons (expand
+// on hover off), a pinned group's tabs are ordinary pinned tabs.
+bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_TABS_SIDEBAR_WIDTH_H_

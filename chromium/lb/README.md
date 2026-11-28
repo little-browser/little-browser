@@ -59,7 +59,8 @@ lb/browser/tabs/restore_order.*     the order session restore adds a window's ta
                                     first (lb-core)
 lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium's row), window buttons, popups
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
-                                    the user's width, resized while slid in, its resize area (unit tested)
+                                    the user's width, resized while slid in, its resize area; pinned
+                                    tabs as a list slid in, where pinned groups show (unit tested)
 lb/browser/tabs/load_progress.*     the load progress line's state: grows, never shrinks during a load,
                                     fills and fades when it ends (unit tested)
 lb/browser/tabs/tab_names.*         tab names and pinned links: saved form, and over lb-core's tabs.rs:

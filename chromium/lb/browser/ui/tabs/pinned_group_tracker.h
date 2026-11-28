@@ -143,8 +143,8 @@ class PinnedGroupTracker {
 
 // `tab`, or both tabs of its split view in strip order: what moves, pins or unpins together.
 std::vector<tabs::TabInterface*> TabOrSplitOf(const TabStripModel& model, tabs::TabInterface* tab);
-// Whether pinned groups show in `browser`'s window: the vertical strip, expanded. With tabs on top
-// or the strip collapsed, a pinned group's tabs show as ordinary pinned tabs.
+// Whether pinned groups show in `browser`'s window (PinnedGroupsShownFor): the vertical strip,
+// shown or sliding in over the page.
 bool PinnedGroupsShown(BrowserWindowInterface* browser);
 // The tracker of `tab`'s window, or null.
 PinnedGroupTracker* PinnedGroupTrackerFor(const tabs::TabInterface* tab);

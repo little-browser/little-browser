@@ -85,4 +85,12 @@ int SlidInSidebarWidth(int proposed, int min, int max) {
   return std::clamp(proposed, min, std::max(min, max));
 }
 
+bool PinnedTabsAsList(bool collapsed, int width, int collapsed_width) {
+  return !collapsed || width > collapsed_width;
+}
+
+bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover) {
+  return vertical && (!collapsed || expands_on_hover);
+}
+
 }  // namespace lb

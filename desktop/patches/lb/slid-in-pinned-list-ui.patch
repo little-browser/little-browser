@@ -1,0 +1,119 @@
+# Little Browser: a hidden sidebar slid in over the page shows its pinned tabs as it does when it
+# is shown: list rows with titles and close buttons, under their pinned groups' headers, not
+# Chromium's outlined icon tiles (docs/ux.md §6.1). Chromium still calls a slid-in strip
+# collapsed, so the width decides (lb::PinnedTabsAsList).
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -97,6 +97,7 @@
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
++#include "lb/browser/tabs/sidebar_width.h"  // Little Browser
+ #include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
+ #include "lb/browser/ui/views/sidebar/sidebar_controller.h"  // Little Browser
+ 
+@@ -539,6 +540,13 @@
+ 
+ void TabView::Layout(PassKey) {
+   LayoutSuperclass<views::View>(this);
++  // Little Browser: a pinned tab in a hidden sidebar slid in over the page is a list row, not an
++  // outlined tile; its width says which, so its outline follows it (only on a change: a new
++  // border lays the tab out again).
++  if (orientation_ == TabStripOrientation::kVertical && pinned_ && !split_ &&
++      (GetBorder() != nullptr) == lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth())) {
++    UpdateBorder();
++  }
+   alert_indicator_->UpdateAlertIndicatorAnimation();
+   if (orientation_ == TabStripOrientation::kHorizontal) {
+     icon_->ResizeDiscardIndicatorRadiusForWidth(
+@@ -1240,8 +1248,8 @@
+     return;
+   }
+ 
+-  // Little Browser: expanded, pinned tabs are list rows like the others (no outline).
+-  if (pinned_ && (collapsed_ || split_)) {
++  // Little Browser: expanded or slid in, pinned tabs are list rows like the others (no outline).
++  if (pinned_ && (!lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth()) || split_)) {
+     if (split_) {
+       // Insets for border handled by the `SplitTabView`.
+       SetBorder(views::CreateEmptyBorder(gfx::Insets(GetLayoutConstant(
+--- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_title.h"
+ #include "chrome/browser/ui/views/tabs/tab_style_views.h"
++#include "lb/browser/tabs/sidebar_width.h"  // Little Browser
+ #include "ui/views/view_utils.h"
+ 
+ namespace {
+@@ -52,7 +53,10 @@
+       size_bounds.width().value_or(tabs::kVerticalTabStripUncollapsedMaxWidth);
+   // Little Browser: pinned tabs are icon tiles only while the strip is collapsed; expanded they
+   // are rows with a title, like the other tabs.
+-  const bool pinned_tile = TabView().pinned_ && TabView().collapsed_;
++  // A hidden sidebar slid in over the page is collapsed too, but its pinned tabs are rows.
++  const bool pinned_tile =
++      TabView().pinned_ &&
++      !lb::PinnedTabsAsList(TabView().collapsed_, width, TabView::CollapsedWidth());
+   const int height = GetLayoutConstant(pinned_tile ? LayoutConstant::kVerticalTabPinnedHeight
+                                                    : LayoutConstant::kVerticalTabHeight);
+   views::ProposedLayout layouts;
+@@ -165,13 +169,17 @@
+   }
+ 
+   if (child_view == TabView().icon_) {
+-    return !(TabView().pinned_ && TabView().collapsed_) ||
++    // Little Browser: a slid-in pinned row keeps its icon beside an alert, as a list row does.
++    return !(TabView().pinned_ &&
++             !lb::PinnedTabsAsList(TabView().collapsed_, width, TabView::CollapsedWidth())) ||
+            !IsChildVisible(TabView().alert_indicator_, width);
+   }
+ 
+   if (child_view == TabView().close_button_) {
+-    // Little Browser: pinned rows have a close button too; it puts the tab to sleep.
+-    if (TabView().pinned_ && TabView().collapsed_) {
++    // Little Browser: pinned rows have a close button too, also slid in; it puts the tab to
++    // sleep.
++    if (TabView().pinned_ &&
++        !lb::PinnedTabsAsList(TabView().collapsed_, width, TabView::CollapsedWidth())) {
+       return false;
+     }
+ 
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
+@@ -7,6 +7,7 @@
+ #include "base/i18n/rtl.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
++#include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"  // Little Browser
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
+@@ -15,6 +16,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "lb/browser/tabs/sidebar_width.h"                      // Little Browser
+ #include "lb/browser/ui/views/sidebar/pinned_group_layout.h"  // Little Browser
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/gfx/geometry/rect.h"
+@@ -392,8 +394,16 @@
+   lb::PinnedGroupLayout* const lb_groups =
+       lb::PinnedGroupLayout::For(const_cast<PinnedTabContainerView&>(*this), collection_node_);
+   if (lb_groups) {
+-    lb_groups->Prepare(*collection_node_, GetTabStripCollapseState() ==
+-                                              tabs::VerticalTabStripCollapseState::kExpanded);
++    // Slid in over the page the strip is still collapsed, but shows its groups. This container
++    // is inset on one side only in the collapsed strip (TabStripViewLayout), so it is the
++    // collapsed width less one padding there.
++    lb_groups->Prepare(
++        *collection_node_,
++        lb::PinnedTabsAsList(
++            GetTabStripCollapseState() != tabs::VerticalTabStripCollapseState::kExpanded,
++            size_bounds.width().value_or(width()),
++            tabs::kVerticalTabStripCollapsedWidth -
++                GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding)));
+   }
+ 
+   // Child width will be uniform and match the largest child's width.

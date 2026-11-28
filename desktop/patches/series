@@ -70,3 +70,4 @@ lb/sidebar-max-width.patch            # the sidebar opens at, and narrows to, 31
 lb/load-progress-ui.patch             # a thin line at the top of the page shows its load, in every window
 lb/sidebar-toolbar-ui.patch           # the toolbar is at the top of the sidebar; nothing above the page (UI)
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
+lb/slid-in-pinned-list-ui.patch       # a hidden sidebar slid in shows pinned tabs as rows, with their pinned groups

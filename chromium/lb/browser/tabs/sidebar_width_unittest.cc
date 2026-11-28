@@ -224,5 +224,29 @@ TEST(SidebarWidthTest, SlidInSidebarResizesBetweenMinAndMax) {
   EXPECT_EQ(SlidInSidebarWidth(300, 126, 100), 126);
 }
 
+TEST(SidebarWidthTest, PinnedTabsAreAListUnlessTheStripIsANarrowColumn) {
+  // Shown: a list, also dragged narrow.
+  EXPECT_TRUE(PinnedTabsAsList(/*collapsed=*/false, /*width=*/280, /*collapsed_width=*/40));
+  EXPECT_TRUE(PinnedTabsAsList(false, 30, 40));
+  // Hidden and slid in over the page (Chromium still calls it collapsed): a list, with its groups.
+  EXPECT_TRUE(PinnedTabsAsList(true, 280, 40));
+  EXPECT_TRUE(PinnedTabsAsList(true, 41, 40));
+  // Chromium's collapsed column of icons: tiles.
+  EXPECT_FALSE(PinnedTabsAsList(true, 40, 40));
+  EXPECT_FALSE(PinnedTabsAsList(true, 20, 40));
+}
+
+TEST(SidebarWidthTest, PinnedGroupsShowWhereTheSidebarShowsAList) {
+  EXPECT_TRUE(PinnedGroupsShownFor(/*vertical=*/true, /*collapsed=*/false,
+                                   /*expands_on_hover=*/false));
+  EXPECT_TRUE(PinnedGroupsShownFor(true, false, true));
+  // Hidden, it slides in over the page with its groups.
+  EXPECT_TRUE(PinnedGroupsShownFor(true, true, true));
+  // Chromium's column of icons, and tabs on top: ordinary pinned tabs.
+  EXPECT_FALSE(PinnedGroupsShownFor(true, true, false));
+  EXPECT_FALSE(PinnedGroupsShownFor(false, false, true));
+  EXPECT_FALSE(PinnedGroupsShownFor(false, true, true));
+}
+
 }  // namespace
 }  // namespace lb

@@ -313,9 +313,10 @@ collapsing, renaming and Ungroup are the same.
   colour. Once all its tabs are asleep the menu offers **Remove group** instead, which removes the
   group with its tabs.
 - One-click suggestions and both automatic rules group only today tabs.
-- With tabs on top, and in a hidden sidebar slid in over the page, a pinned group's tabs show as
-  ordinary pinned tabs, in order, and grouping pinned tabs there makes a today group, as Chromium
-  does.
+- A hidden sidebar slid in over the page shows its pinned tabs and pinned groups as the shown
+  sidebar does. With tabs on top, and in Chromium's column of icons (a hidden sidebar with expand
+  on hover off), a pinned group's tabs show as ordinary pinned tabs, in order, and grouping pinned
+  tabs there makes a today group, as Chromium does.
 - Extensions see a pinned group's tabs as pinned tabs in no group (`chrome.tabGroups` lists only
   today groups).
 
