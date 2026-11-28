@@ -47,6 +47,8 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_open_in_space">Open in %1$s</string>
     <string name="lb_browser">Little Browser</string>
     <string name="lb_profile">Profile</string>
+    <!-- The new-space dialog's heading over its profile chips, as the desktop's dialog says. -->
+    <string name="lb_profile_heading">Profile — logins and history</string>
     <string name="lb_new_profile">New profile…</string>
     <string name="lb_new_profile_name">Name of the new profile</string>
     <string name="lb_import_bookmarks">Import bookmarks…</string>

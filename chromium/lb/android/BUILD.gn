@@ -51,6 +51,7 @@ android_library("java") {
 # Java includes it and its hooks call it (android/patches/lb-java.patch, phone-shell.patch); it
 # depends on Chromium's small Java targets, never on chrome_java itself.
 _shell_sources = [
+  "java/src/app/littlebrowser/lb/shell/Accent.java",
   "java/src/app/littlebrowser/lb/shell/AllTabsPage.java",
   "java/src/app/littlebrowser/lb/shell/AllTabsView.java",
   "java/src/app/littlebrowser/lb/shell/ChoicePrompt.java",
@@ -135,6 +136,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/search/MatchingTest.java",
     "junit/src/app/littlebrowser/lb/search/SearchEnginesTest.java",
     "junit/src/app/littlebrowser/lb/search/TabSuggestionsTest.java",
+    "junit/src/app/littlebrowser/lb/shell/AccentTest.java",
     "junit/src/app/littlebrowser/lb/shell/AllTabsPageTest.java",
     "junit/src/app/littlebrowser/lb/shell/AllTabsViewTest.java",
     "junit/src/app/littlebrowser/lb/shell/ChoicePromptTest.java",

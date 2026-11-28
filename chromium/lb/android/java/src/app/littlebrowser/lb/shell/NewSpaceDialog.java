@@ -5,6 +5,8 @@
 package app.littlebrowser.lb.shell;
 
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -31,9 +33,10 @@ import java.util.Objects;
 
 /**
  * The new-space dialog (docs/ux.md §5): a name, an icon, a colour and a profile, preset to the
- * next space's defaults (SpaceStore's, the desktop's rules) and the window's profile; the profile
- * can be an existing one or "New profile…" with its name, offered as "Profile 2" the way a new
- * space is "Space 2". Cancel or Create.
+ * next space's defaults (SpaceStore's, the desktop's rules) and the window's profile; the profile,
+ * under its own heading, is a row of chips, the chosen one filled: an existing profile, or "New
+ * profile…" with its name, offered as "Profile 2" the way a new space is "Space 2". Cancel or
+ * Create.
  */
 @NullMarked
 final class NewSpaceDialog {
@@ -67,6 +70,22 @@ final class NewSpaceDialog {
     }
 
     private NewSpaceDialog() {}
+
+    /** A profile chip: the chosen one filled with the accent, the others outlined. */
+    static void styleChip(TextView chip, boolean chosen, int accent, int pad) {
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(pad);
+        if (chosen) {
+            pill.setColor(accent);
+            chip.setTextColor(Color.WHITE);
+        } else {
+            pill.setColor(Color.TRANSPARENT);
+            pill.setStroke(Math.max(1, pad / 10), accent);
+            chip.setTextColor(accent);
+        }
+        chip.setBackground(pill);
+        chip.setSelected(chosen);
+    }
 
     /**
      * Shows the dialog; {@code profiles} are the profiles to choose from, {@code windowProfile}
@@ -140,8 +159,14 @@ final class NewSpaceDialog {
         colourScroller.addView(colours);
         body.addView(colourScroller);
 
-        // The profile: each one, then "New profile…", which asks for its name below, offered as
-        // "Profile 2".
+        // The profile, under its heading: each one, then "New profile…", which asks for its name
+        // below, offered as "Profile 2".
+        TextView heading = new TextView(context);
+        heading.setText(R.string.lb_profile_heading);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setPadding(0, pad, 0, pad / 4);
+        body.addView(heading);
         LinearLayout profileRow = new LinearLayout(context);
         EditText newProfileName = new EditText(context);
         newProfileName.setSingleLine(true);
@@ -158,13 +183,19 @@ final class NewSpaceDialog {
                 SpaceStore.nextProfileName(labels.toArray(new String[0]));
         dirs.add(null);
         labels.add(context.getString(R.string.lb_new_profile));
+        int accent = Accent.of(context, false);
         for (int i = 0; i < dirs.size(); i++) {
             final @Nullable String dir = dirs.get(i);
             TextView chip = new TextView(context);
             chip.setText(labels.get(i));
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            chip.setPadding(pad / 2, pad / 2, pad / 2, pad / 2);
-            chip.setAlpha(Objects.equals(dir, choice.profile) ? 1f : 0.4f);
+            chip.setPadding(pad * 3 / 4, pad / 3, pad * 3 / 4, pad / 3);
+            LinearLayout.LayoutParams gap =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+            gap.setMargins(0, pad / 4, pad / 3, pad / 4);
+            styleChip(chip, Objects.equals(dir, choice.profile), accent, pad);
             chip.setOnClickListener(
                     v -> {
                         // Offered only when "New profile…" becomes the choice: tapped again, it
@@ -178,12 +209,14 @@ final class NewSpaceDialog {
                             newProfileName.requestFocus();
                         }
                         for (int c = 0; c < profileRow.getChildCount(); c++) {
-                            profileRow
-                                    .getChildAt(c)
-                                    .setAlpha(profileRow.getChildAt(c) == v ? 1f : 0.4f);
+                            styleChip(
+                                    (TextView) profileRow.getChildAt(c),
+                                    profileRow.getChildAt(c) == v,
+                                    accent,
+                                    pad);
                         }
                     });
-            profileRow.addView(chip);
+            profileRow.addView(chip, gap);
         }
         HorizontalScrollView profileScroller = new HorizontalScrollView(context);
         profileScroller.setContentDescription(context.getString(R.string.lb_profile));

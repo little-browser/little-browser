@@ -6,7 +6,6 @@ package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -572,13 +571,9 @@ final class AllTabsView {
         return mShown ? mRoot : null;
     }
 
-    /** Little Blue's accent (branding/palette.css), lighter in dark mode and in incognito. */
+    /** Little Blue's accent, lighter in dark mode and in incognito. */
     private int accent() {
-        int night =
-                mActivity.getResources().getConfiguration().uiMode
-                        & Configuration.UI_MODE_NIGHT_MASK;
-        boolean dark = mIncognito || night == Configuration.UI_MODE_NIGHT_YES;
-        return dark ? Color.rgb(0x55, 0x81, 0xE7) : Color.rgb(0x24, 0x5B, 0xDB);
+        return Accent.of(mActivity, mIncognito);
     }
 
     /**

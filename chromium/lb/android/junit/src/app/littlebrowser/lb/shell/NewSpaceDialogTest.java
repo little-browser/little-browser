@@ -5,6 +5,7 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
+import android.widget.TextView;
 
 import androidx.test.core.app.ApplicationProvider;
 
@@ -114,7 +116,7 @@ public class NewSpaceDialogTest {
     }
 
     private static ViewGroup profiles(PropertyModel model) {
-        return (ViewGroup) ((HorizontalScrollView) body(model).getChildAt(3)).getChildAt(0);
+        return (ViewGroup) ((HorizontalScrollView) body(model).getChildAt(4)).getChildAt(0);
     }
 
     @Test
@@ -127,12 +129,26 @@ public class NewSpaceDialogTest {
     }
 
     @Test
+    public void theProfileHasAHeadingAndTheChosenChipIsFilled() {
+        PropertyModel model = show();
+        assertEquals(
+                "Profile — logins and history",
+                ((TextView) body(model).getChildAt(3)).getText().toString());
+        // The window's profile, Work, is chosen.
+        assertFalse(profiles(model).getChildAt(0).isSelected());
+        assertTrue(profiles(model).getChildAt(1).isSelected());
+        profiles(model).getChildAt(0).performClick();
+        assertTrue(profiles(model).getChildAt(0).isSelected());
+        assertFalse(profiles(model).getChildAt(1).isSelected());
+    }
+
+    @Test
     public void aNewProfileIsOfferedTheNextProfileName() {
         PropertyModel model = show();
         // "New profile…" is last; it offers "Profile 3", counting Personal and Work.
         profiles(model).getChildAt(2).performClick();
         verify(mStore).nextProfileName(new String[] {"Personal", "Work"});
-        EditText profileName = (EditText) body(model).getChildAt(4);
+        EditText profileName = (EditText) body(model).getChildAt(5);
         assertEquals(View.VISIBLE, profileName.getVisibility());
         assertEquals("Profile 3", profileName.getText().toString());
         create(model);
@@ -144,7 +160,7 @@ public class NewSpaceDialogTest {
     public void tappingNewProfileAgainKeepsTheNameTyped() {
         PropertyModel model = show();
         profiles(model).getChildAt(2).performClick();
-        EditText profileName = (EditText) body(model).getChildAt(4);
+        EditText profileName = (EditText) body(model).getChildAt(5);
         profileName.setText("Clients");
         profiles(model).getChildAt(2).performClick();
         assertEquals("Clients", profileName.getText().toString());
@@ -158,7 +174,7 @@ public class NewSpaceDialogTest {
     public void aNewProfileNeedsAName() {
         PropertyModel model = show();
         profiles(model).getChildAt(2).performClick();
-        EditText profileName = (EditText) body(model).getChildAt(4);
+        EditText profileName = (EditText) body(model).getChildAt(5);
         profileName.setText("");
         create(model);
         assertEquals("", mName);
@@ -205,7 +221,7 @@ public class NewSpaceDialogTest {
         // An ideographic and a no-break space: the default name, as on the desktop.
         ((EditText) body(model).getChildAt(0)).setText("\u3000\u00a0");
         profiles(model).getChildAt(2).performClick();
-        EditText profileName = (EditText) body(model).getChildAt(4);
+        EditText profileName = (EditText) body(model).getChildAt(5);
         profileName.setText("\u3000");
         create(model);
         // A new profile still needs a name.
