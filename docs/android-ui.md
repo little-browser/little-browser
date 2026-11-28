@@ -114,7 +114,7 @@ Chromium already has.
 | Tab names, pinned links (Rename, Edit Link, Use Current Page as Link), a sleeping pinned row showing its link's title | Hold menu; Rename and Edit Link ask in a text dialog | lb-core name and link rules through the shared `tab_names.*` (`TabNames`) | Kept with the space's saved tabs (`lb.space_tabs`), written as tabs change, and matched back to Chromium's restored tabs at startup |
 | Tab groups | Collapsible sections among today's cards; hold menu: Add to New Group, Add to Group ▸, Remove from Group (ux.md §6.1) | Chromium's tab groups (`TabModel`) | Section headers in the all-tabs view |
 | Pinned groups | A pinned group among the pinned rows | lb-core pinned-group rules through the shared `pinned_groups.*` (`PinnedGroups`); the saved tab's group fields | Group rows; saved with the space's tabs like names. A group stays one run of rows after drags and group edits (normalise, group after a move); a new pinned group starts grey, where the desktop tints it with the space's colour |
-| Split view | Tablets only: Android's own two windows side by side ("Open in new window"); not on phones | Chromium's Android multi-instance | — |
+| Split view | ❌ Neither phones nor tablets: Android has no split view inside a window, and a second window of the same profile isn't offered (no New window, no Open in new window: `no-new-windows.patch`), so windows stay one per profile | — | — |
 | Hidden sidebar, sidebar width | Tablets: Chromium's vertical-tab collapse and resize; phones: the bar hides while scrolling | Chromium | — |
 | Hidden sidebar's edge zone (pointer just left of the window slides it in) | ❌ No pointer outside the window on Android; a tablet's collapsed vertical tabs open with a tap or a swipe from the edge | — | — |
 | Load progress line along the top of the page | Not built yet: Android shows Chromium's own toolbar progress bar. To come: the same line along the bar's page edge (top or bottom, wherever the bar is) | `chromium/lb/browser/tabs/load_progress.*` (its state: grows, never shrinks during a load, fills and fades), which moves to `//lb:engine` with it | The line view, replacing Chromium's toolbar progress bar |
@@ -139,7 +139,7 @@ Chromium already has.
 | Release version (157.0.8103.78-3) on About and `chrome://version` | Same: Settings → About and `chrome://version`, from the build's `LB_RELEASE` (CI: a release tag) | `lb::ReleaseVersion()` in `//lb:engine` | `android/patches/release-version.patch` (native: About's version and `chrome://version`) |
 | Updater (Sparkle) | The app store's updates | — | — |
 | Quit warning, data folder, keychain name, Dock and menu items | ❌ macOS app concepts: an Android app isn't quit, its data folder is the app's own, passwords go to the autofill service, and it has no Dock or menu bar | — | — |
-| Incognito | Chromium's incognito tabs, shown in the all-tabs view's mask page | Chromium | Dark tint, "Close all"; a tablet's incognito-only window (Chromium's incognito as a window) has no shell |
+| Incognito | Chromium's incognito tabs, shown on home's mask page, on phones and tablets alike: never a window of its own (`no-new-windows.patch` keeps Chromium's incognito-as-a-window off) | Chromium | Dark tint, "Close all" |
 | Branding | App name, and Chromium's strings, which also say "Chrome"; the app icon and the logos in the app | `chromium/branding/BRANDING` and `chromium/scripts/rebrand_strings.py`; `branding/exports/android/` | `fetch.sh` renames "Chrome" too; `app-name.patch`; the icon and logos: `brand_assets.sh`, `app-icon.patch`, `logo-dark.patch` |
 
 ### Multi-profile
@@ -154,8 +154,8 @@ profile, and much of its Java asks for "the last used regular profile". We build
   recreates, or relaunches from Recents, keeps it: the bare launcher intent Chromium puts in place
   of its own then, `IntentHandler.rewriteFromHistoryIntent`, names it too), and its profile provider loads and gives that profile
   (`profile-windows.patch`), so its tab model, incognito and pages belong to it. A window opened
-  from a profile's window (New window, Open in new window, a tab moved to a new window) is of that
-  profile; other screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
+  by Chromium from a profile's window is of that profile, though none of New window, Open in new
+  window or Move to other window is offered (`no-new-windows.patch`); other screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
 - **The window in front is the last used profile.** When a window gains focus it records its
   profile, once loaded, as Local State's `profile.last_used`, as the desktop does for the browser window in
   front, so what Chromium's Java and C++ ask of "the last used profile" (settings, downloads,

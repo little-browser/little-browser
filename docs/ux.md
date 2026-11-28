@@ -436,7 +436,8 @@ tab count · ⋯ menu.
 - Tap the space icon → **spaces sheet**: switch space, incognito, new space, space options
   (rename, icon, colour, **profile**).
 - ⋯ → back / forward / reload / copy link, pin, move to space, new (incognito)
-  tab, archive now, settings.
+  tab, archive now, settings. No "new window" anywhere: a link's menu opens it in a tab (new, in
+  a group, or incognito), and incognito is tabs, never a window.
 - While reading, scrolling down **hides the bar completely**; scrolling up, or tapping the
   bottom edge, brings it back.
 

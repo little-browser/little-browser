@@ -63,3 +63,4 @@ app-icon.patch                      # our launcher icon, adaptive and themed (it
 no-chromium-logo-animation.patch    # the welcome screen shows our logo, not Chromium's animated one
 logo-dark.patch                     # our lockup has a dark-mode copy (brand_assets.sh puts in the logos)
 release-version.patch               # About and chrome://version show the release, <Chromium version>-<revision>
+no-new-windows.patch                # no New window, Open in new window or incognito window: links and incognito open as tabs
