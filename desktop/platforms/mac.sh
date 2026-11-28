@@ -114,15 +114,22 @@ mac_pick_sdk() {
              "$dev"/Platforms/MacOSX.platform/Developer/SDKs/MacOSX[0-9]*.sdk | sort -t X -k 3 -V -r)
 }
 
+# ANGLE compiles Metal shaders. `xcrun -f metal` finds a stub even when the toolchain is missing,
+# so actually run it, and show what xcrun said when it fails: the toolchain can be installed and
+# still not run in the job's environment.
+mac_check_metal() {
+  local out
+  out="$(xcrun metal --version 2>&1)" && return
+  printf '%s\n' "$out" >&2
+  die "xcrun metal doesn't run (its output is above); if the Metal toolchain is missing, run: xcodebuild -downloadComponent MetalToolchain"
+}
+
 # Run in $SRC after args.gn is written, before gn gen: the SDK arg, and the tools the macOS recipe
 # builds once (from ungoogled-chromium-macos/build.sh). Each tool is skipped when it already
 # exists; they live in the source tree and out/Default and serve both builds.
 platform_prebuild() {
   local out_rel="$1" sdk esbuild_version esbuild_module
-  # ANGLE compiles Metal shaders. `xcrun -f metal` finds a stub even when the toolchain is
-  # missing, so actually run it.
-  xcrun metal --version >/dev/null 2>&1 ||
-    die "Metal toolchain missing — run: xcodebuild -downloadComponent MetalToolchain"
+  mac_check_metal
   sdk="${LB_MAC_SDK:-$(mac_pick_sdk)}"
   [ -f "$sdk/SDKSettings.json" ] || die "no usable macOS SDK (set LB_MAC_SDK)"
   export SDKROOT="$sdk" # build_bindgen.py asks xcrun for the SDK
