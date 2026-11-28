@@ -147,6 +147,18 @@ gfx::Rect PeekSplitBounds(const gfx::Rect& page) {
   return gfx::Rect(page.x() + left, page.y(), page.width() - left, page.height());
 }
 
+gfx::Rect BackgroundTabNoticeBounds(const gfx::Rect& page,
+                                    const gfx::Size& size,
+                                    const gfx::Rect& avoid) {
+  constexpr int kMargin = 16;
+  gfx::Rect notice(std::max(page.x(), page.right() - kMargin - size.width()), page.y() + kMargin,
+                   size.width(), size.height());
+  if (!avoid.IsEmpty() && notice.Intersects(avoid)) {
+    notice.set_x(std::max(page.x(), avoid.x() - kMargin - size.width()));
+  }
+  return notice;
+}
+
 gfx::Rect PeekStartBounds(const gfx::Rect& page, const gfx::Rect& card, const gfx::Point& pointer) {
   const int width = std::max(1, static_cast<int>(card.width() * kStartShare));
   const int height = std::max(1, static_cast<int>(card.height() * kStartShare));

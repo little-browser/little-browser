@@ -363,6 +363,7 @@ class PeekDemo {
     Check("cmd_click_notice", BackgroundTabNoticeForTesting(browser_.get()) ==
                                   std::u16string(u"Opened in a new tab") &&
                                   model()->GetActiveWebContents() == page_.get());
+    Check("notice_at_top_right", IsBackgroundTabNoticeAtTopRightForTesting(browser_.get()));
     // A click on the notice brings up the tab it announced.
     content::WebContents* noticed = BackgroundTabNoticeTabForTesting(browser_.get());
     Check("notice_knows_its_tab",
@@ -680,6 +681,8 @@ class PeekDemo {
               noticed != blank_before_.get() && noticed != peek() &&
               model()->GetIndexOfWebContents(noticed) != TabStripModel::kNoTab);
     Check("notice_above_peek", IsBackgroundTabNoticeAbovePeekForTesting(browser_.get()));
+    Check("notice_clear_of_peek_buttons",
+          IsBackgroundTabNoticeClearOfPeekForTesting(browser_.get()));
     peek()->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
         u"document.getElementById('lbblank').remove(); true", base::NullCallback(),
         content::ISOLATED_WORLD_ID_GLOBAL);

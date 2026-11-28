@@ -120,6 +120,13 @@ gfx::Rect PeekControlBounds(const gfx::Rect& page, const gfx::Rect& card, int in
 // Where "Open in split view" puts the page while the card moves there: the right half of the page.
 gfx::Rect PeekSplitBounds(const gfx::Rect& page);
 
+// Where the "Opened in a new tab" notice, `size` big, shows over `page`: at its top right, a
+// margin in from both edges, where macOS shows its notifications; never past the page's left.
+// Where it would cover `avoid` (an open Peek's buttons), it moves left of it.
+gfx::Rect BackgroundTabNoticeBounds(const gfx::Rect& page,
+                                    const gfx::Size& size,
+                                    const gfx::Rect& avoid = gfx::Rect());
+
 // Where the card grows from: a small rectangle with the same proportions as `card`, centred on
 // `pointer` (the mouse pointer, where the link was clicked) when it is over `page`, otherwise on
 // the page's centre, and kept inside `page`.

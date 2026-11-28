@@ -227,6 +227,29 @@ TEST(PeekRulesTest, SplitViewIsTheRightHalf) {
   EXPECT_EQ(PeekSplitBounds(gfx::Rect(100, 50, 1001, 800)), gfx::Rect(600, 50, 501, 800));
 }
 
+TEST(PeekRulesTest, TheNewTabNoticeIsAtThePagesTopRight) {
+  EXPECT_EQ(BackgroundTabNoticeBounds(gfx::Rect(100, 50, 1000, 800), gfx::Size(180, 34)),
+            gfx::Rect(904, 66, 180, 34));
+  // A page narrower than the notice keeps its start on the page.
+  EXPECT_EQ(BackgroundTabNoticeBounds(gfx::Rect(100, 50, 150, 800), gfx::Size(180, 34)),
+            gfx::Rect(100, 66, 180, 34));
+}
+
+TEST(PeekRulesTest, TheNewTabNoticeMovesLeftOfAnOpenPeeksButtons) {
+  const gfx::Rect page(100, 50, 1000, 800);
+  const gfx::Rect card = PeekCardBounds(page, page);
+  // The Peek's buttons, from Close down.
+  gfx::Rect buttons = PeekControlBounds(page, card, 0);
+  buttons.Union(PeekControlBounds(page, card, 2));
+  const gfx::Rect notice = BackgroundTabNoticeBounds(page, gfx::Size(180, 34), buttons);
+  EXPECT_FALSE(notice.Intersects(buttons));
+  EXPECT_EQ(notice.right(), buttons.x() - 16);
+  EXPECT_EQ(notice.y(), 66);
+  // Clear of them already: it stays at the top right.
+  EXPECT_EQ(BackgroundTabNoticeBounds(page, gfx::Size(180, 34), gfx::Rect(100, 700, 40, 40)),
+            gfx::Rect(904, 66, 180, 34));
+}
+
 TEST(PeekRulesTest, GrowsFromThePointer) {
   const gfx::Rect page(0, 0, 1000, 800);
   const gfx::Rect card = PeekCardBounds(page, page);

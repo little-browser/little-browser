@@ -6,6 +6,7 @@ package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -46,6 +47,24 @@ public class BackgroundTabNoticeTest {
         assertEquals(0, shown[0]);
         notice.getController().onAction(notice.getActionData());
         assertEquals(1, shown[0]);
+    }
+
+    @Test
+    public void theNoticeIsInTheAccentColour() {
+        Runnable showTab = () -> {};
+        Snackbar notice =
+                BackgroundTabNotice.make(mContext, TabLaunchType.FROM_LONGPRESS_BACKGROUND, showTab);
+        assertNotNull(notice);
+        // Snackbar compares its theme in equals(); the same notice in the plain theme differs.
+        Snackbar plain =
+                Snackbar.make(
+                                "Opened in a new tab",
+                                notice.getController(),
+                                Snackbar.TYPE_ACTION,
+                                Snackbar.UMA_UNKNOWN)
+                        .setAction("Show", showTab);
+        assertNotEquals(plain, notice);
+        assertEquals(plain.setTheme(Snackbar.Theme.GOOGLE), notice);
     }
 
     @Test

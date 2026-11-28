@@ -69,6 +69,10 @@ bool HoverBackgroundTabNoticeForTesting(BrowserWindowInterface* browser, bool ho
 // Whether the notice shows above the window's Peek (false if either isn't showing), and the Peek
 // put above everything over the window, as activating it does.
 bool IsBackgroundTabNoticeAbovePeekForTesting(BrowserWindowInterface* browser);
+// Whether the window's notice is up and clear of its open Peek's buttons.
+bool IsBackgroundTabNoticeClearOfPeekForTesting(BrowserWindowInterface* browser);
+// Whether the window's notice is up at its page's top right (BackgroundTabNoticeBounds).
+bool IsBackgroundTabNoticeAtTopRightForTesting(BrowserWindowInterface* browser);
 void RaisePeekForTesting(BrowserWindowInterface* browser);
 // How many windows have a notice, shown or not yet gone.
 size_t BackgroundTabNoticeCountForTesting();

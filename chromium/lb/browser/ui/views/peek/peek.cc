@@ -216,16 +216,17 @@ std::map<const BrowserWindowInterface*, std::unique_ptr<Peek>>& Peeks() {
   return *peeks;
 }
 
-// "Opened in a new tab": a short notice at the bottom of the page when a Cmd+click opens a link
+// "Opened in a new tab": a short notice at the page's top right when a Cmd+click opens a link
 // in a tab behind it (AnnouncesBackgroundTab). One per window; another Cmd+click restarts it. A
 // click on it brings that tab up; it stays while the pointer is on it.
 constexpr char16_t kBackgroundTabNotice[] = u"Opened in a new tab";
 constexpr char16_t kBackgroundTabNoticeAction[] = u"Show the new tab";
 constexpr base::TimeDelta kNoticeShownFor = base::Seconds(3);
-constexpr int kNoticeBottomMargin = 24;
 
 void HideBackgroundTabNotice(BrowserWindowInterface* browser);
 void ShowNoticedTab(BrowserWindowInterface* browser);
+// The buttons beside the window's open Peek, in screen coordinates; empty without one.
+gfx::Rect PeekControlsInScreen(const BrowserWindowInterface* browser);
 
 // The notice's pill: a button with the text, which pauses the notice's timer while the pointer is
 // on it.
@@ -237,9 +238,10 @@ class NoticeButton : public views::Button {
       : views::Button(std::move(pressed)), hovered_(std::move(hovered)) {
     SetLayoutManager(std::make_unique<views::FillLayout>());
     label_ = AddChildView(std::make_unique<views::Label>(kBackgroundTabNotice));
-    label_->SetEnabledColor(ui::kColorSysInverseOnSurface);
+    // In the accent colour, so it reads as news rather than as something greyed out.
+    label_->SetEnabledColor(ui::kColorSysOnPrimary);
     label_->SetCanProcessEventsWithinSubtree(false);
-    SetBackground(views::CreateRoundedRectBackground(ui::kColorSysInverseSurface, 8));
+    SetBackground(views::CreateRoundedRectBackground(ui::kColorSysPrimary, 8));
     SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(8, 14)));
     SetTooltipText(kBackgroundTabNoticeAction);
     GetViewAccessibility().SetName(std::u16string(kBackgroundTabNotice) + u". " +
@@ -327,12 +329,10 @@ class Notice : public TabStripModelObserver {
           base::BindRepeating(&ShowNoticedTab, base::Unretained(browser)),
           base::BindRepeating(&Notice::OnHovered, base::Unretained(this))));
     }
-    // Centred at the bottom of the page.
-    const gfx::Rect page = browser_view->contents_container()->GetBoundsInScreen();
-    const gfx::Size size = widget_->GetContentsView()->GetPreferredSize();
-    widget_->SetBounds(gfx::Rect(page.x() + (page.width() - size.width()) / 2,
-                                 page.bottom() - kNoticeBottomMargin - size.height(),
-                                 size.width(), size.height()));
+    // Clear of an open Peek's buttons, which it is stacked above.
+    widget_->SetBounds(BackgroundTabNoticeBounds(
+        browser_view->contents_container()->GetBoundsInScreen(),
+        widget_->GetContentsView()->GetPreferredSize(), PeekControlsInScreen(browser_)));
     widget_->ShowInactive();
     if (shown) {
       // Already up: above what opened over the page since (a Peek), as a new one would be.
@@ -564,6 +564,17 @@ class PeekView : public views::View {
 
   views::WebView* web_view() { return web_view_; }
   views::ImageButton* button(PeekControl control) { return buttons_[static_cast<size_t>(control)]; }
+  // The shown buttons, in screen coordinates.
+  gfx::Rect ControlsInScreen() {
+    gfx::Rect controls;
+    for (PeekControl control : kControls) {
+      views::ImageButton* b = button(control);
+      if (b->GetVisible()) {
+        controls.Union(b->GetBoundsInScreen());
+      }
+    }
+    return controls;
+  }
   const gfx::Rect& card_bounds() const { return card_bounds_; }
   PeekSiteShown site() const {
     return {std::u16string(site_text_->GetText()), std::u16string(site_->GetTooltipText()),
@@ -1391,6 +1402,13 @@ content::WebContents* ShowInPeek(BrowserWindowInterface* browser,
   return shown;
 }
 
+gfx::Rect PeekControlsInScreen(const BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return peek && peek->widget() && peek->widget()->IsVisible() && peek->view()
+             ? peek->view()->ControlsInScreen()
+             : gfx::Rect();
+}
+
 bool OpensInPeekFrom(BrowserWindowInterface* browser,
                      content::WebContents* source,
                      const LinkOpen& open) {
@@ -1486,12 +1504,33 @@ bool HoverBackgroundTabNoticeForTesting(BrowserWindowInterface* browser, bool ho
   return true;
 }
 
+bool IsBackgroundTabNoticeClearOfPeekForTesting(BrowserWindowInterface* browser) {
+  Notice* notice = NoticeFor(browser);
+  const gfx::Rect controls = PeekControlsInScreen(browser);
+  return notice && notice->widget() && notice->widget()->IsVisible() && !controls.IsEmpty() &&
+         !notice->widget()->GetWindowBoundsInScreen().Intersects(controls);
+}
+
 bool IsBackgroundTabNoticeAbovePeekForTesting(BrowserWindowInterface* browser) {
   Notice* notice = NoticeFor(browser);
   Peek* peek = PeekFor(browser);
   return notice && notice->widget() && notice->widget()->IsVisible() && peek && peek->widget() &&
          peek->widget()->IsVisible() &&
          notice->widget()->IsStackedAbove(peek->widget()->GetNativeView());
+}
+
+bool IsBackgroundTabNoticeAtTopRightForTesting(BrowserWindowInterface* browser) {
+  Notice* notice = NoticeFor(browser);
+  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
+  if (!notice || !notice->widget() || !notice->widget()->IsVisible() || !browser_view ||
+      !browser_view->contents_container()) {
+    return false;
+  }
+  const gfx::Rect page = browser_view->contents_container()->GetBoundsInScreen();
+  const gfx::Rect bounds = notice->widget()->GetWindowBoundsInScreen();
+  return bounds == BackgroundTabNoticeBounds(page, bounds.size(), PeekControlsInScreen(browser)) &&
+         bounds.CenterPoint().x() > page.CenterPoint().x() &&
+         bounds.CenterPoint().y() < page.CenterPoint().y();
 }
 
 void RaisePeekForTesting(BrowserWindowInterface* browser) {

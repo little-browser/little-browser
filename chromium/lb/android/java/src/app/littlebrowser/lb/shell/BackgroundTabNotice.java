@@ -16,7 +16,9 @@ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
 /**
  * "Opened in a new tab": a short notice when a link opens in a tab behind the page, out of sight
  * (a link's "Open in new tab"), as on desktop for a Cmd+click (docs/ux.md §6). Its Show button
- * brings that tab up.
+ * brings that tab up. It uses Chromium's accent snackbar (its GOOGLE theme: Chromium's blue, with
+ * the text and button on it), not the floating grey one, so it doesn't read as greyed out; the
+ * theme has no way to take another colour with a readable button.
  */
 @NullMarked
 public final class BackgroundTabNotice {
@@ -53,7 +55,8 @@ public final class BackgroundTabNotice {
                         CONTROLLER,
                         Snackbar.TYPE_ACTION,
                         Snackbar.UMA_UNKNOWN)
-                .setAction(context.getString(R.string.lb_show_new_tab), showTab);
+                .setAction(context.getString(R.string.lb_show_new_tab), showTab)
+                .setTheme(Snackbar.Theme.GOOGLE);
     }
 
     /**
