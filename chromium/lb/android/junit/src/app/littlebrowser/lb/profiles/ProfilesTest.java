@@ -7,6 +7,7 @@ package app.littlebrowser.lb.profiles;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -94,6 +95,26 @@ public class ProfilesTest {
         assertEquals("Profile 3", Profiles.windowProfile(intent));
         intent.putExtra(Profiles.WINDOW_EXTRA, "../../etc");
         assertEquals("Default", Profiles.windowProfile(intent));
+    }
+
+    @Test
+    public void aWindowBackFromRecentsOrRecreatedKeepsItsProfile() {
+        // Chromium replaces the window's intent with a bare launcher one (rewriteFromHistoryIntent):
+        // the profile goes along.
+        Intent original = new Intent().putExtra(Profiles.WINDOW_EXTRA, "Profile 2");
+        Intent rewritten = new Intent(Intent.ACTION_MAIN);
+        assertSame(rewritten, Profiles.keepWindowProfile(original, rewritten));
+        assertEquals("Profile 2", Profiles.windowProfile(rewritten));
+        // The default profile's window, or none named (or a bad name), adds nothing.
+        Intent plain = new Intent(Intent.ACTION_MAIN);
+        Profiles.keepWindowProfile(new Intent(), plain);
+        assertNull(plain.getStringExtra(Profiles.WINDOW_EXTRA));
+        Profiles.keepWindowProfile(
+                new Intent().putExtra(Profiles.WINDOW_EXTRA, "../x"), plain);
+        assertNull(plain.getStringExtra(Profiles.WINDOW_EXTRA));
+        // An intent kept as it was is returned as it is.
+        assertSame(original, Profiles.keepWindowProfile(original, original));
+        assertSame(plain, Profiles.keepWindowProfile(null, plain));
     }
 
     @Test

@@ -152,6 +152,19 @@ public final class Profiles {
         return isValidDir(dir) ? dir : DEFAULT;
     }
 
+    /**
+     * Has {@code rewritten}, the plain launcher intent Chromium puts in place of a window's own
+     * when the window comes back from Recents or is recreated (IntentHandler's
+     * rewriteFromHistoryIntent), name the profile {@code original} named, so the window comes
+     * back in its own profile, not the default one. Returns {@code rewritten}.
+     */
+    public static Intent keepWindowProfile(@Nullable Intent original, Intent rewritten) {
+        if (original == null || original == rewritten) return rewritten;
+        String dir = windowProfile(original);
+        if (!DEFAULT.equals(dir)) rewritten.putExtra(WINDOW_EXTRA, dir);
+        return rewritten;
+    }
+
     /** Records that browser window {@code window} shows profile {@code dir}. */
     public static void setWindowProfile(Activity window, String dir) {
         if (isValidDir(dir)) sWindowProfiles.put(window, dir);

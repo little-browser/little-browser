@@ -9,6 +9,9 @@
 # window) is of that window's profile. The shell opens another profile's window through
 # Chromium's multi-window launch, reopening the profile's own Chromium window (and its tabs) if
 # it had one, into that window while it is open; Recents lists only the window last in front.
+# A window that comes back from Recents, or is recreated with Chromium's ClearIntentWhenRecreated
+# on, keeps its profile: the bare intent Chromium puts in place of its own names it too
+# (Profiles.keepWindowProfile), where it would otherwise come back in the default profile.
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
@@ -164,3 +167,16 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/Mul
          if (openAdjacently) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
          intent.putExtra(Browser.EXTRA_APPLICATION_ID, context.getPackageName());
          intent.putExtra(Browser.EXTRA_CREATE_NEW_TAB, true);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
+@@ -1947,7 +1947,8 @@ public class IntentHandler {
+             newIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+             newIntent.setComponent(intent.getComponent());
+             newIntent.setPackage(intent.getPackage());
+-            return newIntent;
++            // Little Browser: the window keeps its profile (Profiles.WINDOW_EXTRA).
++            return app.littlebrowser.lb.profiles.Profiles.keepWindowProfile(intent, newIntent);
+         }
+         return intent;
+     }

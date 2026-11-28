@@ -151,7 +151,8 @@ profile, and much of its Java asks for "the last used regular profile". We build
 - **A profile has its own window.** As on desktop, where a window belongs to one profile, each
   profile's tabs live in their own `ChromeTabbedActivity` instance. The window's intent names its
   profile's directory (`Profiles.WINDOW_EXTRA`, "Default" unless it says; a window Android
-  recreates gets its intent back), and its profile provider loads and gives that profile
+  recreates, or relaunches from Recents, keeps it: the bare launcher intent Chromium puts in place
+  of its own then, `IntentHandler.rewriteFromHistoryIntent`, names it too), and its profile provider loads and gives that profile
   (`profile-windows.patch`), so its tab model, incognito and pages belong to it. A window opened
   from a profile's window (New window, Open in new window, a tab moved to a new window) is of that
   profile; other screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
