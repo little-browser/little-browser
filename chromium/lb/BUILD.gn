@@ -153,6 +153,7 @@ source_set("prefs") {
     "//components/autofill/core/common",  # addresses and cards
     "//components/content_settings/core/browser:cookie_settings",  # third-party cookies
     "//components/content_settings/core/common",
+    "//components/omnibox/browser:pref_names",  # the address's full URL (desktop)
     "//components/password_manager/core/common",  # password saving
     "//components/payments/core",  # sites asking for saved payment methods
     "//components/pref_registry",
@@ -308,6 +309,8 @@ if (!is_android) {
     sources = [
       "browser/demo/demo_log.cc",  # the demos' result log, for the updater's demo too
       "browser/demo/demo_log.h",
+      "browser/extensions/extension_icons.cc",
+      "browser/extensions/extension_icons.h",
       "browser/first_run/first_run_questions.cc",
       "browser/first_run/first_run_questions.h",
       "browser/importer/imported_tabs.cc",
@@ -322,6 +325,8 @@ if (!is_android) {
       "browser/importer/imported_bookmarks.h",
       "browser/little_window/little_window_rules.cc",
       "browser/little_window/little_window_rules.h",
+      "browser/omnibox/address_display.cc",
+      "browser/omnibox/address_display.h",
       "browser/password/password_manager_choice.cc",
       "browser/password/password_manager_choice.h",
       "browser/peek/peek_rules.cc",
@@ -419,6 +424,7 @@ if (!is_android) {
       "browser/bookmarks/bookmark_merge_unittest.cc",
       "browser/demo/demo_log_unittest.cc",
       "browser/command_bar/command_matching_unittest.cc",
+      "browser/extensions/extension_icons_unittest.cc",
       "browser/extensions/update_check_unittest.cc",
       "browser/extensions/web_store_unittest.cc",
       "browser/first_run/first_run_questions_unittest.cc",
@@ -430,6 +436,7 @@ if (!is_android) {
       "browser/importer/import_text_unittest.cc",
       "browser/importer/imported_bookmarks_unittest.cc",
       "browser/little_window/little_window_rules_unittest.cc",
+      "browser/omnibox/address_display_unittest.cc",
       "browser/password/password_manager_choice_unittest.cc",
       "browser/peek/peek_rules_unittest.cc",
       "browser/prefs/lb_prefs_unittest.cc",
@@ -470,6 +477,7 @@ if (!is_android) {
       "//chrome/common:constants",  # pref defaults
       "//components/content_settings/core/browser:cookie_settings",  # pref defaults: cookies
       "//components/content_settings/core/common",
+      "//components/omnibox/browser:pref_names",  # pref defaults: the address's full URL
       "//components/password_manager/core/common",  # pref defaults: passwords
       "//components/payments/core",  # pref defaults: payment methods
       "//components/component_updater",

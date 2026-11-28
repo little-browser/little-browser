@@ -21,6 +21,8 @@ namespace lb {
 //     prompt, until the user turns on Settings' "Save and fill addresses".
 //   - Chromium doesn't save passwords or sign in with them: that's a password manager's job.
 //   - Sites can't check for saved payment methods.
+//   - On desktop, the address shows the page's domain, not its full URL (ungoogled-chromium turns
+//     "Always show full URLs" on; Android's bar has no such setting).
 // Prefs that Chromium registers later (sign-in, in its keyed services) or only on one platform
 // keep their defaults in that platform's patches.
 void SetProfilePrefDefaults(user_prefs::PrefRegistrySyncable* registry);

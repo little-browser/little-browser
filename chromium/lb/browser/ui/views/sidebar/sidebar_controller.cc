@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -48,6 +49,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
@@ -84,6 +86,7 @@
 #include "lb/browser/adblock/ad_blocker_demo.h"
 #include "lb/browser/adblock/element_hiding_demo.h"
 #include "lb/browser/demo/demo_report.h"
+#include "lb/browser/extensions/extension_icons.h"
 #include "lb/browser/extensions/extensions_demo.h"
 #include "lb/browser/importer/import_demo.h"
 #include "lb/browser/peek/peek_demo.h"
@@ -157,6 +160,106 @@ void LogTabs(BrowserWindowInterface* browser, const char* step) {
 // Favourite URLs and titles that profiles from earlier builds may still hold. Nothing reads
 // them any more, so every profile has them cleared.
 constexpr char kObsoleteFavouritesPref[] = "lb.favourites";
+// Whether the profile's extensions installed before every icon showed have been pinned
+// (ExtensionIconsToPin).
+constexpr char kExtensionIconsPinnedPref[] = "lb.extension_icons_pinned";
+
+// Pins, once per profile, every extension's icon that isn't pinned yet, so each shows at the end of
+// the address (docs/ux.md §2); Chromium pins those installed since by default. It waits for the
+// profile's toolbar actions model to be ready, and goes once it has pinned them, or with the model.
+// The pinning itself is always a task of its own: pinning notifies every window's extensions
+// toolbar, and one still being made (this window's), or not yet told the model is ready (the
+// model announces that to its observers one after another), has no icons to reorder.
+class ExtensionIconsPinner : public ToolbarActionsModel::Observer {
+ public:
+  static void Start(Profile* profile) {
+    if (!profile || profile->IsOffTheRecord() ||
+        profile->GetPrefs()->GetBoolean(kExtensionIconsPinnedPref)) {
+      return;
+    }
+    ToolbarActionsModel* model = ToolbarActionsModel::Get(profile);
+    if (!model) {
+      return;
+    }
+    if (model->actions_initialized()) {
+      PinSoon(profile);
+      return;
+    }
+    auto& waiting = Waiting();
+    if (!waiting.contains(model)) {
+      waiting[model] = base::WrapUnique(new ExtensionIconsPinner(profile, model));
+    }
+  }
+
+  ~ExtensionIconsPinner() override = default;
+
+  // ToolbarActionsModel::Observer:
+  void OnToolbarActionAdded(const ToolbarActionsModel::ActionId& id) override {}
+  void OnToolbarActionRemoved(const ToolbarActionsModel::ActionId& id) override {}
+  void OnToolbarActionUpdated(const ToolbarActionsModel::ActionId& id) override {}
+  void OnToolbarPinnedActionsChanged() override {}
+  void OnToolbarModelInitialized() override {
+    PinSoon(profile_);
+    Go();
+  }
+  void OnToolbarActionsModelShutdown() override { Go(); }
+
+ private:
+  ExtensionIconsPinner(Profile* profile, ToolbarActionsModel* model)
+      : profile_(profile), model_(model) {
+    model_->AddObserver(this);
+  }
+
+  static std::map<const ToolbarActionsModel*, std::unique_ptr<ExtensionIconsPinner>>& Waiting() {
+    static base::NoDestructor<
+        std::map<const ToolbarActionsModel*, std::unique_ptr<ExtensionIconsPinner>>>
+        waiting;
+    return *waiting;
+  }
+
+  static void PinSoon(Profile* profile) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ExtensionIconsPinner::Pin, profile->GetWeakPtr()));
+  }
+
+  // Pins them, in the order of their names, if the profile is still there and its model ready.
+  static void Pin(base::WeakPtr<Profile> profile) {
+    ToolbarActionsModel* model = profile ? ToolbarActionsModel::Get(profile.get()) : nullptr;
+    if (!model || !model->actions_initialized()) {
+      return;
+    }
+    std::vector<std::string> actions(model->action_ids().begin(), model->action_ids().end());
+    std::ranges::stable_sort(actions, [model](const std::string& a, const std::string& b) {
+      return model->GetExtensionName(a) < model->GetExtensionName(b);
+    });
+    const std::set<std::string> pinned(model->pinned_action_ids().begin(),
+                                       model->pinned_action_ids().end());
+    for (const std::string& id : ExtensionIconsToPin(
+             actions, pinned, profile->GetPrefs()->GetBoolean(kExtensionIconsPinnedPref))) {
+      model->SetActionVisibility(id, true);
+    }
+    profile->GetPrefs()->SetBoolean(kExtensionIconsPinnedPref, true);
+  }
+
+  // Stops watching now (the model may be going), and is deleted once the model is done notifying
+  // its observers.
+  void Go() {
+    auto it = Waiting().find(model_);
+    if (it == Waiting().end()) {
+      return;
+    }
+    std::unique_ptr<ExtensionIconsPinner> self = std::move(it->second);
+    Waiting().erase(it);
+    model_->RemoveObserver(this);
+    // The model and its profile may be freed before the deletion below runs.
+    model_ = nullptr;
+    profile_ = nullptr;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(self));
+  }
+
+  raw_ptr<Profile> profile_;
+  raw_ptr<ToolbarActionsModel> model_;
+};
 
 // --lb-sidebar-demo[=<mode>] (kDemoSwitch) fills the sidebar with sample data and switches space
 // once (manual testing and the --lb-ui-snapshot tour). chromium/lb/README.md ("Try it") lists the
@@ -403,6 +506,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
   // Tab search is always in the strip (patches/lb/tab-search-always.patch): a stored "unpinned"
   // value, as an older profile may have, is cleared so its button shows.
   prefs()->ClearPref(prefs::kTabSearchPinnedToTabstrip);
+  ExtensionIconsPinner::Start(browser_->GetProfile());
   // A window opened for a space the user picked (another profile's space, SwitchToOtherProfile).
   if (auto it = PendingByProfile().find(GetProfileBaseName()); it != PendingByProfile().end()) {
     active_id_ = it->second;
@@ -2453,6 +2557,7 @@ bool HandleNewTab(BrowserWindowInterface* browser) {
 
 void RegisterDesktopProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kObsoleteFavouritesPref);
+  registry->RegisterBooleanPref(kExtensionIconsPinnedPref, false);
   // Chromium keeps every tab group as a saved group and asks before ungrouping, closing or
   // removing the last tab of one "deletes" it. Nothing here shows saved groups, so don't ask.
   for (const char* pref :

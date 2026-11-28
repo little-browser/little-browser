@@ -247,7 +247,15 @@ column of icons, too narrow for it) keep it in the top container, where Chromium
 `patches/lb/sidebar-toolbar-ui.patch` hooks it in: `ToolbarView` keeps its FlexLayout for the
 buttons, takes the location bar out of it (a flexible spacer keeps the trailing buttons at the end)
 and lays the location bar out on its own row under them (`lb::LayOutSidebarAddressRow`), with its
-background hidden so the sidebar's colour shows. Its row of buttons is the window's title row, as in
+background hidden so the sidebar's colour shows. The extensions container moves into the location
+bar (and the divider after it hides), which lays it out at its end with its trailing icons
+(`lb::AddressExtensionsOf`, `patches/lb/address-extensions-ui.patch`); it goes back to the row when
+the toolbar leaves the sidebar. Every extension's icon is pinned: Chromium pins new ones by
+default, and the controller pins those installed earlier once per profile
+(`lb::ExtensionIconsToPin`, `lb.extension_icons_pinned`). The address shows a web page's domain
+only (`patches/lb/address-domain-only.patch`: the location bar model trims after the host, and our
+pref defaults turn off "Always show full URLs", which ungoogled-chromium turns on), and has no
+Install icon (`patches/lb/no-install-icon.patch`). Its row of buttons is the window's title row, as in
 Arc: the strip's own top row lends it the sidebar toggle (first) and Tab Search (after the spacer),
 the same views, so the Tab Search bubble still hangs from its button, and the top row lays out
 empty until they go back (tabs on top). The buttons start after the window buttons

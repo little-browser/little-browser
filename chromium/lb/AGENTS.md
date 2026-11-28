@@ -21,6 +21,7 @@ build is in `../../desktop/AGENTS.md`.
   | Saved tabs of each space (with active tab, tab groups and split views) | Local State `lb.space_tabs`, keyed by space id; not observed, so saving doesn't redraw sidebars |
   | Last active space (per profile) | profile prefs `lb.active_space` |
   | Whether the first-run search choice was offered (per profile) | profile prefs `lb.search_choice_shown` |
+  | Whether the extensions installed before every icon showed have been pinned (per profile) | profile prefs `lb.extension_icons_pinned` |
   | Whether the first-run password manager choice was offered (per profile) | profile prefs `lb.password_manager_choice_shown` |
   | Whether the first-run import offer was made (browser-wide) | Local State `lb.import_offered` |
   | When the ad blocker's filter lists were last downloaded (browser-wide) | Local State `lb.filter_lists_updated` |

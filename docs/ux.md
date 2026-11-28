@@ -37,8 +37,8 @@ for groups, the footer's Downloads button and the whole mobile section — is sp
 
 ```
 ┌───────────────────┬──────────────────────────────────────────────────┐
-│ ●●● ≡ ‹ › ⟳ ⌕🧩 ⋮ │╭────────────────────────────────────────────────╮│
-│ ╭ github.com ───╮ ││                                                ││
+│ ●●● ≡ ‹ › ⟳ ⌕ ⤓ ⋮ │╭────────────────────────────────────────────────╮│
+│ ╭ github.com 🧩╮ ││                                                ││
 │ ▸ Personal        ││                                                ││
 │ ───────────────── ││                                                ││
 │   📌 Calendar     ││             page (rounded, inset)              ││
@@ -54,10 +54,15 @@ for groups, the footer's Downloads button and the whole mobile section — is sp
 ```
 
 The toolbar is at the top of the sidebar: its buttons are the title row, as in Arc (the window
-controls, the sidebar toggle, back, forward, reload, then Tab Search, extensions, downloads and the
-menu), and the address is on a row of its own under it ([desktop-ui.md](desktop-ui.md)). Nothing
-is above the page: it is inset 8 px on every side. A click on the address, or ⌘L, opens the
-command bar with the full address selected (section 4); the icon left of it opens the site's info.
+controls, the sidebar toggle, back, forward, reload, then Tab Search, downloads and the menu), and
+the address is on a row of its own under it ([desktop-ui.md](desktop-ui.md)), as in Arc: the
+page's domain alone (`gitlab.com`, without "www." or the path), then the zoom and bookmark icons
+and every extension's icon at its end. Chromium pins a new extension's icon, and those installed
+before are pinned once; one the user unpins stays off. There is no Install icon: the ⋮ menu still
+installs a site as an app. Its menu's "Always show full URLs" shows the whole address instead.
+Nothing is above the page: it is inset 8 px on every side. A click on the address, or ⌘L, opens
+the command bar with the full address selected (section 4); the icon left of it opens the site's
+info.
 Find (Cmd+F) opens at the page's top right. In fullscreen the toolbar stays in the sidebar and the
 window controls are macOS's, in the title bar it shows at the top of the screen, so the title row
 starts with the sidebar toggle. Little windows (section 8) and tabs on top (section 3) keep
@@ -67,8 +72,8 @@ Sidebar zones, top to bottom:
 
 | Zone | Content | Notes |
 |---|---|---|
-| Title row | One row, as in Arc: the window controls, the sidebar toggle, back, forward, reload, then at its end Tab Search, extensions, downloads and the menu | Drag area for the window where it has no button. Tab Search is always there: no Pin/Unpin in its menu or the window's, and no switch for it in Settings. Buttons that don't fit go into Chromium's » overflow menu |
-| Address | The page's address, on its own row under the title row | |
+| Title row | One row, as in Arc: the window controls, the sidebar toggle, back, forward, reload, then at its end Tab Search, downloads and the menu | Drag area for the window where it has no button. Tab Search is always there: no Pin/Unpin in its menu or the window's, and no switch for it in Settings. Buttons that don't fit go into Chromium's » overflow menu |
+| Address | The page's domain, on its own row under the title row, with the extensions' icons at its end | |
 | Space header | Icon + name of the current space; a profile badge (🔒 and the profile's name) if it isn't the default profile | Space colour tints the sidebar |
 | Pinned tabs | Per space, persistent; **list rows** (icon and title), not tiles, and pinned tab groups among them (section 6.1). Drag to reorder; drag across "+ New Tab" (or use the right-click menu) to pin and unpin | Each keeps a link, the page it goes back to when closed; asleep, its row shows its link's title (section 6) |
 | Divider + New tab | "+ New Tab" row, opens the command bar (Cmd+T) | The divider shows only when the space has pinned tabs |

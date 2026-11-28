@@ -1,0 +1,31 @@
+# Little Browser: in the sidebar, the address holds the extensions' icons at its end, as in Arc
+# (docs/ux.md §2): lb::PlaceToolbar moves the toolbar's extensions container into the location
+# bar, which lays it out with its trailing icons (lb::AddressExtensionsOf).
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+ 
++#include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"  // Little Browser
++
+ #include <algorithm>
+ #include <memory>
+ #include <ranges>
+@@ -909,6 +911,16 @@
+           /*max_fraction=*/0, intra_item_padding, edge_padding, view);
+     }
+   };
++
++  // Little Browser: in the sidebar, the extensions' icons at the address's end, as in Arc, at
++  // their own height (toolbar buttons), centred on the address, in at most half of what is left
++  // of it, so the domain keeps room; icons that don't fit go into the extensions menu.
++  if (views::View* lb_extensions = lb::AddressExtensionsOf(this)) {
++    const int lb_height = lb_extensions->GetPreferredSize().height();
++    trailing_decorations.AddDecoration(
++        (height() - lb_height) / 2, lb_height, /*auto_collapse=*/false, /*max_fraction=*/0.5,
++        /*intra_item_padding=*/0, trailing_decorations_edge_padding, lb_extensions);
++  }
+ 
+   if (features::IsPageActionsElevatedToolbarEnabled()) {
+     if (page_action_container_ && page_action_container_->GetVisible()) {

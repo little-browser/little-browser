@@ -26,11 +26,11 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
+#include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/find_bar/find_bar.h"
 #include "chrome/browser/ui/find_bar/find_bar_controller.h"
-#include "components/find_in_page/find_types.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_menu_model.h"
 #include "chrome/browser/ui/tabs/tab_menu_model_delegate.h"
@@ -38,22 +38,28 @@
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+#include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+#include "chrome/browser/ui/views/frame/top_container_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+#include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+#include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h"
 #include "chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h"
-#include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.h"
 #include "chrome/browser/ui/views/tabs/tab/tab_accessibility.h"
 #include "chrome/browser/ui/views/tabs/tab/tab_title.h"
+#include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.h"
+#include "chrome/browser/ui/views/toolbar/reload_button.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+#include "components/find_in_page/find_types.h"
+#include "components/omnibox/browser/location_bar_model.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
-#include "chrome/browser/ui/browser_tabstrip.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
@@ -65,29 +71,25 @@
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
+#include "lb/browser/ui/views/frame/contents_card.h"
 #include "lb/browser/ui/views/frame/load_progress_line.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/sidebar/new_tab_row_view.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
-#include "lb/browser/ui/views/frame/contents_card.h"
 #include "ui/base/base_window.h"
 #include "ui/base/hit_test.h"
+#include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/compositor/layer.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/menus/simple_menu_model.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/resize_area.h"
 #include "ui/views/view_tracker.h"
 #include "ui/views/widget/widget.h"
-#include "chrome/browser/ui/views/location_bar/location_bar_view.h"
-#include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
-#include "chrome/browser/ui/views/frame/top_container_view.h"
-#include "chrome/browser/ui/views/toolbar/reload_button.h"
-#include "ui/views/bubble/bubble_dialog_delegate_view.h"
-#include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/views/window/non_client_view.h"
 
 namespace lb {
@@ -999,6 +1001,21 @@ ToolbarRun& TheToolbarRun() {
   return *run;
 }
 
+void ToolbarWebAddress() {
+  ToolbarRun& run = TheToolbarRun();
+  BrowserView* view =
+      run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
+  if (!view) {
+    ReportDemo(kToolbarMode, false, "the window went away");
+    return;
+  }
+  const std::u16string shown =
+      view->toolbar()->location_bar_view()->GetLocationBarModel()->GetURLForDisplay();
+  run.detail += " web_address=" + base::UTF16ToUTF8(shown);
+  run.Expect(shown == u"lb-demo.invalid", "web_page_shows_domain_only");
+  ReportDemo(kToolbarMode, run.ok, run.detail);
+}
+
 void ToolbarBackInSidebar() {
   ToolbarRun& run = TheToolbarRun();
   BrowserView* view = run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
@@ -1022,7 +1039,10 @@ void ToolbarBackInSidebar() {
     run.Expect(region->GetTopContainer()->GetCollapseButton()->parent() == view->toolbar(),
                "toggle_back_in_toolbar_row");
   }
-  ReportDemo(kToolbarMode, run.ok, run.detail);
+  // Last, a web page: its address shows the domain only.
+  chrome::AddAndReturnTabAt(run.browser.get(), GURL("http://lb-demo.invalid/a/b?c=1"), -1,
+                            /*foreground=*/true);
+  PostDemoTask(base::BindOnce(&ToolbarWebAddress), base::Seconds(1));
 }
 
 void ToolbarOnTop() {
@@ -1203,6 +1223,13 @@ void ToolbarPlaced() {
   run.Expect(bar && bar->GetVisible() &&
                  bar->GetBoundsInScreen().y() > toolbar->reload_button()->GetBoundsInScreen().bottom(),
              "address_under_buttons");
+  // The extensions' icons sit at the address's end (address-extensions-ui.patch), and a page that
+  // isn't on the web shows its whole address (lb::AddressShowsDomainOnly).
+  views::View* extensions = toolbar->extensions_container_for_testing();
+  run.Expect(extensions && bar && bar->Contains(extensions), "extensions_in_address");
+  run.Expect(bar && bar->GetLocationBarModel()->GetURLForDisplay().find(u"Toolbar") !=
+                        std::u16string::npos,
+             "data_page_shows_whole_address");
   run.Expect(WindowButtonsShownForTesting(region->GetWidget()), "buttons_shown");
   // One row with the window buttons, as in Arc: they sit centred on the toolbar's buttons, which
   // start after them with the strip's toggle, and Tab Search is at the row's end; the strip's own

@@ -16,6 +16,7 @@
 #include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
 #include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
@@ -24,10 +25,11 @@
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
+#include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
 #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h"
 #include "chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h"
 #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.h"
-#include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_divider.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "lb/browser/tabs/toolbar_place.h"
 #include "lb/browser/ui/views/frame/load_progress_line.h"
@@ -39,12 +41,13 @@
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/menu/menu_controller.h"
 #include "ui/views/layout/fill_layout.h"
-#include "ui/views/widget/widget.h"
-#include "ui/views/widget/widget_delegate.h"
+#include "ui/views/layout/flex_layout.h"
 #include "ui/views/layout/flex_layout_types.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
 
 namespace lb {
 
@@ -61,6 +64,12 @@ struct SidebarAddress {
   raw_ptr<TabStripComboButton> tab_search = nullptr;
   size_t toggle_index = 0;
   size_t tab_search_index = 0;
+  // The extensions' icons, moved from the row of buttons to the address's end, and the divider
+  // that followed them there, hidden meanwhile.
+  raw_ptr<views::View> extensions = nullptr;
+  raw_ptr<views::View> extensions_host = nullptr;
+  raw_ptr<views::View> divider = nullptr;
+  size_t extensions_index = 0;
   // Fullscreen takes the window buttons out of the row, and puts them back.
   base::CallbackListSubscription fullscreen_changed;
 };
@@ -84,6 +93,25 @@ DEFINE_UI_CLASS_PROPERTY_KEY(bool, kToolbarInSidebarKey, false)
 
 // The address row: a gap above the field and below it.
 constexpr int kAddressRowGap = 6;
+
+// Holds the extensions container in the address. The location bar gives it at most a share of the
+// address (address-extensions-ui.patch); its flex layout hands that width on, so icons that don't
+// fit go into the extensions menu, as they do in the toolbar's row.
+class AddressExtensionsHost : public views::View {
+  METADATA_HEADER(AddressExtensionsHost, views::View)
+
+ public:
+  AddressExtensionsHost() {
+    SetLayoutManager(std::make_unique<views::FlexLayout>())
+        ->SetOrientation(views::LayoutOrientation::kHorizontal)
+        .SetCrossAxisAlignment(views::LayoutAlignment::kCenter);
+  }
+
+  views::View* container() { return children().empty() ? nullptr : children().front(); }
+};
+
+BEGIN_METADATA(AddressExtensionsHost)
+END_METADATA
 
 class SidebarToolbarSlot : public views::View {
   METADATA_HEADER(SidebarToolbarSlot, views::View)
@@ -171,6 +199,49 @@ void ReturnTopRowButtons(SidebarAddress* address) {
   address->top_row = nullptr;
 }
 
+// Moves the toolbar's extensions container into the address, at its end (LocationBarView lays it
+// out with its trailing icons, AddressExtensionsOf), as in Arc, and hides the divider after it.
+void MoveExtensionsIntoAddress(ToolbarView* toolbar,
+                               LocationBarView* bar,
+                               SidebarAddress* address) {
+  for (views::View* child : toolbar->children()) {
+    if (views::IsViewClass<ExtensionsToolbarDesktop>(child)) {
+      address->extensions = child;
+    } else if (views::IsViewClass<ToolbarDivider>(child)) {
+      address->divider = child;
+    }
+  }
+  if (address->extensions) {
+    address->extensions_index = toolbar->GetIndexOf(address->extensions).value();
+    auto* host = bar->AddChildView(std::make_unique<AddressExtensionsHost>());
+    // The container keeps the toolbar's flex rule (kFlexBehaviorKey), which the host's layout
+    // uses.
+    host->AddChildView(address->extensions.get());
+    address->extensions_host = host;
+  }
+  if (address->divider) {
+    address->divider->SetProperty(views::kViewIgnoredByLayoutKey, true);
+    address->divider->SetVisible(false);
+  }
+}
+
+void ReturnExtensions(ToolbarView* toolbar, SidebarAddress* address) {
+  if (address->extensions) {
+    toolbar->AddChildViewAt(address->extensions.get(),
+                            std::min(address->extensions_index, toolbar->children().size()));
+  }
+  if (address->extensions_host && address->extensions_host->parent()) {
+    address->extensions_host->parent()->RemoveChildViewT(address->extensions_host.get());
+  }
+  address->extensions_host = nullptr;
+  if (address->divider) {
+    address->divider->SetProperty(views::kViewIgnoredByLayoutKey, false);
+    address->divider->SetVisible(true);  // the toolbar's layout hides it again if it should be
+  }
+  address->extensions = nullptr;
+  address->divider = nullptr;
+}
+
 ToolbarPlace PlaceOf(BrowserView* browser_view) {
   return browser_view && IsToolbarInSidebar(browser_view->toolbar()) ? ToolbarPlace::kSidebar
                                                                      : ToolbarPlace::kTopRow;
@@ -237,6 +308,7 @@ void MoveIntoSidebar(BrowserView* browser_view, ToolbarView* toolbar, views::Vie
     address->bar = bar;
     bar->AddPreTargetHandler(address->click.get());
     BorrowTopRowButtons(toolbar, slot, address);
+    MoveExtensionsIntoAddress(toolbar, bar, address);
     if (auto* access = ExclusiveAccessManager::From(browser_view->browser())) {
       address->fullscreen_changed =
           access->fullscreen_controller()->RegisterOnFullscreenStateChanged(
@@ -247,6 +319,8 @@ void MoveIntoSidebar(BrowserView* browser_view, ToolbarView* toolbar, views::Vie
 
 void MoveIntoTopRow(BrowserView* browser_view, ToolbarView* toolbar) {
   if (SidebarAddress* address = toolbar->GetProperty(kSidebarAddressKey)) {
+    // First, while the row is as it was when they left.
+    ReturnExtensions(toolbar, address);
     ReturnTopRowButtons(address);
     if (address->bar) {
       address->bar->RemovePreTargetHandler(address->click.get());
@@ -341,6 +415,19 @@ void LayOutSidebarAddressRow(views::View* toolbar, views::View* location_bar) {
   const int side = GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
   location_bar->SetBounds(side, toolbar->height() - height - kAddressRowGap,
                           std::max(0, toolbar->width() - 2 * side), height);
+}
+
+views::View* AddressExtensionsOf(views::View* location_bar) {
+  if (!location_bar) {
+    return nullptr;
+  }
+  for (views::View* child : location_bar->children()) {
+    if (auto* host = views::AsViewClass<AddressExtensionsHost>(child)) {
+      views::View* container = host->container();
+      return container && container->GetVisible() ? host : nullptr;
+    }
+  }
+  return nullptr;
 }
 
 int SidebarToolbarLeadingInset(views::View* toolbar) {

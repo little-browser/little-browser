@@ -115,6 +115,7 @@ lb/browser/extensions/
   web_store_unittest.cc             store addresses, update server, install API not substituted
   update_check_unittest.cc          update checks: extensions' go out bare, others stay blocked
   extensions_demo.*                 --lb-sidebar-demo=<extension modes> (below)
+  extension_icons.*                 which extensions' icons to pin, once per profile (unit tested)
 lb/browser/ui/
   lb_ui_snapshot.*                  --lb-ui-snapshot=<png>: save the window's UI and quit (dev tool)
   tabs/pinned_tab_sleep.*           closing a pinned tab puts it to sleep instead

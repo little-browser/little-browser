@@ -61,6 +61,11 @@ gfx::Rect SidebarToolbarGapForTesting(views::View* toolbar);
 // margin, and the address field's bounds in a toolbar of `toolbar_size`.
 int SidebarAddressRowHeight(views::View* location_bar);
 void LayOutSidebarAddressRow(views::View* toolbar, views::View* location_bar);
+// The extensions' icons that the address in the sidebar holds at its end, for its location bar to
+// lay out with its trailing icons, in at most a share of its width (address-extensions-ui.patch;
+// icons that don't fit go into the extensions menu); null elsewhere, or while there are none to
+// show.
+views::View* AddressExtensionsOf(views::View* location_bar);
 
 // A hidden sidebar (hidden-sidebar-ui.patch) with the toolbar in it: `region` is the sidebar,
 // `sidebar_hidden` whether it is hidden (collapsed, sliding in), `slid_in` whether it is out over

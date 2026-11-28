@@ -1,0 +1,20 @@
+# Little Browser: no Install icon (or its chip) in the address when a site can be installed as an
+# app (docs/ux.md §2): the address holds the site's domain and its extensions. The ⋮ menu's
+# "Cast, save and share" still installs it.
+--- a/chrome/browser/ui/web_applications/pwa_install_page_action.cc
++++ b/chrome/browser/ui/web_applications/pwa_install_page_action.cc
+@@ -165,11 +165,9 @@
+     return;
+   }
+ 
+-  if (manager_->IsProbablyPromotableWebApp()) {
+-    Show(web_contents, manager_->MaybeConsumeInstallAnimation());
+-  } else {
+-    Hide();
+-  }
++  // Little Browser: no Install icon (or chip) in the address; the ⋮ menu still installs a site
++  // as an app.
++  Hide();
+ }
+ 
+ void PwaInstallPageActionController::Show(content::WebContents* web_contents,

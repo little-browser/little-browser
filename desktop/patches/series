@@ -71,3 +71,6 @@ lb/load-progress-ui.patch             # a thin line at the top of the page shows
 lb/sidebar-toolbar-ui.patch           # the toolbar is at the top of the sidebar; nothing above the page (UI)
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
 lb/slid-in-pinned-list-ui.patch       # a hidden sidebar slid in shows pinned tabs as rows, with their pinned groups
+lb/address-domain-only.patch          # a web page's address shows its domain only
+lb/no-install-icon.patch              # no Install icon in the address; the menu still installs a site as an app
+lb/address-extensions-ui.patch        # in the sidebar, the extensions' icons are at the address's end

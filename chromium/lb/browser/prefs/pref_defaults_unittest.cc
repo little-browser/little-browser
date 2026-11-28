@@ -10,6 +10,7 @@
 #include "components/autofill/core/common/autofill_prefs.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/common/pref_names.h"
+#include "components/omnibox/browser/omnibox_pref_names.h"
 #include "components/password_manager/core/common/password_manager_pref_names.h"
 #include "components/payments/core/payment_prefs.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
@@ -32,6 +33,8 @@ class PrefDefaultsTest : public testing::Test {
     registry->RegisterBooleanPref(prefs::kEnableHyperlinkAuditing, true);
     registry->RegisterBooleanPref(password_manager::prefs::kCredentialsEnableService, true);
     registry->RegisterBooleanPref(password_manager::prefs::kCredentialsEnableAutosignin, true);
+    // ungoogled-chromium's default (ChromeLocationBarModelDelegate::RegisterProfilePrefs).
+    registry->RegisterBooleanPref(omnibox::kPreventUrlElisionsInOmnibox, true);
     // Upstream's defaults where ungoogled-chromium's differ, so the desktop build's base doesn't
     // make a test pass on its own.
     registry->SetDefaultPrefValue(autofill::prefs::kAutofillProfileEnabled, base::Value(true));
@@ -80,6 +83,13 @@ TEST_F(PrefDefaultsTest, ChromiumDoesNotSavePasswords) {
 
 TEST_F(PrefDefaultsTest, SitesCannotQuerySavedPaymentMethods) {
   EXPECT_FALSE(prefs_.GetBoolean(payments::kCanMakePaymentEnabled));
+}
+
+TEST_F(PrefDefaultsTest, TheAddressShowsTheDomainNotTheFullUrl) {
+  EXPECT_FALSE(prefs_.GetBoolean(omnibox::kPreventUrlElisionsInOmnibox));
+  // "Always show full URLs" in the address's menu still turns it on.
+  prefs_.SetBoolean(omnibox::kPreventUrlElisionsInOmnibox, true);
+  EXPECT_TRUE(prefs_.GetBoolean(omnibox::kPreventUrlElisionsInOmnibox));
 }
 
 // HTTPS-First is on in Balanced mode by default (docs/design.md §5). We keep Chromium's own default

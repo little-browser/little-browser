@@ -1,0 +1,38 @@
+# Little Browser: a web page's address shows its domain only, as in Arc (docs/ux.md §2): the
+# location bar model trims everything after the host where lb::AddressShowsDomainOnly says so
+# (http and https pages; browser pages and files keep their paths). The command bar edits the
+# whole address; "Always show full URLs" (off by default, lb/browser/prefs) still shows it all.
+--- a/chrome/browser/ui/browser_location_bar_model_delegate.h
++++ b/chrome/browser/ui/browser_location_bar_model_delegate.h
+@@ -25,6 +25,8 @@
+ 
+   // ChromeLocationBarModelDelegate:
+   content::WebContents* GetActiveWebContents() const override;
++  // Little Browser: a web page's address shows its domain only.
++  bool ShouldTrimDisplayUrlAfterHostName() const override;
+ 
+  private:
+   const raw_ref<TabStripModel> tab_strip_model_;
+--- a/chrome/browser/ui/browser_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/browser_location_bar_model_delegate.cc
+@@ -6,6 +6,8 @@
+ 
+ #include "base/check_deref.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "lb/browser/omnibox/address_display.h"
++#include "url/gurl.h"
+ 
+ BrowserLocationBarModelDelegate::BrowserLocationBarModelDelegate(
+     TabStripModel* tab_strip_model)
+@@ -17,3 +19,11 @@
+     const {
+   return tab_strip_model_->GetActiveWebContents();
+ }
++
++// Little Browser: a web page's address shows its domain only (lb::AddressShowsDomainOnly); the
++// command bar edits the whole address, and "Always show full URLs" still shows it all
++// (ShouldPreventElision wins).
++bool BrowserLocationBarModelDelegate::ShouldTrimDisplayUrlAfterHostName() const {
++  GURL url;
++  return GetURL(&url) && lb::AddressShowsDomainOnly(url);
++}
