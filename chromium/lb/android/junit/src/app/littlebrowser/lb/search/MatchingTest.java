@@ -5,6 +5,8 @@
 package app.littlebrowser.lb.search;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doReturn;
 
 import org.junit.Before;
@@ -35,5 +37,8 @@ public class MatchingTest {
         doReturn(1.0).when(mNatives).openTabBoost();
         assertEquals(2.5, Matching.score("mail", "Mail inbox"), 0);
         assertEquals(1.0, Matching.openTabBoost(), 0);
+        doReturn(true).when(mNatives).listsSpaceTabs("Default", "Default");
+        assertTrue(Matching.listsSpaceTabs("Default", "Default"));
+        assertFalse(Matching.listsSpaceTabs("Default", "Profile 2"));
     }
 }

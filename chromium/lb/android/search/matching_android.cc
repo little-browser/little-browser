@@ -26,6 +26,12 @@ static double JNI_Matching_OpenTabBoost(JNIEnv* env) {
   return ResultBoost(CommandBarResult::kOpenTab);
 }
 
+static bool JNI_Matching_ListsSpaceTabs(JNIEnv* env,
+                                        const std::string& window_profile,
+                                        const std::string& space_profile) {
+  return ListsSpaceTabs(window_profile, space_profile);
+}
+
 }  // namespace lb
 
 DEFINE_JNI(Matching)

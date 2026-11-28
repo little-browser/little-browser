@@ -155,7 +155,8 @@ class SidebarController : public TabStripModelObserver {
   void SetSpaceIcon(size_t index, const std::string& icon);
   void SetSpaceHue(size_t index, int hue);
 
-  // All tabs of this window, in every space; and going to one (switches space if needed).
+  // All tabs of this window, in every space of its profile (ListsSpaceTabs); and going to one
+  // (switches space if needed).
   std::vector<TabEntry> GetAllTabs() const;
   void GoToTab(const TabEntry& entry);
 

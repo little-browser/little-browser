@@ -163,6 +163,11 @@ double ResultBoost(CommandBarResult kind) {
   return core::command_bar_result_boost(ToCore(kind));
 }
 
+bool ListsSpaceTabs(std::string_view window_profile, std::string_view space_profile) {
+  return core::command_bar_lists_space_tabs(rust::Str(window_profile.data(), window_profile.size()),
+                                            rust::Str(space_profile.data(), space_profile.size()));
+}
+
 size_t MaxBookmarkResults() {
   return core::command_bar_max_bookmark_results();
 }

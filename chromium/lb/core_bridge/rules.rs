@@ -192,6 +192,7 @@ mod ffi {
             top_score: f64,
         ) -> bool;
         fn command_bar_result_boost(kind: CommandBarResult) -> f64;
+        fn command_bar_lists_space_tabs(window_profile: &str, space_profile: &str) -> bool;
         fn command_bar_max_bookmark_results() -> usize;
         fn pick_bookmark_results(scores: &[f64]) -> Vec<usize>;
         fn command_bar_match_score(query: &str, text: &str) -> f64;
@@ -478,6 +479,10 @@ fn command_bar_offers_result(mode: ffi::CommandBarMode, kind: ffi::CommandBarRes
 
 fn command_bar_search_goes_first(mode: ffi::CommandBarMode, has_top: bool, top_score: f64) -> bool {
     command_bar::search_goes_first(to_mode(mode), has_top.then_some(top_score))
+}
+
+fn command_bar_lists_space_tabs(window_profile: &str, space_profile: &str) -> bool {
+    command_bar::lists_space_tabs(window_profile, space_profile)
 }
 
 fn command_bar_result_boost(kind: ffi::CommandBarResult) -> f64 {

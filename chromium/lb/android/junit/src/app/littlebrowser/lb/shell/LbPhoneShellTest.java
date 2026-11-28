@@ -59,6 +59,7 @@ import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
 
 import app.littlebrowser.lb.profiles.Profiles;
+import app.littlebrowser.lb.search.Matching;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.tabs.PinnedGroups;
 import app.littlebrowser.lb.tabs.TabNames;
@@ -756,6 +757,24 @@ public class LbPhoneShellTest {
         SpaceStore.setNativesForTesting(mFakeStore);
         TabNames.setNativesForTesting(new FakeTabNames());
         TabRules.setNativesForTesting(mRules);
+        // lb-core's lists_space_tabs: a window lists its own profile's spaces' tabs.
+        Matching.setNativesForTesting(
+                new Matching.Natives() {
+                    @Override
+                    public double score(String query, String text) {
+                        return 0;
+                    }
+
+                    @Override
+                    public double openTabBoost() {
+                        return 0;
+                    }
+
+                    @Override
+                    public boolean listsSpaceTabs(String windowProfile, String spaceProfile) {
+                        return windowProfile.equals(spaceProfile);
+                    }
+                });
         // lb-core's pinned close, as far as these tests need it.
         doAnswer(
                         i -> {
@@ -1157,6 +1176,20 @@ public class LbPhoneShellTest {
         List<String> order = new ArrayList<>();
         for (SearchTabs.Entry entry : w.shell.searchEntries()) order.add(entry.spaceId);
         assertEquals(List.of("a", "z", "b", "y"), order);
+    }
+
+    // Another profile's spaces' tabs stay out of search, as on the desktop.
+    @Test
+    public void searchListsOnlyTheWindowsOwnProfilesSpaces() {
+        useFakes();
+        for (String id : new String[] {"a", "c", "w", "x"}) {
+            mFakeStore.of(id).add(saved("https://" + id + "/", false));
+        }
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a/", false)).start();
+        List<String> order = new ArrayList<>();
+        for (SearchTabs.Entry entry : w.shell.searchEntries()) order.add(entry.spaceId);
+        assertEquals(List.of("a", "c"), order);
     }
 
     // A tab moved to another window takes its name along.

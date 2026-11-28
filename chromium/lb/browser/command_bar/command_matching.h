@@ -49,6 +49,9 @@ bool SearchGoesFirst(CommandBarMode mode, std::optional<double> top_score);
 // tabs come first, then commands, then bookmarks, then history. The boost is small, so a better
 // match of any kind still comes first (docs/ux.md §4 ranks by fuzzy match).
 double ResultBoost(CommandBarResult kind);
+// Whether a window in profile `window_profile` (a directory name) lists the open tabs of a space in
+// `space_profile`: only its own profile's (lb-core's lists_space_tabs).
+bool ListsSpaceTabs(std::string_view window_profile, std::string_view space_profile);
 
 // How many bookmarks the bar lists at most, the best matches.
 size_t MaxBookmarkResults();

@@ -142,7 +142,7 @@ The centre of the browser. A floating palette in the middle of the window.
 | Cmd+T | New tab: empty input |
 | Cmd+L | Edit current URL: full URL, selected |
 
-- Results, in one list, ranked by fuzzy match: **open tabs** (switch, across all spaces) ·
+- Results, in one list, ranked by fuzzy match: **open tabs** (switch, across the spaces of the window's profile; another profile's tabs stay out, as its history does) ·
   pinned · bookmarks (by title or address; the folder they're in shown beside them) · history ·
   archived tabs · **commands** (“Toggle sidebar”, “New space”, “Tabs on top”, “Incognito window”,
   “New little window”, “Copy URL”, “Allow ads on this site” / “Block ads on this site”, “Import

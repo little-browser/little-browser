@@ -5,8 +5,8 @@
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 
 #include <algorithm>
-#include <optional>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -85,13 +85,14 @@
 #include "lb/browser/adblock/ad_blocker.h"
 #include "lb/browser/adblock/ad_blocker_demo.h"
 #include "lb/browser/adblock/element_hiding_demo.h"
+#include "lb/browser/command_bar/command_matching.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/extensions/extension_icons.h"
-#include "lb/browser/settings/settings_demo.h"
 #include "lb/browser/extensions/extensions_demo.h"
 #include "lb/browser/importer/import_demo.h"
 #include "lb/browser/peek/peek_demo.h"
 #include "lb/browser/privacy/tracking_params_demo.h"
+#include "lb/browser/settings/settings_demo.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
@@ -1638,8 +1639,10 @@ std::vector<TabEntry> SidebarController::GetAllTabs() const {
     return result;
   }
   const auto spaces = GetSpaces();
+  const std::string profile = GetProfileBaseName();
   for (size_t s = 0; s < spaces.size(); ++s) {
-    if (s == active) {
+    // Another profile's spaces' tabs aren't listed: they stay as separate as its history.
+    if (s == active || !ListsSpaceTabs(profile, spaces[s].profile)) {
       continue;
     }
     // Live tabs: in the window that shows the space, or parked in some window.

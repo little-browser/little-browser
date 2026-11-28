@@ -169,6 +169,14 @@ TEST(OffersResultTest, OtherModesListEverything) {
   }
 }
 
+// A window's bar lists only its own profile's spaces' tabs: another profile's are as separate as
+// its history.
+TEST(ListsSpaceTabsTest, OnlyTheWindowsOwnProfile) {
+  EXPECT_TRUE(ListsSpaceTabs("Default", "Default"));
+  EXPECT_TRUE(ListsSpaceTabs("Profile 2", "Profile 2"));
+  EXPECT_FALSE(ListsSpaceTabs("Default", "Profile 2"));
+}
+
 TEST(OffersResultTest, EditingANameOrLinkListsNothing) {
   // The bar only sets what is typed: a space's or a tab's name, or a pinned tab's link.
   for (CommandBarMode mode :

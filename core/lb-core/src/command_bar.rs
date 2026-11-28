@@ -58,6 +58,13 @@ pub fn offers_result(mode: Mode, kind: ResultKind) -> bool {
     !mode.opens_pages_only() || !matches!(kind, ResultKind::OpenTab | ResultKind::Command)
 }
 
+/// Whether the bar of a window in profile `window_profile` lists the open tabs of a space in
+/// `space_profile`: only its own profile's, as with history, so a profile's tabs stay apart from
+/// another's (picking one would switch to that profile's window).
+pub fn lists_space_tabs(window_profile: &str, space_profile: &str) -> bool {
+    window_profile == space_profile
+}
+
 /// What is added to a result's match score for its kind, so that among equally good matches
 /// open tabs come first, then commands, then bookmarks, then history. The boost is small, so a
 /// better match of any kind still comes first.
@@ -197,6 +204,14 @@ mod tests {
                 assert!(offers_result(mode, kind), "{mode:?} {kind:?}");
             }
         }
+    }
+
+    #[test]
+    fn only_the_windows_own_profiles_tabs_are_listed() {
+        assert!(lists_space_tabs("Default", "Default"));
+        assert!(lists_space_tabs("Profile 2", "Profile 2"));
+        assert!(!lists_space_tabs("Default", "Profile 2"));
+        assert!(!lists_space_tabs("Profile 2", "Default"));
     }
 
     #[test]

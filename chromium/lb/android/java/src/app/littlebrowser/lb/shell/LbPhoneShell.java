@@ -40,6 +40,7 @@ import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
 
 import app.littlebrowser.lb.profiles.Profiles;
+import app.littlebrowser.lb.search.Matching;
 import app.littlebrowser.lb.search.TabSuggestions;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.Space;
@@ -1278,7 +1279,11 @@ public class LbPhoneShell {
         List<TabInfo> here = snapshot();
         for (int i = 0; i < here.size(); i++) entries.add(entry(mSpaceId, i, here.get(i)));
         for (Space space : spaces()) {
-            if (space.id.equals(mSpaceId)) continue;
+            // Another profile's spaces' tabs aren't listed, as on the desktop.
+            if (space.id.equals(mSpaceId)
+                    || !Matching.listsSpaceTabs(mWindowProfile, space.profile)) {
+                continue;
+            }
             List<TabInfo> saved = savedTabsOf(space.id);
             for (int i = 0; i < saved.size(); i++) entries.add(entry(space.id, i, saved.get(i)));
         }
