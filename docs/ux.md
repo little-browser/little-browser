@@ -300,7 +300,7 @@ Named, collapsible runs of tabs — Arc-style folders — among today's tabs or 
 - **Archive**: a group is archived **as a unit**, once none of its tabs has been used for the
   auto-archive time; the command bar finds it by name and restores the whole named group.
 - Moving a tab to another space, or pinning or unpinning it alone, takes it out of its group.
-- **Phones**: groups sync, pinned groups too. In the all-tabs view each group is a collapsible
+- **Phones**: groups sync, pinned groups too. On home each group is a collapsible
   section (name, count) among today's cards, and a pinned group is one among the pinned rows; a
   tab's hold menu has *Add to New Group*, *Add to Group ▸* and *Remove from Group*. No
   suggestions or drag-to-group on phones; the "opened one after another" rule applies there too.
@@ -415,16 +415,16 @@ arranged for one thumb. Everything touched often sits in the bottom third.
 ┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
 │ 9:41               ▮▮ ◔  │   │ 9:41               ▮▮ ◔  │   │ 9:41               ▮▮ ◔  │
 │                          │   │ 🕶  (🏠 Personal) 💼 Work ⋯ │   │                          │
-│                          │   │ (W) (GH) (YT) (M)        │   │                          │
-│          page            │   │ PINNED                   │   │  recent tabs / results   │
-│                          │   │  ▢ Calendar           ✕  │   │  (best match lowest)     │
-│                          │   │ TODAY                    │   │  ▢ Web browser — Wiki…   │
-│                          │   │ ┌────────┐ ┌────────┐    │   │  ⌕ wiki — Search with …  │
-│                          │   │ │preview │ │preview │    │   │                          │
-├──────────────────────────┤   │ └────────┘ └────────┘    │   ├──────────────────────────┤
-│ 🏠 [ 🔒 github.com ] ② ⋯ │   │            ＋        Done │   │ [⌕ wiki            ] Cancel│
+│                          │   │ PINNED                   │   │                          │
+│          page            │   │  ▢ Calendar           ✕  │   │  recent tabs / results   │
+│                          │   │ TODAY                    │   │  (best match lowest)     │
+│                          │   │ ┌────────┐ ┌────────┐    │   │  ▢ Web browser — Wiki…   │
+│                          │   │ │preview │ │preview │    │   │  ⌕ wiki — Search with …  │
+│                          │   │ └────────┘ └────────┘ ＋ │   │                          │
+├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
+│ 🏠 [ 🔒 github.com ] ② ⋯ │   │ 🏠 [ Search or address ] │   │ [⌕ wiki            ] Cancel│
 └──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-      page + bar                     all tabs                         search
+      page + bar                  home (a new tab)                    search
 ```
 
 **The bar** (bottom by default, top in Settings) — space icon · address pill (domain only) ·
@@ -432,7 +432,7 @@ tab count · ⋯ menu.
 - Tap the address → **search**: full screen, the input sits right above the keyboard, results grow
   upward with the best match nearest the thumb. Empty input shows recent tabs.
 - **Drag the address sideways** → previous / next tab in the space, pinned first, then today.
-- **Drag the bar up** (or tap the tab count) → **all tabs**.
+- **Drag the bar up** (or tap the tab count) → **home**, over the page.
 - Tap the space icon → **spaces sheet**: switch space, incognito, new space, space options
   (rename, icon, colour, **profile**).
 - ⋯ → back / forward / reload / copy link, pin, move to space, new (incognito)
@@ -441,12 +441,15 @@ tab count · ⋯ menu.
 - While reading, scrolling down **hides the bar completely**; scrolling up, or tapping the
   bottom edge, brings it back.
 
-**All tabs** — one page per space; drag sideways to move between spaces (the space names on top
-also jump). Each page: pinned tabs (rows), today's tabs as
+**Home** — the space's tabs, above the bar, whose address is its input: a new tab shows it in
+place of a new tab page (no search box, no shortcuts), with the address in focus, as ⌘T opens the
+command bar on the desktop; typing there searches as on the desktop (section 4). Picking a tab
+from a new tab's home closes that blank tab. Over a page, Back takes home away. One page per
+space; drag sideways to move between spaces (the space names on top also jump). Each page: pinned tabs (rows), today's tabs as
 **cards with page previews** (rows in Settings), each with its title and, for a web page, its site
 without "www.". A space with no tabs (blank new tabs aren't kept) shows **＋ New tab**, which opens
 it with one. Hold a tab for pin / move / close.
-Footer: ＋ (new tab) · **Done**, the accent-filled primary button — only tab actions here; new spaces come from the spaces sheet. The mask button switches to incognito tabs (dark tint, "Close all").
+Footer: ＋ (new tab), in the accent — only tab actions here; new spaces come from the spaces sheet. The mask button switches to incognito tabs (dark tint, "Close all").
 Previews are kept in memory only.
 
 **Pages** — back / forward with the system edge swipe. Only a few pages stay loaded (memory);

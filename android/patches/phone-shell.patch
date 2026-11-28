@@ -1,10 +1,10 @@
 # Little Browser: the phone shell's hooks (chromium/lb/android, app.littlebrowser.lb.shell;
 # docs/android-ui.md, docs/ux.md §10). The tabbed activity's UI coordinator makes the shell on its
 # tab model, sheets and tab thumbnails. Every way into Chromium's tab switcher (the Hub: the tab
-# count, swiping the bar up, the last tab closing) shows the all-tabs view instead. The home
-# button is the space button, which opens the spaces sheet. A user closing one pinned tab puts it
-# to sleep (docs/ux.md §6). The ⋯ menu gets the shell's own items, Pin and Move to Space. On
-# tablets the shell doesn't run and Chromium's own behaviour stays.
+# count, swiping the bar up, the last tab closing) shows the shell's home instead. The home button
+# is the space button, which opens the spaces sheet. A user closing one pinned tab puts it to
+# sleep (docs/ux.md §6). The ⋯ menu gets the shell's own items, Pin and Move to Space. On tablets
+# a new tab keeps Chromium's page (the sidebar has the tabs).
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 index 10fca9f8..6c542ce4 100644
@@ -89,7 +89,7 @@ index 6d2f9de7..09de591c 100644
          boolean shouldShowIconBeforeItem = shouldShowIconBeforeItem();
          if (mTabGroupItemBuilder.shouldShowAddToGroup(currentTab)) {
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-index 38c14fc4..7633e31d 100644
+index 38c14fc4..250ed0ef 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 @@ -325,6 +325,8 @@ import org.chromium.ui.modaldialog.ModalDialogManager;

@@ -5,6 +5,7 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -94,7 +95,7 @@ public class AllTabsViewTest {
     @Test
     public void showCoversTheWindowAndDismissRemovesIt() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         FrameLayout root = view.viewForTesting();
         assertNotNull(root);
         ViewGroup content = mActivity.findViewById(android.R.id.content);
@@ -105,11 +106,58 @@ public class AllTabsViewTest {
         verify(mShell).onAllTabsDismissed();
     }
 
+    // A blank new tab's home is its own: it says so while shown.
+    @Test
+    public void homeForANewTabSaysSo() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ true);
+        assertTrue(view.isForNewTab());
+        view.show(/* forNewTab= */ false);
+        assertFalse(view.isForNewTab());
+        view.dismiss();
+        assertFalse(view.isForNewTab());
+    }
+
+    // Docked to the bar, home ends above it and has no Done (Back, a tab or the bar leave it);
+    // with no bar laid out it takes the whole screen and keeps Done.
+    @Test
+    public void homeDocksAboveTheBar() {
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(false);
+        Button done = footerButton(view, 1);
+        assertEquals(View.VISIBLE, done.getVisibility());
+        view.dismiss();
+
+        content.layout(0, 0, 400, 800);
+        doReturn(new int[] {744, 800}).when(mShell).barEdgesIn(content);
+        view = new AllTabsView(mActivity, mShell);
+        view.show(false);
+        FrameLayout.LayoutParams params =
+                (FrameLayout.LayoutParams) view.viewForTesting().getLayoutParams();
+        assertEquals(56, params.bottomMargin);
+        assertEquals(0, params.topMargin);
+        assertEquals(View.GONE, footerButton(view, 1).getVisibility());
+        // Typing in the bar's address puts it out of the way.
+        view.setTyping(true);
+        assertEquals(View.GONE, view.viewForTesting().getVisibility());
+        view.setTyping(false);
+        assertEquals(View.VISIBLE, view.viewForTesting().getVisibility());
+        view.dismiss();
+    }
+
+    /** The footer's button {@code fromEnd} from its end (1: Done, 2: ＋). */
+    private static Button footerButton(AllTabsView view, int fromEnd) {
+        ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
+        ViewGroup footer = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
+        return (Button) footer.getChildAt(footer.getChildCount() - fromEnd);
+    }
+
     // The header has the mask button and one name per space.
     @Test
     public void theHeaderNamesEverySpace() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
         ViewGroup header = (ViewGroup) column.getChildAt(0);
         ViewGroup names = (ViewGroup) ((ViewGroup) header.getChildAt(1)).getChildAt(0);
@@ -121,7 +169,7 @@ public class AllTabsViewTest {
     @Test
     public void theFooterIsInTheAccent() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         assertEquals(0xFF245BDB, view.accentForTesting());
         ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
         ViewGroup footer = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
@@ -140,7 +188,7 @@ public class AllTabsViewTest {
         doReturn(true).when(mSelector).isIncognitoSelected();
         doReturn(0).when(mIncognito).getCount();
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         assertEquals(0xFF5581E7, view.accentForTesting());
         view.dismiss();
     }
@@ -157,7 +205,7 @@ public class AllTabsViewTest {
         }
         doReturn(many).when(mShell).snapshot();
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         layOut(view);
         RecyclerView pager = pager(view);
         LinearLayoutManager pages = (LinearLayoutManager) pager.getLayoutManager();
@@ -188,21 +236,72 @@ public class AllTabsViewTest {
         doReturn(true).when(mSelector).isIncognitoSelected();
         doReturn(0).when(mIncognito).getCount();
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         RecyclerView.Adapter<?> page = pageAdapter(view, 0);
         assertEquals(1, page.getItemCount());
         View row = bind(page, 0);
         row.performClick();
         verify(mShell).openNewTab(true);
         verify(mShell, never()).switchTo(anyString());
-        verify(mShell).onAllTabsDismissed();
+        // The shell then decides whether home stays (LbPhoneShell.homeActionDone).
+        verify(mShell).homeActionDone();
+    }
+
+    // Picking a tab from a new tab's home: the shell settles home, then closes that new tab.
+    @Test
+    public void pickingATabFromANewTabsHomeClosesThatNewTab() {
+        doReturn(7).when(mShell).shownTabId();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ true);
+        // Space "a"'s page: the "Today" label, then tab A's card.
+        View card = bind(pageAdapter(view, 0), 1);
+        card.performClick();
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(mShell);
+        order.verify(mShell).showTab("a", 0);
+        order.verify(mShell).homeActionDone();
+        order.verify(mShell).closeNewTabPage(7);
+        view.dismiss();
+    }
+
+    // Picking a tab from home over a page closes nothing.
+    @Test
+    public void pickingATabFromHomeOverAPageClosesNothing() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        bind(pageAdapter(view, 0), 1).performClick();
+        verify(mShell).showTab("a", 0);
+        verify(mShell).homeActionDone();
+        verify(mShell, never()).closeNewTabPage(org.mockito.ArgumentMatchers.anyInt());
+        view.dismiss();
+    }
+
+    // A new tab's own home doesn't list that new tab.
+    @Test
+    public void aNewTabsHomeLeavesOutThatTab() {
+        TabInfo shownNewTab = new TabInfo(2, "chrome-native://newtab/", "New tab", false);
+        shownNewTab.active = true;
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://a/", "A", false), shownNewTab)))
+                .when(mShell)
+                .snapshot();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ true);
+        // "Today", then A's card only.
+        assertEquals(2, pageAdapter(view, 0).getItemCount());
+        view.dismiss();
+        view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        assertEquals(3, pageAdapter(view, 0).getItemCount());
+        view.dismiss();
     }
 
     // A tab card's row, drawn again as a label, is a label's height, not a card's.
     @Test
     public void aCardRowReusedForALabelLosesTheCardHeight() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
-        view.show();
+        view.show(/* forNewTab= */ false);
         // Space "a": the "Today" label, then tab A's card.
         RecyclerView.Adapter<RecyclerView.ViewHolder> page = pageAdapter(view, 0);
         assertEquals(2, page.getItemCount());

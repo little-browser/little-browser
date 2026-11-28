@@ -49,11 +49,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * All tabs (docs/ux.md §10): one page per space, dragged sideways between spaces (the space names
- * on top jump too); each page has the pinned tabs as rows and today's tabs as cards, a group a
- * collapsible section. Hold a tab for its menu. Footer: ＋ (new tab) and Done; the mask button
- * shows the incognito tabs (dark, with "Close all"). It replaces Chromium's tab switcher on
- * phones (LbPhoneShell.showAllTabs). What each page shows is AllTabsPage's.
+ * The phone's home (docs/ux.md §10, Home): one page per space, dragged sideways between spaces
+ * (the space names on top jump too); each page has the pinned tabs as rows and today's tabs as
+ * cards, a group a collapsible section. Hold a tab for its menu. It sits above the bar, docked to
+ * it, so the bar's address is its input; a blank new tab shows it in place of Chromium's new tab
+ * page, and Chromium's tab switcher (the tab count, the bar dragged up) shows it over the page.
+ * Footer: ＋ (new tab); the mask button shows the incognito tabs (dark, with "Close all"). Back
+ * takes it away over a page (Home.backDismisses). What each page shows is AllTabsPage's.
  */
 @NullMarked
 final class AllTabsView {
@@ -77,6 +79,10 @@ final class AllTabsView {
     private List<Space> mSpaces = new ArrayList<>();
     private boolean mIncognito;
     private boolean mShown;
+    // Shown for a blank new tab, in place of its page, rather than over a page.
+    private boolean mForNewTab;
+    private final View.OnLayoutChangeListener mDock =
+            (v, l, t, r, b, ol, ot, or, ob) -> dock();
 
     AllTabsView(Activity activity, LbPhoneShell shell) {
         mActivity = activity;
@@ -134,10 +140,14 @@ final class AllTabsView {
         mAdd.setContentDescription(context.getString(R.string.lb_new_tab));
         mAdd.setOnClickListener(
                 v -> {
+                    // A regular new tab on a phone shows home again, as its own; otherwise home
+                    // goes (LbPhoneShell.homeActionDone).
                     mShell.openNewTab(mIncognito);
-                    dismiss();
+                    mShell.homeActionDone();
                 });
         footer.addView(mAdd);
+        // Only where no bar is laid out to dock to (then home takes the whole screen); otherwise
+        // Back, a tab or the bar leave it.
         mDone = new Button(context, null, android.R.attr.borderlessButtonStyle);
         mDone.setText(R.string.lb_done);
         mDone.setTextColor(Color.WHITE);
@@ -150,19 +160,65 @@ final class AllTabsView {
         column.addView(footer);
     }
 
-    void show() {
+    /** Shows home, for a new tab ({@code forNewTab}) or over a page. */
+    void show(boolean forNewTab) {
+        boolean wasForNewTab = mForNewTab;
+        mForNewTab = forNewTab;
+        // A new tab's home is of the regular tabs, whatever page it was on before.
+        if (forNewTab && !(mShown && wasForNewTab)) mIncognito = false;
+        mRoot.setVisibility(View.VISIBLE);
         if (mShown) {
+            if (wasForNewTab != forNewTab) listenToBack();
             refresh();
             return;
         }
         ViewGroup content = mActivity.findViewById(android.R.id.content);
         content.addView(mRoot, matchParams());
-        if (mActivity instanceof ComponentActivity) {
-            ((ComponentActivity) mActivity).getOnBackPressedDispatcher().addCallback(mBack);
-        }
+        content.addOnLayoutChangeListener(mDock);
+        listenToBack();
         mShown = true;
+        dock();
         refresh();
         scrollToSpace(mShell.currentSpaceId());
+    }
+
+    boolean isForNewTab() {
+        return mShown && mForNewTab;
+    }
+
+    /** Shows the shown space's page (it changed while home was up). */
+    void scrollToShownSpace() {
+        if (mShown && !mIncognito) scrollToSpace(mShell.currentSpaceId());
+    }
+
+    /** Out of the way while the bar's address is typed in (the search screen), and back after. */
+    void setTyping(boolean typing) {
+        mRoot.setVisibility(typing ? View.GONE : View.VISIBLE);
+    }
+
+    private void listenToBack() {
+        mBack.remove();
+        if (Home.backDismisses(mForNewTab) && mActivity instanceof ComponentActivity) {
+            ((ComponentActivity) mActivity).getOnBackPressedDispatcher().addCallback(mBack);
+        }
+    }
+
+    /** Fits home to the bar: above it at the bottom, under it at the top (Home.margins). */
+    private void dock() {
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        if (content == null || mRoot.getParent() != content) return;
+        int[] bar = mShell.barEdgesIn(content);
+        int[] margins =
+                bar == null || bar.length < 2
+                        ? new int[] {0, 0}
+                        : Home.margins(content.getHeight(), bar[0], bar[1]);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mRoot.getLayoutParams();
+        boolean docked = margins[0] != 0 || margins[1] != 0;
+        mDone.setVisibility(docked ? View.GONE : View.VISIBLE);
+        if (params.topMargin == margins[0] && params.bottomMargin == margins[1]) return;
+        params.topMargin = margins[0];
+        params.bottomMargin = margins[1];
+        mRoot.setLayoutParams(params);
     }
 
     void dismiss() {
@@ -170,7 +226,10 @@ final class AllTabsView {
         mShown = false;
         mBack.remove();
         ViewGroup parent = (ViewGroup) mRoot.getParent();
-        if (parent != null) parent.removeView(mRoot);
+        if (parent != null) {
+            parent.removeOnLayoutChangeListener(mDock);
+            parent.removeView(mRoot);
+        }
         mShell.onAllTabsDismissed();
     }
 
@@ -227,6 +286,8 @@ final class AllTabsView {
         model.getTabRemover()
                 .forceCloseTabs(TabClosureParams.closeAllTabs().allowUndo(false).build());
         dismiss();
+        // Back on the regular tabs: a new tab among them gets its home again.
+        mShell.homeActionDone();
     }
 
     // ------------------------------------------------------------------ pages
@@ -279,7 +340,11 @@ final class AllTabsView {
                     mIncognito
                             ? incognitoTabs()
                             : shown ? mShell.snapshot() : mShell.savedTabsOf(spaceId);
-            List<AllTabsPage.Item> items = AllTabsPage.items(tabs);
+            // A new tab's own home doesn't list that tab.
+            List<AllTabsPage.Item> items =
+                    shown && mForNewTab
+                            ? AllTabsPage.itemsWithout(tabs, shownNewTab(tabs))
+                            : AllTabsPage.items(tabs);
             // The same space's page drawn again keeps its grid, and so where it was scrolled to.
             boolean again =
                     spaceId.equals(page.getTag())
@@ -304,6 +369,14 @@ final class AllTabsView {
                 page.setAdapter(adapter);
             }
         }
+    }
+
+    /** The index of the shown new tab among {@code tabs}, or -1. */
+    private static int shownNewTab(List<TabInfo> tabs) {
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).active && Home.isNewTabPage(tabs.get(i).url)) return i;
+        }
+        return -1;
     }
 
     private List<TabInfo> incognitoTabs() {
@@ -378,7 +451,8 @@ final class AllTabsView {
                     view.setOnClickListener(
                             v -> {
                                 // Incognito's page opens an incognito tab; the shown space opens
-                                // a tab in place; another opens with one.
+                                // a tab in place; another opens with one. Home then shows or goes
+                                // for what is shown (LbPhoneShell.homeActionDone).
                                 if (mIncognito) {
                                     mShell.openNewTab(/* incognito= */ true);
                                 } else if (mShownSpace) {
@@ -386,7 +460,7 @@ final class AllTabsView {
                                 } else {
                                     mShell.switchTo(mSpaceId);
                                 }
-                                dismiss();
+                                mShell.homeActionDone();
                             });
                 }
                 case PINNED_GROUP, GROUP -> {
@@ -451,6 +525,11 @@ final class AllTabsView {
         private void bindTab(View view, int index, TabInfo tab) {
             view.setOnClickListener(
                     v -> {
+                        // From a new tab's home: that new tab goes once another tab is shown, as
+                        // Chromium's new tab page goes when left for a tab it never loaded a page
+                        // in. Read now: showing a tab changes what home is for.
+                        int leftNewTab =
+                                mForNewTab ? mShell.shownTabId() : Tab.INVALID_TAB_ID;
                         if (mIncognito) {
                             TabModel model = mShell.selector().getModel(true);
                             mShell.selector().selectModel(true);
@@ -459,7 +538,8 @@ final class AllTabsView {
                             mShell.selector().selectModel(false);
                             mShell.showTab(mSpaceId, index);
                         }
-                        dismiss();
+                        mShell.homeActionDone();
+                        if (leftNewTab != Tab.INVALID_TAB_ID) mShell.closeNewTabPage(leftNewTab);
                     });
             if (mShownSpace) view.setOnLongClickListener(v -> showHoldMenu(v, tab));
         }

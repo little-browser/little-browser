@@ -77,6 +77,31 @@ public final class AllTabsPage {
 
     private AllTabsPage() {}
 
+    /**
+     * The items for {@code tabs} but {@code tabs[hidden]}, indices still into {@code tabs}, and no
+     * "+ New tab" row: a new tab's own home doesn't list that tab, and is already a new tab. Every
+     * item when {@code hidden} is out of range.
+     */
+    public static List<Item> itemsWithout(List<TabInfo> tabs, int hidden) {
+        if (hidden < 0 || hidden >= tabs.size()) return items(tabs);
+        List<TabInfo> rest = new ArrayList<>(tabs);
+        rest.remove(hidden);
+        List<Item> out = new ArrayList<>();
+        for (Item item : items(rest)) {
+            if (item.kind == Kind.NEW_TAB) continue;
+            int tab = item.tab < hidden ? item.tab : item.tab + 1;
+            out.add(
+                    new Item(
+                            item.kind,
+                            tab,
+                            item.pinnedLabel,
+                            item.indented,
+                            item.count,
+                            item.collapsed));
+        }
+        return out;
+    }
+
     /** The items of a page for {@code tabs}, pinned first, as the tab model orders them. */
     public static List<Item> items(List<TabInfo> tabs) {
         List<Item> items = new ArrayList<>();

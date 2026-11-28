@@ -82,6 +82,28 @@ public class AllTabsPageTest {
                 render(AllTabsPage.items(tabs)));
     }
 
+    // A new tab's own home lists the space's other tabs, by their indices in the whole list, and
+    // no "+ New tab" row: it is already a new tab.
+    @Test
+    public void aNewTabsHomeLeavesOutThatTab() {
+        List<TabInfo> tabs =
+                Arrays.asList(
+                        tab(false, "", false), tab(false, "", false), tab(false, "", false));
+        assertEquals(
+                Arrays.asList("LABEL@-1", "CARD@0", "CARD@2"),
+                render(AllTabsPage.itemsWithout(tabs, 1)));
+        assertEquals(
+                Arrays.asList("LABEL@-1", "CARD@1", "CARD@2"),
+                render(AllTabsPage.itemsWithout(tabs, 0)));
+        // The space's only tab is the new tab: nothing to list, not "+ New tab".
+        assertEquals(
+                new ArrayList<String>(),
+                render(AllTabsPage.itemsWithout(Arrays.asList(tab(false, "", false)), 0)));
+        // Out of range: every item.
+        assertEquals(
+                render(AllTabsPage.items(tabs)), render(AllTabsPage.itemsWithout(tabs, -1)));
+    }
+
     // Pinned tabs come first under their label, laid out by lb-core's rows: a group header, its
     // tabs indented, and a tab hidden in a collapsed group left out.
     @Test

@@ -143,6 +143,19 @@ public class LbPhoneShell {
                 onInFront();
                 maybeAskFirstRunQuestions();
             };
+    // The bar's address typed in (the search screen up): home over a page goes, a new tab's home
+    // steps aside meanwhile (Home.typingDismisses).
+    private final ViewTreeObserver.OnGlobalFocusChangeListener mTypingListener =
+            (oldFocus, newFocus) -> {
+                AllTabsView home = this.mAllTabs;
+                if (home == null) return;
+                boolean typing = isAddress(newFocus);
+                if (typing && Home.typingDismisses(home.isForNewTab())) {
+                    home.dismiss();
+                } else {
+                    home.setTyping(typing);
+                }
+            };
     private boolean mFirstRunAsked;
     private @Nullable SearchEngineScreen mSearchEngineScreen;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -190,6 +203,7 @@ public class LbPhoneShell {
                     extra.custom =
                             TabNames.settle(extra.custom, tab.getIsPinned(), tab.getUrl().getSpec());
                     scheduleSave();
+                    if (tab == mSelector.getCurrentTab()) updateHome(/* shownTabChanged= */ false);
                 }
 
                 @Override
@@ -250,6 +264,7 @@ public class LbPhoneShell {
                     }
                     extra.custom = TabNames.shown(extra.custom);
                     scheduleSave();
+                    updateHome(/* shownTabChanged= */ true);
                 }
 
                 @Override
@@ -292,7 +307,10 @@ public class LbPhoneShell {
                 }
             };
 
-    /** Background tabs opened in incognito: only the notice; incognito tabs belong to no space. */
+    /**
+     * Background tabs opened in incognito: only the notice; incognito tabs belong to no space. An
+     * incognito tab shown takes away home.
+     */
     private final TabModelObserver mIncognitoObserver =
             new TabModelObserver() {
                 @Override
@@ -303,7 +321,15 @@ public class LbPhoneShell {
                         boolean markedForSelection) {
                     BackgroundTabNotice.maybeShow(mActivity, type, () -> showAddedTab(tab));
                 }
+
+                @Override
+                public void didSelectTab(Tab tab, @TabSelectionType int type, int lastId) {
+                    updateHome(/* shownTabChanged= */ true);
+                }
             };
+
+    // The incognito tabs shown, or the regular ones again: home follows.
+    private final Callback<TabModel> mModelSelected = model -> updateHome(true);
 
     private final TabModelSelectorObserver mSelectorObserver =
             new TabModelSelectorObserver() {
@@ -378,6 +404,8 @@ public class LbPhoneShell {
         model.addObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).addObserver(mIncognitoObserver);
         mSelector.addObserver(mSelectorObserver);
+        var models = mSelector.getCurrentTabModelSupplier();
+        if (models != null) models.addSyncObserver(mModelSelected);
         if (mSpaceButton != null) {
             mSpaceButton.setOnLongClickListener(v -> showSpaces());
         }
@@ -385,6 +413,7 @@ public class LbPhoneShell {
         if (mSelector.isTabStateInitialized()) onRestored();
         View decor = mActivity.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnWindowFocusChangeListener(mFocusListener);
+        decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
         if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
     }
 
@@ -440,9 +469,16 @@ public class LbPhoneShell {
                 .getDecorView()
                 .getViewTreeObserver()
                 .removeOnWindowFocusChangeListener(mFocusListener);
+        mActivity
+                .getWindow()
+                .getDecorView()
+                .getViewTreeObserver()
+                .removeOnGlobalFocusChangeListener(mTypingListener);
         regularModel().removeObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).removeObserver(mIncognitoObserver);
         mSelector.removeObserver(mSelectorObserver);
+        var models = mSelector.getCurrentTabModelSupplier();
+        if (models != null) models.removeObserver(mModelSelected);
         for (Tab tab : new ArrayList<>(mObservedTabs)) unobserve(tab);
         if (mAllTabs != null) mAllTabs.dismiss();
         if (mSearchEngineScreen != null) mSearchEngineScreen.abandon();
@@ -656,6 +692,8 @@ public class LbPhoneShell {
         if (prefs != null) prefs.setString(ACTIVE_SPACE_PREF, mSpaceId);
         updateSpaceButton();
         saveNow();
+        // A new tab shown at startup gets its home.
+        updateHome(/* shownTabChanged= */ true);
     }
 
     /** Gives restored tabs their records' names, links and pinned groups ({@code match}). */
@@ -809,6 +847,8 @@ public class LbPhoneShell {
         } finally {
             mSwitching = false;
         }
+        // Home, shown for the new tab while the switch went on, shows the space switched to.
+        if (mAllTabs != null) mAllTabs.scrollToShownSpace();
     }
 
     /**
@@ -1154,9 +1194,14 @@ public class LbPhoneShell {
 
     // ------------------------------------------------------------------ views
 
+    /**
+     * Home (Home, AllTabsView): Chromium's tab switcher shows it over the page, or as a blank new
+     * tab's own if that is the tab shown.
+     */
     private void openAllTabs() {
         if (mAllTabs == null) mAllTabs = new AllTabsView(mActivity, this);
-        mAllTabs.show();
+        mAllTabs.show(
+                Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage()));
         // The page just left is the one whose preview is most likely out of date.
         capturePreview(
                 () -> {
@@ -1185,6 +1230,100 @@ public class LbPhoneShell {
 
     void onAllTabsDismissed() {
         mAllTabs = null;
+    }
+
+    /**
+     * Home for what is shown (Home): a new tab's own, in place of Chromium's new tab page; a new
+     * tab's home goes once its page loads something; and any home goes when another tab is shown
+     * ({@code shownTabChanged}) that isn't a new tab.
+     */
+    private void updateHome(boolean shownTabChanged) {
+        if (!mRestored) return;
+        boolean forShown =
+                Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage());
+        if (forShown) {
+            if (mAllTabs == null) mAllTabs = new AllTabsView(mActivity, this);
+            if (!mAllTabs.isForNewTab()) mAllTabs.show(/* forNewTab= */ true);
+        } else if (mAllTabs != null
+                && (mAllTabs.isForNewTab()
+                        || (shownTabChanged && !Home.staysWhenShownTabChanges(forShown)))) {
+            mAllTabs.dismiss();
+        }
+    }
+
+    /** Home has acted (a tab picked, a new tab opened): it shows or goes for what is now shown. */
+    void homeActionDone() {
+        updateHome(/* shownTabChanged= */ true);
+    }
+
+    /** Phones get home; tablets have the sidebar (docs/ux.md §10, Tablets). */
+    boolean isPhone() {
+        return Home.isPhone(mActivity.getResources().getConfiguration().smallestScreenWidthDp);
+    }
+
+    private boolean isShownNewTabPage() {
+        Tab tab = mSelector.getCurrentTab();
+        return tab != null && Home.isNewTabPage(tab.getUrl().getSpec());
+    }
+
+    /** The shown tab's id, or Tab.INVALID_TAB_ID. */
+    int shownTabId() {
+        Tab tab = mSelector.getCurrentTab();
+        return tab == null ? Tab.INVALID_TAB_ID : tab.getId();
+    }
+
+    /**
+     * Closes the regular tab {@code tabId} if it is still an unpinned new tab page and not the one
+     * shown: a new tab left for another tab from its home, which held no page.
+     */
+    void closeNewTabPage(int tabId) {
+        TabModel model = regularModel();
+        Tab tab = model.getTabById(tabId);
+        if (tab == null
+                || tab == mSelector.getCurrentTab()
+                || tab.getIsPinned()
+                || !Home.isNewTabPage(tab.getUrl().getSpec())) {
+            return;
+        }
+        model.getTabRemover()
+                .forceCloseTabs(
+                        TabClosureParams.closeTab(tab)
+                                .allowUndo(false)
+                                .saveToTabRestoreService(false)
+                                .build());
+    }
+
+    @Nullable AllTabsView homeForTesting() {
+        return mAllTabs;
+    }
+
+    /**
+     * The bar's top and bottom edge in {@code content}, {top, bottom}, from the space button up
+     * to the first view as wide as the content (the bar); {0, 0} while it isn't laid out.
+     */
+    int[] barEdgesIn(View content) {
+        View bar = mSpaceButton;
+        while (bar != null && bar.getWidth() < content.getWidth() * 9 / 10
+                && bar.getParent() instanceof View parent && parent != content) {
+            bar = parent;
+        }
+        if (bar == null || !bar.isShown() || bar.getHeight() == 0) return new int[] {0, 0};
+        int[] barAt = new int[2];
+        int[] contentAt = new int[2];
+        bar.getLocationInWindow(barAt);
+        content.getLocationInWindow(contentAt);
+        int top = barAt[1] - contentAt[1];
+        return new int[] {top, top + bar.getHeight()};
+    }
+
+    /** Whether {@code view} is the bar's address field (being typed in). */
+    private boolean isAddress(@Nullable View view) {
+        if (!(view instanceof android.widget.EditText)) return false;
+        View bar = mSpaceButton;
+        for (View v = view; v != null; v = v.getParent() instanceof View p ? p : null) {
+            if (bar != null && v == bar.getParent()) return true;
+        }
+        return false;
     }
 
     private boolean showSpaces() {

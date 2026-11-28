@@ -264,7 +264,7 @@ and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker 
 Peek, the little window, tab groups and split view (Chromium's own), Safe Browsing in standard mode,
 the quit warning, the updater, import from other browsers (§7.6), and everything Chromium already
 provides (incognito, DevTools, PiP). On Android: spaces and profiles (a window per profile),
-the phone shell (the bar at the bottom, search, the all-tabs view, the spaces sheet), the tablet
+the phone shell (the bar at the bottom, search, home, the spaces sheet), the tablet
 sidebar on Chromium's vertical tabs, Peek, the little window, the first-run choices, the ad blocker,
 Safe Browsing settings in standard mode and bookmarks file import. The rest of the table is
 specified but not built. How Android gets each macOS feature, and how far each is built, is in
@@ -316,7 +316,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
   tabs in 2026). We add no layout patches; we only expose the choice in our settings and make sure
   our sidebar (space switcher) sits with the vertical tab strip.
 - If upstream later adds more positions, we get them for free.
-- Mobile: address bar at the bottom by default (top as an option), all-tabs view with page
+- Mobile: address bar at the bottom by default (top as an option), home with page
   previews; tablets use the sidebar layout when wide (ux.md §10).
 
 ### 7.3a Tab groups
@@ -585,7 +585,7 @@ carrier networks.
 | Windows, Linux (x64, arm64) desktop | Not built: the platform recipes aren't wired up; the Linux build hosts for both architectures exist |
 | Auto-PiP, on-demand Widevine | Specified, not built |
 | `lb-core` | Data model, the sync `Transport` trait with an in-memory transport, the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
-| Android | Chromium with our privacy patches and app ID: build scripts, a patch check and manual build jobs in CI for arm64 and x64 (Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the all-tabs view, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs and bookmarks file import; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
+| Android | Chromium with our privacy patches and app ID: build scripts, a patch check and manual build jobs in CI for arm64 and x64 (Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs and bookmarks file import; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync, iOS | Not started |
 
 The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS and sync.

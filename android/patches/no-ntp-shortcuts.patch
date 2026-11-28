@@ -1,0 +1,18 @@
+# Little Browser (Android): the new tab page has no shortcuts, the most visited sites' tiles
+# (docs/ux.md §10), on phones (where the space's tabs cover the page anyway) and tablets alike:
+# the tabs of the space are what a new tab offers.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesViewBinder.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesViewBinder.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesViewBinder.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesViewBinder.java
+@@ -30,8 +30,8 @@
+ 
+     public static void bind(PropertyModel model, ViewHolder viewHolder, PropertyKey propertyKey) {
+         if (IS_VISIBLE == propertyKey) {
+-            viewHolder.mvContainerLayout.setVisibility(
+-                    model.get(IS_VISIBLE) ? View.VISIBLE : View.GONE);
++            // Little Browser: no shortcuts (most visited tiles) on the new tab page.
++            viewHolder.mvContainerLayout.setVisibility(View.GONE);
+         } else if (HORIZONTAL_INTERVAL_PADDINGS == propertyKey) {
+             viewHolder.mvTilesLayout.setIntervalMargins(model.get(HORIZONTAL_INTERVAL_PADDINGS));
+         } else if (HORIZONTAL_EDGE_PADDINGS == propertyKey) {
