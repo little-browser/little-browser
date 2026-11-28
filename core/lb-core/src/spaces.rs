@@ -6,8 +6,13 @@
 //! maths, which space a new window opens on, and how a space's saved tabs are ordered and
 //! grouped. The shells keep the saved form (desktop: Local State) and their own types.
 
-/// Space icons offered in menus, in the order new spaces take them.
-pub const SPACE_ICONS: [&str; 8] = [
+/// How many of [`SPACE_ICONS`] new spaces take in turn.
+pub const DEFAULT_ICONS: usize = 8;
+
+/// Space icons offered in menus and the new-space dialog, in the order new spaces take them: the
+/// first [`DEFAULT_ICONS`] cycle as new spaces' defaults (`next_space_icon`), the rest are there to
+/// pick.
+pub const SPACE_ICONS: [&str; 32] = [
     "\u{1F3E0}",
     "\u{1F4BC}",
     "\u{1F3A8}",
@@ -16,6 +21,30 @@ pub const SPACE_ICONS: [&str; 8] = [
     "\u{1F3AE}",
     "\u{2708}\u{FE0F}",
     "\u{1F331}",
+    "\u{1F4BB}",
+    "\u{1F3B5}",
+    "\u{1F373}",
+    "\u{1F4B0}",
+    "\u{26BD}",
+    "\u{1F43E}",
+    "\u{1F393}",
+    "\u{1F6D2}",
+    "\u{1F9F3}",
+    "\u{1F4F7}",
+    "\u{1F3AC}",
+    "\u{1F52C}",
+    "\u{1F4A1}",
+    "\u{1F680}",
+    "\u{2B50}",
+    "\u{1F30D}",
+    "\u{1F3E2}",
+    "\u{1F389}",
+    "\u{1F4DD}",
+    "\u{1F9D8}",
+    "\u{1F3C3}",
+    "\u{1F37F}",
+    "\u{1F3B8}",
+    "\u{1F9E9}",
 ];
 
 /// A space colour offered in menus: a name and a hue in degrees.
@@ -74,10 +103,10 @@ pub fn next_space_hue(last_hue: Option<i32>) -> i32 {
     }
 }
 
-/// The icon of the next new space, given how many spaces there are: they cycle through
-/// [`SPACE_ICONS`].
+/// The icon of the next new space, given how many spaces there are: they cycle through the first
+/// [`DEFAULT_ICONS`] of [`SPACE_ICONS`].
 pub fn next_space_icon(count: usize) -> &'static str {
-    SPACE_ICONS[count % SPACE_ICONS.len()]
+    SPACE_ICONS[count % DEFAULT_ICONS]
 }
 
 /// The name of the next new space: "Space 3" when there are two.
@@ -85,7 +114,7 @@ pub fn next_space_name(count: usize) -> String {
     format!("Space {}", count + 1)
 }
 
-/// The name a new profile is offered, as a new space is "Space 3": "Profile <n>", counting the
+/// The name a new profile is offered, as a new space is "Space 3": `Profile <n>`, counting the
 /// existing profiles `names` (the default one, "Personal", among them), so beside it alone
 /// "Profile 2"; the next number up if a profile already has that name.
 pub fn next_profile_name(names: &[String]) -> String {
@@ -269,7 +298,11 @@ mod tests {
         assert_eq!(next_space_hue(Some(300)), 77);
         assert_eq!(next_space_icon(0), SPACE_ICONS[0]);
         assert_eq!(next_space_icon(1), SPACE_ICONS[1]);
-        assert_eq!(next_space_icon(SPACE_ICONS.len()), SPACE_ICONS[0]);
+        assert_eq!(next_space_icon(DEFAULT_ICONS), SPACE_ICONS[0]);
+        assert!(SPACE_ICONS.len() > DEFAULT_ICONS);
+        // Each icon is offered once.
+        let mut seen = std::collections::HashSet::new();
+        assert!(SPACE_ICONS.iter().all(|icon| seen.insert(*icon)));
         assert_eq!(next_space_name(0), "Space 1");
         assert_eq!(next_space_name(2), "Space 3");
     }

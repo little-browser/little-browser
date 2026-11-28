@@ -375,7 +375,10 @@ TEST(CoreBridgeTest, SearchChoiceEngines) {
 }
 
 TEST(CoreBridgeTest, SpaceRules) {
-  EXPECT_EQ(core::space_icons().size(), core::space_colours().size());
+  // More icons to pick from than colours; new spaces cycle through the first eight icons.
+  EXPECT_EQ(core::space_icons().size(), 32u);
+  EXPECT_EQ(core::space_colours().size(), 8u);
+  EXPECT_EQ(std::string(core::next_space_icon(8)), std::string(core::space_icons()[0]));
   rust::Vec<rust::String> profiles;
   profiles.push_back("Personal");
   EXPECT_EQ(std::string(core::next_profile_name(profiles)), "Profile 2");

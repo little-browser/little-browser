@@ -4,6 +4,7 @@
 
 #include "lb/browser/ui/views/sidebar/new_space_dialog.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -46,6 +47,9 @@
 namespace lb {
 
 namespace {
+
+// How many icons the dialog shows in a row.
+constexpr size_t kIconsPerRow = 8;
 
 constexpr int kSwatchSize = 26;
 
@@ -115,8 +119,12 @@ class NewSpaceDialog : public BrowserModalDialog, public views::TextfieldControl
     set_fixed_width(360);
 
     const auto spaces = controller->GetSpaces();
-    const size_t n = spaces.size();
-    icon_ = n % SpaceIcons().size();
+    // The next space's icon (lb-core's next_space_icon).
+    icon_ = static_cast<size_t>(std::ranges::find(SpaceIcons(), NextSpaceIcon(spaces)) -
+                                SpaceIcons().begin());
+    if (icon_ >= SpaceIcons().size()) {
+      icon_ = 0;
+    }
     hue_ = NextSpaceHue(spaces);
     colour_index_ = NearestSpaceColour(hue_);
     hue_ = SpaceColours()[colour_index_].hue;
@@ -165,10 +173,14 @@ class NewSpaceDialog : public BrowserModalDialog, public views::TextfieldControl
           SpaceTint(SpaceColours()[i].hue), SpaceColours()[i].name)));
     }
     AddCaption(contents_, u"Icon");
-    auto* icons = contents_->AddChildView(std::make_unique<views::View>());
-    icons->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+    // In rows of kIconsPerRow.
+    views::View* icons = nullptr;
     for (size_t i = 0; i < SpaceIcons().size(); ++i) {
+      if (i % kIconsPerRow == 0) {
+        icons = contents_->AddChildView(std::make_unique<views::View>());
+        icons->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(0, 0, 4, 0), 4));
+      }
       auto* button = icons->AddChildView(std::make_unique<views::LabelButton>(
           base::BindRepeating(&NewSpaceDialog::SelectIcon, base::Unretained(this), i),
           base::UTF8ToUTF16(SpaceIcons()[i])));

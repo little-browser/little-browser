@@ -158,7 +158,9 @@ The centre of the browser. A floating palette in the middle of the window.
 
 ## 5. Spaces and profiles
 
-- A **space** is a set of pinned and today tabs with a name, icon (emoji) and colour.
+- A **space** is a set of pinned and today tabs with a name, icon (emoji) and colour. There are 32
+  icons to pick from (lb-core's `SPACE_ICONS`); new spaces take the first eight in turn. Icons are
+  emoji only, not images: they show at the size of a letter and sync as text.
 - Switch: Ctrl+1…9, Ctrl+Option+← / →, the footer dots, or a **two-finger sideways swipe on the sidebar**
   (on the tab row in top mode). The sidebar contents slide in the swipe direction; the page
   cross-fades to that space's last active tab. On the page itself the swipe stays **back /

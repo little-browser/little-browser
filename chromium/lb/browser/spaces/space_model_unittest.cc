@@ -92,8 +92,10 @@ TEST(SpaceModelTest, FindActiveSpace) {
 }
 
 TEST(SpaceModelTest, NextSpaceIconCycles) {
+  // New spaces take the first eight icons in turn; the rest are only there to pick.
+  ASSERT_GT(SpaceIcons().size(), 8u);
   std::vector<Space> spaces;
-  for (size_t i = 0; i < SpaceIcons().size(); ++i) {
+  for (size_t i = 0; i < 8; ++i) {
     spaces.push_back(MakeSpace("s" + std::to_string(i), "Default"));
   }
   EXPECT_EQ(NextSpaceIcon(spaces), SpaceIcons()[0]);
