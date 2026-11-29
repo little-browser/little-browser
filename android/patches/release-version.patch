@@ -7,7 +7,7 @@
 
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
-@@ -959,6 +959,7 @@
+@@ -963,6 +963,7 @@
        "//content/public/browser",
        "//device/fido:cablev2_registration",
        "//ipc:param_traits",

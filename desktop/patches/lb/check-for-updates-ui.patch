@@ -18,7 +18,7 @@
          $i18n{aboutRelaunch}
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
-@@ -89,6 +89,7 @@
+@@ -88,6 +88,7 @@
        // <if expr="not is_chromeos">
        obsoleteSystemInfo_: {type: Object},
        showUpdateStatus_: {type: Boolean},
@@ -26,7 +26,7 @@
        showButtonContainer_: {type: Boolean},
        showRelaunch_: {type: Boolean},
        // </if>
-@@ -122,7 +123,12 @@
+@@ -121,7 +122,12 @@
          endOfLine: loadTimeData.getBoolean('aboutObsoleteEndOfTheLine'),
        };
    protected accessor showUpdateStatus_: boolean = false;
@@ -40,7 +40,7 @@
    protected accessor showRelaunch_: boolean = false;
    // </if>
  
-@@ -165,7 +171,8 @@
+@@ -164,7 +170,8 @@
      if (changedPrivateProperties.has('showRelaunch_')) {
        // Hide the button container if all buttons are hidden, otherwise the
        // container displays an unwanted border (see separator class).
@@ -50,7 +50,7 @@
      }
    }
    // </if>
-@@ -229,6 +236,10 @@
+@@ -228,6 +235,10 @@
      this.performRestart(RestartType.RELAUNCH);
    }
  
@@ -63,7 +63,7 @@
      if (this.obsoleteSystemInfo_.endOfLine) {
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
-@@ -376,6 +376,7 @@
+@@ -379,6 +379,7 @@
        "mac_system_settings_handler.cc",
        "settings_utils_mac.mm",
      ]
@@ -101,7 +101,7 @@
                            base::Unretained(this)));
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -141,6 +141,9 @@
+@@ -140,6 +140,9 @@
  #include "ui/base/window_open_disposition.h"
  #include "ui/strings/grit/ui_strings.h"
  #include "ui/webui/webui_util.h"
@@ -111,7 +111,7 @@
  
  #if BUILDFLAG(IS_CHROMEOS)
  #include "ash/constants/ash_features.h"
-@@ -352,6 +355,14 @@
+@@ -370,6 +373,14 @@
    std::u16string browser_version = VersionUI::GetAnnotatedVersionStringForUi();
  
    html_source->AddString("aboutBrowserVersion", browser_version);

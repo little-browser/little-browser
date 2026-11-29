@@ -7,7 +7,7 @@
 # languages fall back to English for these strings until they are translated.
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -470,8 +470,8 @@
+@@ -538,8 +538,8 @@
      <message name="IDS_PASSWORDS_PAGE_DELETE_ALL_DATA_AUTHENTICATION_PROMPT_BIOMETRIC_SUFFIX" desc="Shown on MacOS after 'Google Chrome is trying to ' (or in some languages, 'Google Chrome wants to ') in a dialog message. Text for the dialog box that prompts the user for the biometric authentication before deleting all Google Password Manager data.">
        delete your <ph name="BRAND">$1<ex>Google Password Manager</ex></ph> data
      </message>
@@ -18,7 +18,7 @@
      </message>
      <message name="IDS_IDENTITY_DOCS_SUBMENU_OPTION" desc="Text label of the Identity docs item in the Your saved info 3-dot submenu">
        Identity docs
-@@ -517,7 +517,7 @@
+@@ -585,7 +585,7 @@
        Clear custom shortcut for enhanced autofill
      </message>
      <message name="IDS_SETTINGS_YOUR_SAVED_INFO_DESCRIPTION" desc="Description of the 'Your saved info' page.">
@@ -27,7 +27,7 @@
      </message>
      <message name="IDS_SETTINGS_YOUR_SAVED_INFO_AUTOFILL_SETTINGS_LABEL" desc="Title of the Autofill settings section on 'Your saved info' page.">
        Autofill settings
-@@ -3626,8 +3626,8 @@
+@@ -3529,8 +3529,8 @@
      </message>
  
      <!-- Sync / People Page -->
@@ -114,7 +114,7 @@
          @click="${this.onPasswordManagerRelatedServiceClick_}"
 --- a/chrome/browser/resources/settings/search_page/search_page.html.ts
 +++ b/chrome/browser/resources/settings/search_page/search_page.html.ts
-@@ -72,6 +72,14 @@
+@@ -83,6 +83,14 @@
        `}
      ` : ''}
  
@@ -131,10 +131,10 @@
        <cr-link-row class="hr" id="enginesSubpageTrigger"
 --- a/chrome/browser/resources/settings/search_page/search_page.ts
 +++ b/chrome/browser/resources/settings/search_page/search_page.ts
-@@ -14,6 +14,7 @@
- import './extension_controlled_message.js';
+@@ -15,6 +15,7 @@
  import './search_engine_icon.js';
  import './search_engine_list_dialog.js';
+ import './search_engine_more_engines_dialog.js';
 +import '../controls/settings_toggle_button.js';
  import '../settings_page/settings_section.js';
  

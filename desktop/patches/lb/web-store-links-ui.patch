@@ -3,10 +3,10 @@
 
 --- a/chrome/browser/resources/extensions/sidebar.html.ts
 +++ b/chrome/browser/resources/extensions/sidebar.html.ts
-@@ -45,6 +45,16 @@
-     <cr-ripple></cr-ripple>
-   </a>
- </cr-menu-selector>
+@@ -53,6 +53,16 @@
+     </span>
+   </div>
+ ` : ''}
 +<div class="separator"></div>
 +<div class="cr-nav-menu-item" id="moreExtensions">
 +  <cr-icon id="web-store-icon" icon="extensions-icons:web_store-custom">
@@ -30,7 +30,7 @@
    };
  }
  
-@@ -116,6 +117,13 @@
+@@ -116,6 +117,14 @@
      }
    }
  
@@ -41,9 +41,10 @@
 +      substitutions: [loadTimeData.getString('getMoreExtensionsUrl')],
 +    });
 +  }
- }
- 
- declare global {
++
+   protected showDeveloperPromo_(): boolean {
+     return false;
+   }
 --- a/chrome/browser/resources/extensions/item_list.html.ts
 +++ b/chrome/browser/resources/extensions/item_list.html.ts
 @@ -32,6 +32,12 @@

@@ -19,6 +19,8 @@
 # desktop/args/<platform>.gn (→ desktop/args/dev.gn with --dev); later files win.
 # What differs per platform lives in its entry, desktop/platforms/<name>.sh.
 # LB_NINJA_FLAGS="-k 0" keeps going after failures to collect every error in one pass.
+# LB_EXTRA_TARGETS="lb_unittests lb_core_unittests" builds those targets too, in the same build, so
+# they share its compiler cache setup (CI's Linux jobs, desktop/scripts/linux-unit-tests.sh).
 # LB_CC_WRAPPER=sccache runs every compile through a content-keyed compiler cache (GN cc_wrapper);
 # configure the cache itself with sccache's own SCCACHE_* variables.
 # LB_RELEASE=<version> (CI, on a release tag: 157.0.8103.78-3 for v157.0.8103.78-3) builds that
@@ -70,7 +72,7 @@ fi
 
 write_gn_args "$SRC/$OUT_REL" "$ARCH" "${ARG_FILES[@]}"
 cd "$SRC"
-platform_prebuild "$OUT_REL"   # in this shell: what it exports (macOS: SDKROOT) reaches the build
-# shellcheck disable=SC2086  # PLATFORM_TARGETS is a list
-gn_build "$SRC" "$OUT_REL" "$PLATFORM_GN" "$PLATFORM_NINJA" $PLATFORM_TARGETS
+platform_prebuild "$OUT_REL"   # in this shell: what it exports (macOS: SDKROOT, Linux: PATH) reaches the build
+# shellcheck disable=SC2086  # PLATFORM_TARGETS and LB_EXTRA_TARGETS are lists
+gn_build "$SRC" "$OUT_REL" "$PLATFORM_GN" "$PLATFORM_NINJA" $PLATFORM_TARGETS ${LB_EXTRA_TARGETS:-}
 platform_report "$SRC/$OUT_REL"

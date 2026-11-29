@@ -20,6 +20,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_constants.h"
 #include "lb/browser/demo/demo_report.h"
+#include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/spaces/swipe_tracker.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
@@ -122,15 +123,15 @@ void SidebarHeaderView::AddedToWidget() {
   controller_->SetShowCommandBarCallback(
       base::BindRepeating(&SidebarHeaderView::ShowCommandBar, weak_factory_.GetWeakPtr()));
 
-  // Spaces: Ctrl+1…9, Ctrl+Option+←/→ (plain Ctrl+arrows belong to macOS Spaces).
+  // Spaces: Ctrl+1…9 and Ctrl+Option+←/→ on macOS, with Shift on Linux (lb::SpaceNumberModifiers).
   views::FocusManager* focus = GetFocusManager();
   for (int i = 0; i < 9; ++i) {
     focus->RegisterAccelerator(
-        ui::Accelerator(static_cast<ui::KeyboardCode>(ui::VKEY_1 + i), ui::EF_CONTROL_DOWN),
+        ui::Accelerator(static_cast<ui::KeyboardCode>(ui::VKEY_1 + i), SpaceNumberModifiers()),
         ui::AcceleratorManager::kNormalPriority, this);
   }
   for (ui::KeyboardCode key : {ui::VKEY_LEFT, ui::VKEY_RIGHT}) {
-    focus->RegisterAccelerator(ui::Accelerator(key, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN),
+    focus->RegisterAccelerator(ui::Accelerator(key, SpaceArrowModifiers()),
                                ui::AcceleratorManager::kNormalPriority, this);
   }
 

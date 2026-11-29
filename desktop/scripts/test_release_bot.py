@@ -1,7 +1,8 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Tests for release-bot.sh tag: a push to main tags a release only when VERSIONS' pins change."""
+"""Tests for release-bot.sh: tag, where a push to main tags a release only when VERSIONS' pins change
+and the tag names every pin; and bump, whose branch and commit name every pin."""
 
 import os
 import shutil
@@ -18,7 +19,8 @@ def git(cwd, *args):
                           text=True).stdout.strip()
 
 
-PINS = "CHROMIUM_VERSION=1.2.3.4\nUNGOOGLED_MACOS_TAG=1-1\n"
+PINS = ("CHROMIUM_VERSION=1.2.3.4\nUNGOOGLED_TAG=1.2.3.4-1\nUNGOOGLED_MACOS_TAG=1.2.3.4-1.1\n"
+        "UNGOOGLED_LINUX_TAG=1.2.3.4-1\n")
 
 
 class TagTest(unittest.TestCase):
@@ -68,10 +70,19 @@ class TagTest(unittest.TestCase):
 
     def test_a_changed_pin_tags(self):
         before = self.commit({"chromium/VERSIONS": PINS})
-        self.commit({"chromium/VERSIONS": "CHROMIUM_VERSION=1.2.3.4\nUNGOOGLED_MACOS_TAG=1-2\n"})
+        self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.4-1.2")})
         result = self.tag(before)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("dry run: git push <remote> refs/tags/v1.2.3.4-1", result.stdout)
+
+    def test_a_pin_of_a_platform_with_no_releases_tags_nothing(self):
+        # Linux's builds aren't released: its tag catching up rebuilds no macOS release.
+        before = self.commit({"chromium/VERSIONS": PINS})
+        self.commit({"chromium/VERSIONS": PINS.replace("LINUX_TAG=1.2.3.4-1", "LINUX_TAG=1.2.3.4-1.1")})
+        result = self.tag(before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no release", result.stdout)
+        self.assertNotIn("refs/tags", result.stdout)
 
     def test_the_first_versions_file_tags(self):
         before = self.commit({"README": "x\n"})
@@ -84,6 +95,98 @@ class TagTest(unittest.TestCase):
         result = self.tag("0123456789abcdef0123456789abcdef01234567")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("refs/tags", result.stdout)
+
+    def test_the_tag_names_every_pin(self):
+        before = self.commit({"README": "x\n"})
+        self.commit({"chromium/VERSIONS": PINS})
+        result = self.tag(before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "tag", "-l", "--format=%(contents:subject)", "v1.2.3.4-1"),
+                         "Little Browser v1.2.3.4-1 (ungoogled-chromium 1.2.3.4-1; "
+                         "macOS 1.2.3.4-1.1, Linux 1.2.3.4-1)")
+
+
+class BumpTest(TagTest):
+    """release-bot.sh bump, with upstream.sh reading stand-in tag lists (LB_UPSTREAM_TAGS)."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy2(os.path.join(REPO, "desktop/scripts/upstream.sh"),
+                     os.path.join(self.repo, "desktop/scripts/upstream.sh"))
+        self.tags = os.path.join(self.tmp, "tags")
+        os.makedirs(self.tags)
+
+    def upstream(self, ug, mac, linux):
+        for name, tags in (("ungoogled-chromium", ug), ("ungoogled-chromium-macos", mac),
+                           ("ungoogled-chromium-portablelinux", linux)):
+            with open(os.path.join(self.tags, name), "w") as f:
+                f.write("".join(t + "\n" for t in tags))
+
+    def bump(self):
+        env = dict(os.environ, LB_DRY_RUN="1", CI_SERVER_HOST="host.invalid", CI_PROJECT_PATH="lb/lb",
+                   CI_DEFAULT_BRANCH="main", LB_UPSTREAM_TAGS=self.tags, GIT_TERMINAL_PROMPT="0")
+        env.pop("LB_VERSIONS", None)
+        return subprocess.run(["bash", "desktop/scripts/release-bot.sh", "bump"], cwd=self.repo,
+                              env=env, capture_output=True, text=True)
+
+    def test_a_release_opens_a_branch_named_by_every_pin(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.4-1.1", "1.2.3.5-1.1"], ["1.2.3.4-1", "1.2.3.5-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dry run: git push <remote> HEAD:refs/heads/bump/1.2.3.5-1-macos-1.2.3.5-1.1-linux-1.2.3.5-1",
+                      result.stdout)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: Chromium 1.2.3.5 (ungoogled-chromium 1.2.3.5-1; macOS 1.2.3.5-1.1, "
+                         "Linux 1.2.3.5-1)")
+        self.assertIn("UNGOOGLED_LINUX_TAG=1.2.3.5-1\n", git(self.repo, "show", "HEAD:chromium/VERSIONS") + "\n")
+
+    def test_a_platform_behind_is_named_in_the_commit(self):
+        # macOS hasn't tagged 1.2.3.5 yet: the bump goes ahead on its older tag, and the commit
+        # says its patches that no longer apply need carrying.
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.4-1.1"], ["1.2.3.4-1", "1.2.3.5-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HEAD:refs/heads/bump/1.2.3.5-1-macos-1.2.3.4-1.1-linux-1.2.3.5-1", result.stdout)
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn("Not tagged by its platform's repo yet: macOS.", body)
+        self.assertIn("desktop/carried/<platform>", body)
+        self.assertNotIn("Linux.", body)
+
+    def test_every_platform_caught_up_names_none(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.5-1.1"], ["1.2.3.5-1"])
+        self.bump()
+        self.assertNotIn("Not tagged", git(self.repo, "log", "-1", "--format=%b"))
+
+    def test_the_carried_patches_of_a_platform_that_caught_up_go_in_the_bump(self):
+        self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.3-1.1"),
+                     "desktop/carried/mac/patches/series": "a.patch\n",
+                     "desktop/carried/linux/patches/series": "b.patch\n"})
+        # macOS tags 1.2.3.4; Linux is still behind on a newer release.
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.3-1.1", "1.2.3.4-1.1", "1.2.3.5-1.1"],
+                      ["1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = git(self.repo, "show", "--name-status", "--format=", "HEAD").splitlines()
+        self.assertIn("D\tdesktop/carried/mac/patches/series", files)
+        self.assertNotIn("D\tdesktop/carried/linux/patches/series", files)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_a_bump_without_carried_patches_commits_only_versions(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.5-1.1"], ["1.2.3.5-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "show", "--name-only", "--format=", "HEAD"), "chromium/VERSIONS")
+
+    def test_nothing_new_pushes_nothing(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1"], ["1.2.3.4-1.1"], ["1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("dry run", result.stdout)
 
 
 if __name__ == "__main__":

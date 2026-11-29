@@ -11,7 +11,7 @@
  
  namespace {
  constexpr int kFocusRingInset = 0.0f;
-@@ -1201,6 +1202,18 @@
+@@ -1212,6 +1213,18 @@
    UpdateTitle(tab_data_.title, tab_data_.should_render_loading_title);
    alert_indicator_->TransitionToAlertState(tab_data_.alert_state);
    SetHoverCardDataFrom(tab_data_);
@@ -30,7 +30,7 @@
  }
  
  void TabView::SetDataForTesting(const tabs::TabData& data) {
-@@ -1250,7 +1263,9 @@
+@@ -1261,7 +1274,9 @@
          ThemeProperties::SHOULD_FILL_BACKGROUND_TAB_COLOR);
    }
    TabStyle::TabColors colors = tab_styling()->CalculateTargetColors();
@@ -41,7 +41,7 @@
    close_button_->SetColors(colors);
    alert_indicator_->OnParentTabButtonColorChanged();
  
-@@ -1272,6 +1287,12 @@
+@@ -1283,6 +1298,12 @@
  void TabView::CloseButtonPressed(const ui::Event& event) {
    CHECK(collection_node_);
  

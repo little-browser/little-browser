@@ -191,7 +191,8 @@ void ReturnTopRowButtons(SidebarAddress* address) {
   }
   if (address->toggle) {
     address->top_row->AddChildViewAt(
-        address->toggle.get(), std::min(address->toggle_index, address->top_row->children().size()));
+        address->toggle.get(),
+        std::min(address->toggle_index, address->top_row->children().size()));
   }
   address->top_row->InvalidateLayout();
   address->toggle = nullptr;
@@ -294,7 +295,8 @@ void MoveIntoSidebar(BrowserView* browser_view, ToolbarView* toolbar, views::Vie
     background->SetVisible(false);  // the sidebar's own colour shows
   }
   if (LocationBarView* bar = toolbar->location_bar_view()) {
-    bar->SetProperty(views::kViewIgnoredByLayoutKey, true);  // its own row (LayOutSidebarAddressRow)
+    // Its own row (LayOutSidebarAddressRow).
+    bar->SetProperty(views::kViewIgnoredByLayoutKey, true);
     auto spacer = std::make_unique<views::View>();
     spacer->SetProperty(views::kFlexBehaviorKey,
                         views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
@@ -341,6 +343,7 @@ void MoveIntoTopRow(BrowserView* browser_view, ToolbarView* toolbar) {
   toolbar->SetProperty(kToolbarInSidebarKey, false);
   // Chromium's place for it: the top container's first child, above the bookmarks bar.
   browser_view->top_container()->AddChildViewAt(toolbar, 0);
+  UpdateTitleRowButtons(toolbar);  // the window buttons go back to the window's corner
 }
 
 }  // namespace
@@ -415,6 +418,7 @@ void LayOutSidebarAddressRow(views::View* toolbar, views::View* location_bar) {
   const int side = GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
   location_bar->SetBounds(side, toolbar->height() - height - kAddressRowGap,
                           std::max(0, toolbar->width() - 2 * side), height);
+  UpdateTitleRowButtons(toolbar);
 }
 
 views::View* AddressExtensionsOf(views::View* location_bar) {

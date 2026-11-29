@@ -1,11 +1,9 @@
 # Little Browser (Android): the new tab page doesn't download Google's "popular sites" list from
 # www.gstatic.com; its tiles come from the user's own history only.
 
-diff --git a/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc b/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc
-index e97af3e79..f1214447e 100644
 --- a/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc
 +++ b/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc
-@@ -37,16 +37,8 @@
+@@ -36,16 +36,8 @@
  namespace {
  
  bool ShouldCreatePopularSites(Profile* profile) {
@@ -21,5 +19,5 @@ index e97af3e79..f1214447e 100644
    return false;
 -#endif
  }
- 
- bool ShouldCreateCustomLinksManager() {
+ bool ShouldCreateEnterpriseShortcutsManager() {
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || \

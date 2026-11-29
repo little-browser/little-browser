@@ -187,5 +187,86 @@ class DevtoolsToolsTest(unittest.TestCase):
         self.assertIn("brew install esbuild", result.stderr)
 
 
+class RunTest(unittest.TestCase):
+    """run.sh's macOS hook: the app with the developer profile and the mock keychain."""
+
+    def run_hook(self, out, *args):
+        script = (f'source "{REPO}/chromium/scripts/lib.sh"; source "{REPO}/desktop/platforms/mac.sh"; '
+                  f'platform_run "$@"')
+        return subprocess.run(["bash", "-c", script, "-", out, "/p", " --dev x64", *args],
+                              capture_output=True, text=True)
+
+    def test_starts_the_app_with_the_profile_and_the_mock_keychain(self):
+        out = tempfile.mkdtemp(prefix="lb-mac-run-")
+        self.addCleanup(shutil.rmtree, out)
+        exe = os.path.join(out, "Little Browser.app", "Contents", "MacOS", "Little Browser")
+        os.makedirs(os.path.dirname(exe))
+        with open(exe, "w") as f:
+            f.write('#!/bin/sh\nprintf "[%s]" "$@"\n')
+        os.chmod(exe, 0o755)
+        result = self.run_hook(out, "https://example.org")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "[--user-data-dir=/p][--use-mock-keychain][https://example.org]")
+
+    def test_an_unbuilt_app_names_the_build_command(self):
+        result = self.run_hook("/nonexistent/out")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("/nonexistent/out/Little Browser.app not built", result.stderr)
+        self.assertIn("desktop/scripts/build.sh --dev x64", result.stderr)
+
+DESKTOP = os.path.join(REPO, "desktop")
+LIB = os.path.join(REPO, "chromium", "scripts", "lib.sh")
+
+# The macOS repo's flags as they are for its own toolchain (flags.macos.gn).
+MAC_REPO_RUST_FLAGS = 'enable_rust=true\nrust_crubit_root="//third_party/rust-toolchain/crubit"\n'
+
+# The macOS repo's patches that fit only its own LLVM and Rust (desktop/patches/ungoogled-exclude.txt).
+TOOLCHAIN_PATCHES = [
+    "ungoogled-chromium/macos/fix-build-with-rust.patch",
+    "ungoogled-chromium/macos/disable-clang-version-check.patch",
+    "ungoogled-chromium/macos/build-bindgen.patch",
+    "ungoogled-chromium/macos/build-bindgen-target-override.patch",
+    "ungoogled-chromium/macos/bindgen-disable-static.patch",
+]
+
+
+class ChromiumToolchainTest(unittest.TestCase):
+    """macOS builds with Chromium's own clang and Rust (mac.sh's platform_toolchains), so the macOS
+    repo's flags and patches for its own toolchain don't apply."""
+
+    def merged(self, flags):
+        result = subprocess.run(
+            ["bash", "-c", f'source "{LIB}"; merge_gn_args "$@"', "-", flags,
+             os.path.join(DESKTOP, "args", "common.gn"), os.path.join(DESKTOP, "args", "mac.gn")],
+            capture_output=True, text=True, check=True)
+        return dict(line.split(" = ", 1) for line in result.stdout.splitlines())
+
+    def test_chromiums_rust_toolchain_over_the_macos_repos(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".gn", delete=False) as f:
+            f.write(MAC_REPO_RUST_FLAGS)
+        self.addCleanup(os.remove, f.name)
+        merged = self.merged(f.name)
+        self.assertEqual(merged["rust_crubit_root"], '""')
+        self.assertNotIn("rust_sysroot_absolute", merged)
+
+    def test_its_toolchain_patches_are_skipped(self):
+        with open(os.path.join(DESKTOP, "patches", "ungoogled-exclude.txt")) as f:
+            excluded = {l.strip() for l in f if l.strip() and not l.startswith("#")}
+        for patch in TOOLCHAIN_PATCHES:
+            with self.subTest(patch=patch):
+                self.assertIn(patch, excluded)
+
+    def test_they_are_the_macos_repos_own(self):
+        # A renamed patch would come back in unnoticed: each name is in the repo's series.
+        series = os.path.join(DESKTOP, "third_party", "ungoogled-chromium-macos", "patches", "series")
+        if not os.path.exists(series):
+            self.skipTest("no macOS repo checkout (fetch.sh clones it)")
+        with open(series) as f:
+            listed = {l.split("#", 1)[0].strip() for l in f}
+        for patch in TOOLCHAIN_PATCHES:
+            with self.subTest(patch=patch):
+                self.assertIn(patch, listed)
+
+
 if __name__ == "__main__":
     unittest.main()

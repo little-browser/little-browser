@@ -11,7 +11,7 @@
  namespace {
  int GetAccessibleTabLabelFormatStringForSplit(split_tabs::SplitTabLayout layout,
                                                int tab_index_in_split) {
-@@ -99,6 +101,10 @@
+@@ -102,6 +104,10 @@
    std::u16string title =
        is_for_tab ? controller->GetTitleForTab(tab->GetHandle())
                   : controller->GetWindowTitleForTab(tab->GetHandle());

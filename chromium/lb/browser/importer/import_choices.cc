@@ -190,7 +190,10 @@ std::string ProfileProblem(std::string_view problem,
   return base::StrCat({profile, ": ", problem});
 }
 
-std::u16string CookiesKeychainNote(std::u16string_view keychain_service) {
+std::u16string CookiesKeychainNote(std::u16string_view keychain_service, bool linux_keyring) {
+  if (linux_keyring) {
+    return u"Your keyring may ask to be unlocked first.";
+  }
   return u"macOS will ask to let Little Browser use “" + std::u16string(keychain_service) +
          u"” from your keychain.";
 }

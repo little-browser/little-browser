@@ -4,44 +4,28 @@
 
 #include "lb/browser/importer/import_sources.h"
 
-#include <CoreServices/CoreServices.h>
-
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "base/apple/scoped_cftyperef.h"
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/sys_string_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/importer/importer_list.h"
+#include "lb/browser/importer/import_sources_platform.h"
 #include "lb/browser/importer/import_text.h"
 #include "lb/core_bridge/lib.rs.h"
 
 namespace lb {
 
 namespace {
-
-// The bundle id of the Mac's default browser (the app that opens https links), or empty.
-std::string DefaultBrowserBundleId() {
-  base::apple::ScopedCFTypeRef<CFURLRef> url(
-      CFURLCreateWithString(nullptr, CFSTR("https://example.com/"), nullptr));
-  base::apple::ScopedCFTypeRef<CFURLRef> app(
-      LSCopyDefaultApplicationURLForURL(url.get(), kLSRolesAll, nullptr));
-  if (!app) {
-    return std::string();
-  }
-  base::apple::ScopedCFTypeRef<CFBundleRef> bundle(CFBundleCreate(nullptr, app.get()));
-  CFStringRef id = bundle ? CFBundleGetIdentifier(bundle.get()) : nullptr;
-  return id ? base::SysCFStringRefToUTF8(id) : std::string();
-}
 
 // Arc's spaces as the dialog lists them: each with its profile's name when it isn't in Arc's
 // default profile. False, with `arc.problem` saying why, when its sidebar file can't be read.
@@ -97,57 +81,49 @@ void AddProfiles(const base::FilePath& user_data,
 }
 
 struct Found {
-  std::vector<ImportSource> sources;  // ours, in the dialog's order
-  std::string default_bundle_id;
+  std::vector<ImportSource> sources;  // ours, by name
+  std::string default_app_id;
+  // Firefox's, found here because reading its icon may block.
+  std::string firefox_app_id;
+  std::vector<uint8_t> firefox_icon_png;
 };
 
-Found FindOurSources(base::FilePath support) {
+Found FindOurSources(base::FilePath root) {
   Found found;
-  found.default_bundle_id = DefaultBrowserBundleId();
-  rust::Vec<rust::String> ids;
-  rust::Vec<core::BrowserSource> browsers = core::browser_sources();
-  for (const core::BrowserSource& b : browsers) {
-    // Arc counts when either its profiles or its sidebar are there.
-    if (base::PathExists(support.Append(std::string(b.mac_user_data)).AppendASCII("Local State")) ||
-        (b.is_arc && base::PathExists(support.Append(std::string(core::arc_sidebar_file()))))) {
-      ids.push_back(b.id);
+  found.default_app_id = import_platform::DefaultBrowserAppId();
+  found.firefox_app_id = import_platform::FirefoxAppId(found.default_app_id);
+  found.firefox_icon_png = import_platform::FirefoxIconPng(found.firefox_app_id);
+  for (const import_platform::Candidate& c :
+       import_platform::FindCandidates(root, found.default_app_id)) {
+    ImportSource base;
+    base.browser = c.name;
+    base.app_id = c.app_id;
+    base.keychain_service = c.key_service;
+    base.keychain_account = c.key_account;
+    base.icon_png = c.icon_png;
+    std::string local_state;
+    const bool has_local_state =
+        base::ReadFileToString(c.user_data.AppendASCII("Local State"), &local_state);
+    rust::Vec<core::SourceProfile> profiles;
+    if (has_local_state) {
+      profiles = core::chromium_profiles(ToCoreText(local_state)).profiles;
     }
-  }
-  for (const rust::String& id : core::dialog_order(ids, found.default_bundle_id)) {
-    for (const core::BrowserSource& b : browsers) {
-      if (b.id != id) {
-        continue;
-      }
-      const base::FilePath user_data = support.Append(std::string(b.mac_user_data));
-      ImportSource base;
-      base.browser = base::UTF8ToUTF16(std::string(b.name));
-      base.bundle_id = std::string(b.mac_bundle_id);
-      base.keychain_service = std::string(b.mac_keychain_service);
-      base.keychain_account = std::string(b.mac_keychain_account);
-      std::string local_state;
-      const bool has_local_state =
-          base::ReadFileToString(user_data.AppendASCII("Local State"), &local_state);
-      rust::Vec<core::SourceProfile> profiles;
-      if (has_local_state) {
-        profiles = core::chromium_profiles(ToCoreText(local_state)).profiles;
-      }
-      if (b.is_arc) {
-        base.kind = ImportSourceKind::kArc;
-        base.path = user_data.DirName();
-        if (AddArcSpaces(support.Append(std::string(core::arc_sidebar_file())), profiles, base)) {
-          found.sources.push_back(std::move(base));
-          continue;
-        }
-        // Its spaces can't be read: its profiles still can, as from any Chrome-family browser.
-      } else if (!has_local_state) {
-        continue;
-      }
-      base.kind = ImportSourceKind::kChromium;
-      base.path = user_data;
-      AddProfiles(user_data, profiles, base);
-      if (!base.choices.empty()) {
+    if (c.is_arc) {
+      base.kind = ImportSourceKind::kArc;
+      base.path = c.user_data.DirName();
+      if (AddArcSpaces(c.arc_sidebar, profiles, base)) {
         found.sources.push_back(std::move(base));
+        continue;
       }
+      // Its spaces can't be read: its profiles still can, as from any Chrome-family browser.
+    } else if (!has_local_state) {
+      continue;
+    }
+    base.kind = ImportSourceKind::kChromium;
+    base.path = c.user_data;
+    AddProfiles(c.user_data, profiles, base);
+    if (!base.choices.empty()) {
+      found.sources.push_back(std::move(base));
     }
   }
   return found;
@@ -161,7 +137,8 @@ void AddChromiumImporterSources(Found found,
   ImportSource firefox;
   firefox.kind = ImportSourceKind::kFirefox;
   firefox.browser = u"Firefox";
-  firefox.bundle_id = std::string(core::firefox_bundle_id());
+  firefox.app_id = found.firefox_app_id;
+  firefox.icon_png = found.firefox_icon_png;
   for (size_t i = 0; i < list->count(); ++i) {
     const user_data_importer::SourceProfile& p = list->GetSourceProfileAt(i);
     if (p.importer_type == user_data_importer::TYPE_FIREFOX) {
@@ -170,14 +147,17 @@ void AddChromiumImporterSources(Found found,
       choice.label = ProfileLabel(p.profile, std::string(), p.importer_name);
       choice.chromium_source = p;
       firefox.choices.push_back(std::move(choice));
-    } else if (p.importer_type == user_data_importer::TYPE_SAFARI) {
+    }
+#if BUILDFLAG(IS_MAC)
+    if (p.importer_type == user_data_importer::TYPE_SAFARI) {
       ImportSource safari;
       safari.kind = ImportSourceKind::kSafari;
       safari.browser = u"Safari";
-      safari.bundle_id = std::string(core::safari_bundle_id());
+      safari.app_id = std::string(core::safari_bundle_id());
       safari.chromium_source = p;
       theirs.push_back(std::move(safari));
     }
+#endif
   }
   if (!firefox.choices.empty()) {
     theirs.insert(theirs.begin(), std::move(firefox));
@@ -186,13 +166,13 @@ void AddChromiumImporterSources(Found found,
   std::vector<ImportSource> listed = std::move(found.sources);
   listed.insert(listed.end(), theirs.begin(), theirs.end());
   rust::Vec<rust::String> ids;
-  rust::Vec<rust::String> bundle_ids;
+  rust::Vec<rust::String> app_ids;
   for (size_t i = 0; i < listed.size(); ++i) {
     ids.push_back(rust::String(base::NumberToString(i)));
-    bundle_ids.push_back(rust::String(listed[i].bundle_id));
+    app_ids.push_back(rust::String(listed[i].app_id));
   }
   std::vector<ImportSource> all;
-  for (const rust::String& id : core::default_first(ids, bundle_ids, found.default_bundle_id)) {
+  for (const rust::String& id : core::default_first(ids, app_ids, found.default_app_id)) {
     size_t i = 0;
     if (base::StringToSizeT(std::string(id), &i) && i < listed.size()) {
       all.push_back(listed[i]);
@@ -220,7 +200,7 @@ base::FilePath ImportSupportFolder() {
   if (cl.HasSwitch(kImportHomeSwitch)) {
     return cl.GetSwitchValuePath(kImportHomeSwitch);
   }
-  return base::GetHomeDir().AppendASCII("Library").AppendASCII("Application Support");
+  return import_platform::DefaultImportRoot();
 }
 
 void FindImportSources(base::OnceCallback<void(std::vector<ImportSource>)> done) {

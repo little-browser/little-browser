@@ -8,7 +8,8 @@
 #   lb-linux-protected      small Linux Spot, protected refs only; release role (downloads, the EC2 Mac)
 #   lb-linux-build          64 vCPU x64 Linux Spot, 300 GB: merge-request builds, Android
 #   lb-linux-release        same, protected refs only: release builds, signing secrets
-#   lb-linux-arm64-build    64 vCPU Graviton Linux Spot, 300 GB: arm64 builds for merge requests
+#   lb-linux-arm64-build    64 vCPU Graviton Linux Spot, 300 GB: arm64 jobs for merge requests (the
+#                           Linux arm64 unit tests; Linux arm64 itself is cross-compiled on lb-linux-build)
 #   lb-linux-arm64-release  same, protected refs only
 #   lb-windows-build        64 vCPU Windows Spot (instance executor): merge-request builds        (later)
 #   lb-windows-release      same, protected refs only                                             (later)
@@ -91,7 +92,9 @@ script-tests:
   tags: [lb-linux]
   image: python:3-slim
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq   # release notes', publish-release.sh's and publish-homebrew.sh's tests
+    # git, jq: release notes', publish-release.sh's and publish-homebrew.sh's tests; xz-utils: the
+    # Linux entry's Node.js unpacking and check_patches.py's tarball; patch: check_patches.py's tests
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq patch xz-utils
   script:
     - python3 -I -m unittest discover -s chromium/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s desktop/scripts -p 'test_*.py'
@@ -140,7 +143,8 @@ patch-check:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes: [chromium/VERSIONS, chromium/patches/**/*, desktop/patches/**/*, desktop/platforms/**/*,
-                chromium/scripts/lib.sh, chromium/scripts/check_patches.py, desktop/scripts/fetch.sh]
+                desktop/carried/**/*, chromium/scripts/lib.sh, chromium/scripts/check_patches.py,
+                desktop/scripts/fetch.sh]
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git patch xz-utils ca-certificates
   script:
@@ -204,7 +208,8 @@ auto-tag:
 
 # ------------------------------------------------------------------ Chromium builds
 # macOS: release tags only, one Mac per architecture, each building natively.
-# Linux/Windows (later): every merge request plus release tags, on spot instances.
+# Linux: both architectures on x64 spot instances, every merge request that touches the browser.
+# Windows joins when its platform recipe exists.
 # A Chromium version bump is a near-full rebuild (hours on macOS); changes to our own code on the
 # same version mostly hit the compiler cache.
 
@@ -265,8 +270,8 @@ macos-x64:
   variables:
     LB_ARCH: x64
 
-# Chromium builds on the Linux build runners, for every Linux-hosted platform (Android now, Linux
-# desktop later): a fresh ubuntu:26.04 container per job on a 64 vCPU spot host, the tools and
+# Chromium builds on the Linux build runners, for every Linux-hosted platform (Android and Linux
+# desktop): a fresh ubuntu:26.04 container per job on a 64 vCPU spot host, the tools and
 # sccache from desktop/scripts/linux-build-host.sh, and the compiler cache in S3 under the prefix
 # the host's role may write. Merge requests and manual runs use lb-linux-build (sccache/mr/);
 # release builds on protected refs extend .linux-chromium-release (lb-linux-release,
@@ -343,8 +348,70 @@ android-x64:
   variables:
     LB_ANDROID_CPU: x64
 
-# linux-x64, linux-arm64, windows-x64: added when their platform recipes are wired up
-# (desktop/README.md); they also get a merge_request_event rule.
+# Linux desktop, both architectures built on the x64 build runners: Chromium's clang and Rust exist
+# for x64 hosts only, so arm64 is cross-compiled (desktop/platforms/linux.sh) into
+# out/Default-arm64. The unit tests are built in the same build as the browser (LB_EXTRA_TARGETS),
+# so they share its compiler cache setup, and run natively: x64's in its build job, arm64's in
+# linux-arm64-tests on a Graviton runner, from the build job's artifacts. Every merge request that
+# touches the browser builds and tests both; on other pipelines they are manual. No packages or
+# release builds yet: they come with the Linux packaging.
+.linux-desktop:
+  extends: .linux-chromium
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [chromium/**/*, desktop/args/**/*, desktop/patches/**/*, desktop/platforms/**/*, desktop/carried/**/*,
+                desktop/scripts/fetch.sh, desktop/scripts/build.sh, desktop/scripts/brand_assets.sh,
+                desktop/scripts/linux-build-host.sh, desktop/scripts/linux-unit-tests.sh,
+                branding/exports/**/*, branding/svg/**/*, core/lb-core/**/*, .gitlab-ci.yml]
+    - when: manual
+      allow_failure: true
+  before_script:
+    - desktop/scripts/linux-build-host.sh desktop
+  script:
+    - desktop/scripts/fetch.sh "$LB_ARCH"
+    - desktop/build/src/build/install-build-deps.sh --no-prompt --no-chromeos-fonts --no-arm
+    - LB_EXTRA_TARGETS="lb_unittests lb_core_unittests" desktop/scripts/build.sh "$LB_ARCH"
+
+linux-x64:
+  extends: .linux-desktop
+  variables:
+    LB_ARCH: x64
+  script:
+    - !reference [.linux-desktop, script]
+    - desktop/scripts/linux-unit-tests.sh x64
+
+# Its tests run in linux-arm64-tests: the test binaries, and the tree's install-build-deps.py,
+# which installs the libraries they load.
+linux-arm64:
+  extends: .linux-desktop
+  variables:
+    LB_ARCH: arm64
+  artifacts:
+    paths:
+      - desktop/build/src/out/Default-arm64/lb_unittests
+      - desktop/build/src/out/Default-arm64/lb_core_unittests
+      - desktop/build/src/out/Default-arm64/icudtl.dat
+      - desktop/build/src/build/install-build-deps.py
+    expire_in: 1 day
+
+# The arm64 unit tests, natively on a Graviton runner, from linux-arm64's build.
+linux-arm64-tests:
+  stage: build
+  tags: [lb-linux-arm64-build]
+  image: ubuntu:26.04
+  needs: [linux-arm64]
+  rules: !reference [.linux-desktop, rules]
+  timeout: 1h
+  variables:
+    GIT_DEPTH: 1
+  before_script:
+    - desktop/scripts/linux-build-host.sh
+  script:
+    - python3 desktop/build/src/build/install-build-deps.py --no-prompt --no-chromeos-fonts --no-arm
+    - desktop/scripts/linux-unit-tests.sh arm64
+
+# windows-x64: added when its platform recipe is wired up (desktop/README.md), with a
+# merge_request_event rule.
 
 # ------------------------------------------------------------------ package, sign, publish
 # A tag builds and signs; the signed files are the internal test build (pipeline artifacts).

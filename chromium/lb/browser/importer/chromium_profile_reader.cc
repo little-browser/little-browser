@@ -5,6 +5,7 @@
 #include "lb/browser/importer/chromium_profile_reader.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <set>
@@ -19,6 +20,7 @@
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/cstring_view.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/threading/scoped_blocking_call.h"
@@ -28,6 +30,7 @@
 #include "components/sessions/core/session_id.h"
 #include "components/sessions/core/session_service_commands.h"
 #include "components/sessions/core/session_types.h"
+#include "crypto/hash.h"
 #include "lb/browser/importer/cookie_decryptor.h"
 #include "lb/browser/importer/import_text.h"
 #include "lb/browser/rust_strings.h"
@@ -342,11 +345,14 @@ void ReadCookies(const base::FilePath& profile_dir,
     std::string value = s.ColumnString(2);
     const std::vector<uint8_t> encrypted = s.ColumnBlobAsVector(3);
     if (!encrypted.empty()) {
+      const std::array<uint8_t, crypto::hash::kSha256Size> domain_hash =
+          crypto::hash::Sha256(host);
       rust::String decrypted;
-      std::optional<std::vector<uint8_t>> plain = decryptor.Decrypt(encrypted);
-      if (!plain ||
-          !core::decrypted_cookie_value(rust::Slice<const uint8_t>(plain->data(), plain->size()),
-                                        version, decrypted)) {
+      if (!decryptor.Decrypt(encrypted, [&](base::span<const uint8_t> plain) {
+            return core::decrypted_cookie_value(
+                rust::Slice<const uint8_t>(plain.data(), plain.size()), version,
+                rust::Slice<const uint8_t>(domain_hash.data(), domain_hash.size()), decrypted);
+          })) {
         ++unopened;
         continue;
       }
@@ -367,6 +373,12 @@ void ReadCookies(const base::FilePath& profile_dir,
   if (unopened && !opened) {
     data.problems.push_back("Cookies: couldn't be decrypted");
     return;
+  }
+  if (unopened) {
+    // Some opened and some didn't: values written with a key the browser no longer has (Linux:
+    // from before or after its keyring was there).
+    data.problems.push_back("Cookies: " + base::NumberToString(unopened) +
+                            " couldn't be decrypted");
   }
   data.cookies = core::importable_cookies(std::move(rows),
                                           (options.now - base::Time::UnixEpoch()).InMicroseconds());

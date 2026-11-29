@@ -1,4 +1,10 @@
 # Linux-specific args (appended after common.gn).
 target_os = "linux"
-# target_cpu comes from build.sh <arch>.
+# target_cpu comes from build.sh <arch>; arm64 is cross-compiled on an x64 host
+# (desktop/platforms/linux.sh).
 use_sysroot = true
+
+# Chromium's own Rust toolchain (tools/rust/update_rust.py), which carries Crubit: the Linux repo's
+# flags are for a rustup toolchain with a Crubit built beside it. These are Chromium's defaults.
+rust_crubit_root = ""
+added_rust_stdlib_libs = []

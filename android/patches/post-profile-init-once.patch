@@ -4,20 +4,20 @@
 # profile, which fails a CHECK and crashed the app. The backup watcher and those handlers stay with
 # the initial profile.
 
-diff --git a/chrome/browser/chrome_browser_main_android.cc b/chrome/browser/chrome_browser_main_android.cc
 --- a/chrome/browser/chrome_browser_main_android.cc
 +++ b/chrome/browser/chrome_browser_main_android.cc
-@@ -62,9 +62,6 @@
+@@ -62,10 +62,6 @@
  
  void ChromeBrowserMainPartsAndroid::PostProfileInit(Profile* profile,
                                                      bool is_initial_profile) {
--  DCHECK(is_initial_profile);  // No multiprofile on Android, only the initial
--                               // call should happen.
+-  CHECK(is_initial_profile,
+-        base::NotFatalUntil::M162);  // No multiprofile on Android, only the
+-                                     // initial call should happen.
 -
    // Get the OS Data Saver setting. This will be needed later on, so we want to
    // fetch this setting as soon as possible to avoid blocking on it.
    data_saver::FetchDataSaverOSSettingAsynchronously();
-@@ -77,6 +74,13 @@
+@@ -78,6 +74,13 @@
    // anything.
    android::InitClipboardAndroidFromLocalState(g_browser_process->local_state());
  

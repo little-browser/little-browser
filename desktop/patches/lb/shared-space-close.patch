@@ -12,7 +12,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
  #include "chrome/browser/profiles/profile.h"
-@@ -210,6 +211,9 @@
+@@ -211,6 +212,9 @@
    }
  
    if (!browser_->GetTabStripModel()->empty()) {

@@ -30,7 +30,7 @@ enum class WindowKind {
 
 // A request to open a link somewhere other than the page it was clicked on.
 struct LinkOpen {
-  WindowOpenDisposition disposition = WindowOpenDisposition::CURRENT_TAB;
+  WindowOpenDisposition disposition = WindowOpenDisposition::kCurrentTab;
   // The page asked for it (a click or a script), not the browser (a menu, the command bar).
   bool renderer_initiated = false;
   bool user_gesture = false;
@@ -213,6 +213,12 @@ struct PeekSiteLabel {
 // scheme, path or "www." (as Chromium shows a site for a permission prompt, with a safe IDN), led
 // by "Not secure" or "Dangerous" when the address bar would warn.
 PeekSiteLabel PeekSiteLabelFor(const GURL& url, security_state::SecurityLevel level);
+
+// Whether a page in a Peek opening `open` is a popup the popup blocker blocks: one it opens itself
+// into a new tab, window or popup without a user gesture, on a site that isn't allowed popups
+// (`site_allows_popups`, its content setting). Chromium's own blocker only blocks in tabs (its
+// PopupBlockerTabHelper is a tab's, from TabFeatures), and a page in a Peek isn't one yet.
+bool PeekBlocksPopup(const LinkOpen& open, bool site_allows_popups);
 
 }  // namespace lb
 

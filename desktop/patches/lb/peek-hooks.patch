@@ -13,9 +13,9 @@
 +#include "lb/browser/ui/views/peek/peek.h"
  
  #include "base/check_deref.h"
- #include "base/metrics/histogram_macros.h"
-@@ -540,6 +542,13 @@
-     DCHECK(window);
+ #include "base/feature_list.h"
+@@ -579,6 +581,13 @@
+     CHECK(window, base::NotFatalUntil::M162);
      return window->OpenURLFromTab(source, params,
                                    std::move(navigation_handle_callback));
 +  }
@@ -28,10 +28,10 @@
    }
  
    // If the source is already split, navigate the other pane instead of
-@@ -666,6 +675,15 @@
-     const blink::mojom::WindowFeatures& window_features,
-     bool user_gesture,
-     bool* was_blocked) {
+@@ -721,6 +730,15 @@
+     }
+   }
+ 
 +  // Little Browser: Shift+click on a link that opens a new page
 +  // (target=_blank) opens it in Peek.
 +  if (lb::ShouldShowNewContentsInPeek(&*browser_, source, disposition,

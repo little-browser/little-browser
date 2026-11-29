@@ -27,7 +27,7 @@
  
 --- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
 +++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
-@@ -77,6 +77,8 @@
+@@ -78,6 +78,8 @@
  #include "ui/native_theme/native_theme.h"
  #import "ui/views/cocoa/native_widget_mac_ns_window_host.h"
  #include "ui/views/interaction/element_tracker_views.h"
@@ -36,7 +36,7 @@
  
  namespace {
  
-@@ -412,6 +414,12 @@
+@@ -413,6 +415,12 @@
      remote_cocoa::mojom::ValidateUserInterfaceItemResult* result) {
    BrowserWindowInterface* const browser =
        browser_view_ ? browser_view_->browser() : nullptr;

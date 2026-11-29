@@ -513,9 +513,10 @@ void ImportChromiumProfile(Profile* profile,
       options.installed_extensions.push_back(extension->id());
     }
   }
-  // A single-threaded runner: Chromium's session backend (open tabs) needs one.
+  // A single-threaded runner: Chromium's session backend (open tabs) needs one. The keyring's
+  // reader waits for its D-Bus thread (Linux).
   base::ThreadPool::CreateSingleThreadTaskRunner(
-      {base::MayBlock(), base::TaskPriority::USER_VISIBLE})
+      {base::MayBlock(), base::WithBaseSyncPrimitives(), base::TaskPriority::USER_VISIBLE})
       ->PostTaskAndReplyWithResult(
           FROM_HERE,
           base::BindOnce(

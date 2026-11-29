@@ -6,10 +6,9 @@
 # to Space), and a profile's window opens from its spaces (profile-windows.patch), so windows
 # stay one per profile.
 
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
-@@ -66,7 +66,6 @@
+@@ -70,7 +70,6 @@
  import org.chromium.chrome.browser.lens.LensMetrics;
  import org.chromium.chrome.browser.lens.LensSupportStatusHelper;
  import org.chromium.chrome.browser.locale.LocaleManager;
@@ -17,7 +16,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/Chr
  import org.chromium.chrome.browser.preferences.ChromePreferenceKeys;
  import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
  import org.chromium.chrome.browser.profiles.Profile;
-@@ -634,19 +633,8 @@
+@@ -661,19 +660,8 @@
                              && mItemDelegate.isIncognitoSupported()
                              && !shouldOpenIncognitoAsWindow()) {
                          linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
@@ -38,7 +37,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/Chr
                  } else if (mMode == ContextMenuMode.THIN_WEB_VIEW) {
                      if (mItemDelegate.supportsOpenInNewTab()) {
                          linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB));
-@@ -660,16 +648,7 @@
+@@ -687,16 +675,7 @@
                              && mItemDelegate.supportsOpenInNewIncognitoTab()) {
                          linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
                      }
@@ -56,10 +55,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/Chr
                  }
                  if (mParams.getOpenedFromInterestFor()) {
                      // This is a context menu for a link with `interestfor`. Add a context menu
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-@@ -405,7 +405,7 @@
+@@ -406,7 +406,7 @@
          if (shouldShowMoveToOtherWindow()) modelList.add(buildMoveToOtherWindowItem());
  
          // Manage windows
@@ -68,7 +66,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
  
          // Divider
          AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
-@@ -636,7 +636,7 @@
+@@ -637,7 +637,7 @@
          }
  
          // Manage windows
@@ -77,7 +75,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
              modelList.add(buildManageWindowsItem());
          }
  
-@@ -1640,6 +1640,8 @@
+@@ -1656,6 +1656,8 @@
       */
      @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
      public boolean shouldShowNewWindow() {
@@ -86,7 +84,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
          // Hide the menu on automotive devices.
          if (DeviceInfo.isAutomotive()) return false;
  
-@@ -1685,6 +1687,8 @@
+@@ -1701,6 +1703,8 @@
       * @return Whether the "Move to other window" menu item should be displayed.
       */
      protected boolean shouldShowMoveToOtherWindow() {
@@ -95,7 +93,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
          if (!isMultiInstanceEnabled() && shouldShowNewWindow()) return false;
          return mMultiWindowModeStateDispatcher.isMoveToOtherWindowSupported(mTabModelSelector);
      }
-diff --git a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
 --- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
 +++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
 @@ -108,6 +108,8 @@
@@ -107,10 +104,9 @@ diff --git a/chrome/browser/incognito/android/java/src/org/chromium/chrome/brows
          if (!ChromeFeatureList.sAndroidOpenIncognitoAsWindow.isEnabled()) {
              return false;
          }
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
-@@ -30,7 +30,6 @@
+@@ -35,7 +35,6 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.fullscreen.FullscreenManager;
  import org.chromium.chrome.browser.incognito.IncognitoUtils;
@@ -118,7 +114,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcu
  import org.chromium.chrome.browser.tabmodel.TabModel;
  import org.chromium.chrome.browser.tabmodel.TabModelSelector;
  import org.chromium.chrome.browser.task_manager.TaskManager;
-@@ -1131,16 +1130,15 @@
+@@ -1154,16 +1153,15 @@
                      return true;
                  }
              case KeyboardShortcutsSemanticMeaning.OPEN_NEW_WINDOW:
@@ -138,7 +134,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcu
                  }
              case KeyboardShortcutsSemanticMeaning.VIEW_SOURCE:
                  menuOrKeyboardActionController.onMenuOrKeyboardAction(R.id.view_source, false);
-@@ -1167,8 +1165,9 @@
+@@ -1190,8 +1188,9 @@
                          R.id.new_incognito_tab_menu_id, false);
                  return true;
              case KeyboardShortcutsSemanticMeaning.OPEN_NEW_WINDOW_INCOGNITO:
@@ -149,7 +145,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcu
                  return true;
              // Alt+E represents a special character ´ (latin code: &#180) in Android.
              // If an EditText or ContentView has focus, Alt+E will be swallowed by
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
 @@ -176,6 +176,8 @@
@@ -161,7 +156,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/Bookm
          Activity activity = ContextUtils.activityFromContext(mContext);
          boolean supportedPreApi31 =
                  activity != null
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java b/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 @@ -374,7 +374,8 @@
@@ -174,10 +168,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/Con
              case ContextMenuItemId.OPEN_IN_INCOGNITO_WINDOW:
                  return mNavigationDelegate.isOpenInIncognitoEnabled()
                          && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported();
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
-@@ -785,6 +785,8 @@
+@@ -786,6 +786,8 @@
      }
  
      private boolean shouldShowMoveToWindowItem(List<Tab> tabs, AnchorInfo anchorInfo) {

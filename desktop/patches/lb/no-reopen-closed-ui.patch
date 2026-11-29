@@ -3,7 +3,7 @@
 
 --- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
 +++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
-@@ -156,14 +156,7 @@
+@@ -169,14 +169,7 @@
  #endif
    model->SetElementIdentifierAt(model->GetIndexOfCommandId(IDC_NEW_TAB).value(),
                                  kSystemMenuNewTabElementId);
@@ -21,7 +21,7 @@
    model->AddItemWithStringId(IDC_BOOKMARK_ALL_TABS, IDS_BOOKMARK_ALL_TABS_MAC);
 --- a/chrome/browser/ui/webui/tab_search/tab_search_page_handler.cc
 +++ b/chrome/browser/ui/webui/tab_search/tab_search_page_handler.cc
-@@ -396,7 +396,8 @@
+@@ -391,7 +391,8 @@
  void TabSearchPageHandler::OpenRecentlyClosedEntry(int32_t session_id) {
    sessions::TabRestoreService* tab_restore_service =
        TabRestoreServiceFactory::GetForProfile(profile_);
@@ -31,7 +31,7 @@
      return;
    }
  
-@@ -567,7 +568,8 @@
+@@ -560,7 +561,8 @@
      std::set<DedupKey>& tab_dedup_keys) {
    sessions::TabRestoreService* tab_restore_service =
        TabRestoreServiceFactory::GetForProfile(profile_);
@@ -41,7 +41,7 @@
      return;
    }
  
-@@ -950,7 +952,8 @@
+@@ -944,7 +946,8 @@
  
    sessions::TabRestoreService* tab_restore_service =
        TabRestoreServiceFactory::GetForProfile(profile_);

@@ -16,7 +16,7 @@ custom window frame, so the 4-weekly Chromium rebase touches as little as possib
 | Sidebar header (the space name, under the toolbar) in the vertical tab strip | `lb/browser/ui/views/sidebar/sidebar_header_view.*`, hooked by `patches/lb/sidebar-hooks.patch` |
 | Footer: space switcher and the "+" menu (new space; new tab, split view, tab group), below the strip | `lb/browser/ui/views/sidebar/sidebar_footer_view.*` |
 | "+ New Tab" between pinned and today's tabs, replacing Chromium's new-tab button | `lb/browser/ui/views/sidebar/new_tab_row_view.*`, in a slot added by `patches/lb/new-tab-row.patch` |
-| Pinned tabs as list rows | `patches/lb/pinned-list.patch` (`tab_view.cc`, `tab_view_vertical_layout.cc`, `pinned_tab_container_view.cc`) |
+| Pinned tabs as list rows | `patches/lb/pinned-list.patch` (`tab_view.cc`, `tab_view_vertical_layout.cc`, `pinned_tab_container_view.cc`, `pinned_tab_container_view_vertical_layout.cc`) |
 | Pinned groups: header rows, indents, colour lines, session data, Add to New Group, Pin Group | `lb/browser/ui/tabs/pinned_group_tracker.*`, `lb/browser/ui/views/sidebar/pinned_group_layout.*`, `patches/lb/pinned-groups.patch` |
 | The page as an inset card with rounded corners | `lb/browser/ui/views/frame/contents_card.h`, `patches/lb/contents-card.patch` |
 | Command bar | `lb/browser/ui/views/command_bar/`, `patches/lb/command-hooks.patch` |
@@ -46,8 +46,9 @@ right of the window's buttons. The pointer up to `kSidebarOutsideReach` (60 pt) 
 window, within its height, counts as hovering the strip (`lb::InSidebarOutsideZone`, read live
 from the cursor in `VerticalTabStripRegionView::LbPointerNearEdge`). The window gets no pointer
 events out there, so `lb::SidebarEdgeWatcher` (macOS: a global `NSEvent` monitor for pointer
-moves, which only observes and needs no Accessibility permission; none on other platforms yet)
-has the strip re-check on each move; Chromium's own rule then slides it in once the pointer slows
+moves, which only observes and needs no Accessibility permission; Linux under X11: XInput2's raw
+pointer moves on an X connection of its own, as Chromium's `XUserInputMonitor` has; Wayland gives
+none, so there only the margin counts) has the strip re-check on each move; Chromium's own rule then slides it in once the pointer slows
 down, only in the active window (no row has any width inside it). Chromium's expand on hover
 then slides it in over the page, to the user's width instead of Chromium's default; showing the
 sidebar while it is slid in keeps the strip at that width while the page's inset grows. With
@@ -308,6 +309,16 @@ the title bar it reveals at the top of the screen, and always show), and a slid-
 a bubble anchored in it or a menu is open (`lb::KeepsSidebarOutForPopup`, rechecked every 250 ms
 until it closes).
 
+On Linux the window's buttons are Chromium's own, drawn in its frame (`OpaqueBrowserFrameView`),
+at the corners its button layout gives them. Leading ones are in the title row as macOS's are (the
+same `lb::ToolbarLeadingInset`). Trailing ones end where the sidebar's toolbar does: the sidebar
+sets the row's end on the frame view (`lb::kTitleRowButtonsEndKey`, `lb::TitleRowButtonsEnd`,
+from `sidebar_toolbar_linux.cc` after each toolbar layout, cleared when the toolbar leaves the
+sidebar), `patches/lb/linux-window-buttons-ui.patch` lays them out there and stops reporting the
+window's corner as theirs, and the toolbar's row ends before them (`lb::SidebarToolbarTrailingInset`).
+Hiding them is a frame property too (`lb::kWindowButtonsHiddenKey`), which the frame's layout
+obeys.
+
 Rebase risk is concentrated in `browser_view_tabbed_layout_impl.cc`, which changes often because
 vertical tabs are new upstream. The page-card patch there stays a few lines; all logic is in `lb/`.
 
@@ -323,7 +334,10 @@ controller's entry point (keyboard and menus) and the `kActionNewTab` action in
 bypasses `HandleCommandWithDisposition`. Both work with tabs on top too.
 
 Shortcuts: Ctrl+1…9 and Ctrl+Option+←/→ switch spaces
-(view accelerators, since plain Ctrl+arrows belong to macOS); a two-finger sideways swipe on the
+(view accelerators, since plain Ctrl+arrows belong to macOS; on Linux with Shift as well,
+`lb::SpaceNumberModifiers`, since Chromium takes Ctrl+1…9 and Alt+1…9 for tabs there and desktops
+take Ctrl+Alt+arrows for workspaces). The command bar's shortcut labels are macOS's glyphs there,
+and on Linux the window's own accelerator for each command; a two-finger sideways swipe on the
 sidebar switches space, once per gesture and without wrap-around.
 
 ## Spaces
@@ -475,12 +489,19 @@ app quits.
 Behaviour is in [ux.md](ux.md) §13, and the split between lb-core and the shell in
 [design.md](design.md) §7.6. Everything is in `browser/importer/` unless named otherwise.
 
-- **Sources.** `import_sources.*` finds the browsers on the Mac, each once with what the dialog's
-  second step lists: each Chrome-family browser with its profiles and Arc with its spaces (read
-  through lb-core's `arc_sidebar`, a space outside Arc's default profile labelled with that
-  profile's name), from lb-core's table of browsers (`Local State` in each data folder); Firefox
-  with its profiles and Safari from Chromium's `ImporterList`. The default browser comes first
-  (Launch Services' handler for https).
+- **Sources.** `import_sources.*` finds the browsers on the computer, each install once with what
+  the dialog's second step lists: each Chrome-family browser with its profiles and Arc with its
+  spaces (read through lb-core's `arc_sidebar`, a space outside Arc's default profile labelled with
+  that profile's name), from lb-core's table of browsers (`Local State` in each data folder);
+  Firefox with its profiles and Safari from Chromium's `ImporterList`. The default browser comes
+  first. Where browsers keep their data, which one is the default, and their icons are the
+  platform's (`import_sources_platform.h`). macOS (`import_sources_mac.cc`): Application Support,
+  Launch Services' handler for https, the app's icon by bundle id. Linux
+  (`import_sources_linux.cc`): each install lb-core lists (`linux_sources`: the distribution's
+  package under `~/.config`, the Flatpak's under `~/.var/app`, Chromium's Snap under `~/snap`,
+  named by package when a browser has more than one), the `.desktop` id `xdg-settings` reports, and
+  the PNG its `.desktop` file names in the hicolor icon theme, read with the source (lb-core's
+  `linux_apps`; `import_app_icon_linux.cc` sizes it).
 - **Reading** a Chrome-family profile: `chromium_profile_reader.*` (in `//lb:model`, unit tested)
   on a `MayBlock` single-threaded runner (Chromium's session backend needs one). It copies the
   profile's SQLite files (with any `-wal` and `-journal` files) and its `Sessions` folder into a
@@ -497,7 +518,15 @@ Behaviour is in [ux.md](ux.md) §13, and the split between lb-core and the shell
   ("this browser keeps them encrypted"). Cookies only when ticked: the source's "‹browser› Safe
   Storage" password comes from the keychain (`import_keychain.mm`, which only reads, never adds an
   item), and `cookie_decryptor.*` opens each value as Chromium's `os_crypt` does on macOS
-  (PBKDF2-SHA1 key through BoringSSL, AES-128-CBC). Text and rows go through lb-core's rules
+  (PBKDF2-SHA1 key through BoringSSL, AES-128-CBC). On Linux the password is the Secret Service
+  item `{application: <browser's>, xdg:schema: chrome_libsecret_os_crypt_password_v2}`, or on KDE
+  KWallet's entry "‹Name› Safe Storage" in its folder "‹Name› Keys" (`lb_core` `kwallet_folder`,
+  `kwallet_entry`), as Chromium's key provider picks by desktop (`import_keyring_linux.*` over
+  D-Bus, read-only like the keychain reader, unlocking a locked item through the keyring's own
+  prompt and ending the wait when its Completed signal says it was dismissed, on a D-Bus thread of
+  its own; `import_keychain_linux.cc`), and the decryptor's Linux scheme
+  opens "v11" values with it and "v10" ones with Chromium's fixed key, so a browser run without a
+  keyring still brings its cookies. Text and rows go through lb-core's rules
   (`lb::core`, `lb/core_bridge`).
 - **Writing**, on the UI thread, by `chromium_import.*`, once each service has loaded. Bookmarks:
   `BookmarkModel` `AddFolder` / `AddURL` from lb-core's merge, under the bookmarks bar, other or
@@ -651,13 +680,17 @@ untrusted, so both still open a window.
 The Peek's page is its own `WebContents`. Chromium creates most of a tab's helpers (`TabFeatures`)
 only when a page joins a tab strip, so `PreviewTab::Adopt` attaches, before its first navigation,
 those it needs in the Peek and that must have seen that navigation once it is a tab: page content
-settings, the subresource filter (the ad blocker), the popup blocker, the favicon driver, the
-password manager, page-load metrics and the extensions' tab helpers, as Chromium's prerendering
-does for pages it later turns into tabs. `TabFeatures` reuses them. The Peek is the page's
+settings, the session id, zoom, infobars, the autofill client and then the password manager
+(which needs it), the subresource filter (the ad blocker), the favicon driver, page-load metrics
+and the extensions' tab helpers, in `TabFeatures::Init`'s order, as Chromium's prerendering does
+for pages it later turns into tabs. `TabFeatures` reuses them. Chromium's popup blocker blocks only
+in tabs, so the Peek has its own (`lb::PeekBlocksPopup`, the same dispositions): the page's new
+windows don't load until it has decided (`ShouldResumeRequestsForCreatedWindow`), and a blocked
+one is recorded on the page for the popup icon once it is a tab. The Peek is the page's
 delegate: dialogs go to the app-modal dialog manager; fullscreen, permission prompts, HTTP sign-in
 and external-protocol prompts are refused (they need a tab's dialog managers and a browser to
 anchor to); links stay in it, replace it on the user's Shift+click (`ActionForLinkInPeek`), or go
-to the window through the popup blocker, and one that opens a tab in front first turns the Peek's
+to the window past the Peek's popup blocker, and one that opens a tab in front first turns the Peek's
 page into a tab (`PromotesPeekBeforeOpening`), so `window.opener` survives. While a Peek is open,
 `lb::HandleCommandFirst` (`patches/lb/command-hooks.patch`, before Chromium's command table) sends
 each browser command through `PeekCommandActionFor`: Esc/⌘W close the Peek (after the page's
@@ -721,7 +754,10 @@ little-window mode, which lists only pages to open (`OffersResult`), in a new li
 in Chromium on macOS. `patches/lb/little-window-menu.patch` adds the File menu's "New little
 window" (`little_window_menu.mm`, right after "New Incognito window", with ⌥⌘N) and has every
 browser window enable it, since the window's menu check asks Chromium's command table, which
-doesn't list our id. `patches/lb/little-window-link-menu.patch` adds "Open Link in Little Window"
+doesn't list our id. On Linux, `patches/lb/little-window-shortcut-linux.patch` maps Ctrl+Alt+N
+(free there: New Split Tab is Alt+Shift+N) and `patches/lb/little-window-app-menu-linux.patch`
+puts "New little window" in the ⋮ menu after the new windows, enabled the same way
+(`little_window_menu_linux.cc` has its demo). `patches/lb/little-window-link-menu.patch` adds "Open Link in Little Window"
 to a link's menu; it opens with the page's referrer and initiator, as "Open Link in New Window"
 does. Links from other apps open in little windows (`lb::OpensFromOtherAppInLittleWindow`: web
 pages and local files, not browser pages or links Chromium marks untrusted):
@@ -739,7 +775,15 @@ The first launch's own command line opens its links as tabs, as Chromium does.
 
 With "Warn Before Quitting" on (the default), every user quit asks — Cmd+Q, the menu, the Dock and
 AppleScript — with Quit / Cancel / Quit and Don't Ask Again (`patches/lb/confirm-every-quit.patch`).
-Restarts, logout and shutdown never ask.
+Restarts, logout and shutdown never ask. On Linux, where Chromium has no such warning, ours is the
+Local State pref `lb.warn_before_quitting` (`lb/browser/lifetime/quit_warning.h`, on by default):
+`lb::HandleCommandFirst` takes `IDC_EXIT` (Ctrl+Shift+Q, the ⋮ menu's Exit) and, by
+`lb::QuitActionFor`, quits, asks with the same three buttons (`lb/browser/ui/views/lifetime/quit_dialog.*`),
+or does nothing while it is already asking. Exits that are already decided (restarts,
+chrome://quit, signals, logout) don't run `IDC_EXIT`, so they never ask. Settings › Appearance has
+"Show warning before quitting" for it (`patches/lb/quit-warning-linux.patch` lets Settings change
+the pref, `patches/lb/quit-warning-linux-ui.patch` shows the toggle). `--lb-sidebar-demo=quit-warning`
+checks it.
 
 ## Checking UI changes
 

@@ -24,6 +24,7 @@ lb/welcome-page-url.patch             # first-run page at chrome://welcome/
 lb/welcome-page-url-ui.patch          # first-run page at chrome://welcome/ (UI)
 lb/first-run-profile-name.patch       # first run doesn't name the profile "Work"
 lb/mac-data-folder.patch              # [mac] macOS data in Application Support/Little Browser
+lb/linux-data-folder.patch            # [linux] Linux data in ~/.config/little-browser, policies in /etc/little-browser, packaged extensions in /usr/share/little-browser
 lb/contents-card.patch                # with vertical tabs, the page is an inset rounded card
 lb/pinned-list.patch                  # pinned tabs are list rows, not icon tiles (tiles only when collapsed)
 lb/no-saved-groups-button.patch      # no saved tab groups button in the vertical strip header
@@ -50,8 +51,10 @@ lb/no-cookie-controls-icon.patch     # no third-party cookies eye icon; its swit
 lb/peek-hooks.patch                  # Shift+click opens a link in Peek, a card over the page
 lb/little-window-toolbar.patch       # a little window's toolbar row has Copy URL and Open in <space>
 lb/little-window-shortcut.patch       # [mac] Cmd+Option+N opens the command bar for a new little window
+lb/little-window-shortcut-linux.patch # [linux] Ctrl+Alt+N opens the command bar for a new little window
 lb/little-window-link-menu.patch     # a link's context menu has Open Link in Little Window
 lb/little-window-menu.patch           # [mac] the File menu has New little window (Cmd+Option+N)
+lb/little-window-app-menu-linux.patch # [linux] the ⋮ menu has New little window (Ctrl+Alt+N)
 lb/little-window-other-apps.patch    # links on a second launch's command line open in little windows
 lb/little-window-other-apps-mac.patch # [mac] links other apps open through macOS (mail, `open`) open in little windows
 lb/updater.patch                      # [mac] start the updater (Sparkle) when the app is packaged with it
@@ -61,6 +64,7 @@ lb/pinned-groups-ui.patch             # tab groups among the pinned tabs (ours: 
 lb/tab-search-always.patch           # tab search can't be unpinned: no Pin/Unpin in its menus or Settings
 lb/tab-search-always-ui.patch         # tab search can't be unpinned: no Pin/Unpin in its menus or Settings (UI)
 lb/keychain-name.patch                # [mac] our own keychain item (Little Browser Safe Storage), keeping an existing install's password
+lb/linux-secret-name.patch            # [linux] our own keyring secret (Little Browser Safe Storage), not Chromium's
 lb/space-avatar.patch                # the profile button and profile menu show the window's space emoji
 lb/no-lens-chip.patch                 # no Google Lens promo chip in the address bar (it crashed on parked tabs)
 lb/help-url.patch                     # Help opens our site, not Google's support pages (blocked here)
@@ -72,6 +76,7 @@ lb/sidebar-max-width.patch            # the sidebar opens at, and narrows to, 31
 lb/load-progress-ui.patch             # a thin line at the top of the page shows its load, in every window
 lb/sidebar-toolbar-ui.patch           # the toolbar is at the top of the sidebar; nothing above the page (UI)
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
+lb/linux-window-buttons-ui.patch     # [linux] the window buttons are in the sidebar's title row and hide with it (UI)
 lb/slid-in-pinned-list-ui.patch       # a hidden sidebar slid in shows pinned tabs as rows, with their pinned groups
 lb/address-domain-only.patch          # a web page's address shows its domain only
 lb/no-install-icon.patch              # no Install icon in the address; the menu still installs a site as an app
@@ -81,3 +86,5 @@ lb/peek-hidden-sidebar-ui.patch       # a hidden sidebar slides in above an open
 lb/check-for-updates-ui.patch         # About and the app menu have Check for Updates, in a release packaged with the updater
 lb/tab-drop-split-ui.patch            # a tab dragged onto another tab and held there makes a split view
 lb/sidebar-one-scroll-ui.patch        # the sidebar scrolls as a whole: pinned tabs, "+ New Tab" and today's tabs together
+lb/quit-warning-linux.patch           # [linux] Settings may change the quit warning's pref
+lb/quit-warning-linux-ui.patch        # [linux] Settings › Appearance has Show warning before quitting (UI)

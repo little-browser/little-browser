@@ -130,7 +130,9 @@ class BrowserImport {
 
   void Start() {
     base::ThreadPool::PostTaskAndReplyWithResult(
-        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        // The keyring's reader waits for its D-Bus thread (Linux).
+        FROM_HERE,
+        {base::MayBlock(), base::WithBaseSyncPrimitives(), base::TaskPriority::USER_VISIBLE},
         base::BindOnce(&ReadBrowser, request_),
         base::BindOnce(&BrowserImport::OnRead, base::Unretained(this)));
   }

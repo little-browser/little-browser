@@ -5,11 +5,9 @@
 # change applies when page info closes, in one reload with the cookie switch's. The cookies
 # controller gets the tab for it.
 
-diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
-index 51feba6a..7174b8b7 100644
 --- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
 +++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
-@@ -312,7 +312,8 @@ public class PageInfoController
+@@ -319,7 +319,8 @@
                          pageInfoHighlight.getHighlightedPermission());
          mSubpageControllers.add(mPermissionsController);
          mCookiesController =
@@ -19,21 +17,20 @@ index 51feba6a..7174b8b7 100644
          mSubpageControllers.add(mCookiesController);
          mContainer.showPage(mView, null, null);
  
-diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesController.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesController.java
-index 69ce3541..5baa3498 100644
 --- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesController.java
 +++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesController.java
-@@ -26,6 +26,9 @@ import org.chromium.components.content_settings.CookieControlsObserver;
+@@ -26,7 +26,10 @@
  import org.chromium.components.content_settings.CookieControlsState;
  import org.chromium.components.embedder_support.util.Origin;
  import org.chromium.components.user_prefs.UserPrefs;
 +import org.chromium.content_public.browser.WebContents;
-+
-+import app.littlebrowser.lb.adblock.SiteAdsSwitch;
  
++import app.littlebrowser.lb.adblock.SiteAdsSwitch;
++
  import java.util.Collection;
  
-@@ -46,14 +49,21 @@ public class PageInfoCookiesController extends PageInfoPreferenceSubpageControll
+ /** Class for controlling the page info cookies section. */
+@@ -46,14 +49,21 @@
      private final boolean mIsSiteSettingsAvailable;
      private @Nullable Integer mDaysUntilExpirationForTesting;
      private @Nullable Collection<Website> mRwsInfoForTesting;
@@ -56,7 +53,7 @@ index 69ce3541..5baa3498 100644
          mRowView = rowView;
          mFullUrl = mainController.getURL().getSpec();
          mIsSiteSettingsAvailable = delegate.isSiteSettingsAvailable();
-@@ -97,6 +107,8 @@ public class PageInfoCookiesController extends PageInfoPreferenceSubpageControll
+@@ -97,6 +107,8 @@
                          /* daysUntilExpirationForTesting= */ mDaysUntilExpirationForTesting);
          mSubPage.setParams(params, delegate);
          mSubPage.updateState(mControlsState, mEnforcement, mExpiration);
@@ -65,7 +62,7 @@ index 69ce3541..5baa3498 100644
  
          SiteSettingsCategory storageCategory =
                  SiteSettingsCategory.createFromType(
-@@ -137,6 +149,7 @@ public class PageInfoCookiesController extends PageInfoPreferenceSubpageControll
+@@ -137,6 +149,7 @@
                              ? PageInfoAction.PAGE_INFO_COOKIES_BLOCKED_FOR_SITE
                              : PageInfoAction.PAGE_INFO_COOKIES_ALLOWED_FOR_SITE);
              mBridge.setThirdPartyCookieBlockingEnabledForSite(block);
@@ -73,7 +70,7 @@ index 69ce3541..5baa3498 100644
          }
      }
  
-@@ -229,6 +242,10 @@ public class PageInfoCookiesController extends PageInfoPreferenceSubpageControll
+@@ -229,6 +242,10 @@
      }
  
      void destroy() {
@@ -84,11 +81,9 @@ index 69ce3541..5baa3498 100644
          if (mBridge == null) return;
          mBridge.onUiClosing();
          mBridge.destroy();
-diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesSettings.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesSettings.java
-index 31b8b00f..1b5113a2 100644
 --- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesSettings.java
 +++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoCookiesSettings.java
-@@ -17,6 +17,8 @@ import androidx.annotation.VisibleForTesting;
+@@ -17,6 +17,8 @@
  import androidx.appcompat.app.AlertDialog;
  import androidx.preference.Preference;
  
@@ -97,7 +92,7 @@ index 31b8b00f..1b5113a2 100644
  import org.chromium.base.Callback;
  import org.chromium.base.TimeUtils;
  import org.chromium.build.annotations.Initializer;
-@@ -46,6 +48,7 @@ public class PageInfoCookiesSettings extends BaseSiteSettingsFragment {
+@@ -46,6 +48,7 @@
      private static final String RWS_IN_USE_PREFERENCE = "rws_in_use";
      private static final String TPC_TITLE = "tpc_title";
      private static final String TPC_SUMMARY = "tpc_summary";
@@ -105,10 +100,12 @@ index 31b8b00f..1b5113a2 100644
  
      private ChromeSwitchPreference mCookieSwitch;
      private ChromeImageViewPreference mCookieInUse;
-@@ -151,6 +154,29 @@ public class PageInfoCookiesSettings extends BaseSiteSettingsFragment {
-         updateCookieDeleteButton();
-     }
+@@ -149,6 +152,29 @@
  
+         initCookieInUse();
+         updateCookieDeleteButton();
++    }
++
 +    /**
 +     * Little Browser: the built-in ad blocker's per-site switch, under the third-party cookies
 +     * switch, where people look when a site doesn't work. SiteAdsSwitch decides what it shows and
@@ -130,8 +127,6 @@ index 31b8b00f..1b5113a2 100644
 +                    return false;
 +                });
 +        getPreferenceScreen().addPreference(ads);
-+    }
-+
+     }
+ 
      private void setCookieSummary() {
-         mCookieSummary.setVisible(true);
-         mCookieSummary.setSummary(

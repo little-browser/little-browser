@@ -4,8 +4,10 @@
 
 #include "lb/browser/importer/chromium_profile_reader.h"
 
+#include <array>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/files/file_enumerator.h"
@@ -26,6 +28,7 @@
 #include "components/sessions/core/session_service_commands.h"
 #include "components/sessions/core/session_types.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "crypto/hash.h"
 #include "lb/browser/importer/cookie_decryptor.h"
 #include "sql/database.h"
 #include "sql/test/test_helpers.h"
@@ -332,11 +335,74 @@ TEST_F(ChromiumProfileReaderTest, ReadsStoreExtensionsWithTheirNames) {
   EXPECT_EQ(std::string(data.extensions[0].id), a);
 }
 
+// Version 24 on puts the SHA-256 of the cookie's host first, inside the encryption.
+std::string DomainHash(const std::string& host) {
+  const std::array<uint8_t, crypto::hash::kSha256Size> hash = crypto::hash::Sha256(host);
+  return std::string(hash.begin(), hash.end());
+}
+
+// A Cookies file of version 24 with one row per (host, encrypted value).
+std::string CookiesScript(const std::vector<std::pair<std::string, std::string>>& rows) {
+  const std::string later = "13348627200000000";  // 2024-01-02
+  std::string script =
+      "CREATE TABLE meta (key LONGVARCHAR, value LONGVARCHAR);"
+      "INSERT INTO meta VALUES ('version', '24');"
+      "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,"
+      " path TEXT, creation_utc INTEGER, expires_utc INTEGER, last_access_utc INTEGER,"
+      " is_secure INTEGER, is_httponly INTEGER, has_expires INTEGER, is_persistent INTEGER,"
+      " samesite INTEGER, priority INTEGER, top_frame_site_key TEXT, source_scheme INTEGER,"
+      " source_port INTEGER);";
+  int n = 0;
+  for (const auto& [host, value] : rows) {
+    script += "INSERT INTO cookies VALUES ('" + host + "', 'c" + base::NumberToString(n++) +
+              "', '', " + value + ", '/', " + later + ", " + later + ", " + later +
+              ", 1, 1, 1, 1, 1, 1, '', 2, 443);";
+  }
+  return script;
+}
+
+TEST_F(ChromiumProfileReaderTest, CookiesSomeOfWhichDontOpenAreCounted) {
+  // Values written with a key the browser no longer has come along as a count; the rest import.
+  CookieDecryptor now("peanuts");
+  CookieDecryptor before("another password");
+  auto encrypted = [](const CookieDecryptor& d, const std::string& host) {
+    const std::string plain = DomainHash(host) + "v";
+    return "X'" + base::HexEncode(d.EncryptForTesting(base::as_byte_span(plain))) + "'";
+  };
+  Database("Cookies", CookiesScript({{".a.example", encrypted(now, ".a.example")},
+                                     {".b.example", encrypted(before, ".b.example")},
+                                     {".c.example", encrypted(before, ".c.example")}}));
+  ChromiumReadOptions options = Options();
+  options.keychain_password = "peanuts";
+  ChromiumProfileData data = ReadChromiumProfile(profile(), kImportCookies, options);
+  ASSERT_EQ(data.cookies.size(), 1u);
+  EXPECT_EQ(std::string(data.cookies[0].host_key), ".a.example");
+  ASSERT_EQ(data.problems.size(), 1u);
+  EXPECT_EQ(data.problems[0], "Cookies: 2 couldn't be decrypted");
+}
+
+TEST_F(ChromiumProfileReaderTest, ACookieWhoseDomainHashIsAnotherHostsDoesntOpen) {
+  // What a wrong key whose padding happens to check out gives.
+  CookieDecryptor decryptor("peanuts");
+  auto encrypted = [&](const std::string& hashed_host) {
+    const std::string plain = DomainHash(hashed_host) + "v";
+    return "X'" + base::HexEncode(decryptor.EncryptForTesting(base::as_byte_span(plain))) + "'";
+  };
+  Database("Cookies", CookiesScript({{".a.example", encrypted(".a.example")},
+                                     {".b.example", encrypted(".elsewhere.example")}}));
+  ChromiumReadOptions options = Options();
+  options.keychain_password = "peanuts";
+  ChromiumProfileData data = ReadChromiumProfile(profile(), kImportCookies, options);
+  ASSERT_EQ(data.cookies.size(), 1u);
+  EXPECT_EQ(std::string(data.cookies[0].host_key), ".a.example");
+  ASSERT_EQ(data.problems.size(), 1u);
+  EXPECT_EQ(data.problems[0], "Cookies: 1 couldn't be decrypted");
+}
+
 TEST_F(ChromiumProfileReaderTest, ReadsCookiesOnlyWithTheKeychainPassword) {
   CookieDecryptor decryptor("peanuts");
-  std::string hash(32, 'h');  // version 24 puts the domain's SHA-256 first
-  auto encrypted = [&](const std::string& value) {
-    const std::string plain = hash + value;
+  auto encrypted = [&](const std::string& host, const std::string& value) {
+    const std::string plain = DomainHash(host) + value;
     const std::vector<uint8_t> bytes = decryptor.EncryptForTesting(base::as_byte_span(plain));
     return std::string("X'") + base::HexEncode(bytes) + "'";
   };
@@ -356,10 +422,10 @@ TEST_F(ChromiumProfileReaderTest, ReadsCookiesOnlyWithTheKeychainPassword) {
       "source_scheme INTEGER,"
       " source_port INTEGER);"
       "INSERT INTO cookies VALUES ('.a.example', 'sid', '', " +
-      encrypted("abc") + ", '/', " + earlier + ", " + later + ", " + earlier +
+      encrypted(".a.example", "abc") + ", '/', " + earlier + ", " + later + ", " + earlier +
       ", 1, 1, 1, 1, 1, 1, '', 2, 443);"
       "INSERT INTO cookies VALUES ('.b.example', 'old', '', " +
-      encrypted("x") + ", '/', " + earlier + ", " + earlier + ", " + earlier +
+      encrypted(".b.example", "x") + ", '/', " + earlier + ", " + earlier + ", " + earlier +
       ", 1, 1, 1, 1, 1, 1, '', 2, 443);";
   Database("Cookies", script);
 
@@ -383,7 +449,7 @@ TEST_F(ChromiumProfileReaderTest, ReadsCookiesOnlyWithTheKeychainPassword) {
 TEST_F(ChromiumProfileReaderTest, CookiesThatArentTextStayBehind) {
   CookieDecryptor decryptor("peanuts");
   auto encrypted = [&](const std::string& value) {
-    const std::string plain = std::string(32, 'h') + value;
+    const std::string plain = DomainHash(".a.example") + value;
     return std::string("X'") +
            base::HexEncode(decryptor.EncryptForTesting(base::as_byte_span(plain))) + "'";
   };

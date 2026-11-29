@@ -3,50 +3,49 @@
 # committed straight after the tab model has announced it. No Recently closed list on the Recent
 # tabs page, and no Ctrl+Shift+T.
 
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/undo_tab_close_snackbar/UndoBarController.java b/chrome/android/java/src/org/chromium/chrome/browser/undo_tab_close_snackbar/UndoBarController.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/undo_tab_close_snackbar/UndoBarController.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/undo_tab_close_snackbar/UndoBarController.java
-@@ -10,6 +10,8 @@ import android.content.Context;
- import android.util.Pair;
+@@ -10,6 +10,8 @@
  
+ import org.chromium.base.Token;
  import org.chromium.base.metrics.RecordHistogram;
 +import org.chromium.base.task.PostTask;
 +import org.chromium.base.task.TaskTraits;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
-@@ -58,6 +60,9 @@ public abstract class UndoBarController
-         }
-     }
+@@ -65,6 +67,9 @@
+     protected final SnackbarManager.SnackbarManageable mSnackbarManageable;
+     protected final Context mContext;
  
 +    // Little Browser: whether closing tabs can be undone (no-reopen-closed.patch).
 +    private static final boolean LB_CLOSING_IS_FINAL = true;
 +
      /**
-      * Creates an instance of a {@link UndoBarController}.
-      *
-@@ -122,6 +127,18 @@ public abstract class UndoBarController
-     private void showUndoBar(
-             List<Tab> closedTabs, List<String> savedTabGroupSyncIds, boolean isAllTabs) {
-         if (closedTabs.isEmpty() && savedTabGroupSyncIds.isEmpty()) return;
+      * Undo bar requests waiting to be shown; drained immediately unless undo bars are throttled.
+      */
+@@ -216,6 +221,19 @@
+      */
+     private void showUndoBar(UndoClosureSnapshot snapshot) {
+         if (snapshot.isEmpty()) return;
 +        // Little Browser: closing is final (no-reopen-closed.patch): no Undo, the tabs close
 +        // now. Right after the model has told every observer of the closing, which it is still
 +        // doing here: they all see it pending first, as without the patch.
 +        if (LB_CLOSING_IS_FINAL) {
-+            List<Tab> closing = new ArrayList<>(closedTabs);
++            List<Integer> closing = new ArrayList<>();
++            for (@TabId int tabId : snapshot.tabIds()) closing.add(tabId);
 +            PostTask.postTask(
 +                    TaskTraits.UI_DEFAULT,
 +                    () -> {
-+                        for (Tab closedTab : closing) commitTabClosure(closedTab.getId());
++                        for (int tabId : closing) commitTabClosure(tabId);
 +                    });
 +            return;
 +        }
  
-         boolean singleTab = closedTabs.size() == 1;
-         Pair<String, String> templateAndContent =
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/RecentTabsRowAdapter.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/RecentTabsRowAdapter.java
---- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/RecentTabsRowAdapter.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/RecentTabsRowAdapter.java
+         UndoBarContent barContent = UndoBarContentFactory.create(mContext, snapshot);
+ 
+--- a/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java
 @@ -1092,7 +1092,7 @@
      @Override
      public void notifyDataSetChanged() {
@@ -56,22 +55,21 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/RecentTabsR
          for (ForeignSession session : mRecentTabsManager.getForeignSessions()) {
              if (!mHasForeignDataRecorded) {
                  RecordHistogram.recordEnumeratedHistogram(
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
-@@ -437,11 +437,6 @@
+@@ -442,11 +442,6 @@
+                 KeyboardShortcutsSemanticMeaning.OPEN_NEW_TAB,
                  new KeyCombo(KeyEvent.KEYCODE_T, KeyEvent.META_CTRL_ON),
                  R.string.keyboard_shortcut_open_new_tab,
-                 R.string.keyboard_shortcut_tab_group_header);
+-                R.string.keyboard_shortcut_tab_group_header);
 -        new KeyboardShortcutDefinition(
 -                KeyboardShortcutsSemanticMeaning.OPEN_RECENTLY_CLOSED_TAB,
 -                new KeyCombo(KeyEvent.KEYCODE_T, (KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON)),
 -                R.string.keyboard_shortcut_reopen_new_tab,
--                R.string.keyboard_shortcut_tab_group_header);
+                 R.string.keyboard_shortcut_tab_group_header);
          if (IncognitoUtils.shouldOpenIncognitoAsWindow()) {
              new KeyboardShortcutDefinition(
-                     KeyboardShortcutsSemanticMeaning.OPEN_NEW_WINDOW_INCOGNITO,
-@@ -1121,9 +1116,8 @@
+@@ -1144,9 +1139,8 @@
  
          switch (semanticMeaning) {
              case KeyboardShortcutsSemanticMeaning.OPEN_RECENTLY_CLOSED_TAB:

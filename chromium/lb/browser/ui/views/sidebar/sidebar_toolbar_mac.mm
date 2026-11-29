@@ -26,6 +26,13 @@ bool WindowButtonsShownForTesting(views::Widget* widget) {
   return close && !close.hidden;
 }
 
+// macOS's window buttons are always at the row's start (SidebarToolbarLeadingInset).
+int SidebarToolbarTrailingInset(views::View* toolbar) {
+  return 0;
+}
+
+void UpdateTitleRowButtons(views::View* toolbar) {}
+
 gfx::Rect CloseButtonBoundsForTesting(views::Widget* widget) {
   NSWindow* window = widget ? widget->GetNativeWindow().GetNativeNSWindow() : nil;
   NSButton* close = [window standardWindowButton:NSWindowCloseButton];

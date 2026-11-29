@@ -9,7 +9,7 @@
 # is left alone, so nothing is sent again.
 --- a/content/browser/renderer_host/navigation_controller_impl.cc
 +++ b/content/browser/renderer_host/navigation_controller_impl.cc
-@@ -5105,6 +5105,13 @@
+@@ -5131,6 +5131,13 @@
                    ->IsInitialEntryNotForSynchronousAboutBlank()) {
      pending_entry_ = entries_[last_committed_entry_index_].get();
      pending_entry_index_ = last_committed_entry_index_;
@@ -25,15 +25,15 @@
          /*initiator_rfh=*/nullptr,
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -163,6 +163,7 @@
- #include "net/base/ip_endpoint.h"
+@@ -165,6 +165,7 @@
+ #include "net/base/is_potentially_trustworthy.h"
  #include "net/base/load_flags.h"
  #include "net/base/net_errors.h"
 +#include "net/base/network_change_notifier.h"
  #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "net/base/schemeful_site.h"
  #include "net/base/url_util.h"
- #include "net/cookies/cookie_access_result.h"
-@@ -318,7 +319,13 @@
+@@ -321,7 +322,13 @@
        *load_flags |= net::LOAD_BYPASS_CACHE;
        break;
      case blink::mojom::NavigationType::RESTORE:

@@ -2,11 +2,9 @@
 # there on the new-tab page and while typing, so the search screen's input sits right above the
 # keyboard. Chromium's own bottom toolbar, otherwise unchanged.
 
-diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
-index a066a05c..48153d61 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
-@@ -675,9 +675,9 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -683,9 +683,9 @@
              boolean doesUserPreferTopToolbar,
              @ControlsPosition int currentPosition) {
          @ControlsPosition int newControlsPosition;
@@ -19,10 +17,9 @@ index a066a05c..48153d61 100644
                  || isFindInPageShowing
                  || (isPictureInPictureShowing
                          && ChromeFeatureList.sPictureInPictureMovesToolbarAndroid.isEnabled())
-diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
-@@ -50,8 +50,9 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+@@ -50,8 +50,9 @@
  
      // We choose this as a "default return value" because top omnibox is the default today. Choose
      // TOP_SETTINGS because TOP_LONG_PRESS causes an animation (see ToolbarPositionController).
@@ -33,7 +30,7 @@ diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/brow
  
      public AddressBarPreference(Context context, AttributeSet attrs) {
          super(context, attrs);
-@@ -256,6 +257,7 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+@@ -256,6 +257,7 @@
  
      private static @ToolbarPositionAndSource int fromLocalState(boolean isInBottomPosition) {
          if (isInBottomPosition) return ToolbarPositionAndSource.BOTTOM_SETTINGS;

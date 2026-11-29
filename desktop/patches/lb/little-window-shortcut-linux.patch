@@ -1,0 +1,23 @@
+# Little Browser: on Linux, Ctrl+Alt+N opens the command bar for a new little window, as
+# Cmd+Option+N does on macOS (IDC_NEW_LITTLE_WINDOW in chromium/lb/browser/ui/lb_command_ids.h,
+# handled by lb::HandleCommandFirst through command-hooks.patch). Chromium on Linux has nothing on
+# it: New Split Tab is Alt+Shift+N there.
+--- a/chrome/browser/ui/accelerator_table.cc
++++ b/chrome/browser/ui/accelerator_table.cc
+@@ -17,6 +17,7 @@
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/actions/command_id_to_action_id.h"
++#include "lb/browser/ui/lb_command_ids.h"
+ #include "printing/buildflags/buildflags.h"
+ #include "ui/base/accelerators/accelerator.h"
+ #include "ui/base/ui_base_features.h"
+@@ -250,6 +251,8 @@
+     {ui::VKEY_PRIOR, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN,
+      IDC_MOVE_TAB_PREVIOUS},
+     {ui::VKEY_N, ui::EF_SHIFT_DOWN | ui::EF_ALT_DOWN, IDC_NEW_SPLIT_TAB},
++    // Little Browser: a new little window (lb/browser/ui/lb_command_ids.h).
++    {ui::VKEY_N, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, IDC_NEW_LITTLE_WINDOW},
+ };
+ #endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
+ 

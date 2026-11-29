@@ -5,7 +5,9 @@
 #
 # CI release automation. Runs in GitLab CI as the project's bot.
 #
-#   desktop/scripts/release-bot.sh bump   new upstream release? push bump/<tag> and open a merge request
+#   desktop/scripts/release-bot.sh bump   new upstream release? push
+#                                         bump/<ungoogled tag>-macos-<macOS tag>-linux-<Linux tag>
+#                                         and open a merge request
 #   desktop/scripts/release-bot.sh tag    tag the release for the Chromium version in VERSIONS, when
 #                                         its pins differ from the previous commit's
 #
@@ -35,14 +37,29 @@ bump() {
   if git diff --quiet -- "$CHROMIUM/VERSIONS"; then return 0; fi
   # shellcheck source=../../chromium/VERSIONS
   source "$CHROMIUM/VERSIONS"
-  local branch="bump/$UNGOOGLED_MACOS_TAG"
+  local branch="bump/$UNGOOGLED_TAG-macos-$UNGOOGLED_MACOS_TAG-linux-$UNGOOGLED_LINUX_TAG" behind=""
   # The branch exists while its merge request is open; once merged, VERSIONS on main is current.
   if git ls-remote --exit-code --heads "$REMOTE" "refs/heads/$branch" >/dev/null 2>&1; then
     echo "$branch already exists; nothing to do"
     return 0
   fi
-  git commit -s -q -m "desktop: Chromium $CHROMIUM_VERSION (ungoogled-chromium $UNGOOGLED_MACOS_TAG)" \
-    -m "Opened by the upstream-watch job. Merging it tags the release." -- "$CHROMIUM/VERSIONS"
+  # A platform repo that hasn't tagged the release yet: its patches that no longer apply need our
+  # rebased copies in desktop/carried/<platform> before this merges (its patch check says which).
+  tag_is_for "$UNGOOGLED_MACOS_TAG" "$UNGOOGLED_TAG" || behind+=" macOS"
+  tag_is_for "$UNGOOGLED_LINUX_TAG" "$UNGOOGLED_TAG" || behind+=" Linux"
+  # upstream.sh deletes the carried copies of a platform that has caught up.
+  git add -A -- "$CHROMIUM/VERSIONS"
+  if git ls-files --error-unmatch -- "$DESKTOP/carried" >/dev/null 2>&1; then
+    git add -A -- "$DESKTOP/carried"
+  fi
+  local note="Opened by the upstream-watch job. Merging it tags the release."
+  if [ -n "$behind" ]; then
+    note+=$'\n\n'"Not tagged by its platform's repo yet:$behind. Rebase that platform's patches that"
+    note+=$'\n'"no longer apply into desktop/carried/<platform> (chromium/scripts/check_patches.py"
+    note+=$'\n'"--platform <name> says which)."
+  fi
+  git commit -s -q -m "desktop: Chromium $CHROMIUM_VERSION (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)" \
+    -m "$note"
   push "HEAD:refs/heads/$branch" \
     -o merge_request.create \
     -o "merge_request.target=$CI_DEFAULT_BRANCH" \
@@ -51,16 +68,26 @@ bump() {
     -o merge_request.remove_source_branch
 }
 
-# pins_changed <commit>: whether VERSIONS' pins differ from those at <commit> (fetched; the job
-# clones one commit deep). A comment, or the file moving, changes no pins. A commit without the
-# file counts as changed.
+# The pins a release is built from: Chromium's and those of the platforms whose builds are
+# released (macOS). A pin of a platform with no releases yet (Linux) makes no release; its pin
+# joins this list when its builds are released.
+RELEASED_PINS='^(CHROMIUM_VERSION|UNGOOGLED_TAG|UNGOOGLED_MACOS_TAG)='
+
+# released_pins <VERSIONS file>: its pins (version_pins) that RELEASED_PINS names.
+released_pins() {
+  version_pins "$1" | grep -E "$RELEASED_PINS" || true
+}
+
+# pins_changed <commit>: whether VERSIONS' released pins differ from those at <commit> (fetched;
+# the job clones one commit deep). A comment, the file moving, or a pin of a platform with no
+# releases changes none. A commit without the file counts as changed.
 pins_changed() {
   local before="$1" old
   git fetch -q --depth=1 origin "$before" || die "can't fetch the previous commit $before"
   old="$(git show "$before:chromium/VERSIONS" 2>/dev/null ||
     git show "$before:desktop/VERSIONS" 2>/dev/null || true)"
   [ -n "$old" ] || return 0
-  [ "$(version_pins <(printf '%s\n' "$old"))" != "$(version_pins "$CHROMIUM/VERSIONS")" ]
+  [ "$(released_pins <(printf '%s\n' "$old"))" != "$(released_pins "$CHROMIUM/VERSIONS")" ]
 }
 
 # v<CHROMIUM_VERSION>-<revision>: -1 for a new Chromium version, else the next free revision.
@@ -75,7 +102,7 @@ tag() {
   last="$(git ls-remote --tags --refs "$REMOTE" 2>/dev/null | sed 's#.*refs/tags/##' |
     grep -E "^v${CHROMIUM_VERSION//./\\.}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1 || true)"
   next="v$CHROMIUM_VERSION-$(( ${last:-0} + 1 ))"
-  git tag -a "$next" -m "Little Browser $next (ungoogled-chromium $UNGOOGLED_MACOS_TAG)"
+  git tag -a "$next" -m "Little Browser $next (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)"
   push "refs/tags/$next"
   echo "tagged $next"
 }

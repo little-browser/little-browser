@@ -5,11 +5,9 @@
 # view half: desktop/patches/lb/safe-browsing-standard-only-ui.patch and
 # android/patches/safe-browsing-standard-only-settings.patch.
 
-diff --git a/components/safe_browsing/core/common/features.cc b/components/safe_browsing/core/common/features.cc
-index be66f22..ff8c6ff 100644
 --- a/components/safe_browsing/core/common/features.cc
 +++ b/components/safe_browsing/core/common/features.cc
-@@ -363,9 +363,11 @@ BASE_FEATURE(kGooglePlayProtectReducesWarnings,
+@@ -387,9 +387,11 @@
  BASE_FEATURE(kGoogleStandardDeviceBoundSessionCredentials,
               base::FEATURE_DISABLED_BY_DEFAULT);
  
@@ -22,7 +20,7 @@ index be66f22..ff8c6ff 100644
  constexpr base::FeatureParam<std::string> kHashPrefixRealTimeLookupsRelayUrl{
      &kHashPrefixRealTimeLookups,
      "SafeBrowsingHashPrefixRealTimeLookupsRelayUrl",
-@@ -390,7 +392,7 @@ constexpr base::FeatureParam<std::string>
+@@ -414,7 +416,7 @@
  
  BASE_FEATURE(kHashPrefixRealTimeLookupsSamplePing,
               "SafeBrowsingHashPrefixRealTimeLookupsSamplePing",
@@ -31,11 +29,9 @@ index be66f22..ff8c6ff 100644
  constexpr base::FeatureParam<int> kHashPrefixRealTimeLookupsSampleRate{
      &kHashPrefixRealTimeLookupsSamplePing,
      "HashPrefixRealTimeLookupsSampleRate", /*default_value=*/5};
-diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-index ed4747e..59ea0e1 100644
 --- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
 +++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-@@ -167,10 +167,10 @@ bool IsSafeBrowsingEnabled(const PrefService& prefs) {
+@@ -255,10 +255,10 @@
  }
  
  bool IsEnhancedProtectionEnabled(const PrefService& prefs) {
@@ -50,7 +46,7 @@ index ed4747e..59ea0e1 100644
  }
  
  ExtendedReportingLevel GetExtendedReportingLevel(const PrefService& prefs) {
-@@ -191,12 +191,8 @@ bool IsExtendedReportingOptInAllowed(const PrefService& prefs) {
+@@ -279,12 +279,8 @@
  }
  
  bool IsExtendedReportingEnabled(const PrefService& prefs) {

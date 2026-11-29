@@ -4,7 +4,7 @@
 # space would turn up twice. New tab groups come from the sidebar's + menu.
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -2228,7 +2228,8 @@
+@@ -2257,7 +2257,8 @@
          kBookmarksMenuItem);
    }
  

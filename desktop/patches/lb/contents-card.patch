@@ -3,7 +3,7 @@
 
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -36,6 +36,7 @@
+@@ -37,6 +37,7 @@
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_impl.h"
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_params.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
@@ -11,7 +11,7 @@
  #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
  #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_background_blur_backdrop.h"
-@@ -1274,11 +1275,16 @@
+@@ -1286,11 +1287,16 @@
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -31,8 +31,8 @@
 +      layout.AddChild(views().multi_contents_view, contents_bounds);
  
    // Maybe expand and clip the web contents to avoid issues during animation.
-   if (features::UseSidePanelFlyoverAnimation()) {
-@@ -1593,6 +1599,14 @@
+   if (browser_animations::GetPanelAnimationType() ==
+@@ -1603,6 +1609,14 @@
        }
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);

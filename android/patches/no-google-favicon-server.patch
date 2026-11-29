@@ -3,11 +3,9 @@
 # search engine list. With no server URL every request fails before it is sent, as "server URL
 # invalid"; sites' own favicons still load as usual.
 
-diff --git a/components/favicon/core/large_icon_service_impl.cc b/components/favicon/core/large_icon_service_impl.cc
-index 18ac10587..1bd68d7a3 100644
 --- a/components/favicon/core/large_icon_service_impl.cc
 +++ b/components/favicon/core/large_icon_service_impl.cc
-@@ -36,7 +36,8 @@ using NoBigEnoughIconBehavior =
+@@ -37,7 +37,8 @@
  
  const char kImageFetcherUmaClient[] = "LargeIconService";
  

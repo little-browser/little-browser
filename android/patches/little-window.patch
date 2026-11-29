@@ -8,10 +8,9 @@
 # whichever window was in front. The toolbar's buttons come from
 # CustomTabToolbarButtonsCoordinator's model, which gets a way to add one.
 
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
-@@ -44,6 +44,8 @@ import org.chromium.chrome.browser.tabwindow.TabWindowInfo;
+@@ -44,6 +44,8 @@
  import org.chromium.chrome.browser.webapps.WebappLauncherActivity;
  import org.chromium.webapk.lib.common.WebApkConstants;
  
@@ -20,10 +19,11 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/document/Chrome
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
  
-@@ -137,6 +139,22 @@ public class ChromeLauncherActivity extends Activity {
+@@ -136,6 +138,22 @@
+ 
          // Check if we should push the user through First Run.
          if (FirstRunFlowSequencer.launch(this, intent)) return;
- 
++
 +        // Little Browser: a web link from another app opens in a little window. The browser's
 +        // own launches don't: its windows' and "open in browser"'s, and a site's home-screen
 +        // shortcut, which carries no sender token (ShortcutHelper, WebappLauncherActivity).
@@ -39,14 +39,12 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/document/Chrome
 +                LaunchIntentDispatcher.isCustomTabIntent(intent))) {
 +            LittleWindow.markAsLittleWindow(intent);
 +        }
-+
+ 
          // Check if we should launch a Custom Tab.
          if (LaunchIntentDispatcher.isCustomTabIntent(intent)) {
-             LaunchIntentDispatcher.dispatchToCustomTabActivity(this, intent);
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
-@@ -53,6 +53,8 @@
+@@ -54,6 +54,8 @@
  import org.chromium.ui.util.TokenHolder;
  import org.chromium.url.GURL;
  
@@ -55,7 +53,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/feat
  /**
   * Works with the toolbar in a Custom Tab. Encapsulates interactions with Chrome's toolbar-related
   * classes such as {@link ToolbarManager} and {@link BrowserControlsVisibilityManager}.
-@@ -216,6 +218,26 @@
+@@ -232,6 +234,26 @@
                      params.getDescription(),
                      onClickListener,
                      params.getType());
@@ -82,7 +80,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/feat
          }
      }
  
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsCoordinator.java
 @@ -198,6 +198,26 @@
@@ -112,10 +109,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/feat
       * Updates the visual appearance of a custom action button.
       *
       * @param index The index of the button.
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java
-@@ -383,6 +383,29 @@ public class CustomTabActivityNavigationController
+@@ -383,6 +383,29 @@
                  intent.setPackage(null);
              }
          }
@@ -145,7 +141,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/cont
  
          boolean isOffTheRecord = mIntentDataProvider.isOffTheRecord();
          boolean willChromeHandleIntent = mIntentDataProvider.isOpenedByChrome();
-@@ -422,8 +445,12 @@ public class CustomTabActivityNavigationController
+@@ -422,8 +445,12 @@
              finish(FinishReason.OPEN_IN_BROWSER);
          } else if ((canFinishActivity || canReparentKeepingActivity) && willChromeHandleIntent) {
              Activity adjacentActivity = MultiWindowUtils.getForegroundWindowActivity(mActivity);

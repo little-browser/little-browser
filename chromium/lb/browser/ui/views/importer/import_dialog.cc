@@ -20,6 +20,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
+#include "build/build_config.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/first_run/first_run.h"
@@ -76,16 +77,24 @@ constexpr char16_t kTitle[] = u"Import from another browser";
 // On the browser's very first run the dialog opens by itself, with an introduction on its first
 // step (docs/ux.md §12).
 constexpr char16_t kFirstRunTitle[] = u"Bring your tabs and bookmarks from another browser";
+#if BUILDFLAG(IS_MAC)
+#define LB_THIS_COMPUTER u"this Mac"
+#else
+#define LB_THIS_COMPUTER u"this computer"
+#endif
 constexpr char16_t kFirstRunIntro[] =
     u"Little Browser can bring over your tabs, bookmarks, history and more from another browser "
-    u"on this Mac. Pick one, then choose what comes along. Import is also in the command bar "
-    u"later.";
+    u"on " LB_THIS_COMPUTER u". Pick one, then choose what comes along. Import is also in the "
+    u"command bar later.";
+#if BUILDFLAG(IS_MAC)
 // Shown when Safari isn't listed: Chromium can't read its bookmarks without Full Disk Access.
 constexpr char16_t kSafariExportHint[] =
     u"Safari isn\u2019t listed: reading its bookmarks needs Full Disk Access for Little Browser. "
     u"Instead, export from Safari (File \u2192 Export Browsing Data to File) and pick \u201cA "
     u"Safari export file\u201d.";
-constexpr char16_t kLooking[] = u"Looking for other browsers on this Mac\u2026";
+#endif
+constexpr char16_t kLooking[] = u"Looking for other browsers on " LB_THIS_COMPUTER u"\u2026";
+#undef LB_THIS_COMPUTER
 constexpr char16_t kFrom[] = u"From:";
 constexpr char16_t kSafariExportRow[] = u"A Safari export file\u2026";
 constexpr char16_t kBookmarksFileRow[] = u"A bookmarks file\u2026";
@@ -137,14 +146,14 @@ const gfx::VectorIcon& IconForItem(ImportItem item) {
   return vector_icons::kGlobeIcon;
 }
 
-// The leading icon for a first-step row: the browser's macOS app icon, or a document glyph for
-// the two file choices (an empty bundle id).
-ui::ImageModel RowIcon(const std::string& bundle_id) {
-  if (bundle_id.empty()) {
+// The leading icon for a first-step row: the browser's app icon, or a document glyph for the two
+// file choices (no source).
+ui::ImageModel RowIcon(const ImportSource* source) {
+  if (!source) {
     return ui::ImageModel::FromVectorIcon(vector_icons::kDescriptionIcon, ui::kColorIcon,
                                           kBrowserIconSize);
   }
-  gfx::ImageSkia icon = AppIconForBundleId(bundle_id, kBrowserIconSize);
+  gfx::ImageSkia icon = AppIconForAppId(source->app_id, source->icon_png, kBrowserIconSize);
   if (icon.isNull()) {
     return ui::ImageModel::FromVectorIcon(vector_icons::kGlobeIcon, ui::kColorIcon,
                                           kBrowserIconSize);
@@ -360,9 +369,9 @@ class ImportDialog : public BrowserModalDialog, public ui::SelectFileDialog::Lis
     }
     return row == sources_.size() ? kSafariExportRow : kBookmarksFileRow;
   }
-  // The browser's macOS bundle id, empty for the two file rows (they get a document glyph).
-  std::string BundleIdOfRow(size_t row) const {
-    return row < sources_.size() ? sources_[row].bundle_id : std::string();
+  // The browser's source, null for the two file rows (they get a document glyph).
+  const ImportSource* SourceOfRow(size_t row) const {
+    return row < sources_.size() ? &sources_[row] : nullptr;
   }
   // What the second step is called.
   std::u16string TitleOfRow(size_t row) const {
@@ -485,7 +494,7 @@ class ImportDialog : public BrowserModalDialog, public ui::SelectFileDialog::Lis
     }
     for (size_t row = 0; row < RowCount(); ++row) {
       auto* icon_row = body_->AddChildView(MakeIconRow());
-      icon_row->AddChildView(std::make_unique<views::ImageView>(RowIcon(BundleIdOfRow(row))));
+      icon_row->AddChildView(std::make_unique<views::ImageView>(RowIcon(SourceOfRow(row))));
       auto* radio = icon_row->AddChildView(
           std::make_unique<views::RadioButton>(LabelOfRow(row), kRadioGroup));
       radio->SetCallback(
@@ -496,12 +505,15 @@ class ImportDialog : public BrowserModalDialog, public ui::SelectFileDialog::Lis
           base::BindRepeating(&ImportDialog::DialogModelChanged, base::Unretained(this))));
       radios_.push_back(radio);
     }
+#if BUILDFLAG(IS_MAC)
     // Without Full Disk Access, Chromium can't read Safari's bookmarks, so Safari isn't listed.
+    // Elsewhere there is no Safari to list.
     if (std::ranges::none_of(
             sources_, [](const ImportSource& s) { return s.kind == ImportSourceKind::kSafari; })) {
       AddText(body_, kSafariExportHint)
           ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(4, 0, 0, 0));
     }
+#endif
     // Nothing is picked until the user picks a browser or a file; back from the second step,
     // the one picked before.
     if (row_picked_) {

@@ -38,18 +38,17 @@
 #include "chrome/browser/printing/print_view_manager_common.h"
 #include "chrome/browser/printing/printing_init.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/sessions/session_tab_helper_factory.h"
 #include "chrome/browser/ssl/chrome_security_state_util.h"
 #include "chrome/browser/subresource_filter/chrome_content_subresource_filter_web_contents_helper_factory.h"
 #include "chrome/browser/ui/autofill/autofill_client_provider.h"
 #include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
-#include "chrome/browser/ui/blocked_content/chrome_popup_navigation_delegate.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
-#include "chrome/browser/ui/tab_helpers.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -58,10 +57,12 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/common/pref_names.h"
-#include "components/blocked_content/popup_blocker.h"
-#include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "components/content_settings/browser/page_specific_content_settings.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_types.h"
 #include "components/history/core/browser/history_service.h"
+#include "components/infobars/content/content_infobar_manager.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "components/javascript_dialogs/app_modal_dialog_manager.h"
 #include "components/keyed_service/core/service_access_type.h"
@@ -77,6 +78,7 @@
 #include "components/web_modal/web_contents_modal_dialog_manager.h"
 #include "components/web_modal/web_contents_modal_dialog_manager_delegate.h"
 #include "components/zoom/page_zoom.h"
+#include "components/zoom/zoom_controller.h"
 #include "content/public/browser/eye_dropper.h"
 #include "content/public/browser/file_select_listener.h"
 #include "content/public/browser/keyboard_event_processing_result.h"
@@ -147,26 +149,33 @@
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
 
-// Chromium lets only a few classes attach the tab helpers a page needs to work as a tab; one of
-// them is named "PreviewTab", for a page shown in a preview before it becomes a tab, as in Peek.
-// TabHelpers itself attaches only a few: the rest a tab gets from TabFeatures when it joins a tab
-// strip, which a page in a Peek hasn't. So this also attaches, before the page's first navigation,
-// those a page needs while it is in a Peek and that must have seen that navigation once it is a
-// tab, as Chromium's prerendering does for the pages it later turns into tabs. TabFeatures reuses
-// any that exist.
+// A page shown in a Peek before it becomes a tab. Chromium attaches the observers every page has
+// when the page is made (AttachUniversalWebContentsObservers), and a tab's helpers from TabFeatures
+// when it joins a tab strip, which a page in a Peek hasn't. So this attaches, before the page's
+// first navigation, those a page needs while it is in a Peek and that must have seen that
+// navigation once it is a tab, as Chromium's prerendering does for the pages it later turns into
+// tabs, in TabFeatures::Init's order: the session id, zoom, infobars and the autofill client come
+// first, because the password manager's client observes the autofill client's managers (it
+// dereferences the client) and the page's zoom commands need the zoom controller. TabFeatures
+// reuses any that exist.
+
 class PreviewTab {
  public:
   static void Adopt(content::WebContents* contents) {
-    TabHelpers::AttachTabHelpers(contents);
     Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+    CreateSessionServiceTabHelper(contents);
+    zoom::ZoomController::CreateForWebContents(contents);
+    infobars::ContentInfoBarManager::CreateForWebContents(contents);
+    autofill::AutofillClientProvider& autofill_client_provider =
+        autofill::AutofillClientProviderFactory::GetForProfile(profile);
+    autofill_client_provider.CreateClientForWebContents(contents);
     if (!content_settings::PageSpecificContentSettings::GetDelegateForWebContents(contents)) {
       content_settings::PageSpecificContentSettings::CreateForWebContents(
           contents, std::make_unique<PageSpecificContentSettingsDelegate>(contents));
     }
     CreateSubresourceFilterWebContentsHelper(contents);  // the ad blocker
-    blocked_content::PopupBlockerTabHelper::CreateForWebContents(contents);
     favicon::CreateContentFaviconDriverForWebContents(contents);
-    if (!autofill::AutofillClientProviderFactory::GetForProfile(profile).uses_platform_autofill()) {
+    if (!autofill_client_provider.uses_platform_autofill()) {
       ChromePasswordManagerClient::CreateForWebContents(contents);
     }
     InitializePageLoadMetricsForWebContents(contents);
@@ -186,6 +195,15 @@ class PreviewTab {
 namespace lb {
 
 namespace {
+
+// Whether the user allows popups on the page `contents` shows (its popups content setting).
+bool SiteAllowsPopups(content::WebContents* contents) {
+  HostContentSettingsMap* settings =
+      HostContentSettingsMapFactory::GetForProfile(contents->GetBrowserContext());
+  const GURL& url = contents->GetLastCommittedURL();
+  return settings && settings->GetContentSetting(url, url, ContentSettingsType::POPUPS) ==
+                         CONTENT_SETTING_ALLOW;
+}
 
 // UI strings.
 constexpr char16_t kOpenAsTab[] = u"Open as tab";
@@ -1060,6 +1078,9 @@ class Peek : public content::WebContentsDelegate,
         params.disposition, params.is_renderer_initiated, params.user_gesture,
         WindowKindOf(browser_),
         params.triggering_event_info == blink::mojom::TriggeringEventInfo::kFromUntrustedEvent};
+    if (PeekBlocksPopup(open, SiteAllowsPopups(source))) {
+      return nullptr;
+    }
     switch (ActionForLinkInPeek(open)) {
       case PeekLinkAction::kLoadInPeek: {
         RunHandleCallback(navigation_handle_callback, LoadInto(source, params));
@@ -1077,28 +1098,17 @@ class Peek : public content::WebContentsDelegate,
                                          source, params, std::move(navigation_handle_callback))
                                    : nullptr;
     }
-    // As the window's own tabs do (BrowserWebContentsDelegate::OpenURLFromTab), with the popup
-    // blocker, but with no source tab: the Peek isn't in the tab strip. New windows are shown;
-    // a tab opened behind doesn't bring the window forward over the Peek.
+    // As the window's own tabs do (BrowserWebContentsDelegate::OpenURLFromTab), with no source
+    // tab: the Peek isn't in the tab strip, and its popups were blocked above. New windows are
+    // shown; a tab opened behind doesn't bring the window forward over the Peek.
     NavigateParams nav(browser_, params.url, params.transition);
     nav.FillNavigateParamsFromOpenURLParams(params);
     nav.source_contents = nullptr;
     nav.window_action = NavigateParams::WindowAction::kNoAction;
-    auto popup = std::make_unique<ChromePopupNavigationDelegate>(std::move(nav));
-    if (blocked_content::ConsiderForPopupBlocking(params.disposition)) {
-      popup.reset(static_cast<ChromePopupNavigationDelegate*>(
-          blocked_content::MaybeBlockPopup(
-              source, nullptr, std::move(popup), &params, blink::mojom::WindowFeatures(),
-              HostContentSettingsMapFactory::GetForProfile(source->GetBrowserContext()))
-              .release()));
-      if (!popup) {
-        return nullptr;
-      }
-    }
-    RunHandleCallback(navigation_handle_callback, Navigate(popup->nav_params()));
-    MaybeNoticeBackgroundTab(browser_, open, popup->nav_params()->navigated_or_inserted_contents);
+    RunHandleCallback(navigation_handle_callback, Navigate(&nav));
+    MaybeNoticeBackgroundTab(browser_, open, nav.navigated_or_inserted_contents);
     KeepKeyFocus();
-    return popup->nav_params()->navigated_or_inserted_contents;
+    return nav.navigated_or_inserted_contents;
   }
 
   content::WebContents* AddNewContents(content::WebContents* source,
@@ -1108,9 +1118,25 @@ class Peek : public content::WebContentsDelegate,
                                        const blink::mojom::WindowFeatures& window_features,
                                        bool user_gesture,
                                        bool* was_blocked) override {
-    // Pages created by the renderer have been through the popup blocker (CanCreateWindow).
+    // Pages the page created (window.open). Chromium's popup blocker passes them, since it blocks
+    // only in tabs (CanCreateWindow): ours decides. Their loading waits for that
+    // (ShouldResumeRequestsForCreatedWindow), so a blocked one never sends a request: it closes
+    // as the blank page it was made with, and the block is recorded on the page, as a tab's are,
+    // for the popup icon once it is a tab.
     const LinkOpen open = {disposition, /*renderer_initiated=*/true, user_gesture,
                            WindowKindOf(browser_)};
+    if (PeekBlocksPopup(open, SiteAllowsPopups(source))) {
+      if (was_blocked) {
+        *was_blocked = true;
+      }
+      if (content_settings::PageSpecificContentSettings* settings =
+              content_settings::PageSpecificContentSettings::GetForFrame(
+                  source->GetPrimaryMainFrame())) {
+        settings->OnContentBlocked(ContentSettingsType::POPUPS);
+      }
+      return nullptr;
+    }
+    new_contents->ResumeLoadingCreatedWebContents();
     if (ActionForLinkInPeek(open) != PeekLinkAction::kOpenInWindow) {
       content::WebContents* contents = new_contents.get();
       SetContents(std::move(new_contents));
@@ -1125,13 +1151,16 @@ class Peek : public content::WebContentsDelegate,
     }
     // Document Picture-in-Picture needs its opener; tabs take the page under the Peek's place.
     content::WebContents* opened = chrome::AddWebContents(
-        browser_, disposition == WindowOpenDisposition::NEW_PICTURE_IN_PICTURE ? source : nullptr,
+        browser_, disposition == WindowOpenDisposition::kNewPictureInPicture ? source : nullptr,
         std::move(new_contents), target_url, disposition, window_features,
         NavigateParams::WindowAction::kNoAction, user_gesture);
     MaybeNoticeBackgroundTab(browser_, open, opened);
     KeepKeyFocus();
     return opened;
   }
+
+  // Held until AddNewContents has decided on the page's new window (PeekBlocksPopup).
+  bool ShouldResumeRequestsForCreatedWindow() override { return false; }
 
   void CloseContents(content::WebContents* source) override { Close(); }
 

@@ -7,6 +7,7 @@
 #include "lb/browser/adblock/ad_blocker.h"
 #include "lb/browser/adblock/site_ads.h"
 #include "lb/browser/command_bar/command_matching.h"
+#include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
@@ -30,6 +31,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/cancelable_task_tracker.h"
 #include "base/task/single_thread_task_runner.h"
+#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/history/history_service_factory.h"
@@ -38,10 +40,10 @@
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "ui/base/base_window.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/pref_names.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
@@ -53,6 +55,8 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/base/accelerators/accelerator.h"
+#include "ui/base/base_window.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/tree_node_iterator.h"
@@ -101,7 +105,7 @@ void OpenUrlIn(BrowserWindowInterface* browser, CommandBarMode mode, const GURL&
     OpenUrlInLittleWindow(browser->GetProfile(), url);
   } else if (mode == CommandBarMode::kOpenHere || mode == CommandBarMode::kEditAddress) {
     NavigateParams params(browser, url, ui::PAGE_TRANSITION_TYPED);
-    params.disposition = WindowOpenDisposition::CURRENT_TAB;
+    params.disposition = WindowOpenDisposition::kCurrentTab;
     Navigate(&params);
   } else {
     chrome::AddTabAt(browser, url, -1, /*foreground=*/true);
@@ -402,6 +406,29 @@ class CommandBarView : public views::View, public views::TextfieldController {
                              handle, *url)});
   }
 
+  // A command's shortcut as the list shows it. macOS: its glyphs, as the menu bar shows them
+  // (`mac`). Elsewhere the window's own accelerator for `command`, so the label is the key that
+  // runs it there (Linux's differ: Ctrl, Alt and Shift, and keys Chromium gives other commands).
+  std::u16string ShortcutLabel(int command, std::u16string_view mac) {
+#if BUILDFLAG(IS_MAC)
+    return std::u16string(mac);
+#else
+    ui::Accelerator accelerator;
+    BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser());
+    return view && view->GetAccelerator(command, &accelerator) ? accelerator.GetShortcutText()
+                                                               : std::u16string();
+#endif
+  }
+
+  // Next and previous space's shortcuts (lb::SpaceArrowModifiers): ours, not the window's.
+  std::u16string SpaceArrowLabel(ui::KeyboardCode key, std::u16string_view mac) {
+#if BUILDFLAG(IS_MAC)
+    return std::u16string(mac);
+#else
+    return ui::Accelerator(key, SpaceArrowModifiers()).GetShortcutText();
+#endif
+  }
+
   // Each command: title, hint, action.
   std::vector<Item> Commands() {
     base::WeakPtr<SidebarController> c = controller_->GetWeakPtr();
@@ -422,9 +449,9 @@ class CommandBarView : public views::View, public views::TextfieldController {
                }
              },
              c)},
-        {u"Next space", u"Command", u"⌃⌥→", 0,
+        {u"Next space", u"Command", SpaceArrowLabel(ui::VKEY_RIGHT, u"⌃⌥→"), 0,
          base::BindRepeating(&SidebarController::SwitchBy, c, 1)},
-        {u"Previous space", u"Command", u"⌃⌥←", 0,
+        {u"Previous space", u"Command", SpaceArrowLabel(ui::VKEY_LEFT, u"⌃⌥←"), 0,
          base::BindRepeating(&SidebarController::SwitchBy, c, -1)},
         {u"Change space icon", u"Command", u"", 0,
          base::BindRepeating(
@@ -481,14 +508,21 @@ class CommandBarView : public views::View, public views::TextfieldController {
                b->GetProfile()->GetPrefs()->SetBoolean(prefs::kVerticalTabsEnabled, false);
              },
              b)},
-        {u"New little window", u"Command", u"⌥⌘N", 0, exec(IDC_NEW_LITTLE_WINDOW)},
-        {u"Copy URL", u"Command", u"⇧⌘C", 0, exec(IDC_COPY_URL)},
-        {u"New incognito window", u"Command", u"⇧⌘N", 0, exec(IDC_NEW_INCOGNITO_WINDOW)},
+        {u"New little window", u"Command", ShortcutLabel(IDC_NEW_LITTLE_WINDOW, u"⌥⌘N"), 0,
+         exec(IDC_NEW_LITTLE_WINDOW)},
+        {u"Copy URL", u"Command", ShortcutLabel(IDC_COPY_URL, u"⇧⌘C"), 0,
+         exec(IDC_COPY_URL)},
+        {u"New incognito window", u"Command",
+         ShortcutLabel(IDC_NEW_INCOGNITO_WINDOW, u"⇧⌘N"), 0, exec(IDC_NEW_INCOGNITO_WINDOW)},
         {u"Import from another browser", u"Command", u"", 0, exec(IDC_IMPORT_SETTINGS)},
-        {u"History", u"Command", u"⌘Y", 0, exec(IDC_SHOW_HISTORY)},
-        {u"Downloads", u"Command", u"⌥⌘L", 0, exec(IDC_SHOW_DOWNLOADS)},
-        {u"Settings", u"Command", u"⌘,", 0, exec(IDC_OPTIONS)},
-        {u"Developer tools", u"Command", u"⌥⌘I", 0, exec(IDC_DEV_TOOLS_TOGGLE)},
+        {u"History", u"Command", ShortcutLabel(IDC_SHOW_HISTORY, u"⌘Y"), 0,
+         exec(IDC_SHOW_HISTORY)},
+        {u"Downloads", u"Command", ShortcutLabel(IDC_SHOW_DOWNLOADS, u"⌥⌘L"), 0,
+         exec(IDC_SHOW_DOWNLOADS)},
+        {u"Settings", u"Command", ShortcutLabel(IDC_OPTIONS, u"⌘,"), 0,
+         exec(IDC_OPTIONS)},
+        {u"Developer tools", u"Command", ShortcutLabel(IDC_DEV_TOOLS_TOGGLE, u"⌥⌘I"), 0,
+         exec(IDC_DEV_TOOLS_TOGGLE)},
     };
     // A pinned tab's link (docs/ux.md §6), for the active tab: the items its tab menu offers
     // (lb::TabNameMenuItems), but Rename, which is above for any tab.

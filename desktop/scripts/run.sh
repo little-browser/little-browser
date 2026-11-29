@@ -14,8 +14,11 @@
 set -euo pipefail
 
 DESKTOP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../../chromium/VERSIONS
+source "$DESKTOP/../chromium/VERSIONS"
 # shellcheck source=../../chromium/scripts/lib.sh
 source "$DESKTOP/../chromium/scripts/lib.sh"
+load_platform "$DESKTOP/platforms" "$(host_platform)"
 KIND=Default
 HOST="$(host_arch)"
 ARCH="$HOST"
@@ -35,10 +38,4 @@ OUT="$DESKTOP/build/src/$(out_dir "$KIND" "$ARCH" "$HOST")"
 if [ "${FRESH:-0}" = 1 ] && [ -d "$PROFILE" ]; then
   mv "$PROFILE" "$PROFILE.old-$(date +%Y%m%d-%H%M%S)"
 fi
-APP="$OUT/Little Browser.app"
-[ -d "$APP" ] || { echo "error: $APP not built — run desktop/scripts/build.sh$HINT" >&2; exit 1; }
-# --use-mock-keychain: local builds get a new ad-hoc signature on every rebuild, so macOS would ask
-# for the "Safe Storage" keychain item each time ("Always Allow" is tied to the signature). The dev
-# profile doesn't need real keychain protection.
-exec "$APP/Contents/MacOS/Little Browser" --user-data-dir="$PROFILE" --use-mock-keychain \
-  "${args[@]+"${args[@]}"}"
+platform_run "$OUT" "$PROFILE" "$HINT" "${args[@]+"${args[@]}"}"

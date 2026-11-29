@@ -2,7 +2,7 @@
 # (the view half), which we skip and carry here instead: it is written on top of
 # remove-unused-preferences-fields.patch, which we also skip (Safe Browsing stays), so on our
 # tree its security-page hunk needs fuzz, and GNU patch rejects it. Same changes as upstream
-# (157.0.8103.78-1), rebased onto our tree.
+# (158.0.8127.88-1), rebased onto our tree.
 # The upstream description:
 #
 # Removes in order:
@@ -60,7 +60,7 @@
    <!-- Languages Page -->
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1149,7 +1149,7 @@
+@@ -1208,7 +1208,7 @@
        Active site
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_TAB_DISCARDING_EXCEPTIONS_ADD_DIALOG_HELP" desc="Help text shown on the second tab of the tab discarding exception list add dialog. Explains how to use the filter format to add an exclusion rule to the list.">
@@ -69,7 +69,7 @@
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_BATTERY_PAGE_TITLE" desc="Title of the power section in the performance settings page.">
        Power
-@@ -1173,7 +1173,7 @@
+@@ -1232,7 +1232,7 @@
        Inactive tabs appearance
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_DISCARD_RING_TREATMENT_ENABLED_DESCRIPTION_WITH_LEARN_LINK" desc="Label for a performance settings toggle description that controls whether the inactive tab UI is shown. Also contains a link to the help center article.">
@@ -78,7 +78,7 @@
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_TAB_HOVER_PREVIEW_CARD_LINK_TITLE" desc="Title for the link row that points to tab hover preview card apperance settings.">
        Tab hover preview card appearance
-@@ -1185,7 +1185,7 @@
+@@ -1244,7 +1244,7 @@
        Performance issue alerts
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_INTERVENTION_NOTIFICATION_ENABLED_DESCRIPTION" desc="Label for a performance settings toggle that controls whether performance intervention notifications should be shown and link to learn more about performance issue alerts.">
@@ -104,18 +104,10 @@
        <span>$i18n{noSearchResults}</span>
 --- a/chrome/browser/resources/extensions/sidebar.html.ts
 +++ b/chrome/browser/resources/extensions/sidebar.html.ts
-@@ -45,24 +45,6 @@
-     <cr-ripple></cr-ripple>
-   </a>
- </cr-menu-selector>
--<div class="separator" ?hidden="${!this.inDevMode}"></div>
--${this.inDevMode ? html`
--  <div class="cr-nav-menu-item">
--    <span id="promo-message-text" class="cr-secondary-text"
--        .innerHTML="${this.computeModernWebGuidancePromoText_()}">
--    </span>
--  </div>
--` : ''}
+@@ -53,16 +53,6 @@
+     </span>
+   </div>
+ ` : ''}
 -<div class="separator"></div>
 -<div class="cr-nav-menu-item" id="moreExtensions">
 -  <cr-icon id="web-store-icon" icon="extensions-icons:web_store-custom">
@@ -139,7 +131,7 @@
    };
  }
  
-@@ -117,21 +116,6 @@
+@@ -117,17 +116,8 @@
      }
    }
  
@@ -151,16 +143,13 @@
 -    });
 -  }
 -
--  protected computeModernWebGuidancePromoText_(): TrustedHTML {
--    return this.i18nAdvanced('sidebarDocsPromo', {
--      tags: ['a'],
--      attrs: ['target'],
--      substitutions: [loadTimeData.getString('modernWebGuidanceURL')],
--    });
--  }
- }
+   protected showDeveloperPromo_(): boolean {
+-    return this.inDevMode &&
+-        loadTimeData.getString('sidebarDeveloperPromo') !== '';
++    return false;
+   }
  
- declare global {
+   protected computeDeveloperPromoText_(): TrustedHTML {
 --- a/chrome/browser/resources/history/side_bar.html.ts
 +++ b/chrome/browser/resources/history/side_bar.html.ts
 @@ -20,13 +20,6 @@
@@ -201,7 +190,7 @@
      <div class="bulletpoints first">$i18nRaw{incognitoTabFeatures}</div>
 --- a/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
 +++ b/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
-@@ -111,12 +111,6 @@
+@@ -132,12 +132,6 @@
              sub-label="$i18n{toastAlertLevelDescription}">
          </settings-toggle-button>
  </if>
@@ -245,7 +234,7 @@
        ?hidden="${!this.feedbackAllowedPref_?.value}"
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
-@@ -51,7 +51,7 @@
+@@ -50,7 +50,7 @@
  export interface SettingsAboutPageElement {
    $: {
      productLogo: HTMLImageElement,
@@ -276,7 +265,7 @@
          <div class="separator"></div>
 --- a/chrome/browser/resources/settings/autofill_page/payments/payments_page.html.ts
 +++ b/chrome/browser/resources/settings/autofill_page/payments/payments_page.html.ts
-@@ -98,12 +98,7 @@
+@@ -100,12 +100,7 @@
          this.onCanMakePaymentSettingsBooleanControlChange_}">
  </settings-toggle-button>
  
@@ -299,7 +288,7 @@
      menuEditCreditCard: HTMLElement,
      menuRemoveCreditCard: HTMLElement,
      menuAddVirtualCard: HTMLElement,
-@@ -267,14 +266,6 @@
+@@ -269,14 +268,6 @@
      // Record that the user opened the payments settings.
      chrome.metricsPrivate.recordUserAction('AutofillCreditCardsViewed');
  
@@ -352,7 +341,7 @@
      chromeSigninUserChoiceToast: CrToastElement,
      // </if>
    };
-@@ -195,10 +192,6 @@
+@@ -185,10 +182,6 @@
          'chrome-signin-user-choice-info-change',
          this.setChromeSigninUserChoiceInfo_.bind(this));
      // </if>
@@ -363,7 +352,7 @@
    }
  
    private computeSyncFirstSetupInProgress_(): boolean {
-@@ -308,29 +301,11 @@
+@@ -280,29 +273,11 @@
    // </if><!-- _google_chrome -->
  
    protected onSignoutDialogClose_() {
@@ -393,7 +382,7 @@
    }
  
    protected onRestartClick_(e: Event) {
-@@ -340,18 +315,9 @@
+@@ -312,18 +287,9 @@
  
    private setChromeSigninUserChoiceInfo_(info: ChromeSigninUserChoiceInfo) {
      this.chromeSigninUserChoiceInfo_ = info;
@@ -432,7 +421,7 @@
          class="hr"
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page_index.html
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page_index.html
-@@ -15,13 +15,6 @@
+@@ -14,13 +14,6 @@
  <cr-view-manager id="viewManager" class="cr-centered-card-container"
      show-all$="[[shouldShowAll]]">
  
@@ -448,15 +437,15 @@
          routes_.PRIVACY, currentRoute, inSearchMode)]]" update-when-false>
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page_index.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page_index.ts
-@@ -7,7 +7,6 @@
+@@ -6,7 +6,6 @@
  import '../safety_hub/safety_hub_entry_point.js';
  import '../settings_page/settings_section.js';
  import '../settings_shared.css.js';
 -import './privacy_guide/privacy_guide_promo.js';
  import './privacy_page.js';
  
- import type {SettingsPrefsElement} from '/shared/settings/prefs/prefs.js';
-@@ -212,14 +211,7 @@
+ import {PrefServiceObserverMixin} from '/shared/settings/prefs2/pref_service_observer_mixin.js';
+@@ -216,14 +215,7 @@
  
    private getDefaultViews_(): string[] {
      const defaultViews = ['privacy'];
@@ -471,12 +460,13 @@
  
      return defaultViews;
    }
-@@ -351,19 +343,7 @@
+@@ -355,20 +347,7 @@
    }
  
    private updatePrivacyGuidePromoVisibility_() {
--    if (!this.isPrivacyGuideAvailable || this.prefs === undefined ||
--        this.getPref('privacy_guide.viewed').value ||
+-    if (!this.isPrivacyGuideAvailable ||
+-        this.privacyGuideViewedPref_ === undefined ||
+-        this.privacyGuideViewedPref_.value ||
 -        this.privacyGuideBrowserProxy_.getPromoImpressionCount() >=
 -            MAX_PRIVACY_GUIDE_PROMO_IMPRESSION ||
 -        this.currentRoute !== routes.PRIVACY) {
@@ -546,7 +536,7 @@
          aria-label="${this.getLearnMoreAriaLabel_()}"
 --- a/chrome/browser/ui/views/bookmarks/bookmark_menu_delegate.cc
 +++ b/chrome/browser/ui/views/bookmarks/bookmark_menu_delegate.cc
-@@ -1075,12 +1075,14 @@
+@@ -1077,12 +1077,14 @@
    menu->AppendMenuItem(
        IDC_SHOW_BOOKMARK_SIDE_PANEL,
        l10n_util::GetStringUTF16(IDS_BOOKMARKS_ALL_BOOKMARKS_OPEN_SIDE_PANEL),
@@ -620,7 +610,7 @@
          kOpenSpecificPages:
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -1346,40 +1346,20 @@
+@@ -1363,40 +1363,20 @@
        {"cpuPerformanceTierMid", IDS_SETTINGS_CPU_PERFORMANCE_TIER_MID},
        {"cpuPerformanceTierHigh", IDS_SETTINGS_CPU_PERFORMANCE_TIER_HIGH},
        {"cpuPerformanceTierUltra", IDS_SETTINGS_CPU_PERFORMANCE_TIER_ULTRA},
@@ -671,7 +661,7 @@
  
    html_source->AddString(
        "tabDiscardTimerFiveMinutes",
-@@ -1425,11 +1405,6 @@
+@@ -1442,11 +1422,6 @@
            base::NumberToString16(
                performance_manager::user_tuning::BatterySaverModeManager::
                    kLowBatteryThresholdPercent)));
@@ -685,7 +675,7 @@
                           chrome::kDiscardRingTreatmentLearnMoreUrl);
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
-@@ -647,23 +647,10 @@
+@@ -659,23 +659,10 @@
    html_source->AddString("aiSuggestionsHelpCenterArticleLink",
                           contextual_cueing::kHelpCenterArticleLink.Get());
  
@@ -712,7 +702,7 @@
    }
  
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
-@@ -680,10 +667,9 @@
+@@ -689,10 +676,9 @@
    // other AI features. The visibility of these is separately controlled, but
    // we want to show the subpage if any of them are enabled.
    html_source->AddBoolean("showAiPage",
@@ -727,7 +717,7 @@
                            syncer::IsReplaceSyncPromosWithSignInPromosEnabled());
 --- a/ui/views/controls/menu/menu_item_view.h
 +++ b/ui/views/controls/menu/menu_item_view.h
-@@ -392,7 +392,6 @@
+@@ -405,7 +405,6 @@
    int GetCommand() const { return command_; }
  
    void set_new_badge_type(std::optional<ui::NewBadgeType> new_badge_type) {

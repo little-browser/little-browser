@@ -62,6 +62,10 @@ Find (Cmd+F) opens at the page's top right. In fullscreen the toolbar stays in t
 window controls are macOS's, in the title bar it shows at the top of the screen, so the title row
 starts with the sidebar toggle. Little windows (section 8) and tabs on top (section 3) keep
 Chromium's toolbar row above the page.
+On Linux the window controls (minimise, maximise, close) are Chromium's own, in the title row as
+on macOS: at its start or its end, as the desktop's button layout has them (at the end on GNOME and
+KDE Plasma by default), so the title row ends with them there. With Chromium's "Use system title
+bar" on, the desktop's own title bar is above the window instead.
 
 Sidebar zones, top to bottom:
 
@@ -91,7 +95,9 @@ Sidebar zones, top to bottom:
   leaves (the sidebar and that zone), unless a popup from its toolbar (the menu, the site's info,
   an extension's popup) is open: it stays until that closes. It slides in above an open Peek too
   (§7). The zone outside works only for the active window while
-  Little Browser is the app in front, and doesn't block clicks there. Dragging its edge while it is slid in resizes it there; it stays hidden, and the new
+  Little Browser is the app in front, and doesn't block clicks there. On Linux it works under X11;
+  Wayland tells an app nothing about the pointer outside its windows, so there only the margin
+  slides the sidebar in. Dragging its edge while it is slid in resizes it there; it stays hidden, and the new
   width is the sidebar's when it is shown again. Showing it while it is slid in keeps it at its
   width while the page makes room. With Chromium's "Expand on hover" turned off (the toggle's
   right-click menu), nothing would slide a hidden sidebar in, so it stays Chromium's column of
@@ -168,7 +174,9 @@ The centre of the browser. A floating palette in the middle of the window.
 - A **space** is a set of pinned and today tabs with a name, icon (emoji) and colour. There are 32
   icons to pick from (lb-core's `SPACE_ICONS`); new spaces take the first eight in turn. Icons are
   emoji only, not images: they show at the size of a letter and are stored as text.
-- Switch: Ctrl+1…9, Ctrl+Option+← / →, the footer's space icons, the command bar ("Next space",
+- Switch: Ctrl+1…9, Ctrl+Option+← / → (on Linux Ctrl+Shift+1…9 and Alt+Shift+← / →:
+  Chromium selects tabs with Ctrl+1…9 and Alt+1…9 there, and desktops switch workspaces with
+  Ctrl+Alt+← / → and move windows between them with Ctrl+Shift+Alt+← / →), the footer's space icons, the command bar ("Next space",
   "Previous space"), or a **two-finger sideways swipe on the sidebar**, once per gesture and
   without wrapping around. The sidebar's contents slide in from the side of the new space and
   fade in; the page shows that space's last active tab. On the page itself the swipe stays
@@ -393,7 +401,8 @@ groups, Teal makes cyan); the group menu changes it.
 ## 8. Little window
 
 - ⌥⌘N, or the File menu's **“New little window”** (right after “New Incognito window”), opens the
-  command bar (“Search or enter an address for a little window”); what you pick opens in a new
+  command bar (“Search or enter an address for a little window”); on Linux, which has no menu bar
+  of its own, Ctrl+Alt+N does, or “New little window” in the ⋮ menu, right after the new windows; what you pick opens in a new
   little window. Also: a link's context menu **“Open Link in Little Window”**. A page's own popups
   (`window.open` with a size) are little windows too.
 - A click on a little window's address, or ⌘L in it, opens the command bar holding that address
@@ -574,15 +583,18 @@ address chrome://settings/importData), which all open the same dialog over the w
 private window it opens over a normal window of the same profile, because what is imported is
 kept; guest windows import nothing.
 
-**Sources** — only browsers found on the Mac are listed, each once, the default browser first:
+**Sources** — only browsers found on the computer are listed, each once, the default browser
+first. On Linux a browser can be installed more than once (the distribution's package, a Flatpak,
+and for Chromium a Snap), each with its own data: each install with data is listed, and when a
+browser has more than one, the others are named by where they come from ("Chrome (Flatpak)").
 
 - **Chrome-family browsers**: Brave, Chrome, Chromium, Edge, Opera, Vivaldi, with their
   profiles, under the names the browser gives them.
-- **Arc**, with its spaces. If its sidebar file can't be read (an Arc update changed it, or it is
+- **Arc** (macOS), with its spaces. If its sidebar file can't be read (an Arc update changed it, or it is
   cut short), it is listed with its profiles instead, as a Chrome-family browser, and the dialog
   says its spaces couldn't be read.
 - **Firefox**, with its profiles.
-- **Safari**, when Little Browser has Full Disk Access, which reading its bookmarks needs. Without
+- **Safari** (macOS), when Little Browser has Full Disk Access, which reading its bookmarks needs. Without
   it Safari isn't listed, and the dialog says how to export from Safari instead (File → Export
   Browsing Data to File).
 - **A Safari export file…** (the `.zip` that export makes) and **a bookmarks file…** (HTML, which
@@ -620,7 +632,7 @@ password manager's job (design.md §7.8), and its own import takes them.
      Chrome-family browsers and Arc, spaces, profiles and tabs are one checkbox, **Spaces,
      profiles and tabs**. Under **Stay signed in (cookies)** a line says that macOS will ask to
      let Little Browser use "‹browser› Safe Storage" from the keychain, once for all its
-     profiles. While saving addresses is off (the default, design.md §7.8), **Addresses** is
+     profiles; on Linux, that the keyring may ask to be unlocked first. While saving addresses is off (the default, design.md §7.8), **Addresses** is
      unticked and greyed out, with a line under it saying where Settings turns it on.
    - **Import** needs at least one profile or space and one item ticked. For the two file
      choices it opens a file picker first.
@@ -684,7 +696,11 @@ try again.
   choice (section 12).
 - **Cookies**, when ticked: the source's cookies that haven't expired, except partitioned ones.
   If macOS's keychain prompt is declined, everything else still imports and the summary says
-  cookies were skipped.
+  cookies were skipped. On Linux the key is in the desktop's keyring (GNOME Keyring or KeePassXC,
+  through the Secret Service; KWallet on KDE), which may ask to be unlocked, or there is none for
+  a browser run without one: its cookies then still import, but the ones it wrote with a keyring's
+  key, while the keyring is locked, its prompt dismissed or not there, don't, and the summary says
+  how many couldn't be decrypted.
 
 Importing the same source again adds its spaces and tabs again; bookmarks and history merge as
 described above.

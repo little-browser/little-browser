@@ -11,7 +11,7 @@
 # area's rule and the top row's are //lb:model's (lb/browser/tabs/sidebar_width.h).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -3229,6 +3229,7 @@
+@@ -3161,6 +3161,7 @@
      "//base",
      "//build:buildflag_header_h",
      "//chrome/browser/ui:layout_constants",
@@ -21,7 +21,7 @@
      "//chrome/browser/ui/color:color_headers",
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -37,6 +37,7 @@
+@@ -38,6 +38,7 @@
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_params.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "lb/browser/ui/views/frame/contents_card.h"
@@ -29,7 +29,7 @@
  #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
  #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_background_blur_backdrop.h"
-@@ -886,15 +887,34 @@
+@@ -899,15 +900,34 @@
  
    // Lay out vertical tab strip if visible.
    int collapsed_vertical_tab_strip_adjustment = 0;
@@ -66,7 +66,7 @@
        }
  
        const int vertical_tab_strip_hover_width =
-@@ -923,14 +943,17 @@
+@@ -936,14 +956,17 @@
        } else {
          last_vertical_tab_strip_width_ = vertical_tab_strip_width;
        }
@@ -88,7 +88,7 @@
  
        if (layout_data_->window_state == WindowState::kFullscreenWithToolbar &&
            layout_data_->separator_info.adjust_for_missing_separator) {
-@@ -957,8 +980,8 @@
+@@ -970,19 +993,18 @@
              gfx::Outsets::TLBR(0, 0, 0, extra_amount));
        }
  
@@ -99,10 +99,9 @@
        params.InsetHorizontal(inset_amount, /*leading=*/true);
  
        // Let the vertical tab strip animate out over the content.
-@@ -968,11 +991,10 @@
-                 TabStripAnimations::kExpand ||
-             vertical_tab_strip_animation.current_motion ==
-                 TabStripAnimations::kCollapse;
+       if (vertical_tab_strip_animation.current_motion) {
+         clip_content_for_animation =
+             vertical_tab_strip_animation.is_expanding_or_collapsing();
 -        unclipped_contents_region.Inset(
 -            gfx::Insets::TLBR(0, tabs::kVerticalTabStripCollapsedWidth, 0, 0));
 +        // Little Browser: a hidden sidebar leaves the page all but its band.
@@ -114,7 +113,7 @@
        }
      }
      layout.AddChild(views().vertical_tab_strip_region_view,
-@@ -985,7 +1007,8 @@
+@@ -995,7 +1017,8 @@
      layout.AddChild(
          views().vertical_tab_strip_background_blur_backdrop,
          vertical_tab_strip_bounds,
@@ -124,7 +123,7 @@
              layout_data_->vertical_tab_strip_animation.expand_on_hover_width >
                  0.0f);
    }
-@@ -997,7 +1020,7 @@
+@@ -1007,7 +1030,7 @@
      const double top_corner = layout_data_->vertical_tabs_top_corner();
      const bool top_corner_visible =
          layout_data_->tab_strip_type == TabStripType::kVertical &&
@@ -133,7 +132,7 @@
  
      // The top corner is drawn when the tabstrip goes all the way to the top.
      if (top_corner_visible) {
-@@ -1020,7 +1043,7 @@
+@@ -1030,7 +1053,7 @@
      const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
      const bool bottom_corner_visible =
          layout_data_->tab_strip_type == TabStripType::kVertical &&
@@ -153,7 +152,7 @@
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
-@@ -730,6 +732,44 @@
+@@ -748,6 +750,44 @@
  void VerticalTabStripRegionView::OnResize(int resize_amount,
                                            bool done_resizing) {
    CHECK(tab_strip_view());
@@ -198,7 +197,7 @@
    tab_strip_view()->SetIsAnimatingSize(!done_resizing);
    if (!starting_width_on_resize_.has_value()) {
      starting_width_on_resize_ = width();
-@@ -771,8 +811,7 @@
+@@ -789,8 +829,7 @@
    }
  
    if (done_resizing) {
@@ -208,7 +207,7 @@
      base::RecordAction(base::UserMetricsAction(
          new_state.collapsed ? "VerticalTabs_TabStrip_ResizeToCollapsed"
                              : "VerticalTabs_TabStrip_ResizeToUncollapsed"));
-@@ -894,6 +933,12 @@
+@@ -913,6 +952,12 @@
                &VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged,
                base::Unretained(this)));
  
@@ -221,7 +220,7 @@
    OnCollapseStateChanged(state_controller_->GetCollapseState());
  
    // Little Browser: "+ New Tab" between the pinned and today's tabs.
-@@ -904,6 +949,7 @@
+@@ -923,6 +968,7 @@
      views::View* view) {
    on_animation_update_subscription_.reset();
    expand_on_hover_enabled_changed_subscription_.reset();
@@ -229,7 +228,7 @@
    omnibox_tab_helper_observation_.Reset();
    ResetExpandOnHoverTimers();
    is_expanded_on_hover_ = false;
-@@ -916,12 +962,10 @@
+@@ -935,12 +981,10 @@
    // the collapsing state.
    bool collapsed = state != tabs::VerticalTabStripCollapseState::kExpanded;
  
@@ -245,7 +244,7 @@
    if (tab_strip_view()) {
      tab_strip_view()->SetCollapsedState(collapsed);
    }
-@@ -974,9 +1018,35 @@
+@@ -990,9 +1034,35 @@
  }
  
  void VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged(bool enabled) {
@@ -283,7 +282,7 @@
  }
  
  void VerticalTabStripRegionView::UpdateExpandOnHoverState(
-@@ -1030,7 +1100,7 @@
+@@ -1046,7 +1116,7 @@
    const bool should_expand =
        !suppress_expand_on_hover_ &&
        state_controller_->IsExpandOnHoverEnabled() &&
@@ -292,7 +291,7 @@
         (GetFocusManager() && Contains(GetFocusManager()->GetFocusedView())));
  
    if (!should_expand) {
-@@ -1058,7 +1128,7 @@
+@@ -1074,7 +1144,7 @@
  void VerticalTabStripRegionView::OnMouseVelocityHeuristicInterval() {
    const bool should_expand =
        state_controller_->IsExpandOnHoverEnabled() &&
@@ -301,7 +300,7 @@
         (GetFocusManager() && Contains(GetFocusManager()->GetFocusedView())));
  
    if (!should_expand || is_expanded_on_hover_) {
-@@ -1135,6 +1205,9 @@
+@@ -1151,6 +1221,9 @@
  void VerticalTabStripRegionView::AnimateExpandOnHover(bool expand) {
    is_expanded_on_hover_ = expand;
    ResetExpandOnHoverTimers();
@@ -381,7 +380,7 @@
      "//chrome/browser/glic/browser_ui:glow",
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
-@@ -22,6 +22,7 @@
+@@ -21,6 +21,7 @@
  #include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
  #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control.h"
  #include "chrome/common/pref_names.h"
@@ -389,30 +388,34 @@
  #include "chrome/grit/generated_resources.h"
  #include "components/feature_engagement/public/feature_constants.h"
  #include "components/prefs/pref_service.h"
-@@ -141,8 +142,15 @@
-                                  .width();
-   }
- 
--  const bool is_collapsed_with_combo =
--      is_collapsed && combo_button_ && combo_button_->GetVisible();
+@@ -132,13 +133,20 @@
+       ShouldShowSegmentedControl(available_width);
+   const int trailing_control_width =
+       GetTrailingControlPreferredSize(show_segmented_control).width();
++
 +  // Little Browser: a hidden sidebar slid in over the page is collapsed to
 +  // Chromium, but has the shown sidebar's one row, right of the window
 +  // controls, as it runs the window's full height (lb::SlidInTopRow).
 +  const bool lb_slid_in =
 +      lb::SlidInTopRow(is_collapsed, is_expand_on_hover, available_width,
 +                       tabs::kVerticalTabStripCollapseSnapWidth);
-+  const bool is_collapsed_with_combo = is_collapsed && !lb_slid_in &&
-+                                       combo_button_ &&
-+                                       combo_button_->GetVisible();
  
    // Once the available width is below the collapse snap width, we update the
    // orientation in order to have smooth transition during animation.
-@@ -264,7 +272,7 @@
+   if (!keep_horizontal_layout &&
+       (trailing_control_width >= available_width ||
+        available_width < tabs::kVerticalTabStripCollapseSnapWidth ||
+-       is_collapsed)) {
++       (is_collapsed && !lb_slid_in))) {
+     combo_button_orientation_ = views::LayoutOrientation::kVertical;
+     int current_y = 0;
+ 
+@@ -239,7 +247,7 @@
      // button does not need to be shifted over.
      const int left_alignment =
          (wrapped_due_to_overflow || is_exiting_expand_on_hover_ ||
--         (is_collapsed && is_expand_on_hover))
-+         (is_collapsed && is_expand_on_hover && !lb_slid_in))
+-         (is_collapsed && is_expand_on_hover) ||
++         (is_collapsed && is_expand_on_hover && !lb_slid_in) ||
+          (keep_horizontal_layout &&
+           available_width < tabs::kVerticalTabStripCollapseSnapWidth))
              ? 0
-             : caption_button_width_;
- 

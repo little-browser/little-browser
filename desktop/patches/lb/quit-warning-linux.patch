@@ -1,0 +1,17 @@
+# Little Browser: Settings may change Linux's "Warn before quitting" (lb.warn_before_quitting in
+# Local State, lb/browser/lifetime/quit_warning.h), which its Appearance page shows
+# (quit-warning-linux-ui.patch).
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -344,6 +344,11 @@
+   (*s_allowlist)[::prefs::kWebKitStandardFontFamily] =
+       settings_api::PrefType::kString;
+   (*s_allowlist)[::prefs::kDefaultCharset] = settings_api::PrefType::kString;
++#if BUILDFLAG(IS_LINUX)
++  // Little Browser: Linux's quit warning (lb::kWarnBeforeQuittingPref, Local
++  // State).
++  (*s_allowlist)["lb.warn_before_quitting"] = settings_api::PrefType::kBoolean;
++#endif
+ #if BUILDFLAG(IS_MAC)
+   (*s_allowlist)[::prefs::kWebkitTabsToLinks] =
+       settings_api::PrefType::kBoolean;

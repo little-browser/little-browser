@@ -11,7 +11,7 @@
  #include "lb/browser/ui/views/little_window/little_window.h"
  
  #include <algorithm>
-@@ -352,6 +353,9 @@
+@@ -357,6 +358,9 @@
  
    // Make sure the toolbar shows by default.
    size_animation_.Reset(1);

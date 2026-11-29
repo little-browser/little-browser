@@ -13,8 +13,8 @@ safe_browsing_mode = 1
 # Widevine support compiled in; the CDM itself is only downloaded on user consent (not built yet: see desktop/README.md).
 enable_widevine = true
 
-# Codecs for streaming sites (H.264/AAC). Patent licensing needs legal review before
-# distributing binaries, especially on Linux (see docs/design.md section 14).
+# Codecs for streaming sites (H.264/AAC): the OS's decoders on macOS and Windows, ffmpeg's own on
+# Linux (docs/design.md section 13, Codecs).
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 

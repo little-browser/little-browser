@@ -325,8 +325,9 @@ class AdBlockerDemo : public content::WebContentsObserver {
   }
 
   void OpenCookiesPage() {
-    auto* panel =
-        static_cast<PageInfoBubbleView*>(PageInfoBubbleViewBase::GetPageInfoBubbleForTesting());
+    auto* panel = tab_ ? static_cast<PageInfoBubbleView*>(
+                             PageInfoBubbleViewBase::GetPageInfoBubbleForTesting(tab_.get()))
+                       : nullptr;
     if (!panel) {
       Later(&AdBlockerDemo::OpenCookiesPage);
       return;
@@ -339,7 +340,8 @@ class AdBlockerDemo : public content::WebContentsObserver {
   }
 
   void ClickSwitches() {
-    views::BubbleDialogDelegateView* panel = PageInfoBubbleViewBase::GetPageInfoBubbleForTesting();
+    views::BubbleDialogDelegateView* panel =
+        tab_ ? PageInfoBubbleViewBase::GetPageInfoBubbleForTesting(tab_.get()) : nullptr;
     views::View* root = panel && panel->GetWidget() ? panel->GetWidget()->GetRootView() : nullptr;
     views::View* ads_switch = FindSiteAdsSwitch(root);
     if ((!ads_switch || !tab_) && ++switch_tries_ < 10) {

@@ -55,15 +55,62 @@ TEST(CoreBridgeTest, BrowserSources) {
   EXPECT_EQ(std::string(core::arc_sidebar_file()), "Arc/StorableSidebar.json");
 }
 
-TEST(CoreBridgeTest, DialogOrder) {
-  rust::Vec<rust::String> found;
-  for (const char* id : {"arc", "chrome", "edge"}) {
-    found.push_back(rust::String(id));
+TEST(CoreBridgeTest, DefaultFirst) {
+  rust::Vec<rust::String> ids;
+  rust::Vec<rust::String> app_ids;
+  for (const auto& [id, app] : std::vector<std::pair<const char*, const char*>>{
+           {"arc", "company.thebrowser.Browser"},
+           {"chrome", "google-chrome.desktop"},
+           {"file", ""}}) {
+    ids.push_back(rust::String(id));
+    app_ids.push_back(rust::String(app));
   }
-  EXPECT_EQ(ToStrings(core::dialog_order(found, "com.google.Chrome")),
-            (std::vector<std::string>{"chrome", "arc", "edge"}));
-  EXPECT_EQ(ToStrings(core::dialog_order(found, "")),
-            (std::vector<std::string>{"arc", "chrome", "edge"}));
+  EXPECT_EQ(ToStrings(core::default_first(ids, app_ids, "Google-Chrome.desktop")),
+            (std::vector<std::string>{"chrome", "arc", "file"}));
+  EXPECT_EQ(ToStrings(core::default_first(ids, app_ids, "")),
+            (std::vector<std::string>{"arc", "chrome", "file"}));
+}
+
+TEST(CoreBridgeTest, LinuxSources) {
+  // Every install's folder is one lb-core looks for; Arc has none.
+  std::vector<std::string> folders = ToStrings(core::linux_user_data_folders());
+  EXPECT_TRUE(std::ranges::contains(folders, ".config/google-chrome"));
+  EXPECT_TRUE(std::ranges::contains(folders, "snap/chromium/common/chromium"));
+  rust::Vec<rust::String> present;
+  present.push_back(rust::String(".config/google-chrome"));
+  present.push_back(rust::String(".var/app/com.google.Chrome/config/google-chrome"));
+  rust::Vec<core::LinuxBrowserSource> found = core::linux_sources(present);
+  ASSERT_EQ(found.size(), 2u);
+  EXPECT_EQ(std::string(found[0].id), "chrome");
+  EXPECT_EQ(std::string(found[0].name), "Chrome");
+  EXPECT_EQ(std::string(found[0].browser_id), "chrome");
+  EXPECT_EQ(std::string(found[0].secret_application), "chrome");
+  EXPECT_EQ(std::string(found[1].id), "chrome-flatpak");
+  EXPECT_EQ(std::string(found[1].name), "Chrome (Flatpak)");
+  EXPECT_EQ(std::string(found[1].user_data), ".var/app/com.google.Chrome/config/google-chrome");
+  EXPECT_EQ(ToStrings(found[1].desktop_ids),
+            (std::vector<std::string>{"com.google.Chrome.desktop"}));
+
+  rust::Vec<rust::String> chromium;
+  chromium.push_back(rust::String("chromium-browser.desktop"));
+  chromium.push_back(rust::String("chromium.desktop"));
+  EXPECT_EQ(std::string(core::linux_app_id(chromium, "chromium.desktop")), "chromium.desktop");
+  EXPECT_EQ(std::string(core::linux_app_id(chromium, "")), "chromium-browser.desktop");
+  EXPECT_TRUE(std::ranges::contains(ToStrings(core::firefox_linux_desktop_ids()),
+                                    "firefox.desktop"));
+}
+
+TEST(CoreBridgeTest, LinuxAppIcons) {
+  rust::Vec<rust::String> dirs = core::linux_data_dirs("/home/ana", "", "");
+  ASSERT_FALSE(dirs.empty());
+  EXPECT_EQ(std::string(dirs[0]), "/home/ana/.local/share");
+  EXPECT_EQ(std::string(core::linux_desktop_files("vivaldi-stable.desktop", dirs)[0]),
+            "/home/ana/.local/share/applications/vivaldi-stable.desktop");
+  EXPECT_EQ(std::string(core::linux_desktop_entry_icon("[Desktop Entry]\nIcon=vivaldi\n")),
+            "vivaldi");
+  EXPECT_EQ(std::string(core::linux_desktop_entry_icon("[Desktop Entry]\nName=x\n")), "");
+  EXPECT_EQ(std::string(core::linux_icon_files("vivaldi", dirs)[0]),
+            "/home/ana/.local/share/icons/hicolor/256x256/apps/vivaldi.png");
 }
 
 TEST(CoreBridgeTest, Profiles) {
@@ -239,12 +286,22 @@ TEST(CoreBridgeTest, Cookies) {
   for (char c : std::string("abc")) {
     plaintext.push_back(static_cast<uint8_t>(c));
   }
+  const std::vector<uint8_t> hash(32, 7);
+  const rust::Slice<const uint8_t> domain_hash(hash.data(), hash.size());
   rust::String value;
   EXPECT_TRUE(core::decrypted_cookie_value(
-      rust::Slice<const uint8_t>(plaintext.data(), plaintext.size()), 24, value));
+      rust::Slice<const uint8_t>(plaintext.data(), plaintext.size()), 24, domain_hash, value));
   EXPECT_EQ(std::string(value), "abc");
   const uint8_t short_value[] = {1, 2};
-  EXPECT_FALSE(core::decrypted_cookie_value(rust::Slice<const uint8_t>(short_value, 2), 24, value));
+  EXPECT_FALSE(core::decrypted_cookie_value(rust::Slice<const uint8_t>(short_value, 2), 24,
+                                            domain_hash, value));
+  // Another host's hash: a wrong key's padding that happened to check out.
+  const std::vector<uint8_t> other(32, 9);
+  EXPECT_FALSE(core::decrypted_cookie_value(
+      rust::Slice<const uint8_t>(plaintext.data(), plaintext.size()), 24,
+      rust::Slice<const uint8_t>(other.data(), other.size()), value));
+  EXPECT_EQ(std::string(core::kwallet_folder("chrome")), "Chrome Keys");
+  EXPECT_EQ(std::string(core::kwallet_entry("brave")), "Brave Safe Storage");
 
   rust::Vec<core::CookieRow> rows;
   core::CookieRow row{".a.example",

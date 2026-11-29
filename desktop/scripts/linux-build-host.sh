@@ -7,9 +7,14 @@
 # (x64: lb-linux-build, lb-linux-release; arm64 on Graviton: lb-linux-arm64-build,
 # lb-linux-arm64-release): the tools the fetch scripts and Chromium's gclient hooks need (the
 # Android optimisation profile download unpacks with bzip2), and sccache. Every Linux-hosted
-# Chromium job (Android now, Linux desktop later) runs this first, as root.
+# Chromium job (Android and Linux desktop) runs this first, as root, and so does the Linux arm64
+# unit-test job on Graviton (python3, sudo and lsb-release for install-build-deps).
 #
-#   desktop/scripts/linux-build-host.sh
+#   desktop/scripts/linux-build-host.sh            Android, Linux arm64 unit tests
+#   desktop/scripts/linux-build-host.sh desktop    Linux desktop build: also ninja (the desktop
+#                                                  tarball has none) and clang-format (Crubit
+#                                                  formats its generated code with it; ungoogled
+#                                                  prunes Chromium's)
 #
 # Chromium's own build dependencies come later, from the fetched tree's
 # build/install-build-deps.sh, which knows what that Chromium version needs.
@@ -22,6 +27,12 @@ set -euo pipefail
 # The same version as the macOS and Windows build images (orinta-build's packer templates).
 SCCACHE_VERSION=0.19.0
 
+extra=()
+case "${1:-}" in
+  "") ;;
+  desktop) extra=(clang-format ninja-build) ;;
+  *) echo "usage: linux-build-host.sh [desktop]" >&2; exit 1 ;;
+esac
 [ "$(id -u)" = 0 ] || { echo "error: run as root (a CI container)" >&2; exit 1; }
 case "$(uname -m)" in
   x86_64) arch=x86_64 sha256=aa73c7270c997894038c0d8f0d297865f57569e1687883322bc431713d4bb9dd ;;
@@ -32,7 +43,7 @@ esac
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-  bzip2 ca-certificates curl file git lsb-release patch python3 sudo xz-utils
+  bzip2 ca-certificates curl file git lsb-release patch python3 sudo xz-utils "${extra[@]+"${extra[@]}"}"
 
 name="sccache-v$SCCACHE_VERSION-$arch-unknown-linux-musl"
 tmp="$(mktemp -d)"

@@ -31,9 +31,9 @@
    // it.
 --- a/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
 +++ b/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
-@@ -146,7 +146,15 @@
+@@ -150,7 +150,15 @@
  
-   bool pin_state_changed = src_pinned != dst_pinned;
+   auto animate_layout = GetController()->ScopedAnimateLayout();
  
 -  if (pin_state_changed) {
 +  // Little Browser: a dragged tab whose pin state changes (a drag across the vertical strip's
@@ -50,7 +50,7 @@
      src_parent_node->RemoveChild(GetPassKey(), moved_node_handle,
 --- a/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
-@@ -400,6 +400,31 @@
+@@ -356,6 +356,31 @@
      return;
    }
  
@@ -84,7 +84,7 @@
    if (node.type() == TabCollectionNode::Type::GROUP) {
 --- a/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ b/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-@@ -1531,7 +1531,8 @@
+@@ -1540,7 +1540,8 @@
        CHECK(it != drag_data_.tab_drag_data_.end());
        TabDragData& tab_data = *it;
        std::optional<tab_groups::TabGroupId> group_for_tab = std::nullopt;
@@ -94,7 +94,7 @@
          add_types |= AddTabTypes::ADD_PINNED;
        } else {
          group_for_tab = focused_group;
-@@ -1663,6 +1664,18 @@
+@@ -1673,6 +1674,18 @@
      tab_drag_datum.attached_view = nullptr;
    }
  
@@ -113,9 +113,9 @@
    std::vector<int> dragged_indices;
    for (const auto& data : drag_data_.tab_drag_data_) {
      if (data.contents) {
-@@ -2163,6 +2176,25 @@
+@@ -2204,6 +2217,25 @@
      for (TabDragData& tab_datum : drag_data_.tab_drag_data_) {
-       tab_datum.attached_view->set_detached();
+       attached_context_->SetTabDetached(tab_datum.attached_view);
        tab_datum.attached_view = nullptr;
 +    }
 +  } else {
@@ -141,7 +141,7 @@
  
 --- a/chrome/browser/ui/views/tabs/dragging/drag_session_data.h
 +++ b/chrome/browser/ui/views/tabs/dragging/drag_session_data.h
-@@ -65,6 +65,11 @@
+@@ -71,6 +71,11 @@
    // Is the tab pinned?
    bool pinned = false;
  

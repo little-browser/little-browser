@@ -6,11 +6,15 @@
 
     chromium/scripts/check_patches.py [--platform NAME] [--keep DIR]
 
-For every file our series (chromium/patches/series, then desktop/patches/series) touch, rebuilds the file as fetch.sh sees it
-just before our patches: taken from the pinned Chromium tarball in desktop/build/download_cache, then
-patched by ungoogled-chromium's core series and the platform's (minus desktop/patches/ungoogled-exclude.txt).
-Then applies our two series for that platform (default mac; desktop/platforms/) with the same
-`patch` flags as ungoogled's patches.py and fails on any rejected hunk, fuzz or offset.
+For every file our series (chromium/patches/series, then desktop/patches/series) or the platform's
+ungoogled-chromium series touch, rebuilds the file as fetch.sh sees it just before our patches:
+taken from the pinned Chromium tarball in desktop/build/download_cache, then patched by
+ungoogled-chromium's core series and the platform's (minus desktop/patches/ungoogled-exclude.txt),
+with our carried copies of the platform's patches (desktop/carried/<platform>/patches) in place of
+its own. Fails if a platform patch doesn't apply: when the platform's repo is pinned to an older
+release than the core's, that is a patch to rebase into the carried folder. Then applies our two
+series for that platform (default mac; desktop/platforms/) with the same `patch` flags as
+ungoogled's patches.py and fails on any rejected hunk, fuzz or offset.
 
 This is the check for a new or regenerated patch: `git apply --check -R` against build/src can't
 catch a patch made from the wrong base, because build/src already has every patch in it.
@@ -134,12 +138,29 @@ def apply_chunk(tree, label, text, strict):
     return None
 
 
+def patch_path(patches_dirs, name):
+    """The first of the folders that has the patch: a carried copy before the repo's own."""
+    for patches_dir in patches_dirs:
+        path = os.path.join(patches_dir, name)
+        if os.path.exists(path):
+            return path
+    return os.path.join(patches_dirs[-1], name)
+
+
+def platform_series(platform, repo):
+    """The platform repo's patch folders, carried copies first, and its series."""
+    dirs = [os.path.join(DESKTOP, "carried", platform, "patches"),
+            os.path.join(DESKTOP, "third_party", repo, "patches")]
+    return dirs, read_list(patch_path(dirs, "series"))
+
+
 def apply_series(tree, patches_dir, series, wanted, excluded, strict):
     errors = []
+    patches_dirs = patches_dir if isinstance(patches_dir, list) else [patches_dir]
     for name in series:
         if name in excluded:
             continue
-        text = open(os.path.join(patches_dir, name), errors="replace").read()
+        text = open(patch_path(patches_dirs, name), errors="replace").read()
         for target, chunk in file_chunks(text):
             if target in wanted:
                 if error := apply_chunk(tree, f"{name} -> {target}", chunk, strict):
@@ -161,6 +182,13 @@ def main():
     wanted = set()
     for patches_dir, name in ours:
         wanted.update(t for t, _ in file_chunks(open(os.path.join(patches_dir, name)).read()))
+    # Every file the platform's own patches touch too, so the whole platform series is checked.
+    platform_dirs, series = platform_series(args.platform, repo)
+    excluded = set(read_list(os.path.join(DESKTOP, "patches", "ungoogled-exclude.txt")))
+    for name in series:
+        if name not in excluded:
+            text = open(patch_path(platform_dirs, name), errors="replace").read()
+            wanted.update(t for t, _ in file_chunks(text))
 
     version = versions()["CHROMIUM_VERSION"]
     tarball = os.path.join(DESKTOP, "build", "download_cache", f"chromium-{version}-lite.tar.xz")
@@ -169,7 +197,7 @@ def main():
 
     work = args.keep or tempfile.mkdtemp(prefix="lb-check-patches-")
     try:
-        check(work, ours, wanted, tarball, version, repo)
+        check(work, ours, wanted, tarball, version, args.platform, repo)
     finally:
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)
@@ -194,7 +222,7 @@ def tar_members(tarball):
             proc.wait()
 
 
-def check(work, ours, wanted, tarball, version, platform_repo_name):
+def check(work, ours, wanted, tarball, version, platform, platform_repo_name):
     base = os.path.join(work, "base")
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
@@ -212,13 +240,17 @@ def check(work, ours, wanted, tarball, version, platform_repo_name):
 
     # 2. ungoogled-chromium's core and platform series, as fetch.sh applies them.
     excluded = set(read_list(os.path.join(DESKTOP, "patches", "ungoogled-exclude.txt")))
-    errors = []
-    for repo in ("ungoogled-chromium", platform_repo_name):
-        patches_dir = os.path.join(DESKTOP, "third_party", repo, "patches")
-        series = read_list(os.path.join(patches_dir, "series"))
-        errors += apply_series(base, patches_dir, series, wanted, excluded, strict=False)
+    core = os.path.join(DESKTOP, "third_party", "ungoogled-chromium", "patches")
+    errors = apply_series(base, core, read_list(os.path.join(core, "series")), wanted, excluded,
+                          strict=False)
     if errors:
         sys.exit("ungoogled-chromium's own patches failed (wrong checkout?):\n" + "\n".join(errors))
+    platform_dirs, series = platform_series(platform, platform_repo_name)
+    errors = apply_series(base, platform_dirs, series, wanted, excluded, strict=False)
+    if errors:
+        sys.exit(f"{platform_repo_name}'s patches failed. Its repo pinned to an older release than "
+                 f"ungoogled-chromium's (chromium/VERSIONS)? Then put a copy rebased for this one in "
+                 f"desktop/carried/{platform}/patches, at the same path:\n" + "\n".join(errors))
 
     # 3. Our series, strictly.
     patched = os.path.join(work, "patched")

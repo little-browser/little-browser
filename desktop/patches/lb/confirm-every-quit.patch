@@ -128,7 +128,7 @@
  void BrowserProcessPlatformPart::PreMainMessageLoopRun() {
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -363,7 +363,7 @@
+@@ -431,7 +431,7 @@
          Pressing Tab on a webpage highlights links, as well as form fields
        </message>
        <message name="IDS_SETTINGS_WARN_BEFORE_QUITTING_PREF" desc="The documentation string of the 'Warn Before Quitting' preference which is also available in the Chrome app menu.">

@@ -29,8 +29,9 @@ namespace lb {
 
 // The toolbar in the sidebar (docs/ux.md §2; lb::ToolbarPlaceFor): a normal window with the sidebar
 // has Chromium's whole ToolbarView at the top of the sidebar, its row of buttons beside the window
-// buttons with the strip's sidebar toggle and Tab Search lent to it, and nothing above the page. The view itself moves, so everything that points at it (bubbles hanging
-// from its buttons, the menu, extensions) keeps working. Its address field gets a row of its own
+// buttons with the strip's sidebar toggle and Tab Search lent to it, and nothing above the page.
+// The view itself moves, so everything that points at it (bubbles hanging from its buttons, the
+// menu, extensions) keeps working. Its address field gets a row of its own
 // under the buttons (sidebar-toolbar-ui.patch lays it out with these helpers), and a click on it
 // opens the command bar on the page's address, as ⌘L does.
 
@@ -52,6 +53,15 @@ bool IsToolbarInSidebar(const views::View* toolbar);
 // press at `point` in `view` (the sidebar's child that holds the toolbar) is on the row but on
 // none of its controls, so drags the window. `view` is the sidebar's child the toolbar is in.
 int SidebarToolbarLeadingInset(views::View* toolbar);
+// How far its buttons end in from its trailing edge, before the window buttons that Linux puts at
+// the row's end on desktops whose button layout has them on the trailing side
+// (lb::kTitleRowButtonsEndKey); 0 elsewhere, and on macOS. macOS: sidebar_toolbar_mac.mm; Linux:
+// sidebar_toolbar_linux.cc.
+int SidebarToolbarTrailingInset(views::View* toolbar);
+// Linux: tells the window's frame where the row ends (lb::TitleRowButtonsEnd), so trailing window
+// buttons sit at its end, and at the window's corner again once the toolbar has left the sidebar.
+// Run after the toolbar's layout and when it moves. Nothing on macOS.
+void UpdateTitleRowButtons(views::View* toolbar);
 bool IsSidebarToolbarCaption(views::View* view, const gfx::Point& point);
 // The gap between the row's leading and trailing buttons, in the widget's root view (empty if
 // `toolbar` isn't in the sidebar). For --lb-sidebar-demo=sidebar-toolbar.

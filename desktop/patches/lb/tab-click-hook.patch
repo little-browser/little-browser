@@ -11,7 +11,7 @@
  
  namespace {
  constexpr int kFocusRingInset = 0.0f;
-@@ -682,6 +683,7 @@
+@@ -678,6 +679,7 @@
               !(event.IsShiftDown() || shift_pressed_on_mouse_down_) &&
               !IsSelectionModifierDown(event)) {
      controller->SelectTab(GetTabInterface(), GetGestureDetail(event));

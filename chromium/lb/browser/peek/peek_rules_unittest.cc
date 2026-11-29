@@ -13,7 +13,7 @@ namespace lb {
 namespace {
 
 LinkOpen ShiftClick(WindowKind window = WindowKind::kNormal) {
-  return {WindowOpenDisposition::NEW_WINDOW, /*renderer_initiated=*/true, /*user_gesture=*/true,
+  return {WindowOpenDisposition::kNewWindow, /*renderer_initiated=*/true, /*user_gesture=*/true,
           window};
 }
 
@@ -44,9 +44,9 @@ TEST(PeekRulesTest, ScriptDispatchedShiftClickOpensNoPeek) {
 
 TEST(PeekRulesTest, OtherDispositionsOpenNoPeek) {
   for (WindowOpenDisposition d :
-       {WindowOpenDisposition::CURRENT_TAB, WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB, WindowOpenDisposition::NEW_POPUP,
-        WindowOpenDisposition::SAVE_TO_DISK, WindowOpenDisposition::OFF_THE_RECORD}) {
+       {WindowOpenDisposition::kCurrentTab, WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab, WindowOpenDisposition::kNewPopup,
+        WindowOpenDisposition::kSaveToDisk, WindowOpenDisposition::kOffTheRecord}) {
     LinkOpen open = ShiftClick();
     open.disposition = d;
     EXPECT_FALSE(OpensInPeek(open)) << static_cast<int>(d);
@@ -55,14 +55,14 @@ TEST(PeekRulesTest, OtherDispositionsOpenNoPeek) {
 
 TEST(PeekRulesTest, LinksInThePeek) {
   LinkOpen same = ShiftClick();
-  same.disposition = WindowOpenDisposition::CURRENT_TAB;
+  same.disposition = WindowOpenDisposition::kCurrentTab;
   EXPECT_EQ(ActionForLinkInPeek(same), PeekLinkAction::kLoadInPeek);
   EXPECT_EQ(ActionForLinkInPeek(ShiftClick()), PeekLinkAction::kReplacePeek);
   for (WindowOpenDisposition d :
-       {WindowOpenDisposition::NEW_FOREGROUND_TAB, WindowOpenDisposition::NEW_BACKGROUND_TAB,
-        WindowOpenDisposition::NEW_POPUP, WindowOpenDisposition::SAVE_TO_DISK,
-        WindowOpenDisposition::OFF_THE_RECORD, WindowOpenDisposition::SINGLETON_TAB,
-        WindowOpenDisposition::NEW_PICTURE_IN_PICTURE}) {
+       {WindowOpenDisposition::kNewForegroundTab, WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewPopup, WindowOpenDisposition::kSaveToDisk,
+        WindowOpenDisposition::kOffTheRecord, WindowOpenDisposition::kSingletonTab,
+        WindowOpenDisposition::kNewPictureInPicture}) {
     LinkOpen open = ShiftClick();
     open.disposition = d;
     EXPECT_EQ(ActionForLinkInPeek(open), PeekLinkAction::kOpenInWindow) << static_cast<int>(d);
@@ -86,16 +86,16 @@ TEST(PeekRulesTest, NewWindowWithoutTheUsersShiftClickDoesNotReplaceThePeek) {
 
 TEST(PeekRulesTest, ATabInFrontFromThePeekKeepsItsPageAsATab) {
   for (WindowOpenDisposition d :
-       {WindowOpenDisposition::NEW_FOREGROUND_TAB, WindowOpenDisposition::SINGLETON_TAB,
-        WindowOpenDisposition::SWITCH_TO_TAB, WindowOpenDisposition::NEW_SPLIT_VIEW}) {
+       {WindowOpenDisposition::kNewForegroundTab, WindowOpenDisposition::kSingletonTab,
+        WindowOpenDisposition::kSwitchToTab, WindowOpenDisposition::kNewSplitView}) {
     EXPECT_TRUE(PromotesPeekBeforeOpening(d, WindowKind::kNormal)) << static_cast<int>(d);
     // A little window's tabs open in the space's window: the Peek stays.
     EXPECT_FALSE(PromotesPeekBeforeOpening(d, WindowKind::kLittle)) << static_cast<int>(d);
   }
   for (WindowOpenDisposition d :
-       {WindowOpenDisposition::NEW_BACKGROUND_TAB, WindowOpenDisposition::NEW_POPUP,
-        WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::SAVE_TO_DISK,
-        WindowOpenDisposition::NEW_PICTURE_IN_PICTURE}) {
+       {WindowOpenDisposition::kNewBackgroundTab, WindowOpenDisposition::kNewPopup,
+        WindowOpenDisposition::kNewWindow, WindowOpenDisposition::kSaveToDisk,
+        WindowOpenDisposition::kNewPictureInPicture}) {
     EXPECT_FALSE(PromotesPeekBeforeOpening(d, WindowKind::kNormal)) << static_cast<int>(d);
   }
 }
@@ -112,7 +112,7 @@ TEST(PeekRulesTest, SplitViewOnlyBesideAPageNotSplitAlready) {
 }
 
 TEST(PeekRulesTest, ACmdClickedLinkAnnouncesItsBackgroundTab) {
-  const LinkOpen cmd_click = {WindowOpenDisposition::NEW_BACKGROUND_TAB,
+  const LinkOpen cmd_click = {WindowOpenDisposition::kNewBackgroundTab,
                               /*renderer_initiated=*/true,
                               /*user_gesture=*/true, WindowKind::kNormal};
   EXPECT_TRUE(AnnouncesBackgroundTab(cmd_click));
@@ -121,8 +121,8 @@ TEST(PeekRulesTest, ACmdClickedLinkAnnouncesItsBackgroundTab) {
   EXPECT_TRUE(AnnouncesBackgroundTab(little));
   // A tab in front shows itself; Shift+click is a Peek.
   for (WindowOpenDisposition d :
-       {WindowOpenDisposition::NEW_FOREGROUND_TAB, WindowOpenDisposition::NEW_WINDOW,
-        WindowOpenDisposition::CURRENT_TAB}) {
+       {WindowOpenDisposition::kNewForegroundTab, WindowOpenDisposition::kNewWindow,
+        WindowOpenDisposition::kCurrentTab}) {
     LinkOpen other = cmd_click;
     other.disposition = d;
     EXPECT_FALSE(AnnouncesBackgroundTab(other)) << static_cast<int>(d);
@@ -486,6 +486,36 @@ TEST(PeekRulesTest, ClickOnTheBackdropClosesThePeek) {
   EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = true, .exceeded_drag_threshold = true}));
   EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = true, .on_card = true}));
   EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = false}));
+}
+
+TEST(PeekRulesTest, APopupWithoutAClickIsBlocked) {
+  // Every disposition Chromium's popup blocker considers (ConsiderForPopupBlocking).
+  for (WindowOpenDisposition d :
+       {WindowOpenDisposition::kNewForegroundTab, WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewPopup, WindowOpenDisposition::kNewWindow,
+        WindowOpenDisposition::kNewPictureInPicture, WindowOpenDisposition::kNewSplitView}) {
+    const LinkOpen script = {d, /*renderer_initiated=*/true, /*user_gesture=*/false};
+    EXPECT_TRUE(PeekBlocksPopup(script, /*site_allows_popups=*/false));
+    // A site the user allows popups.
+    EXPECT_FALSE(PeekBlocksPopup(script, /*site_allows_popups=*/true));
+    // A click on the page.
+    const LinkOpen click = {d, /*renderer_initiated=*/true, /*user_gesture=*/true};
+    EXPECT_FALSE(PeekBlocksPopup(click, false));
+    // The browser's own (a menu item), not the page's.
+    const LinkOpen browser = {d, /*renderer_initiated=*/false, /*user_gesture=*/false};
+    EXPECT_FALSE(PeekBlocksPopup(browser, false));
+  }
+}
+
+TEST(PeekRulesTest, NavigatingThePageItselfIsNoPopup) {
+  // The dispositions Chromium's popup blocker doesn't consider.
+  for (WindowOpenDisposition d :
+       {WindowOpenDisposition::kUnknown, WindowOpenDisposition::kCurrentTab,
+        WindowOpenDisposition::kSingletonTab, WindowOpenDisposition::kOffTheRecord,
+        WindowOpenDisposition::kSaveToDisk, WindowOpenDisposition::kIgnoreAction,
+        WindowOpenDisposition::kSwitchToTab}) {
+    EXPECT_FALSE(PeekBlocksPopup({d, /*renderer_initiated=*/true, /*user_gesture=*/false}, false));
+  }
 }
 
 }  // namespace

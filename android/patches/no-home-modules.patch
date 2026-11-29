@@ -3,10 +3,9 @@
 # tracking, no promo to share tabs with Android's search (docs/ux.md §1, Calm). The new tab page
 # shows no stack when no modules are registered.
 
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -563,6 +563,9 @@
+@@ -570,6 +570,9 @@
      private final OneshotSupplierImpl<TabSwitcher> mIncognitoTabSwitcherSupplier =
              new OneshotSupplierImpl<>();
      private final OneshotSupplierImpl<HubManager> mHubManagerSupplier = new OneshotSupplierImpl<>();
@@ -16,7 +15,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedAct
      private final OneshotSupplierImpl<ModuleRegistry> mModuleRegistrySupplier =
              new OneshotSupplierImpl<>();
      private final TransitiveTopInsetProvider mTransitiveTopInsetProvider =
-@@ -3643,6 +3646,8 @@
+@@ -3731,6 +3734,8 @@
      }
  
      private void maybeRegisterHomeModules() {

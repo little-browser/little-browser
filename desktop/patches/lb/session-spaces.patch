@@ -50,7 +50,7 @@
  #include <stddef.h>
  
  #include <algorithm>
-@@ -872,6 +874,8 @@
+@@ -879,6 +881,8 @@
            ShouldRestoreToExistingBrowser()) {
          // The first set of tabs is added to the existing browser.
          browser = browser_;
@@ -59,7 +59,7 @@
        } else {
  #if BUILDFLAG(IS_CHROMEOS)
          ash::BootTimesRecorder::Get()->AddLoginTimeMarker(
-@@ -1392,6 +1396,8 @@
+@@ -1399,6 +1403,8 @@
      base::TimeTicks now = base::TimeTicks::Now();
      BrowserWindowInterface* browser_window =
          CreateBrowserWindow(std::move(params));
@@ -70,7 +70,7 @@
        manager->SetWindowCreationInfo(
 --- a/chrome/browser/ui/browser_live_tab_context.cc
 +++ b/chrome/browser/ui/browser_live_tab_context.cc
-@@ -59,6 +59,7 @@
+@@ -61,6 +61,7 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/session_storage_namespace_handle.h"
  #include "content/public/browser/web_contents.h"
@@ -78,7 +78,7 @@
  #include "ui/base/mojom/window_show_state.mojom.h"
  #include "ui/base/window_open_disposition.h"
  
-@@ -208,6 +209,12 @@
+@@ -215,6 +216,12 @@
  BrowserLiveTabContext::GetExtraDataForWindow() const {
    std::map<std::string, std::string> data;
  
@@ -91,7 +91,7 @@
    auto* controller =
        tabs::VerticalTabStripStateController::From(&browser_.get());
    if (controller) {
-@@ -563,6 +570,8 @@
+@@ -581,6 +588,8 @@
  
    BrowserWindowInterface* browser =
        CreateBrowserWindow(std::move(*create_params));

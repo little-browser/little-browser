@@ -13,7 +13,7 @@
  
  #include <utility>
  
-@@ -430,6 +432,8 @@
+@@ -441,6 +443,8 @@
      mojo::BinderMapWithContext<content::RenderFrameHost*>* map,
      content::RenderFrameHost* render_frame_host) {
    map->Add<glic::mojom::WebClientHandler>(&glic::BindGlicWebClientHandler);
@@ -61,7 +61,7 @@
  
  #include <functional>
  #include <memory>
-@@ -656,6 +658,8 @@
+@@ -657,6 +659,8 @@
    service_manager::BinderRegistry* registry = render_frame_observer->registry();
  
    new prerender::NoStatePrefetchRenderFrameObserver(render_frame);

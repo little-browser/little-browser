@@ -24,7 +24,7 @@
  
  #include <algorithm>
  #include <optional>
-@@ -902,10 +903,41 @@
+@@ -921,10 +922,41 @@
  }
  
  void VerticalTabStripRegionView::AddTabStripView(
@@ -68,7 +68,7 @@
                                 views::MaximumFlexSizeRule::kPreferred));
    view->SetProperty(
        views::kMarginsKey,
-@@ -960,6 +992,16 @@
+@@ -979,6 +1011,16 @@
    omnibox_tab_helper_observation_.Reset();
    ResetExpandOnHoverTimers();
    is_expanded_on_hover_ = false;
@@ -85,7 +85,7 @@
    return BaseTabStripRegionView::RemoveTabStripView(view);
  }
  
-@@ -1014,7 +1056,11 @@
+@@ -1030,7 +1072,11 @@
    // Tabs should be draggable from the top of the tab strip to the bottom of the
    // tab strip's max size, saving space for the bottom button container and
    // padding.
@@ -98,7 +98,7 @@
    tab_strip_draggable_bounds.set_height(
        GetBoundsInScreen().bottom() -
        bottom_button_container_->GetMinimumSize().height() -
-@@ -1054,6 +1100,14 @@
+@@ -1070,6 +1116,14 @@
    }
    return lb::InSidebarOutsideZone(pointer, window,
                                    screen->GetDisplayMatching(window).bounds());
@@ -155,23 +155,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
 +++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
-@@ -21,6 +21,7 @@
- #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
- #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
- #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
-+#include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
- #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
- #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
- #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -74,6 +75,7 @@
- }
- }  // namespace
- 
-+
- DraggedTabsContainer::DraggedTabsContainer(views::View& host_view,
-                                            TabCollectionNode* collection_node,
-                                            DragAxes drag_axes,
-@@ -128,7 +130,7 @@
+@@ -153,7 +153,7 @@
    gfx::Rect dragged_bounds_in_container =
        GetDraggingViewsBoundsAtPoint(point_in_container);
  
@@ -180,7 +164,7 @@
    CHECK(scroll_view);
    scroll_handler_.OnDraggedTabPositionUpdated(
        *scroll_view, views::View::ConvertRectToTarget(
-@@ -144,7 +146,7 @@
+@@ -169,7 +169,7 @@
    LbClearSplitHold();  // Little Browser: left this container
    lb_row_under_drag_ = nullptr;
    ResetDragState();
@@ -189,16 +173,16 @@
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -153,7 +155,7 @@
-   LbClearSplitHold();  // Little Browser: a drop before the hold lasted, Esc
-   lb_row_under_drag_ = nullptr;
+@@ -183,7 +183,7 @@
+   auto animate_layout =
+       collection_node_->GetController()->ScopedAnimateLayout();
    ResetDragState();
 -  auto* scroll_view = GetScrollViewForContainer();
 +  auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -466,7 +468,7 @@
+@@ -496,7 +496,7 @@
    LbClearSplitHold();  // Little Browser
    lb_row_under_drag_ = nullptr;
  
@@ -207,7 +191,7 @@
    CHECK(scroll_view);
    on_scrolled_subscription_ =
        scroll_view->AddContentsScrolledCallback(base::BindRepeating(
-@@ -732,6 +734,12 @@
+@@ -768,6 +768,12 @@
    gfx::Rect bounding_box_for_point = dragging_views_bounds_;
    bounding_box_for_point.Offset(point_in_container.OffsetFromOrigin());
    return bounding_box_for_point;
@@ -220,7 +204,7 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsBounds() const {
-@@ -773,10 +781,16 @@
+@@ -809,10 +815,16 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsClampingBounds() const {
@@ -260,7 +244,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -789,6 +790,13 @@
+@@ -752,6 +753,13 @@
        CHECK(scroll_view);
        scroll_synchronizers_.push_back(
            scroll_view->EnableScrollSynchronization());
@@ -296,20 +280,6 @@
  }
  
  void ConfigureEditorBubbleButton(views::LabelButton* button) {
---- a/chrome/browser/ui/views/tabs/common/tab_group_view_layout.cc
-+++ b/chrome/browser/ui/views/tabs/common/tab_group_view_layout.cc
-@@ -189,7 +189,10 @@
-   // the dragged views' bottom bound.
-   int dragged_view_bottom = 0;
-   if (tab_group_view->IsGroupFocused() && tab_group_view->IsHandlingDrag()) {
--    dragged_view_bottom = tab_group_view->GetDraggingViewsBounds().bottom();
-+    // Little Browser: where the dragged views are drawn, kept within the list
-+    // (DraggedTabsContainer::GetDraggingViewsBoundsClamped).
-+    dragged_view_bottom =
-+        tab_group_view->GetDraggingViewsBoundsClamped().bottom();
-     if (size_bounds.height().is_bounded()) {
-       dragged_view_bottom =
-           std::min(dragged_view_bottom, size_bounds.height().value());
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_utils.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_utils.cc
 @@ -40,23 +40,33 @@
@@ -438,7 +408,7 @@
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
  
    if (orientation_ == TabStripOrientation::kHorizontal) {
-@@ -479,8 +504,10 @@
+@@ -486,8 +511,10 @@
  }
  
  void TabStripView::SetIsAnimatingSize(bool is_animating) {
@@ -450,7 +420,7 @@
      // Scrollbars are not visible in the horizontal orientation so only update
      // for the vertical orientation.
      if (scroll_view && orientation_ == TabStripOrientation::kVertical) {
-@@ -681,6 +708,25 @@
+@@ -688,6 +715,25 @@
      } else {
        // Always exit with overflow visuals enabled.
        EnableOverflowVisuals(scroll_view);
@@ -478,7 +448,7 @@
    }
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -229,7 +229,16 @@
+@@ -260,7 +260,16 @@
  
  views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
      const TabStripView* tab_strip_view,
@@ -496,18 +466,32 @@
    views::ProposedLayout layouts;
    views::ScrollView* pinned_tabs_scroll_view =
        tab_strip_view->pinned_tabs_scroll_view();
---- a/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view_layout.cc
-+++ b/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view_layout.cc
-@@ -294,7 +294,11 @@
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -159,7 +159,10 @@
+   // the dragged views' bottom bound.
+   int dragged_view_bottom = 0;
+   if (TabGroupView().IsGroupFocused() && TabGroupView().IsHandlingDrag()) {
+-    dragged_view_bottom = TabGroupView().GetDraggingViewsBounds().bottom();
++    // Little Browser: where the dragged views are drawn, kept within the list
++    // (DraggedTabsContainer::GetDraggingViewsBoundsClamped).
++    dragged_view_bottom =
++        TabGroupView().GetDraggingViewsBoundsClamped().bottom();
+     if (size_bounds.height().is_bounded()) {
+       dragged_view_bottom =
+           std::min(dragged_view_bottom, size_bounds.height().value());
+--- a/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view_vertical_layout.cc
+@@ -134,8 +134,11 @@
    }
  
-   if (tab_container_view->IsHandlingDrag()) {
--    dragged_view_bottom = tab_container_view->GetDraggingViewsBounds().bottom();
+   if (UnpinnedTabContainerView().IsHandlingDrag()) {
 +    // Little Browser: where the dragged views are drawn, kept within the list,
 +    // so a drag past the last row can't grow the list without end
 +    // (DraggedTabsContainer::GetDraggingViewsBoundsClamped).
-+    dragged_view_bottom =
-+        tab_container_view->GetDraggingViewsBoundsClamped().bottom();
+     dragged_view_bottom =
+-        UnpinnedTabContainerView().GetDraggingViewsBounds().bottom();
++        UnpinnedTabContainerView().GetDraggingViewsBoundsClamped().bottom();
      if (size_bounds.height().is_bounded()) {
        dragged_view_bottom =
            std::min(dragged_view_bottom, size_bounds.height().value());

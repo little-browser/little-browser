@@ -3,7 +3,7 @@
 `scripts/fetch.sh` and `scripts/build.sh` do the steps every desktop platform shares. Each
 platform is one entry here, `<name>.sh`, that they source after `../chromium/VERSIONS` and
 `../chromium/scripts/lib.sh`; `--platform <name>` picks it, and the default is this machine's (`mac` on
-macOS, `linux` on Linux, `win` on Windows). The entries are macOS (`mac.sh`) so far.
+macOS, `linux` on Linux, `win` on Windows). The entries are macOS (`mac.sh`) and Linux (`linux.sh`).
 
 ## What an entry defines
 
@@ -22,10 +22,11 @@ macOS, `linux` on Linux, `win` on Windows). The entries are macOS (`mac.sh`) so 
 | Function | Called | What |
 |---|---|---|
 | `platform_fetch_source <arch>` | fetch, step 2 | Unpack the pinned Chromium tarball into `$SRC` |
-| `platform_toolchains` | fetch, step 5, and `fetch.sh --toolchains-only` | The compilers and tools the build uses, for this machine, able to build every architecture in `PLATFORM_ARCHS` (macOS: the host's toolchain and the other architecture's Rust standard library) |
+| `platform_toolchains` | fetch, step 5, and `fetch.sh --toolchains-only` | The compilers and tools the build uses, for this machine, able to build every architecture in `PLATFORM_ARCHS` (both: Chromium's own clang and Rust at the revisions the tree pins, `chromium_toolchains`, Node.js at the tree's version, `tree_node`, and Dawn's Go, `dawn_go`, in `chromium/scripts/lib.sh`; Linux, on x64 hosts: also every architecture's sysroot, esbuild and the unit tests' fonts, arm64 being cross-compiled) |
 | `platform_branding <src>` | fetch, step 6 | The platform's own icons, after the shared ones (`scripts/brand_assets.sh`) |
-| `platform_prebuild <out dir>` | build, in `$SRC`, after `args.gn` | Platform args (macOS: `mac_sdk_path`) and tools built once (macOS: gn, bindgen, Crubit) |
+| `platform_prebuild <out dir>` | build, in `$SRC`, after `args.gn` | Platform args (macOS: `mac_sdk_path`), the environment the build needs (exported in `build.sh`'s shell; Linux: Node.js on `PATH`), the tools the build runs where it looks for them, and tools built once (gn; on Linux with Chromium's clang) |
 | `platform_report <out dir>` | build, at the end | Print what was built |
+| `platform_run <out dir> <profile> <hint> [args...]` | `run.sh` | Start that build with the developer profile and the browser arguments; `<hint>` completes the `build.sh` command it suggests when the build is missing |
 | `platform_package [--arch <arch>]` | `build.sh --package [<arch>]` | Package the release build of that architecture (default: this machine's) |
 
 Entries see `DESKTOP`, `UG` (ungoogled-chromium), `PU` (their own repo), `BUILD`, `SRC` and the
@@ -35,9 +36,15 @@ helpers in `../chromium/scripts/lib.sh` (`die`, `log`, …).
 
 1. `<name>.sh` here, with everything above.
 2. `args/<name>.gn`, applied after `args/common.gn`.
-3. Its repo's tag in `../chromium/VERSIONS`. The release bot (`scripts/upstream.sh`, `release-bot.sh`)
-   watches the macOS repo's tags only: with a second platform it has to propose a bump once every
-   platform's repo has a tag for the new Chromium version, and set all of them.
+3. Its repo's tag in `../chromium/VERSIONS`, for the pinned ungoogled-chromium release, or for an
+   older one while its repo hasn't tagged that release (`fetch.sh` stops on a newer one:
+   `check_platform_tag`). On an older tag, our rebased copies of its patches that no longer apply
+   go in `../carried/<name>/patches` at their paths in its repo, with its `series` there too when
+   that changes; `fetch.sh` and `check_patches.py` use them in place of its own, and stop once its
+   repo has tagged the release and the copies are stale. The release bot (`scripts/upstream.sh`,
+   `release-bot.sh`) proposes a bump on each ungoogled-chromium release, with each platform's
+   newest tag for it or an older one, and deletes the copies of a platform that has caught up; a
+   new platform's repo joins its check.
 4. Its own patches tagged `[<name>]` in `patches/series` (shared patches tagged `[desktop]` in
    `../chromium/patches/series` apply to it already); `../chromium/scripts/check_series.py` then
    requires the tag on any patch that touches its files, and `patch-check` checks its series.

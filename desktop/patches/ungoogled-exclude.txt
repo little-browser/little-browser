@@ -1,9 +1,8 @@
 # ungoogled-chromium patches (core or platform repo) we do NOT apply, as listed in their series files.
 #
 # Reasons: we keep standard Safe Browsing, which ungoogled removes in several layers (most of
-# these patches exist only for building and running without it), and the Chrome Web Store (the
-# last two). At 157.0.8103.78 the remaining 124 patches (101 core + 23 macOS) apply cleanly
-# without them. See desktop/README.md.
+# these patches exist only for building and running without it), the Chrome Web Store, and on
+# both platforms Chromium's own toolchains. Each entry says why. See desktop/README.md.
 core/inox-patchset/0001-fix-building-without-safebrowsing.patch
 core/ungoogled-chromium/fix-building-without-safebrowsing.patch
 # Mostly Safe Browsing, but also drops Screen AI / translation sandbox params that disable-ai.patch
@@ -26,3 +25,16 @@ extra/ungoogled-chromium/remove-uneeded-ui.patch
 core/ungoogled-chromium/disable-webstore-urls.patch
 # Keeps Manifest V2 extensions running. We are MV3 only (docs/design.md section 5), as upstream is.
 core/ungoogled-chromium/extensions-manifestv2.patch
+# Linux: builds Chromium's LLVM and Rust on an arm64 host. We cross-compile arm64 on x64 hosts
+# with Chromium's prebuilt toolchains (desktop/platforms/linux.sh), so nothing here is used; and
+# one of its hunks has a wrong line count that only GNU patch forgives.
+ungoogled-chromium/portablelinux/fix-compiling-on-arm64.patch
+# macOS: fit the macOS repo's own LLVM and Rust, which we don't use: we build with Chromium's own,
+# at the revisions the tree pins (desktop/platforms/mac.sh). They point Rust at a custom sysroot with
+# the repo's version string, set clang's version to the repo's, and build and adapt a bindgen of its
+# own; Chromium's Rust brings bindgen and Crubit.
+ungoogled-chromium/macos/fix-build-with-rust.patch
+ungoogled-chromium/macos/disable-clang-version-check.patch
+ungoogled-chromium/macos/build-bindgen.patch
+ungoogled-chromium/macos/build-bindgen-target-override.patch
+ungoogled-chromium/macos/bindgen-disable-static.patch

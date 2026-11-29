@@ -14,7 +14,8 @@
 #                                                  the next build rebuilds the tools built from
 #                                                  them (bindgen, Crubit)
 #
-#   1. ungoogled-chromium and the platform's repo at the pinned tags
+#   1. ungoogled-chromium and the platform's repo at the pinned tags (a platform repo's tag may be
+#      for an older release; then desktop/carried/<platform> holds its patches rebased for this one)
 #   2. Chromium source tarball for the pinned version (much smaller than a git checkout)
 #   3. prune binaries, apply ungoogled patches (minus ours to skip), platform patches, our shared
 #      patches (chromium/patches), our desktop patches (those tagged for another platform skipped)
@@ -35,16 +36,14 @@ UG="$DESKTOP/third_party/ungoogled-chromium"
 BUILD="$DESKTOP/build"
 SRC="$BUILD/src"
 
-# apply_series <patches dir>: apply its series for this platform, minus ungoogled-exclude.txt,
-# via ungoogled's patches.py.
+# apply_series <patches dir> [<carried dir>]: apply its series for this platform, minus
+# ungoogled-exclude.txt, with the carried dir's copies in place of the repo's own
+# (prepare_series), via ungoogled's patches.py.
 apply_series() {
-  local from="$1" name
-  [ -r "$from/series" ] || die "can't read the patch series $from/series"
+  local from="$1" carried="${2:-}" name
   name="$(basename "$(dirname "$from")")-$(basename "$from")"
-  rm -rf "$BUILD/patches-$name" && cp -R "$from" "$BUILD/patches-$name"
-  series_for "$from/series" "$PLATFORM" |
-    grep -v -x -F -f <(clean_list "$DESKTOP/patches/ungoogled-exclude.txt") \
-      > "$BUILD/patches-$name/series" || true
+  prepare_series "$from" "$carried" "$BUILD/patches-$name" "$PLATFORM" \
+    "$DESKTOP/patches/ungoogled-exclude.txt"
   if [ -s "$BUILD/patches-$name/series" ]; then
     python3 "$UG/utils/patches.py" apply "$SRC" "$BUILD/patches-$name"
   else
@@ -74,6 +73,8 @@ HOST="$(host_arch)"
 ARCH="${ARCH:-$HOST}"
 check_arch "$ARCH"
 [ "$PATCHES_ONLY" = 1 ] || check_python
+CARRIED="$DESKTOP/carried/$PLATFORM"
+check_platform_tag "$PLATFORM_TAG" "$UNGOOGLED_TAG" "$PLATFORM_LABEL" "$CARRIED"
 if [ "$TOOLCHAINS_ONLY" = 1 ]; then
   [ -d "$SRC" ] || die "no source tree at $SRC: run fetch.sh first"
   log "$PLATFORM_LABEL toolchains"
@@ -99,7 +100,7 @@ python3 "$UG/utils/prune_binaries.py" "$SRC" "$BUILD/pruning.list"
 
 log "Patches: ungoogled-chromium core, $PLATFORM_LABEL platform, Little Browser shared and desktop"
 apply_series "$UG/patches"
-apply_series "$PU/patches"
+apply_series "$PU/patches" "$CARRIED/patches"
 apply_series "$CHROMIUM/patches"
 apply_series "$DESKTOP/patches"
 if [ "$PATCHES_ONLY" = 1 ]; then log "Done: every patch applies ($PLATFORM_LABEL)."; exit 0; fi

@@ -4,19 +4,17 @@
 # say it only for a page that has no type yet. The ThinWebView also had the page's permission
 # request manager refuse every request, which the tab's features undo: a tab asks.
 
-diff --git a/chrome/browser/android/tab_features.cc b/chrome/browser/android/tab_features.cc
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
-@@ -161,6 +161,8 @@
+@@ -164,6 +164,7 @@
  #include "components/page_content_annotations/core/page_content_extraction_types.h"
  #include "components/payments/core/features.h"
  #include "components/performance_manager/embedder/performance_manager_registry.h"
 +#include "components/performance_manager/public/graph/page_node.h"
-+#include "components/performance_manager/public/performance_manager.h"
+ #include "components/performance_manager/public/performance_manager.h"
  #include "components/permissions/permission_recovery_success_rate_tracker.h"
  #include "components/permissions/permission_request_manager.h"
- #include "components/search/ntp_features.h"
-@@ -479,6 +481,12 @@ TabFeatures::TabFeatures(content::WebContents* web_contents, Profile* profile) {
+@@ -493,6 +494,12 @@
            web_contents);
  
    permissions::PermissionRequestManager::CreateForWebContents(web_contents);
@@ -29,22 +27,18 @@ diff --git a/chrome/browser/android/tab_features.cc b/chrome/browser/android/tab
  
  #if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
    safe_browsing::SafeBrowsingNavigationObserver::MaybeCreateForWebContents(
-@@ -788,8 +796,16 @@ TabFeatures::TabFeatures(content::WebContents* web_contents, Profile* profile) {
-   if (!blocked_content::PopupBlockerTabHelper::FromWebContents(web_contents)) {
-     if (auto* pm_registry =
-             performance_manager::PerformanceManagerRegistry::GetInstance()) {
--      pm_registry->SetPageType(web_contents,
--                               performance_manager::PageType::kTab);
-+      // Little Browser: a page Peek hands to a tab is typed already (its
-+      // sheet's ThinWebView set it), and the type can be set only once.
-+      base::WeakPtr<performance_manager::PageNode> page =
-+          performance_manager::PerformanceManager::
-+              GetPrimaryPageNodeForWebContents(web_contents);
-+      if (!page ||
-+          page->GetType() == performance_manager::PageType::kUnknown) {
-+        pm_registry->SetPageType(web_contents,
-+                                 performance_manager::PageType::kTab);
-+      }
+@@ -812,11 +819,13 @@
+     // A WebContents reparented into a new TabAndroid already has its PageType
+     // set to kTab, and PageNodeImpl::SetType CHECKs that SetPageType is only
+     // called once per WebContents.
++    // Little Browser: so is a page Peek hands to a tab (its sheet's
++    // ThinWebView set it): only an untyped page is typed here.
+     base::WeakPtr<performance_manager::PageNode> page_node =
+         performance_manager::PerformanceManager::
+             GetPrimaryPageNodeForWebContents(web_contents);
+     if (page_node &&
+-        page_node->GetType() != performance_manager::PageType::kTab) {
++        page_node->GetType() == performance_manager::PageType::kUnknown) {
+       pm_registry->SetPageType(web_contents,
+                                performance_manager::PageType::kTab);
      }
-   }
- 

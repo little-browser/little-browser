@@ -3,7 +3,7 @@
 
 --- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
 +++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
-@@ -287,13 +287,7 @@
+@@ -288,13 +288,7 @@
                      ? IDS_EVERYTHING_MENU_BUTTON_CXMENU_UNPIN
                      : IDS_EVERYTHING_MENU_BUTTON_CXMENU_PIN;
      element_id = kEverythingMenuUnpinMenuItem;
@@ -20,7 +20,7 @@
    }
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control.cc
-@@ -218,50 +218,7 @@
+@@ -222,50 +222,7 @@
      views::View* source,
      const gfx::Point& point,
      ui::mojom::MenuSourceType source_type) {
@@ -74,7 +74,7 @@
  void VerticalTabStripSegmentedControl::ExecuteCommand(int command_id,
 --- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
 +++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
-@@ -168,8 +168,7 @@
+@@ -181,8 +181,7 @@
                         kNameWindowOldIcon);
  #endif  // BUILDFLAG(IS_MAC)
    model->AddSeparator(ui::NORMAL_SEPARATOR);
@@ -93,7 +93,7 @@
 -    ${this.showOrganizerPanelEnabled_ ? html`
 -      <settings-toggle-button id="showOrganizerPanelButton"
 -          pref-key="tab_search.pinned_to_tabstrip"
--          label="$i18n{showOrganizerPanelButton}"
+-          label="$i18n{showTabSearchButton}"
 -          @change="${this.onShowOrganizerPanelButtonChange_}">
 -      </settings-toggle-button>
 -    ` : html`
@@ -156,7 +156,7 @@
  class SystemMenuModelBuilderTabStripUnificationTest
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control_unittest.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_segmented_control_unittest.cc
-@@ -189,27 +189,9 @@
+@@ -188,29 +188,11 @@
                                          ui::mojom::MenuSourceType::kMouse);
    EXPECT_EQ(control()->menu_model_for_testing(), nullptr);
  
@@ -187,9 +187,11 @@
 -            l10n_util::GetStringUTF16(IDS_TAB_SEARCH_BUTTON_CXMENU_PIN));
 +  EXPECT_EQ(control()->menu_model_for_testing(), nullptr);
  }
+ 
+ TEST_F(VerticalTabStripSegmentedControlTest, BackgroundColor) {
 --- a/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button_interactive_uitest.cc
 +++ b/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button_interactive_uitest.cc
-@@ -106,12 +106,7 @@
+@@ -108,12 +108,7 @@
                         RecordUserActionsOnPinUnpin) {
    RunTestSequence(
        EnsureBothButtonsVisible(),
@@ -203,7 +205,7 @@
        // Unpin Everything Menu.
        ExecuteCommand(IDC_EVERYTHING_MENU_TOGGLE_PIN),
        CheckUserAction("TabStripComboButton.EverythingMenu.Unpinned", 1),
-@@ -163,18 +158,7 @@
+@@ -165,18 +160,7 @@
        SetPinned(prefs::kEverythingMenuPinnedToTabstrip, true));
  }
  

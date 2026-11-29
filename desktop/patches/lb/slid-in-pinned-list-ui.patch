@@ -26,7 +26,7 @@
    alert_indicator_->UpdateAlertIndicatorAnimation();
    if (orientation_ == TabStripOrientation::kHorizontal) {
      icon_->ResizeDiscardIndicatorRadiusForWidth(
-@@ -1240,8 +1248,8 @@
+@@ -1251,8 +1259,8 @@
      return;
    }
  
@@ -80,38 +80,36 @@
        return false;
      }
  
---- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
-+++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
-@@ -7,6 +7,7 @@
- #include "base/i18n/rtl.h"
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+@@ -9,9 +9,11 @@
+ 
+ #include "base/numerics/safe_conversions.h"
  #include "chrome/browser/ui/layout_constants.h"
- #include "chrome/browser/ui/tabs/tab_style.h"
 +#include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"  // Little Browser
- #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
- #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
- #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
-@@ -15,6 +16,7 @@
- #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
- #include "chrome/browser/ui/views/tabs/common/tab_view.h"
- #include "content/public/browser/navigation_controller.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
 +#include "lb/browser/tabs/sidebar_width.h"                      // Little Browser
  #include "lb/browser/ui/views/sidebar/pinned_group_layout.h"  // Little Browser
- #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/gfx/geometry/rect.h"
-@@ -392,8 +394,16 @@
-   lb::PinnedGroupLayout* const lb_groups =
-       lb::PinnedGroupLayout::For(const_cast<PinnedTabContainerView&>(*this), collection_node_);
+ #include "ui/gfx/geometry/size.h"
+@@ -73,9 +75,17 @@
+   lb::PinnedGroupLayout* const lb_groups = lb::PinnedGroupLayout::For(
+       const_cast<class PinnedTabContainerView&>(container), container.collection_node_);
    if (lb_groups) {
--    lb_groups->Prepare(*collection_node_, GetTabStripCollapseState() ==
--                                              tabs::VerticalTabStripCollapseState::kExpanded);
+-    lb_groups->Prepare(*container.collection_node_,
+-                       container.GetTabStripCollapseState() ==
+-                           tabs::VerticalTabStripCollapseState::kExpanded);
 +    // Slid in over the page the strip is still collapsed, but shows its groups. This container
 +    // is inset on one side only in the collapsed strip (TabStripViewLayout), so it is the
 +    // collapsed width less one padding there.
 +    lb_groups->Prepare(
-+        *collection_node_,
++        *container.collection_node_,
 +        lb::PinnedTabsAsList(
-+            GetTabStripCollapseState() != tabs::VerticalTabStripCollapseState::kExpanded,
-+            size_bounds.width().value_or(width()),
++            container.GetTabStripCollapseState() !=
++                tabs::VerticalTabStripCollapseState::kExpanded,
++            size_bounds.width().value_or(container.width()),
 +            tabs::kVerticalTabStripCollapsedWidth -
 +                GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding)));
    }

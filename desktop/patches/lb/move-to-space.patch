@@ -14,7 +14,7 @@
  #include "lb/browser/ui/tabs/tab_custom_data.h"  // Little Browser
  
  using base::UserMetricsAction;
-@@ -483,7 +484,18 @@
+@@ -501,7 +502,18 @@
      }
    }
  

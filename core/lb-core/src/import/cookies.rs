@@ -60,11 +60,16 @@ pub struct Cookie {
 const DOMAIN_HASH_VERSION: i64 = 24;
 const DOMAIN_HASH_LEN: usize = 32;
 
-/// The cookie's value from its decrypted `encrypted_value`, given the file's `meta` version:
-/// without the domain hash where the version has one. `None` when it isn't text, or is too short
-/// to hold the hash.
-pub fn decrypted_value(plaintext: &[u8], db_version: i64) -> Option<String> {
+/// The cookie's value from its decrypted `encrypted_value`, given the file's `meta` version and
+/// the SHA-256 of the cookie's `host_key`: without the domain hash where the version has one.
+/// `None` when it isn't text, or, where the version has the hash, when it doesn't start with
+/// `domain_hash`: then it was decrypted with the wrong key, though its padding happened to check
+/// out, so the shell tries the next key.
+pub fn decrypted_value(plaintext: &[u8], db_version: i64, domain_hash: &[u8]) -> Option<String> {
     let value = if db_version >= DOMAIN_HASH_VERSION {
+        if plaintext.get(..DOMAIN_HASH_LEN)? != domain_hash {
+            return None;
+        }
         plaintext.get(DOMAIN_HASH_LEN..)?
     } else {
         plaintext
@@ -165,19 +170,34 @@ mod tests {
 
     #[test]
     fn values_lose_the_domain_hash_from_version_24() {
-        let mut plaintext = vec![7u8; 32];
+        let hash = [7u8; 32];
+        let mut plaintext = hash.to_vec();
         plaintext.extend_from_slice(b"session=abc");
         assert_eq!(
-            decrypted_value(&plaintext, 24).as_deref(),
+            decrypted_value(&plaintext, 24, &hash).as_deref(),
             Some("session=abc")
         );
         assert_eq!(
-            decrypted_value(b"session=abc", 23).as_deref(),
+            decrypted_value(b"session=abc", 23, &hash).as_deref(),
             Some("session=abc")
         );
-        assert_eq!(decrypted_value(&[7u8; 32], 24).as_deref(), Some(""));
-        assert_eq!(decrypted_value(b"short", 24), None);
-        assert_eq!(decrypted_value(&[0xff, 0xfe], 23), None);
+        assert_eq!(decrypted_value(&hash, 24, &hash).as_deref(), Some(""));
+        assert_eq!(decrypted_value(b"short", 24, &hash), None);
+        assert_eq!(decrypted_value(&[0xff, 0xfe], 23, &hash), None);
+    }
+
+    #[test]
+    fn a_value_whose_domain_hash_is_another_hosts_is_none() {
+        // What a wrong key whose padding happens to check out gives: the shell tries the next.
+        let mut plaintext = [9u8; 32].to_vec();
+        plaintext.extend_from_slice(b"abc");
+        assert_eq!(decrypted_value(&plaintext, 24, &[7u8; 32]), None);
+        assert_eq!(decrypted_value(&[9u8; 32], 24, &[7u8; 32]), None);
+        // Files before version 24 have no hash to check.
+        assert_eq!(
+            decrypted_value(b"abc", 23, &[7u8; 32]).as_deref(),
+            Some("abc")
+        );
     }
 
     #[test]

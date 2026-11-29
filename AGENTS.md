@@ -9,11 +9,12 @@ repository. Directories with their own rules have their own `AGENTS.md`: `deskto
 Little Browser: a minimal, private browser with an Arc-like sidebar. It is a Chromium fork, built on
 ungoogled-chromium for desktop and on Chromium itself for Android, and uses WebKit on iOS. The macOS desktop build runs;
 Android builds Chromium's own app with our privacy patches and app ID, and its shell and parity
-with macOS are specified in `docs/android-ui.md`; Windows, Linux and iOS don't exist yet.
+with macOS are specified in `docs/android-ui.md`. Linux builds in CI, where its unit tests run, but
+hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't exist yet.
 
 | Path | What |
 |---|---|
-| `desktop/` | Desktop Chromium fork tooling: GN args, the desktop patch series, one entry per platform (`platforms/`), branding, scripts |
+| `desktop/` | Desktop Chromium fork tooling: GN args, the desktop patch series, one entry per platform (`platforms/`), our copies of a lagging platform repo's patches (`carried/`), branding, scripts |
 | `chromium/` | Shared by every Chromium platform: `lb/`, our own C++ code, linked into the Chromium tree as `src/lb`; `patches/`, the engine patches they all apply; `VERSIONS`, the Chromium version pins |
 | `core/` | `lb-core`, the shared Rust library (data model, sync, import readers; later the blocker) |
 | `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android), `legal/` |
@@ -100,10 +101,10 @@ Chromium builds are not part of the per-push checks; see `desktop/AGENTS.md`.
   folders, file names, `releases.json`, docs. Where a tool says `x86_64` or `aarch64` (`uname -m`,
   `lipo`, upstream's scripts), translate at that boundary (`arch_from_machine` in
   `chromium/scripts/lib.sh`); never pass its spelling on.
-- **Platforms are entries.** What a desktop platform does differently in fetching and building is
-  its file in `desktop/platforms/`; the scripts around it stay platform-free. Linux-hosted
-  Chromium builds (Android, later Linux desktop) share one CI template (`.linux-chromium`), with
-  sccache on the Linux build runners.
+- **Platforms are entries.** What a desktop platform does differently in fetching, building and
+  running is its file in `desktop/platforms/`; the scripts around it stay platform-free.
+  Linux-hosted Chromium builds (Android and Linux desktop) share one CI template
+  (`.linux-chromium`), with sccache on the Linux build runners.
 - **Verify, then report honestly.** Say what you actually checked (built, ran, captured a
   screenshot, read a log). Say what you couldn't check. Never claim a UI interaction works
   without having driven it.

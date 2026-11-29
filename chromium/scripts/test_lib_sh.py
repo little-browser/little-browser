@@ -4,6 +4,8 @@
 """Tests for lib.sh, the helpers of the desktop and Android fetch and build scripts, and for the
 desktop platform entries (desktop/platforms/*.sh)."""
 
+import hashlib
+import io
 import os
 import re
 import shlex
@@ -11,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
@@ -141,6 +144,8 @@ class SeriesForTest(unittest.TestCase):
             desktop = f.read()
         self.assertIn('apply_series "$CHROMIUM/patches"\napply_series "$DESKTOP/patches"\n',
                       desktop)
+        # The platform repo's series with our carried copies (prepare_series).
+        self.assertIn('apply_series "$PU/patches" "$CARRIED/patches"\n', desktop)
 
     def test_agrees_with_check_patches_on_our_series(self):
         # fetch.sh (lib.sh) and check_patches.py must pick the same patches.
@@ -153,6 +158,92 @@ class SeriesForTest(unittest.TestCase):
                     expected = [n for n, _ in check_patches.read_series(series, platform)]
                     self.assertEqual(self.series_for(series, platform), expected)
                     self.assertTrue(expected)
+
+
+class PrepareSeriesTest(unittest.TestCase):
+    """prepare_series: a series copied with our carried copies in place of the repo's own, and
+    only the entries to apply for the platform left in it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="lb-prepare-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.repo = os.path.join(self.dir, "repo")
+        write(os.path.join(self.repo, "series"),
+              "a.patch\nmac/b.patch  # [mac] b\nlinux/c.patch  # [linux] c\nskipped.patch\n")
+        for name in ("a.patch", "mac/b.patch", "linux/c.patch", "skipped.patch"):
+            write(os.path.join(self.repo, name), f"repo's {name}\n")
+        self.exclude = write(os.path.join(self.dir, "exclude.txt"), "# ours\nskipped.patch  # why\n")
+        self.copy = os.path.join(self.dir, "copy")
+
+    def prepare(self, carried="", platform="mac"):
+        return bash(f"prepare_series {shlex.quote(self.repo)} {shlex.quote(carried)} "
+                    f"{shlex.quote(self.copy)} {platform} {shlex.quote(self.exclude)}", check=False)
+
+    def read(self, name):
+        with open(os.path.join(self.copy, name)) as f:
+            return f.read()
+
+    def test_without_carried_copies_the_repos_series_for_the_platform(self):
+        self.assertEqual(self.prepare().returncode, 0)
+        self.assertEqual(self.read("series"), "a.patch\nmac/b.patch\n")
+        self.assertEqual(self.read("mac/b.patch"), "repo's mac/b.patch\n")
+        # The repo itself is left as it was.
+        with open(os.path.join(self.repo, "series")) as f:
+            self.assertIn("skipped.patch", f.read())
+
+    def test_a_carried_copy_replaces_the_repos_patch(self):
+        carried = os.path.join(self.dir, "carried")
+        write(os.path.join(carried, "mac/b.patch"), "our b, rebased\n")
+        self.assertEqual(self.prepare(carried).returncode, 0)
+        self.assertEqual(self.read("mac/b.patch"), "our b, rebased\n")
+        self.assertEqual(self.read("a.patch"), "repo's a.patch\n")
+        self.assertEqual(self.read("series"), "a.patch\nmac/b.patch\n")
+        with open(os.path.join(self.repo, "mac/b.patch")) as f:
+            self.assertEqual(f.read(), "repo's mac/b.patch\n")
+
+    def test_a_carried_series_drops_and_adds_patches(self):
+        carried = os.path.join(self.dir, "carried")
+        write(os.path.join(carried, "series"), "mac/b.patch  # [mac] b\nmac/new.patch  # [mac] new\n")
+        write(os.path.join(carried, "mac/new.patch"), "new\n")
+        self.assertEqual(self.prepare(carried).returncode, 0)
+        self.assertEqual(self.read("series"), "mac/b.patch\nmac/new.patch\n")
+        self.assertEqual(self.read("mac/new.patch"), "new\n")
+
+    def test_a_carried_folder_that_isnt_there_is_none(self):
+        self.assertEqual(self.prepare(os.path.join(self.dir, "nothing")).returncode, 0)
+        self.assertEqual(self.read("series"), "a.patch\nmac/b.patch\n")
+
+    def test_an_earlier_copy_is_replaced(self):
+        write(os.path.join(self.copy, "leftover.patch"), "x\n")
+        self.assertEqual(self.prepare().returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.copy, "leftover.patch")))
+
+    def test_another_platforms_series(self):
+        self.assertEqual(self.prepare(platform="linux").returncode, 0)
+        self.assertEqual(self.read("series"), "a.patch\nlinux/c.patch\n")
+
+    def test_an_unreadable_series_stops(self):
+        os.remove(os.path.join(self.repo, "series"))
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("can't read the patch series", result.stderr)
+
+    def test_an_unreadable_exclude_list_stops(self):
+        # Rather than applying the patches it would have left out.
+        os.remove(self.exclude)
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("can't read the exclude list", result.stderr)
+
+    def test_a_series_with_everything_excluded_is_empty(self):
+        write(self.exclude, "a.patch\nmac/b.patch\nskipped.patch\n")
+        self.assertEqual(self.prepare().returncode, 0)
+        self.assertEqual(self.read("series"), "")
+
+    def test_an_empty_exclude_list_leaves_out_nothing(self):
+        write(self.exclude, "# none\n")
+        self.assertEqual(self.prepare().returncode, 0)
+        self.assertEqual(self.read("series"), "a.patch\nmac/b.patch\nskipped.patch\n")
 
 
 class BrandingValueTest(unittest.TestCase):
@@ -790,6 +881,7 @@ ENTRY = """\
     platform_branding() { :; }
     platform_prebuild() { :; }
     platform_report() { :; }
+    platform_run() { :; }
     platform_package() { :; }
     """
 
@@ -866,59 +958,229 @@ class PlatformEntryTest(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(DESKTOP, "args", f"{name}.gn")),
                                 f"desktop/args/{name}.gn")
 
+    def test_our_entries_are_pinned_for_the_release_or_an_older_one(self):
+        # Every platform repo's pinned tag is for the pinned ungoogled-chromium release, or for an
+        # older one while that repo hasn't tagged it, and only then are its patches carried, as
+        # fetch.sh requires: one Chromium version for every platform.
+        platforms = os.path.join(DESKTOP, "platforms")
+        for name in sorted(n[:-3] for n in os.listdir(platforms) if n.endswith(".sh")):
+            with self.subTest(platform=name):
+                carried = os.path.join(DESKTOP, "carried", name)
+                result = bash(f"source {shlex.quote(os.path.join(REPO, 'chromium', 'VERSIONS'))}\n"
+                              f"load_platform {shlex.quote(platforms)} {name}\n"
+                              'check_platform_tag "$PLATFORM_TAG" "$UNGOOGLED_TAG" "$PLATFORM_LABEL" '
+                              f"{shlex.quote(carried)}", check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_carried_copies_are_for_platforms_we_have(self):
+        carried = os.path.join(DESKTOP, "carried")
+        platforms = {n[:-3] for n in os.listdir(os.path.join(DESKTOP, "platforms")) if n.endswith(".sh")}
+        if os.path.isdir(carried):
+            for name in os.listdir(carried):
+                with self.subTest(carried=name):
+                    self.assertIn(name, platforms)
+                    self.assertTrue(os.path.isfile(os.path.join(carried, name, "patches", "series")) or
+                                    os.path.isdir(os.path.join(carried, name, "patches")))
+
+
+class PlatformTagTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="lb-tag-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.carried = os.path.join(self.dir, "carried", "test")
+
+    def check(self, tag, ug="158.0.1.2-1"):
+        return bash(f"check_platform_tag {shlex.quote(tag)} {ug} Test {shlex.quote(self.carried)}",
+                    check=False)
+
+    def test_the_release_itself_or_a_platform_revision_of_it(self):
+        for tag in ("158.0.1.2-1", "158.0.1.2-1.1", "158.0.1.2-1.12"):
+            with self.subTest(tag=tag):
+                self.assertEqual(self.check(tag).returncode, 0, self.check(tag).stderr)
+
+    def test_an_older_release_while_its_repo_hasnt_tagged_this_one(self):
+        os.makedirs(self.carried)
+        for tag in ("157.0.1.2-1.1", "157.0.1.2-1", "158.0.1.2-0.3"):
+            with self.subTest(tag=tag):
+                self.assertEqual(self.check(tag).returncode, 0, self.check(tag).stderr)
+        # Even with nothing to carry: every patch may still apply.
+        os.rmdir(self.carried)
+        self.assertEqual(self.check("157.0.1.2-1.1").returncode, 0)
+
+    def test_a_newer_release_or_no_release_stops_it(self):
+        for tag in ("159.0.1.2-1.1", "158.0.1.2-10", "158.0.1.2-2", "158.0.1.2-1.x", "158.0.1.2-1.", ""):
+            with self.subTest(tag=tag):
+                result = self.check(tag)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("is for neither ungoogled-chromium 158.0.1.2-1 (chromium/VERSIONS) "
+                              "nor an older release", result.stderr)
+                self.assertIn("Test's", result.stderr)
+
+    def test_carried_copies_once_its_repo_has_tagged_the_release_stop_it(self):
+        os.makedirs(self.carried)
+        result = self.check("158.0.1.2-1.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Test's repo has tagged ungoogled-chromium 158.0.1.2-1 (158.0.1.2-1.1): "
+                      f"delete {self.carried}", result.stderr)
+
+    def test_release_older_answers_without_stopping(self):
+        script = ('for t in 157.0.1.2-1.1 158.0.1.2-1 158.0.1.2-1.1 158.0.1.2-0.9 159.0.1.2-1; do\n'
+                  '  if release_older "$t" 158.0.1.2-1; then echo "$t yes"; else echo "$t no"; fi\n'
+                  'done')
+        self.assertEqual(bash(script).stdout.split("\n")[:5],
+                         ["157.0.1.2-1.1 yes", "158.0.1.2-1 no", "158.0.1.2-1.1 no",
+                          "158.0.1.2-0.9 yes", "159.0.1.2-1 no"])
+
+    def test_tag_is_for_answers_without_stopping(self):
+        script = ('for t in 158.0.1.2-1 158.0.1.2-1.3 158.0.1.2-10 157.0.1.2-1.1; do\n'
+                  '  if tag_is_for "$t" 158.0.1.2-1; then echo "$t yes"; else echo "$t no"; fi\n'
+                  'done')
+        self.assertEqual(bash(script).stdout.split("\n")[:4],
+                         ["158.0.1.2-1 yes", "158.0.1.2-1.3 yes", "158.0.1.2-10 no", "157.0.1.2-1.1 no"])
+
+    def test_a_dot_in_the_release_is_not_any_character(self):
+        self.assertNotEqual(self.check("158x0.1.2-1", ug="158.0.1.2-1").returncode, 0)
+
+    def test_only_tags_are_older(self):
+        script = ('for t in 158x0.1.2-1 157.0.1-1 157.0.1.2 v157.0.1.2-1; do\n'
+                  '  if release_older "$t" 158.0.1.2-1; then echo "$t yes"; else echo "$t no"; fi\n'
+                  'done')
+        self.assertEqual(bash(script).stdout.split()[1::2], ["no", "no", "no", "no"])
+
+    def fetch(self, linux_tag, carried=False):
+        repo = tempfile.mkdtemp(prefix="lb-fetch-")
+        self.addCleanup(shutil.rmtree, repo)
+        for rel in ("chromium/scripts/lib.sh", "desktop/scripts/fetch.sh", "desktop/platforms/linux.sh",
+                    "desktop/platforms/mac.sh"):
+            os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+            shutil.copy2(os.path.join(REPO, rel), os.path.join(repo, rel))
+        write(os.path.join(repo, "chromium/VERSIONS"),
+              "CHROMIUM_VERSION=158.0.1.2\nUNGOOGLED_TAG=158.0.1.2-1\n"
+              f"UNGOOGLED_MACOS_TAG=158.0.1.2-1.1\nUNGOOGLED_LINUX_TAG={linux_tag}\n")
+        if carried:
+            write(os.path.join(repo, "desktop/carried/linux/patches/series"), "a.patch\n")
+        result = subprocess.run(["bash", os.path.join(repo, "desktop/scripts/fetch.sh"), "--patches-only",
+                                 "--platform", "linux"], capture_output=True, text=True,
+                                env={k: v for k, v in os.environ.items() if k not in LIB_ENV})
+        return repo, result
+
+    def test_fetch_stops_before_it_downloads_anything(self):
+        # A platform repo pinned for a newer release: fetch.sh stops before cloning or unpacking.
+        repo, result = self.fetch("159.0.1.2-1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Linux's ungoogled-chromium tag 159.0.1.2-1 is for neither ungoogled-chromium "
+                      "158.0.1.2-1", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(repo, "desktop/third_party")))
+        self.assertFalse(os.path.exists(os.path.join(repo, "desktop/build")))
+
+    def test_fetch_stops_on_stale_carried_copies_before_it_downloads_anything(self):
+        repo, result = self.fetch("158.0.1.2-1", carried=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Linux's repo has tagged ungoogled-chromium 158.0.1.2-1", result.stderr)
+        self.assertIn("desktop/carried/linux", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(repo, "desktop/third_party")))
+
+
+class RepointFilesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="lb-repoint-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.a = os.path.join(self.dir, "a.gni")
+        self.b = os.path.join(self.dir, "b.gni")
+        write(self.a, '_esbuild = "/usr/bin/esbuild"\nother = "/usr/bin/esbuild"\n')
+        write(self.b, 'nothing = "here"\n')
+
+    def repoint(self, *args):
+        return bash("repoint_files " + " ".join(shlex.quote(a) for a in args))
+
+    def test_every_match_in_every_file(self):
+        self.repoint("/usr/bin/esbuild", "/opt/x y/esbuild", self.a, self.b)
+        with open(self.a) as f:
+            self.assertEqual(f.read(), '_esbuild = "/opt/x y/esbuild"\nother = "/opt/x y/esbuild"\n')
+
+    def test_a_file_that_doesnt_match_is_not_written(self):
+        # Rewriting it would make the build see it as changed.
+        os.utime(self.b, (1000000000, 1000000000))
+        self.repoint("/usr/bin/esbuild", "/opt/esbuild", self.b)
+        self.assertEqual(os.stat(self.b).st_mtime, 1000000000)
+
+    def test_a_regex_across_lines(self):
+        write(self.a, "path.join(\n    '/',\n    'usr',\n    'bin',\n    binaryName,\n)\n")
+        self.repoint(r"'/',\s*'usr',\s*'bin',", "'/opt/tools',", self.a)
+        with open(self.a) as f:
+            self.assertEqual(f.read(), "path.join(\n    '/opt/tools',\n    binaryName,\n)\n")
+
 
 class MacToolchainsTest(unittest.TestCase):
-    """mac.sh's toolchains: this Mac's own compilers, and the Rust standard library of every
-    architecture it can build, so one tree builds both."""
+    """mac.sh's toolchains: Chromium's own clang and Rust, as on Linux (not the macOS repo's,
+    which are its own Chromium release's), from the real address domain substitution rewrote;
+    Node.js at the tree's version where Chromium looks for it on this Mac; and Dawn's Go."""
 
     def toolchains(self, host, call="platform_toolchains", python=None, check=True):
         tmp = tempfile.mkdtemp(prefix="lb-mac-")
+        self.addCleanup(shutil.rmtree, tmp)
         self.pu = os.path.join(tmp, "pu")
         log = os.path.join(tmp, "calls")
         write(os.path.join(tmp, "pu", "retrieve_and_unpack_resource.py"),
               f"import sys\nopen({log!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+        logger = ("import os, sys\n"
+                  f"open({log!r}, 'a').write(' '.join([sys.argv[0].split('/src/')[-1]] + sys.argv[1:]) + ' bucket='"
+                  " + os.environ.get('CDS_CLANG_BUCKET_OVERRIDE', 'unset') + '\\n')\n")
+        for rel in ("tools/clang/scripts/update.py", "tools/rust/update_rust.py"):
+            write(os.path.join(tmp, "src", rel), logger)
         write(os.path.join(tmp, "bin", "uname"), f"#!/bin/sh\necho {host}\n", executable=True)
         mac = shlex.quote(os.path.join(DESKTOP, "platforms", "mac.sh"))
-        self.rustlib = os.path.join(tmp, "src", "third_party", "rust-toolchain", "rustc", "lib", "rustlib")
-        for d in ("aarch64-apple-darwin", "x86_64-apple-darwin", "rust-nightly-x86_64-apple-darwin"):
-            os.makedirs(os.path.join(self.rustlib, d))
         # python3's own machine: the host's, unless the test says otherwise.
-        machine = f"mac_python_machine() {{ echo {python or host}; }}\n"
+        stubs = (f"mac_python_machine() {{ echo {python or host}; }}\n"
+                 f"tree_node() {{ echo \"tree_node $1 ${{2#$SRC/}}\" >> {shlex.quote(log)}; }}\n"
+                 f"dawn_go() {{ echo \"dawn_go $*\" >> {shlex.quote(log)}; }}\n")
         self.result = bash(f"source {shlex.quote(os.path.join(REPO, 'chromium', 'VERSIONS'))}\nsource {mac}\n"
                            f"PU={shlex.quote(self.pu)}\nSRC={shlex.quote(os.path.join(tmp, 'src'))}\n"
-                           f"{machine}{call}",
+                           f"{stubs}{call}",
                            env={"PATH": f"{tmp}/bin:{os.environ['PATH']}"}, check=check)
         if not os.path.exists(log):
             return []
         with open(log) as f:
             return f.read().splitlines()
 
-    def test_apple_silicon_gets_the_intel_standard_library_too(self):
-        # Upstream's script installs the host's toolchain, plus the Rust standard library of the
-        # target it is given when that isn't the host.
-        self.assertEqual(self.toolchains("arm64"), ["--platform-specific x86_64"])
+    BUCKET = "https://commondatastorage.googleapis.com/chromium-browser-clang"
 
-    def test_upstream_works_in_our_tree_whichever_step_runs(self):
-        # Its script works in its build/src and imports its ungoogled-chromium: both must be links
-        # to ours, also for fetch.sh --toolchains-only, which skips the source step.
-        for call in ("platform_toolchains", "platform_fetch_source arm64"):
-            with self.subTest(call=call):
-                self.toolchains("arm64", call)
-                self.assertEqual(os.readlink(os.path.join(self.pu, "build")), "../../build")
-                self.assertEqual(os.readlink(os.path.join(self.pu, "ungoogled-chromium")),
-                                 "../ungoogled-chromium")
+    def test_apple_silicon_gets_chromiums_toolchains_and_its_node(self):
+        self.assertEqual(self.toolchains("arm64"), [
+            f"tools/clang/scripts/update.py bucket={self.BUCKET}",
+            f"tools/rust/update_rust.py bucket={self.BUCKET}",
+            # clang's objdump package: llvm-otool, which the macOS linker driver runs.
+            f"tools/clang/scripts/update.py --package=objdump bucket={self.BUCKET}",
+            "tree_node darwin-arm64 third_party/node/mac_arm64/node-darwin-arm64",
+            "dawn_go darwin",
+        ])
+
+    def test_intel_gets_chromiums_toolchains_and_its_node(self):
+        self.assertEqual(self.toolchains("x86_64")[3:], [
+            "tree_node darwin-x64 third_party/node/mac/node-darwin-x64",
+            "dawn_go darwin",
+        ])
+
+    def test_the_macos_repos_toolchains_arent_used(self):
+        # Its LLVM and Rust are its own Chromium release's: a repo behind ours would hold the
+        # toolchain back too.
+        calls = self.toolchains("arm64")
+        self.assertFalse([c for c in calls if "platform-specific" in c])
 
     def test_a_python3_of_another_architecture_stops_it(self):
-        # An Intel-only python3 on Apple silicon: upstream would pick Intel toolchains.
+        # An Intel-only python3 on Apple silicon: Chromium's scripts would fetch Intel toolchains.
         calls = self.toolchains("arm64", python="x86_64", check=False)
         self.assertNotEqual(self.result.returncode, 0)
         self.assertIn("runs as x64 on this arm64 Mac", self.result.stderr)
         self.assertEqual(calls, [])
 
-    def test_unpacked_package_left_beside_the_standard_library_goes(self):
-        # Upstream's unpacker leaves the rest of the other architecture's Rust package (594 MB).
-        self.toolchains("arm64")
-        self.assertEqual(sorted(os.listdir(self.rustlib)), ["aarch64-apple-darwin", "x86_64-apple-darwin"])
+    def test_the_source_step_still_works_in_our_tree(self):
+        # The source tarball still comes through the macOS repo's script, which works in its
+        # build/src and imports its ungoogled-chromium: both are links to ours.
+        self.toolchains("arm64", "platform_fetch_source arm64")
+        self.assertEqual(os.readlink(os.path.join(self.pu, "build")), "../../build")
+        self.assertEqual(os.readlink(os.path.join(self.pu, "ungoogled-chromium")),
+                         "../ungoogled-chromium")
 
     def test_gn_is_bootstrapped_into_a_folder_that_may_not_exist_yet(self):
         # A fresh tree building only the other architecture has out/Default-x64, no out/Default.
@@ -932,15 +1194,135 @@ class MacToolchainsTest(unittest.TestCase):
              f"cd {shlex.quote(src)}\nmac_bootstrap_gn")
         self.assertTrue(os.path.isfile(os.path.join(src, "out", "Default", "gn")))
 
-    def test_intel_gets_the_apple_silicon_standard_library_too(self):
-        self.assertEqual(self.toolchains("x86_64"), ["--platform-specific arm64"])
-
     def test_source_gets_the_macos_repo_name_for_the_architecture(self):
         # The macOS repo's script calls x64 x86_64.
         self.assertEqual(self.toolchains("arm64", "platform_fetch_source x64"),
                          ["--download --generic x86_64"])
         self.assertEqual(self.toolchains("arm64", "platform_fetch_source arm64"),
                          ["--download --generic arm64"])
+
+
+class DawnGoTest(unittest.TestCase):
+    """dawn_go: Go at the release Dawn's DEPS pins, for this host, where Dawn's source generator
+    runs it, only with the checksum Go publishes for it. Stand-in curl and uname play the network
+    and the machine; a curl that runs when the download cache has the files fails the test."""
+
+    DEPS = "vars = {\n  'dawn_go_version': 'version:3@1.26.6',\n  'other_version': 'version:2@9.9',\n}\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="lb-go-")
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.src = os.path.join(self.tmp, "src")
+        self.cache = os.path.join(self.tmp, "build", "download_cache")
+        self.served = os.path.join(self.tmp, "served")
+        os.makedirs(self.cache)
+        os.makedirs(self.served)
+        write(os.path.join(self.src, "third_party", "dawn", "DEPS"), self.DEPS)
+        self.curl_log = os.path.join(self.tmp, "curl")
+        # curl -fsSL -o <file> <url>: serves the URL's last part from self.served, or fails like
+        # curl -f.
+        served = shlex.quote(self.served)
+        write(os.path.join(self.tmp, "bin", "curl"),
+              '#!/bin/bash\nurl="${@: -1}"; out="${@: -2:1}"\n'
+              f'echo "$url" >> {shlex.quote(self.curl_log)}\n'
+              f'[ -f {served}/"${{url##*/}}" ] || exit 22\n'
+              f'cp {served}/"${{url##*/}}" "$out"\n', executable=True)
+        self.host("x86_64")
+
+    def host(self, machine):
+        write(os.path.join(self.tmp, "bin", "uname"), f"#!/bin/sh\necho {machine}\n", executable=True)
+        write(os.path.join(self.tmp, "bin", "sysctl"), "#!/bin/sh\nexit 1\n", executable=True)
+
+    def archive(self, files=("bin/go",)):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name in files:
+                info = tarfile.TarInfo(f"go/{name}")
+                info.size = 2
+                info.mode = 0o755
+                tar.addfile(info, io.BytesIO(b"go"))
+        return buf.getvalue()
+
+    def put(self, where, name, data, digest=None):
+        with open(os.path.join(where, name), "wb") as f:
+            f.write(data)
+        with open(os.path.join(where, name + ".sha256"), "w") as f:
+            f.write((digest or hashlib.sha256(data).hexdigest()) + "\n")
+
+    def run_go(self, os_name="linux", check=True):
+        build = shlex.quote(os.path.join(self.tmp, "build"))
+        return bash(f"SRC={shlex.quote(self.src)}\nBUILD={build}\ndawn_go {os_name}",
+                    env={"PATH": f"{self.tmp}/bin:{os.environ['PATH']}"}, check=check)
+
+    def golang(self, folder):
+        return os.path.join(self.src, "third_party", "dawn", "tools", "golang", folder)
+
+    def curls(self):
+        if not os.path.exists(self.curl_log):
+            return []
+        with open(self.curl_log) as f:
+            return f.read().splitlines()
+
+    def test_the_version_deps_pins(self):
+        self.assertEqual(bash(f"SRC={shlex.quote(self.src)}\ndawn_go_version").stdout.strip(), "1.26.6")
+
+    def test_no_pin_is_an_error(self):
+        write(os.path.join(self.src, "third_party", "dawn", "DEPS"), "vars = {}\n")
+        result = bash(f"SRC={shlex.quote(self.src)}\ndawn_go_version", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no dawn_go_version in", result.stderr)
+
+    def test_downloaded_from_go_with_its_checksum_where_dawn_runs_it(self):
+        self.put(self.served, "go1.26.6.linux-amd64.tar.gz", self.archive())
+        self.run_go()
+        self.assertTrue(os.access(os.path.join(self.golang("linux-amd64"), "bin", "go"), os.X_OK))
+        self.assertEqual(self.curls(), [
+            "https://dl.google.com/go/go1.26.6.linux-amd64.tar.gz.sha256",
+            "https://dl.google.com/go/go1.26.6.linux-amd64.tar.gz",
+        ])
+        self.assertTrue(os.path.exists(os.path.join(self.cache, "go1.26.6.linux-amd64.tar.gz")))
+
+    def test_the_download_cache_is_used_and_an_old_copy_replaced(self):
+        self.put(self.cache, "go1.26.6.linux-amd64.tar.gz", self.archive())
+        write(os.path.join(self.golang("linux-amd64"), "stale"), "old")
+        self.run_go()
+        self.assertEqual(self.curls(), [])
+        self.assertEqual(sorted(os.listdir(self.golang("linux-amd64"))), ["bin"])
+
+    def test_each_host_gets_its_own_go_in_dawns_folder_for_it(self):
+        for machine, os_name, name, folder in (
+                ("arm64", "darwin", "go1.26.6.darwin-arm64.tar.gz", "mac-arm64"),
+                ("x86_64", "darwin", "go1.26.6.darwin-amd64.tar.gz", "mac-amd64"),
+                ("aarch64", "linux", "go1.26.6.linux-arm64.tar.gz", "linux-arm64")):
+            with self.subTest(machine=machine, os=os_name):
+                self.host(machine)
+                self.put(self.cache, name, self.archive())
+                self.run_go(os_name)
+                self.assertTrue(os.access(os.path.join(self.golang(folder), "bin", "go"), os.X_OK))
+
+    def test_a_file_that_doesnt_match_the_checksum_stops_it_and_is_deleted(self):
+        self.put(self.cache, "go1.26.6.linux-amd64.tar.gz", self.archive(), digest="1" * 64)
+        result = self.run_go(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("doesn't match Go's checksum", result.stderr)
+        self.assertEqual(os.listdir(self.cache), [])
+        self.assertFalse(os.path.exists(self.golang("linux-amd64")))
+
+    def test_a_failed_download_stops_it_and_leaves_nothing(self):
+        result = self.run_go(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(os.listdir(self.cache), [])
+
+    def test_an_archive_without_go_stops_it(self):
+        self.put(self.cache, "go1.26.6.linux-amd64.tar.gz", self.archive(files=("README",)))
+        result = self.run_go(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no bin/go", result.stderr)
+
+    def test_only_linux_and_darwin(self):
+        result = self.run_go("windows", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("linux or darwin, not windows", result.stderr)
 
 
 class ScriptArgumentsTest(unittest.TestCase):
@@ -984,7 +1366,9 @@ class ScriptArgumentsTest(unittest.TestCase):
         if os.path.exists(app):
             self.skipTest(f"{app} is built here; the scripts would use it")
         self.refused(f"out/Default-{other}/Little Browser.app", "package-macos.sh", "--arch", other)
-        self.refused(f"out/Default-{other}/Little Browser.app", "run.sh", "--arch", other)
+        # run.sh starts this machine's platform's build: the app on macOS, chrome on Linux.
+        build = "Little Browser.app" if sys.platform == "darwin" else "chrome"
+        self.refused(f"out/Default-{other}/{build} not built", "run.sh", "--arch", other)
 
     @unittest.skipUnless(sys.platform == "darwin", "fetch.sh runs on macOS only")
     def test_fetch_takes_our_names_only(self):

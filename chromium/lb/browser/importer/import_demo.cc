@@ -5,9 +5,11 @@
 #include "lb/browser/importer/import_demo.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -32,6 +34,7 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -70,6 +73,7 @@
 #include "components/tabs/public/tab_group.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
+#include "crypto/hash.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/importer/browser_import.h"
 #include "lb/browser/importer/chromium_import.h"
@@ -193,7 +197,10 @@ bool WriteCookies(const base::FilePath& profile) {
     return false;
   }
   CookieDecryptor key(*password);
-  const std::string plain = std::string(32, 'h') + "abc";
+  // Version 24 puts the SHA-256 of the cookie's host first.
+  const std::array<uint8_t, crypto::hash::kSha256Size> hash =
+      crypto::hash::Sha256(std::string_view(".fixture.example"));
+  const std::string plain = std::string(hash.begin(), hash.end()) + "abc";
   const std::string blob = base::HexEncode(key.EncryptForTesting(base::as_byte_span(plain)));
   const std::string tomorrow = base::NumberToString(
       (base::Time::Now() + base::Days(1)).ToDeltaSinceWindowsEpoch().InMicroseconds());
@@ -710,6 +717,14 @@ std::string Rows(const std::optional<ImportDialogState>& state) {
   return base::JoinString(rows, ", ");
 }
 
+// The made-up folder's browsers as the dialog lists them: Arc, which only macOS has, Chrome and
+// Edge (the folder has each one's macOS folder, and links where Linux keeps it).
+#if BUILDFLAG(IS_MAC)
+constexpr size_t kFixtureBrowsers = 3;
+#else
+constexpr size_t kFixtureBrowsers = 2;
+#endif
+
 // Goes through the dialog's two steps: the browsers, then each one's profiles or spaces.
 void CheckDialogSteps(Run& run) {
   std::optional<ImportDialogState> state = GetImportDialogStateForTesting();
@@ -721,11 +736,12 @@ void CheckDialogSteps(Run& run) {
   state = GetImportDialogStateForTesting();
   run.Expect(state && state->checked_row == 1 && state->can_accept && state->ok_enabled,
              "a row checked from the keyboard enables Next");
-  run.Expect(state && state->step == 1 && state->rows.size() == 5 &&
+  run.Expect(state && state->step == 1 && state->rows.size() == kFixtureBrowsers + 2 &&
                  std::ranges::count(state->rows, u"Edge") == 1 &&
-                 state->rows[3] == u"A Safari export file…" &&
-                 state->rows[4] == u"A bookmarks file…",
-             "step 1 lists three browsers, each once, and the two files: " + Rows(state));
+                 std::ranges::count(state->rows, u"Arc") == (BUILDFLAG(IS_MAC) ? 1 : 0) &&
+                 state->rows[kFixtureBrowsers] == u"A Safari export file…" &&
+                 state->rows[kFixtureBrowsers + 1] == u"A bookmarks file…",
+             "step 1 lists the browsers, each once, and the two files: " + Rows(state));
 
   // Chrome has one profile: none is listed, and Import can be pressed.
   run.Expect(ImportDialogNextForTesting(u"Chrome"), "Chrome can be picked");
@@ -739,19 +755,21 @@ void CheckDialogSteps(Run& run) {
                  (state->tickable_items & kImportBookmarks),
              "Addresses waits for saving addresses");
 
-  // Back, then Arc: its spaces, Work with its profile's name.
   run.Expect(ImportDialogBackForTesting(), "Back goes to the browsers");
   state = GetImportDialogStateForTesting();
   run.Expect(state && state->step == 1 && state->can_accept,
              "Back shows the browsers, Chrome still picked");
+#if BUILDFLAG(IS_MAC)
+  // Arc: its spaces, Work with its profile's name.
   run.Expect(ImportDialogNextForTesting(u"Arc"), "Arc can be picked");
   state = GetImportDialogStateForTesting();
   run.Expect(state && state->step == 2 && state->can_accept &&
                  state->rows == std::vector<std::u16string>({u"Personal", u"Work — Client"}),
              "Arc's spaces: " + Rows(state));
+  ImportDialogBackForTesting();
+#endif
 
   // Edge last: both its profiles, ticked; Import can be pressed.
-  ImportDialogBackForTesting();
   run.Expect(ImportDialogNextForTesting(u"Edge"), "Edge can be picked");
   state = GetImportDialogStateForTesting();
   run.Expect(state && state->step == 2 && state->can_accept &&
@@ -794,7 +812,7 @@ void CheckExtensionsStep(std::unique_ptr<Run> run, int tries) {
                   base::NumberToString(state ? state->dialog_height : 0) + " high (at most " +
                   base::NumberToString(kMaxDialogHeight) + ")");
   Report(std::move(run),
-         "lists Arc, Chrome and Edge, then each one's profiles or spaces; Import works; the "
+         "lists the browsers, then each one's profiles or spaces; Import works; the "
          "extensions are grouped by profile and the long list scrolls (dialog " +
              base::NumberToString(state ? state->dialog_height : 0) + " high)");
 }
@@ -949,7 +967,7 @@ void CheckFirstRun(std::unique_ptr<Run> run, int tries) {
               "it has the first-run title and Not now (" +
                   base::UTF16ToUTF8(state ? state->title + u" / " + state->cancel_label : u"") +
                   ")");
-  run->Expect(state && std::ranges::count(state->rows, u"Arc") == 1 &&
+  run->Expect(state && std::ranges::count(state->rows, u"Arc") == (BUILDFLAG(IS_MAC) ? 1 : 0) &&
                   std::ranges::count(state->rows, u"Chrome") == 1 &&
                   std::ranges::count(state->rows, u"Edge") == 1,
               "it lists the browsers: " + Rows(state));
@@ -1037,8 +1055,9 @@ void RunDialog(std::unique_ptr<Run> run) {
         for (const ImportSource& s : sources) {
           labels.push_back(base::UTF16ToUTF8(s.browser));
         }
-        run->Expect(labels.size() == 3 && Contains(labels, "Arc") && Contains(labels, "Chrome") &&
-                        Contains(labels, "Edge"),
+        run->Expect(labels.size() == kFixtureBrowsers &&
+                        Contains(labels, "Arc") == BUILDFLAG(IS_MAC) &&
+                        Contains(labels, "Chrome") && Contains(labels, "Edge"),
                     "browsers: " + base::JoinString(labels, ", "));
         if (!run->browser) {
           return;
@@ -1267,7 +1286,11 @@ bool MaybeRunImportDemo(BrowserWindowInterface* browser, const std::string& mode
     return true;
   }
   if (mode == kArcUnreadableMode) {
+#if BUILDFLAG(IS_MAC)
     RunArcUnreadable(std::move(run), home);
+#else
+    ReportDemo(mode, false, "Arc is listed on macOS only");
+#endif
     return true;
   }
   if (mode == kEdgeMode) {

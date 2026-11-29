@@ -26,6 +26,7 @@ pub mod bookmarks_html;
 pub mod cookies;
 pub mod extensions;
 pub mod history;
+pub mod linux_apps;
 pub mod plan;
 pub mod profiles;
 pub mod safari;

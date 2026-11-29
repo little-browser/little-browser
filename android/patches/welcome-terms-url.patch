@@ -1,10 +1,9 @@
 # Little Browser (Android): the address of our terms of use (littlebrowser.app/terms), for the
 # welcome screen's terms link (welcome-terms.patch, the Java half).
 
-diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-@@ -2271,6 +2271,9 @@
+@@ -2294,6 +2294,9 @@
        <message name="IDS_OPEN_SOURCE_LICENSE_URL" desc="URL for open source license" translateable="false">
          chrome://credits
        </message>

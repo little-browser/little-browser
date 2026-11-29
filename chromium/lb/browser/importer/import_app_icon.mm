@@ -11,12 +11,12 @@
 
 namespace lb {
 
-gfx::ImageSkia AppIconForBundleId(const std::string& bundle_id, int size) {
-  if (bundle_id.empty()) {
+gfx::ImageSkia AppIconForAppId(const std::string& app_id, base::span<const uint8_t> png, int size) {
+  if (app_id.empty()) {
     return gfx::ImageSkia();
   }
   NSURL* app = [NSWorkspace.sharedWorkspace
-      URLForApplicationWithBundleIdentifier:base::SysUTF8ToNSString(bundle_id)];
+      URLForApplicationWithBundleIdentifier:base::SysUTF8ToNSString(app_id)];
   if (!app) {
     return gfx::ImageSkia();
   }

@@ -2,11 +2,9 @@
 # only)"); typing in it shows the whole address, as before. Chromium's mini origin bar already
 # truncates the same way; this does it whenever the bar isn't being typed in.
 
-diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarMediator.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarMediator.java
-index 2f6cf6ac..9ab38476 100644
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarMediator.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarMediator.java
-@@ -288,7 +288,9 @@ class UrlBarMediator implements UrlBarTextContextMenuDelegate {
+@@ -291,7 +291,9 @@
  
      /* package */ void pushTextToModel(boolean originChanged) {
          CharSequence text;

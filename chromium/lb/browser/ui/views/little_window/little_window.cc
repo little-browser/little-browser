@@ -61,8 +61,8 @@
 #include "ui/views/view.h"
 #include "ui/views/view_utils.h"
 #include "ui/views/widget/widget.h"
-#include "ui/views/window/non_client_view.h"
 #include "ui/views/widget/widget_observer.h"
+#include "ui/views/window/non_client_view.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -250,14 +250,14 @@ WindowKind WindowKindOf(const BrowserWindowInterface* browser) {
 
 void OpenUrlInLittleWindow(Profile* profile, const GURL& url) {
   OpenUrlInLittleWindow(
-      profile, content::OpenURLParams::CreateBrowserInitiated(url, WindowOpenDisposition::NEW_POPUP,
+      profile, content::OpenURLParams::CreateBrowserInitiated(url, WindowOpenDisposition::kNewPopup,
                                                               ui::PAGE_TRANSITION_LINK));
 }
 
 void OpenUrlInLittleWindow(Profile* profile, const content::OpenURLParams& open) {
   NavigateParams params(profile, open.url, open.transition);
   params.FillNavigateParamsFromOpenURLParams(open);  // referrer, initiator, source
-  params.disposition = WindowOpenDisposition::NEW_POPUP;
+  params.disposition = WindowOpenDisposition::kNewPopup;
   params.window_action = NavigateParams::WindowAction::kShowWindow;
   params.user_gesture = true;
   params.window_features.bounds = NewLittleWindowBounds(profile);

@@ -6,7 +6,7 @@
 # (lb::PeekWidgetBounds).
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -919,6 +919,7 @@
+@@ -932,6 +932,7 @@
        lb_sidebar_drawn = lb_widths.drawn;
        views().vertical_tab_strip_region_view->layer()->SetOpacity(
            lb_widths.drawn ? 1.0f : 0.0f);
@@ -25,7 +25,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_edge_watcher.h"
  #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
-@@ -1042,7 +1044,15 @@
+@@ -1058,7 +1060,15 @@
    }
    const gfx::Rect window = widget->GetWindowBoundsInScreen();
    display::Screen* screen = display::Screen::Get();

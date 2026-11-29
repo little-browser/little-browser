@@ -1,0 +1,41 @@
+# Little Browser: on Linux, which has no menu bar of the app's own, the ⋮ menu has "New little
+# window" (Ctrl+Alt+N) right after the new windows, as macOS's File menu has it after "New
+# Incognito window" (docs/ux.md section 8). The menu enables it although Chromium's command table
+# doesn't list IDC_NEW_LITTLE_WINDOW; running it goes through lb::HandleCommandFirst
+# (command-hooks.patch), as the shortcut does.
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -118,6 +118,8 @@
+ #include "chrome/grit/generated_resources.h"
+ #include "chrome/grit/theme_resources.h"
+ #include "components/autofill/core/common/autofill_features.h"
++#include "lb/browser/ui/lb_command_ids.h"
++#include "lb/browser/ui/views/little_window/little_window_menu.h"
+ #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+ #include "components/contextual_tasks/public/features.h"
+@@ -2065,6 +2067,10 @@
+       return IncognitoModePrefs::IsIncognitoTypeAllowed(
+           browser_->GetProfile(),
+           IncognitoModePrefs::IncognitoModeType::kStandard);
++    // Little Browser: not in Chromium's command table; lb::HandleCommandFirst
++    // runs it (command-hooks.patch).
++    case IDC_NEW_LITTLE_WINDOW:
++      return true;
+     case kOtherDeviceTabsMenuPlaceholder:
+       return base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu);
+     default:
+@@ -2189,6 +2195,13 @@
+     }
+   }
+ 
++  // Little Browser: "New little window" (Ctrl+Alt+N) after the new windows,
++  // as macOS's File menu has it (lb/browser/ui/views/little_window).
++  AddItemWithIcon(IDC_NEW_LITTLE_WINDOW, lb::kNewLittleWindowMenuTitle,
++                  ui::ImageModel::FromVectorIcon(
++                      vector_icons::kPictureInPictureAltIcon,
++                      ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
++
+   AddSeparator(ui::NORMAL_SEPARATOR);
+ 
+ #if !BUILDFLAG(IS_CHROMEOS)

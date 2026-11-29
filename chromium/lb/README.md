@@ -23,7 +23,8 @@ lb/browser/importer/                import from other browsers (docs/desktop-ui.
   import_choices.*                  what each source offers, labels, the summary line (unit tested)
   chromium_profile_reader.*         reads a Chrome-family profile (copies of its files) through
                                     lb-core's rules (unit tested)
-  cookie_decryptor.*                opens Chrome-family cookie values with the keychain key (tested)
+  cookie_decryptor.*                opens Chrome-family cookie values: macOS's keychain key, Linux's
+                                    keyring key and fixed key (unit tested)
   imported_bookmarks.*              Chromium importers' bookmarks as lb-core's list (unit tested)
   chromium_import.*                 imports a Chrome-family profile into a profile and space
   browser_import.*                  imports a Chrome-family browser's profiles or Arc's spaces:
@@ -33,12 +34,19 @@ lb/browser/importer/                import from other browsers (docs/desktop-ui.
                                     tabs, groups collapsed (unit tested)
   other_import.*                    Firefox, Safari, bookmarks files, Safari's export, through
                                     Chromium's importers with our bookmark merge
-  import_sources.*                  finds the browsers on the Mac, the default one first
+  import_sources.*                  finds the browsers on the computer, the default one first
+  import_sources_platform.*         what it asks of the platform: data folders, default browser, icons
+  import_sources_mac.cc             macOS: Application Support, Launch Services
+  import_sources_linux.cc           Linux: each install's folder, xdg-settings, the icon theme (unit tested)
   extension_install.*               installs the ticked extensions from the store, no prompt
   import_app_icon.mm                a browser's macOS app icon, from its bundle id
+  import_app_icon_linux.cc          Linux: a browser's icon from its PNG (unit tested)
   import_keychain.mm                reads a "<browser> Safe Storage" keychain item
+  import_keychain_linux.cc          Linux: reads a browser's cookie key from the keyring
+  import_keyring_linux.*            Linux: the Secret Service and KWallet readers, read-only (unit tested)
   import_text.*                     makes other browsers' bytes valid UTF-8 for lb-core (unit tested)
   import_demo.*                     --lb-sidebar-demo=import-* (below)
+lb/browser/lifetime/quit_warning.*  Linux: the quit warning's pref and what a quit does (unit tested)
 lb/browser/prefs/lb_prefs.*         our prefs every platform keeps (spaces, first run, filter lists)
 lb/browser/prefs/pref_defaults.*    our defaults for Chromium's profile prefs, every platform (unit tested)
 lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose their tracking
@@ -47,11 +55,15 @@ lb/browser/privacy/tracking_params_demo.*  --lb-sidebar-demo=tracking-params (be
 lb/test/data/import/home/           a made-up Application Support (Chrome, Arc, Edge, a bookmarks
                                     file)
 lb/browser/spaces/space_model.*     Space type, saved form, new-space defaults, which space a window opens on
+lb/browser/spaces/space_keys.*      the keys that switch spaces: macOS's, and Linux's with Shift
+                                    (unit tested)
 lb/browser/spaces/swipe_tracker.*   two-finger swipe → one space switch per gesture
 lb/browser/command_bar/command_matching.*  command bar scoring and "is this an address?"
 lb/browser/tabs/pinned_close.*      what closing a tab does: close, sleep or only hide (lb-core's
                                     tabs.rs, over Chromium's types; unit tested)
 lb/browser/tabs/tab_to_show.*       which tab to show when the shown pinned tab goes to sleep (lb-core)
+lb/browser/tabs/window_buttons_row.*  Linux: where the window buttons end in the title row, and
+                                    whether they hide, as frame view properties (unit tested)
 lb/browser/tabs/pinned_groups.*     pinned groups: unbroken runs, a moved tab's group, rows, the group
                                     menu (lb-core's pinned_groups.rs); drags, drops and session data
                                     (unit tested)
@@ -154,9 +166,11 @@ lb/browser/ui/
   views/peek/peek.*                    Peek: the card over the dimmed window, its page, the buttons beside it
   views/little_window/little_window.*  the little window: opening one, its toolbar buttons, moving
                                        its page into a tab
-  views/little_window/little_window_menu.*  the File menu's New little window;
-                                       --lb-sidebar-demo=little-window-menu (below)
-  lb_command_ids.h                     our command ids (Cmd+Option+N, the link menu's little window)
+  views/little_window/little_window_menu.*  the File menu's New little window (macOS);
+                                       --lb-sidebar-demo=little-window-menu (below; Linux:
+                                       _linux.cc, the ⋮ menu's item)
+  lb_command_ids.h                     our command ids (Cmd+Option+N, Linux's Ctrl+Alt+N, the link
+                                       menu's little window)
   views/search/search_choice_dialog.*  first-run search engine choice
   views/password/password_manager_choice_dialog.*  first-run password manager choice
   views/profiles/space_avatar.*        the profile button's and profile menu's avatar: the space's emoji
@@ -164,8 +178,10 @@ lb/browser/ui/
   views/browser_modal_dialog.*      base for our browser-modal dialogs (deletes itself when closed)
   views/frame/contents_card.h       the page as an inset rounded card next to the sidebar
   views/frame/load_progress_line.*  the load progress line along the top of the page card
-  views/sidebar/sidebar_edge_watcher*  macOS: pointer moves outside the window, so a hidden sidebar
-                                     slides in from just left of it
+  views/sidebar/sidebar_edge_watcher*  pointer moves outside the window, so a hidden sidebar
+                                     slides in from just left of it (macOS; Linux under X11)
+  views/sidebar/sidebar_toolbar_{mac.mm,linux.cc}  the window buttons: macOS's, and Linux's
+                                     in the title row
 ```
 
 Hooked into Chromium on every platform by `chromium/patches/lb-browser.patch` (chrome/browser
@@ -331,12 +347,15 @@ address (it must land on the clean one) and an iframe with one (it must keep it)
 `=space-avatar` checks the toolbar's profile button has the first space's emoji, the second's
 after switching to it and the new one after that space's icon changes, that it stays hidden,
 and that Cmd+Shift+M (the profile menu's command) opens a menu (the ⋮ menu);
-`=little-window-menu` checks the File menu has "New little window" after "New Incognito window"
+`=little-window-menu` checks (on Linux, the ⋮ menu has it, with Ctrl+Alt+N, enabled, and that
+choosing it opens a little window) the File menu has "New little window" after "New Incognito window"
 with ⌥⌘N, that the window enables it, and that choosing it opens the command bar for a little
 window, where an address opens one, marked in the Window menu (the browser window unmarked), and
 that a click on its address opens the command bar holding it, where another address loads in
 that same little window, Esc in it brings the little window back in front, and a search typed
 there opens in that little window (choosing a search engine first if the choice comes up);
+`=quit-warning` (Linux) checks the warning is on by default, Exit asks, Exit again while it asks
+opens no second question and doesn't quit, and Cancel closes it with the browser still running;
 `=update-prompt` (an app packaged with the updater and a feed with a newer version:
 `desktop/scripts/package-macos.sh` with `LB_UPDATE_KEY_FILE` and `LB_UPDATE_FEED_URL`) checks that
 the app menu has Check for Updates right after About, checks the feed at once, waits for the update window (Sparkle shows it once the browser is the active app),
@@ -413,8 +432,9 @@ sets the wait before any capture, 4 by default). Add `--use-mock-keychain` to an
 manual launch, or macOS asks for keychain access after every rebuild (`run.sh` does this).
 
 Import (a fresh `--user-data-dir`, `--use-mock-keychain`, and
-`--lb-import-home=chromium/lb/test/data/import/home`, a made-up Application Support, whose cookies
-are read with a made-up keychain's password; without that flag the real keychain is asked):
+`--lb-import-home=chromium/lb/test/data/import/home`, a made-up Application Support, with links where
+Linux keeps Chrome and Edge (`.config`), whose cookies are read with a made-up keychain's password;
+without that flag the real keychain is asked; Arc, and `import-arc-unreadable`, are macOS's only):
 `--lb-sidebar-demo=import-fixture` imports its Chrome profile and checks bookmarks, history, the
 search shortcut, the address, open tabs (pinned, grouped), the cookie and the offered extension,
 then that a second import adds nothing; `import-arc` checks Arc's spaces, tabs, profiles and

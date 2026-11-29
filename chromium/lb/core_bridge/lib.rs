@@ -12,8 +12,8 @@ mod rules;
 mod tabs;
 
 use lb_core::import::{
-    addresses, arc, bookmarks, cookies, extensions, history, plan, profiles, safari, search,
-    sources, tabs as open_tabs, ImportedTab,
+    addresses, arc, bookmarks, cookies, extensions, history, linux_apps, plan, profiles, safari,
+    search, sources, tabs as open_tabs, ImportedTab,
 };
 
 #[cxx::bridge(namespace = "lb::core")]
@@ -27,6 +27,22 @@ mod ffi {
         mac_user_data: String,
         mac_keychain_service: String,
         mac_keychain_account: String,
+    }
+
+    /// A Linux install of a browser found with data in it (lb_core::import::sources::LinuxSource).
+    struct LinuxBrowserSource {
+        /// Ours for the install ("chrome", "chrome-flatpak").
+        id: String,
+        /// As the dialog lists it ("Chrome (Flatpak)").
+        name: String,
+        /// The browser's (BrowserSource::id).
+        browser_id: String,
+        /// Its user data folder, relative to the home folder.
+        user_data: String,
+        /// The Secret Service item's `application` attribute.
+        secret_application: String,
+        /// Its `.desktop` ids, the usual one first.
+        desktop_ids: Vec<String>,
     }
 
     /// A document that asks for its hiding rules, or one that embeds it
@@ -265,14 +281,34 @@ mod ffi {
     extern "Rust" {
         fn browser_sources() -> Vec<BrowserSource>;
         fn arc_sidebar_file() -> &'static str;
-        fn dialog_order(found: &Vec<String>, default_bundle_id: &str) -> Vec<String>;
-        /// `ids` (with their macOS bundle ids, same order) with the default browser's first.
+        /// `ids` (with their macOS bundle ids or Linux .desktop ids, same order) with the default
+        /// browser's first.
         fn default_first(
             ids: &Vec<String>,
             bundle_ids: &Vec<String>,
             default_bundle_id: &str,
         ) -> Vec<String>;
         fn firefox_bundle_id() -> &'static str;
+        /// Linux: every user data folder an install can have, relative to the home folder.
+        fn linux_user_data_folders() -> Vec<String>;
+        /// Linux: the installs whose folders (from linux_user_data_folders) hold a Local State.
+        fn linux_sources(present: &Vec<String>) -> Vec<LinuxBrowserSource>;
+        /// Linux: the `.desktop` id of an app with `desktop_ids` to compare with the default
+        /// browser's (`default_app_id`, empty for none).
+        fn linux_app_id(desktop_ids: &Vec<String>, default_app_id: &str) -> String;
+        /// Linux: where KDE's KWallet keeps a browser's cookie key (lb_core::import::sources).
+        fn kwallet_folder(secret_application: &str) -> String;
+        fn kwallet_entry(secret_application: &str) -> String;
+        fn firefox_linux_desktop_ids() -> Vec<String>;
+        /// Linux: the folders .desktop files and icons are under (lb_core::import::linux_apps).
+        /// Empty strings for unset variables.
+        fn linux_data_dirs(home: &str, xdg_data_home: &str, xdg_data_dirs: &str) -> Vec<String>;
+        /// Linux: where a .desktop file with `desktop_id` can be, in order.
+        fn linux_desktop_files(desktop_id: &str, data_dirs: &Vec<String>) -> Vec<String>;
+        /// Linux: a .desktop file's icon, or empty.
+        fn linux_desktop_entry_icon(text: &str) -> String;
+        /// Linux: the PNG files that can hold `icon`, in the order to try them.
+        fn linux_icon_files(icon: &str, data_dirs: &Vec<String>) -> Vec<String>;
         fn safari_bundle_id() -> &'static str;
 
         fn chromium_profiles(local_state: &str) -> ProfilesResult;
@@ -302,7 +338,12 @@ mod ffi {
         /// `list` by name (unnamed ones last), as lb-core orders it.
         fn sort_store_extensions(list: Vec<StoreExtension>) -> Vec<StoreExtension>;
 
-        fn decrypted_cookie_value(plaintext: &[u8], db_version: i64, value: &mut String) -> bool;
+        fn decrypted_cookie_value(
+            plaintext: &[u8],
+            db_version: i64,
+            domain_hash: &[u8],
+            value: &mut String,
+        ) -> bool;
         fn importable_cookies(rows: Vec<CookieRow>, now_unix_micros: i64) -> Vec<Cookie>;
 
         /// The open tabs in the order they join the space: pinned first, web pages only.
@@ -368,17 +409,74 @@ fn browser_sources() -> Vec<ffi::BrowserSource> {
         .collect()
 }
 
-fn arc_sidebar_file() -> &'static str {
-    sources::ARC_SIDEBAR_FILE
-}
-
-fn dialog_order(found: &Vec<String>, default_bundle_id: &str) -> Vec<String> {
-    let found: Vec<&str> = found.iter().map(String::as_str).collect();
-    let default = (!default_bundle_id.is_empty()).then_some(default_bundle_id);
-    sources::dialog_order(&found, default)
+fn linux_user_data_folders() -> Vec<String> {
+    sources::linux_user_data_folders()
         .into_iter()
         .map(String::from)
         .collect()
+}
+
+fn linux_sources(present: &Vec<String>) -> Vec<ffi::LinuxBrowserSource> {
+    let present: Vec<&str> = present.iter().map(String::as_str).collect();
+    sources::linux_sources(&present)
+        .into_iter()
+        .map(|s| ffi::LinuxBrowserSource {
+            id: s.id,
+            name: s.name,
+            browser_id: s.browser.id.into(),
+            user_data: s.install.user_data.into(),
+            secret_application: s.browser.linux_secret_application.into(),
+            desktop_ids: s
+                .install
+                .desktop_ids
+                .iter()
+                .map(|d| d.to_string())
+                .collect(),
+        })
+        .collect()
+}
+
+fn linux_app_id(desktop_ids: &Vec<String>, default_app_id: &str) -> String {
+    let ids: Vec<&str> = desktop_ids.iter().map(String::as_str).collect();
+    let default = (!default_app_id.is_empty()).then_some(default_app_id);
+    sources::linux_app_id(&ids, default).to_string()
+}
+
+fn kwallet_folder(secret_application: &str) -> String {
+    sources::kwallet_folder(secret_application)
+}
+
+fn kwallet_entry(secret_application: &str) -> String {
+    sources::kwallet_entry(secret_application)
+}
+
+fn linux_data_dirs(home: &str, xdg_data_home: &str, xdg_data_dirs: &str) -> Vec<String> {
+    linux_apps::data_dirs(home, xdg_data_home, xdg_data_dirs)
+}
+
+fn linux_desktop_files(desktop_id: &str, data_dirs: &Vec<String>) -> Vec<String> {
+    linux_apps::desktop_files(desktop_id, data_dirs)
+}
+
+fn linux_desktop_entry_icon(text: &str) -> String {
+    linux_apps::desktop_entry_icon(text)
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn linux_icon_files(icon: &str, data_dirs: &Vec<String>) -> Vec<String> {
+    linux_apps::icon_files(icon, data_dirs)
+}
+
+fn firefox_linux_desktop_ids() -> Vec<String> {
+    sources::FIREFOX_LINUX_DESKTOP_IDS
+        .iter()
+        .map(|d| d.to_string())
+        .collect()
+}
+
+fn arc_sidebar_file() -> &'static str {
+    sources::ARC_SIDEBAR_FILE
 }
 
 fn chromium_profiles(local_state: &str) -> ffi::ProfilesResult {
@@ -615,8 +713,13 @@ fn localized_message(messages_json: &str, key: &str) -> String {
     extensions::localized_message(messages_json, key).unwrap_or_default()
 }
 
-fn decrypted_cookie_value(plaintext: &[u8], db_version: i64, value: &mut String) -> bool {
-    match cookies::decrypted_value(plaintext, db_version) {
+fn decrypted_cookie_value(
+    plaintext: &[u8],
+    db_version: i64,
+    domain_hash: &[u8],
+    value: &mut String,
+) -> bool {
+    match cookies::decrypted_value(plaintext, db_version, domain_hash) {
         Some(v) => {
             *value = v;
             true

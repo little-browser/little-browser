@@ -19,7 +19,7 @@
  #include <stddef.h>
  
  #include <algorithm>
-@@ -652,6 +654,13 @@
+@@ -659,6 +661,13 @@
      WindowOpenDisposition disposition,
      std::optional<actions::ActionInvocationContext> context,
      base::TimeTicks time_stamp) {
@@ -33,7 +33,7 @@
    if (!SupportsCommand(id) || !IsCommandEnabled(id)) {
      return false;
    }
-@@ -669,6 +678,12 @@
+@@ -676,6 +685,12 @@
  
    DCHECK(IsCommandEnabled(id)) << "Invalid/disabled command " << id;
  
@@ -48,15 +48,15 @@
  }
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
-@@ -107,6 +107,7 @@
- #include "chrome/browser/ui/browser_action_prefs_listener.h"
+@@ -111,6 +111,7 @@
+ #include "chrome/browser/ui/bookmarks/bookmark_utils.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
 +#include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  #include "chrome/browser/ui/browser_element_identifiers.h"
  #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
  #include "chrome/browser/ui/browser_window.h"
-@@ -1261,6 +1262,11 @@
+@@ -1356,6 +1357,11 @@
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {

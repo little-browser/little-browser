@@ -4,6 +4,8 @@
 
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 
+#include "build/build_config.h"
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -102,6 +104,10 @@
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/importer/import_dialog.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
+#if BUILDFLAG(IS_LINUX)
+#include "lb/browser/lifetime/quit_warning.h"
+#include "lb/browser/ui/views/lifetime/quit_dialog.h"
+#endif
 #include "lb/browser/ui/views/little_window/little_window_menu.h"
 #include "lb/browser/ui/views/password/password_manager_choice_dialog.h"
 #include "lb/browser/ui/views/peek/peek.h"
@@ -2290,6 +2296,12 @@ void SidebarController::SeedDemoData() {
               RunLittleWindowMenuDemo(self->browser());
               return;
             }
+#if BUILDFLAG(IS_LINUX)
+            if (demo == "quit-warning") {
+              RunQuitWarningDemo(self->browser());
+              return;
+            }
+#endif
             if (demo == "element-hiding") {
               RunElementHidingDemo(self->browser());
               return;
@@ -2770,6 +2782,14 @@ bool HandleCommandFirst(BrowserWindowInterface* browser, int command_id) {
   if (command_id == IDC_NEW_LITTLE_WINDOW) {
     return ShowLittleWindowCommandBar(browser);
   }
+#if BUILDFLAG(IS_LINUX)
+  if (command_id == IDC_EXIT) {
+    // Ctrl+Shift+Q and the ⋮ menu's Exit: asks first while the warning is on (macOS asks in
+    // AppController, confirm-every-quit.patch).
+    QuitAskingFirst(browser);
+    return true;
+  }
+#endif
   if (command_id == IDC_IMPORT_SETTINGS) {
     // The app menu's "Import Bookmarks and Settings…", the command bar and Settings' row: our
     // import dialog, always over a normal window of the original profile (what is imported is
@@ -2872,6 +2892,9 @@ void RegisterDesktopProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
 
 void RegisterDesktopLocalStatePrefs(PrefRegistrySimple* registry) {
   RegisterImportLocalStatePrefs(registry);
+#if BUILDFLAG(IS_LINUX)
+  RegisterQuitWarningPrefs(registry);
+#endif
 }
 
 std::string GetWindowSpaceId(BrowserWindowInterface* browser) {

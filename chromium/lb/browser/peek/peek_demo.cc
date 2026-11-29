@@ -38,6 +38,8 @@
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+#include "components/content_settings/browser/page_specific_content_settings.h"
+#include "components/content_settings/core/common/content_settings_types.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -773,6 +775,11 @@ class PeekDemo {
   }
   void CheckPopup() {
     Check("popup_blocked", model()->count() == tabs_ && PeekShowsB() && !LittleWindowAt(url_c_));
+    // Recorded on the page, as a tab's blocked popups are, for the popup icon once it is a tab.
+    content_settings::PageSpecificContentSettings* settings =
+        content_settings::PageSpecificContentSettings::GetForFrame(peek()->GetPrimaryMainFrame());
+    Check("popup_block_recorded",
+          settings && settings->IsContentBlocked(ContentSettingsType::POPUPS));
     peek()->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
         u"setTimeout(() => alert('Peek'), 0); true", base::DoNothing(),
         content::ISOLATED_WORLD_ID_GLOBAL);

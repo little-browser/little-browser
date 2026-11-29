@@ -3,11 +3,9 @@
 # every site (chromium/patches/ad-blocking.patch keeps no per-site record of where it ran), and
 # drops the "this site shows intrusive or misleading ads" banner.
 
-diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
-index dc7bf153..e49ed2cb 100644
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
-@@ -52,6 +52,8 @@ import org.chromium.components.permissions.PermissionsAndroidFeatureList;
+@@ -56,6 +56,8 @@
  import org.chromium.components.permissions.PermissionsAndroidFeatureMap;
  import org.chromium.content_public.browser.BrowserContextHandle;
  
@@ -16,7 +14,7 @@ index dc7bf153..e49ed2cb 100644
  import java.util.ArrayList;
  import java.util.Collection;
  import java.util.HashMap;
-@@ -1260,19 +1262,10 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+@@ -1302,19 +1304,10 @@
  
      @RequiresNonNull({"mSite"})
      private void setUpAdsInformationalBanner() {
@@ -40,7 +38,7 @@ index dc7bf153..e49ed2cb 100644
      }
  
      @RequiresNonNull({"mSite"})
-@@ -1653,9 +1646,9 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+@@ -1743,9 +1736,9 @@
          }
          // If the ad blocker is activated, then this site will have ads blocked unless there is an
          // explicit permission disallowing the blocking.

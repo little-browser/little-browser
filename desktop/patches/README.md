@@ -48,7 +48,8 @@ platforms need too, the shared part is its own patch: `no-reopen-closed.patch` (
 - `../../chromium/scripts/check_series.py` (CI `patch-layers`, every push): every entry exists and every patch
   is listed, tags name a platform in `../platforms/`, platform files are tagged, and no untagged
   patch mixes layers. It checks `android/patches` too, where Java and native code are the layers.
-- `../../chromium/scripts/check_patches.py [--platform <name>]`: the platform's series applies to a clean
-  tree with no fuzz or offset. CI's `patch-check` runs `fetch.sh --patches-only` and then this,
+- `../../chromium/scripts/check_patches.py [--platform <name>]`: the platform repo's whole series
+  applies, with our carried copies (`../carried/<name>/patches`, `../README.md`) in place of its
+  own, and then ours to that clean tree with no fuzz or offset. CI's `patch-check` runs `fetch.sh --patches-only` and then this,
   for every platform, on a Chromium bump or a patch change. It uses GNU `patch`, which is stricter
   than macOS's about uneven context: a hunk with more context lines on one side needs fuzz there.

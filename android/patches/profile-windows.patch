@@ -13,10 +13,9 @@
 # on, keeps its profile: the bare intent Chromium puts in place of its own names it too
 # (Profiles.keepWindowProfile), where it would otherwise come back in the default profile.
 
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
-@@ -14,12 +14,18 @@ import org.chromium.chrome.browser.profiles.Profile;
+@@ -14,12 +14,18 @@
  import org.chromium.chrome.browser.profiles.ProfileManager;
  import org.chromium.chrome.browser.profiles.ProfileProvider;
  
@@ -35,7 +34,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityPr
  
      /**
       * Handles initialization of a ProfileProvider for a given Activity.
-@@ -27,6 +33,16 @@ public class ActivityProfileProvider extends OneshotSupplierImpl<ProfileProvider
+@@ -27,6 +33,16 @@
       * @param lifecycleDispatcher Provides lifecycle events for the host activity.
       */
      public ActivityProfileProvider(ActivityLifecycleDispatcher lifecycleDispatcher) {
@@ -52,7 +51,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityPr
          lifecycleDispatcher.register(this);
  
          if (ProfileManager.isInitialized()) {
-@@ -47,12 +63,32 @@ public class ActivityProfileProvider extends OneshotSupplierImpl<ProfileProvider
+@@ -47,12 +63,32 @@
      public void onProfileDestroyed(Profile profile) {}
  
      private void onProfileManagerReady() {
@@ -86,7 +85,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityPr
                      }
  
                      @Override
-@@ -85,6 +121,7 @@ public class ActivityProfileProvider extends OneshotSupplierImpl<ProfileProvider
+@@ -85,6 +121,7 @@
  
      @Override
      public void onDestroy() {
@@ -94,10 +93,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityPr
          ProfileManager.removeObserver(this);
      }
  }
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -1624,7 +1624,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -1624,7 +1624,35 @@
  
      @Override
      protected OneshotSupplier<ProfileProvider> createProfileProvider() {
@@ -134,10 +132,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedAct
      }
  
      @Override
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceOrchestratorImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceOrchestratorImpl.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceOrchestratorImpl.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceOrchestratorImpl.java
-@@ -629,8 +629,13 @@ import java.util.function.Supplier;
+@@ -633,8 +633,13 @@
          }
  
          addOpenUrlInNewWindowIntentExtras(sourceActivity, intent, isIncognitoWindow);
@@ -153,10 +150,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/Mul
          MultiInstanceManager.onMultiInstanceModeStarted();
          sourceActivity.startActivity(intent);
      }
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
-@@ -528,6 +528,10 @@ public class MultiWindowUtils implements ActivityStateListener {
+@@ -541,6 +541,10 @@
              intent.putExtra(IntentHandler.EXTRA_WINDOW_ID, windowId);
          }
          if (preferNew) intent.putExtra(IntentHandler.EXTRA_PREFER_NEW, true);
@@ -167,10 +163,9 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/Mul
          if (openAdjacently) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
          intent.putExtra(Browser.EXTRA_APPLICATION_ID, context.getPackageName());
          intent.putExtra(Browser.EXTRA_CREATE_NEW_TAB, true);
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
-@@ -1947,7 +1947,8 @@ public class IntentHandler {
+@@ -1947,7 +1947,8 @@
              newIntent.addCategory(Intent.CATEGORY_LAUNCHER);
              newIntent.setComponent(intent.getComponent());
              newIntent.setPackage(intent.getPackage());

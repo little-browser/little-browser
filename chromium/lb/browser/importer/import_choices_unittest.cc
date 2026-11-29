@@ -79,9 +79,11 @@ TEST(ImportChoicesTest, Labels) {
   EXPECT_EQ(NameWithProfile(u"Work", u"Client"), u"Work — Client");
   EXPECT_EQ(NameWithProfile(u"Home", u""), u"Home");
   EXPECT_EQ(NameWithProfile(u"", u"Client"), u"Untitled — Client");
-  EXPECT_EQ(CookiesKeychainNote(u"Chrome Safe Storage"),
+  EXPECT_EQ(CookiesKeychainNote(u"Chrome Safe Storage", /*linux_keyring=*/false),
             u"macOS will ask to let Little Browser use “Chrome Safe Storage” from your "
             u"keychain.");
+  EXPECT_EQ(CookiesKeychainNote(u"chrome", /*linux_keyring=*/true),
+            u"Your keyring may ask to be unlocked first.");
 }
 
 TEST(ImportChoicesTest, Summary) {

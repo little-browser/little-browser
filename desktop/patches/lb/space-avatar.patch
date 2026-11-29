@@ -37,7 +37,7 @@
  #include <algorithm>
  #include <optional>
  #include <string>
-@@ -666,6 +668,11 @@
+@@ -649,6 +651,11 @@
        primary_extended_account_info.GetAvatarImage().value_or(
            entry.GetAvatarIcon(kIdentityInfoImageSize,
                                /*use_high_res_file=*/true, icon_params)));

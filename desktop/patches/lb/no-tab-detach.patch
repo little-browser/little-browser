@@ -5,7 +5,7 @@
 # nothing to be split with.
 --- a/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ b/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-@@ -804,38 +804,9 @@
+@@ -813,38 +813,9 @@
      }
  
      StartDrag();
@@ -46,7 +46,7 @@
      current_state_ = DragState::kDraggingTabs;
      StartDraggingTabsSession(true, point_in_screen);
    }
-@@ -1088,6 +1059,16 @@
+@@ -1097,6 +1068,16 @@
      }
    }
  

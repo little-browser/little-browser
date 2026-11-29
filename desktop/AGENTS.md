@@ -14,8 +14,13 @@ This file covers how to work in the fork.
    `patches/series`, each without the patches tagged for another platform;
 4. domain substitution, which rewrites Google domains to `*.qjz9zk` in listed files, minus
    `patches/domsub-exclude.txt`;
-5. the platform's toolchains (macOS: LLVM, Rust, Node.js, Crubit), for this machine, with the
-   other architecture's Rust standard library so the tree builds both (`build.sh x64`);
+5. the platform's toolchains, for this machine, able to build both architectures: on both,
+   Chromium's own clang and Rust at the revisions the tree pins (its Rust carries Crubit and
+   bindgen and builds each architecture's standard library), Node.js at the tree's version, and
+   the Go release Dawn's `DEPS` pins, which generates part of Dawn's source during the build; on
+   Linux, on x64 hosts only, also both sysroots, esbuild and the unit tests' fonts, with arm64
+   cross-compiled by `build.sh arm64`. The macOS repo's own LLVM and Rust, and its patches for
+   them, aren't used (`patches/ungoogled-exclude.txt`);
    `fetch.sh --toolchains-only` redoes this step in an existing tree;
 6. branding: `rebrand_strings.py`, `brand_assets.sh` and the platform's own icons;
 7. symlinks `src/lb` → `chromium/lb` and `src/lb_core` → `core/lb-core`.
@@ -81,6 +86,7 @@ scripts/build.sh --dev            # out/Dev: component build; a one-file edit re
 scripts/build.sh                  # out/Default: release; for packaging and performance numbers
 scripts/build.sh x64              # another architecture than this Mac's: out/Default-x64
 LB_NINJA_FLAGS="-k 0" scripts/build.sh --dev   # keep going and collect every error in one pass
+LB_EXTRA_TARGETS="lb_unittests lb_core_unittests" scripts/build.sh   # the unit tests in the same build
 ```
 
 Changes to `BUILD.gn` or `.grd`/`.grdp` files take minutes, not seconds.
@@ -102,10 +108,12 @@ from the tag. Without it the build shows the Chromium version alone.
 
 ## Release automation
 
-- `scripts/upstream.sh` says whether ungoogled-chromium has a release newer than
-  `../chromium/VERSIONS`; `--write` updates it. Safe to run locally.
+- `scripts/upstream.sh` says whether ungoogled-chromium has a release, or a platform repo a tag,
+  newer than `../chromium/VERSIONS`, and which platform repos haven't tagged the release yet;
+  `--write` updates it and deletes `carried/<platform>` of a platform that has caught up. Safe
+  to run locally.
 - `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI runs it on merge requests
-  that touch `../chromium/VERSIONS`, `../chromium/patches/` or `patches/`.
+  that touch `../chromium/VERSIONS`, `../chromium/patches/`, `patches/` or `carried/`.
 - `scripts/release-bot.sh bump|tag` is CI-only (it pushes as the bot); `LB_DRY_RUN=1` prints the
   push instead.
 - `scripts/macos-host.sh up` is CI-only, and runs only while macOS builds are on the EC2 Mac

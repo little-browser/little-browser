@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "build/build_config.h"
+
 namespace base {
 class CommandLine;
 }  // namespace base
@@ -108,8 +110,11 @@ std::string ProfileProblem(std::string_view problem,
                            std::string_view profile,
                            bool several_profiles);
 
-// The line under "Stay signed in (cookies)": what macOS will ask.
-std::u16string CookiesKeychainNote(std::u16string_view keychain_service);
+// The line under "Stay signed in (cookies)": what macOS will ask (the keychain item's
+// `keychain_service`), or on Linux (`linux_keyring`) that the desktop's keyring may ask to be
+// unlocked.
+std::u16string CookiesKeychainNote(std::u16string_view keychain_service,
+                                   bool linux_keyring = BUILDFLAG(IS_LINUX));
 
 // --lb-import-home=<folder>: a demo's made-up Application Support folder, read in place of the
 // user's.

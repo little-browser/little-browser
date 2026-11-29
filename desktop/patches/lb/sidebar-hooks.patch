@@ -8,7 +8,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -537,7 +537,104 @@
+@@ -526,7 +526,120 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -35,13 +35,12 @@
 +    "//lb/browser/importer/chromium_import.h",
 +    "//lb/browser/importer/extension_install.cc",
 +    "//lb/browser/importer/import_app_icon.h",
-+    "//lb/browser/importer/import_app_icon.mm",
 +    "//lb/browser/importer/extension_install.h",
 +    "//lb/browser/importer/import_demo.cc",
 +    "//lb/browser/importer/import_demo.h",
-+    "//lb/browser/importer/import_keychain.mm",
 +    "//lb/browser/importer/import_sources.cc",
 +    "//lb/browser/importer/import_sources.h",
++    "//lb/browser/importer/import_sources_platform.h",
 +    "//lb/browser/importer/other_import.cc",
 +    "//lb/browser/importer/other_import.h",
 +    "//lb/browser/peek/peek_demo.cc",
@@ -63,7 +62,6 @@
 +    "//lb/browser/ui/views/little_window/little_window.cc",
 +    "//lb/browser/ui/views/little_window/little_window.h",
 +    "//lb/browser/ui/views/little_window/little_window_menu.h",
-+    "//lb/browser/ui/views/little_window/little_window_menu.mm",
 +    "//lb/browser/ui/views/peek/peek.cc",
 +    "//lb/browser/ui/views/peek/peek.h",
 +    "//lb/browser/ui/views/profiles/space_avatar.cc",
@@ -76,7 +74,6 @@
 +    "//lb/browser/ui/views/sidebar/sidebar_controller.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_controller.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_edge_watcher.h",
-+    "//lb/browser/ui/views/sidebar/sidebar_edge_watcher_mac.mm",
 +    "//lb/browser/ui/views/sidebar/sidebar_edits_demo.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_edits_demo.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_footer_view.cc",
@@ -86,7 +83,6 @@
 +    "//lb/browser/ui/views/sidebar/sidebar_header_view.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_toolbar.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_toolbar.h",
-+    "//lb/browser/ui/views/sidebar/sidebar_toolbar_mac.mm",
 +    "//lb/browser/ui/views/sidebar/new_space_dialog.cc",
 +    "//lb/browser/ui/views/sidebar/new_space_dialog.h",
 +    "//lb/browser/ui/views/password/password_manager_choice_dialog.cc",
@@ -108,13 +104,33 @@
 +    "//lb/browser/ui/views/sidebar/tab_search_demo.cc",
 +    "//lb/browser/ui/views/sidebar/tab_search_demo.h",
 +  ]
++  if (is_mac) {
++    sources += [
++      "//lb/browser/importer/import_app_icon.mm",
++      "//lb/browser/importer/import_keychain.mm",
++      "//lb/browser/importer/import_sources_mac.cc",
++      "//lb/browser/ui/views/little_window/little_window_menu.mm",
++      "//lb/browser/ui/views/sidebar/sidebar_edge_watcher_mac.mm",
++      "//lb/browser/ui/views/sidebar/sidebar_toolbar_mac.mm",
++    ]
++  }
++  if (is_linux) {
++    sources += [
++      "//lb/browser/importer/import_keychain_linux.cc",
++      "//lb/browser/ui/views/lifetime/quit_dialog.cc",
++      "//lb/browser/ui/views/lifetime/quit_dialog.h",
++      "//lb/browser/ui/views/little_window/little_window_menu_linux.cc",
++      "//lb/browser/ui/views/sidebar/sidebar_edge_watcher_linux.cc",
++      "//lb/browser/ui/views/sidebar/sidebar_toolbar_linux.cc",
++    ]
++  }
 +  # Little Browser: no unsafe buffer use in our files above (//lb's own targets
 +  # have the same check; Chromium's files here aren't affected).
 +  configs += [ "//lb:unsafe_buffers" ]
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -557,6 +649,20 @@
+@@ -546,6 +659,20 @@
      "//ui/views",
    ]
    deps = [
@@ -135,6 +151,22 @@
      ":browser_view_header",
      ":custom_corners_background",
      ":frame",
+@@ -570,6 +697,15 @@
+     "//ui/compositor",
+     "//ui/display",
+   ]
++  if (is_linux) {
++    # Little Browser: the Linux halves of import and the hidden sidebar's edge.
++    deps += [
++      "//dbus",  # import: cookie keys from the keyring
++      "//ui/events/devices/x11",  # the hidden sidebar's edge (X11)
++      "//ui/gfx/x",  # the hidden sidebar's edge (X11)
++      "//ui/ozone",  # X11 or Wayland
++    ]
++  }
+ }
+ 
+ source_set("app_menu_button_observer") {
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -9,6 +9,8 @@
@@ -146,7 +178,7 @@
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
  #include "base/i18n/rtl.h"
-@@ -191,6 +193,11 @@
+@@ -192,6 +194,11 @@
  
    gemini_button_ =
        content_area_view_->AddChildView(std::make_unique<views::View>());
@@ -158,7 +190,7 @@
  
    // Views that go into the content area above
    // --------------
-@@ -888,6 +895,9 @@
+@@ -907,6 +914,9 @@
                base::Unretained(this)));
  
    OnCollapseStateChanged(state_controller_->GetCollapseState());

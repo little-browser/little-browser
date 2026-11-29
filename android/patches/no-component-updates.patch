@@ -5,11 +5,9 @@
 # without. Same effect as --disable-component-update, which Android ignores outside rooted
 # devices.
 
-diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
-index 187e99b29..220a07393 100644
 --- a/chrome/browser/browser_process_impl.cc
 +++ b/chrome/browser/browser_process_impl.cc
-@@ -1489,9 +1489,8 @@ BrowserProcessImpl::component_updater() {
+@@ -1523,9 +1523,8 @@
            base::CommandLine::ForCurrentProcess(),
            g_browser_process->local_state()),
        std::move(scheduler), brand,

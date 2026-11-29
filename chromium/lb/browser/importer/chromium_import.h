@@ -104,8 +104,10 @@ void AddHistoryPages(Profile* profile,
 // merged into the existing ones; returns how many links were added.
 size_t MergeIntoBookmarks(Profile* profile, const rust::Vec<core::FlatBookmark>& bookmarks);
 
-// The password of a keychain item, such as "Chrome Safe Storage" (macOS asks the user first),
-// or null when there is none or the user declines. For a demo's made-up folder
+// macOS: the password of a keychain item, such as "Chrome Safe Storage" (macOS asks the user
+// first), or null when there is none or the user declines. Linux: the password in the desktop's
+// keyring of the Secret Service item whose `application` is `service` (the keyring may ask to be
+// unlocked), empty when there is none (import_keychain_linux.cc). For a demo's made-up folder
 // (ReadsMadeUpImportKeychain) it reads a fake keychain instead, which gives every item the same
 // password. Blocking.
 std::optional<std::string> ReadImportKeychainPassword(const std::string& service,

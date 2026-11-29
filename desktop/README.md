@@ -9,20 +9,22 @@ See [docs/design.md §4.1](../docs/design.md#41-desktop-how-we-fork-chromium).
 |---|---|
 | `../chromium/` | Shared with Android: our code (`lb/`, linked as `src/lb`), the shared engine patches, `VERSIONS`, `lib.sh` and the check scripts (`../chromium/README.md`) |
 | `args/` | GN build args: `common.gn` + one per platform, applied after ungoogled's `flags.gn` |
-| `platforms/` | One entry per desktop platform (`mac.sh`): what differs in fetching and building; `platforms/README.md` |
+| `platforms/` | One entry per desktop platform (`mac.sh`, `linux.sh`): what differs in fetching and building; `platforms/README.md` |
 | `patches/series` | Our desktop Chromium patches, in order, one concern and one layer each, some tagged for one platform, applied after the shared ones (`../chromium/patches/series`); `patches/README.md` |
 | `patches/ungoogled-exclude.txt` | ungoogled patches we skip (Safe Browsing and the Chrome Web Store are kept, MV2 is off) |
+| `carried/<platform>/patches` | Our copies of a platform repo's patches, rebased for the pinned release while that repo hasn't tagged it ("Platform patches" below); empty when every repo is caught up |
 | `patches/domsub-exclude.txt` | Paths kept out of domain substitution (Safe Browsing, Widevine, the Chrome Web Store) |
 | `scripts/fetch.sh` | Download + prepare the source tree into `build/src` (`--platform <name>`; default: this machine's) |
 | `scripts/brand_assets.sh` | Install the shared product logos from the repo's `branding/exports`; each platform entry adds its own icons (macOS `app.icns` + `Assets.car` via `actool`) |
 | `scripts/build.sh` | Generate args and build with GN + Ninja (`--dev` for the fast dev build) |
-| `scripts/linux-build-host.sh` | Prepare a CI container on the Linux build runners: fetch tools and sccache |
-| `scripts/run.sh` | Launch a build with a separate developer profile |
+| `scripts/linux-build-host.sh` | Prepare a CI container on the Linux build runners: fetch tools and sccache (`desktop`: also ninja and clang-format for the Linux desktop build) |
+| `scripts/linux-unit-tests.sh` | Run our unit tests of a Linux release build, on a machine of its architecture |
+| `scripts/run.sh` | Launch a build with a separate developer profile (macOS and Linux: each entry's `platform_run`) |
 | `scripts/upstream.sh`, `release-bot.sh`, `macos-host.sh` | Release automation (CI); see `AGENTS.md` |
 
 `build/` and `third_party/` are git-ignored.
 
-## Prerequisites (macOS, the only platform with an entry)
+## Prerequisites (macOS)
 
 - ~100 GB free disk, 16 GB+ RAM (32 GB+ comfortable)
 - Xcode with the Metal toolchain: `xcodebuild -downloadComponent MetalToolchain` if
@@ -44,6 +46,28 @@ brew install ninja coreutils esbuild typescript go python
   runner's `environment` says: put the package manager's `bin` first in that user's
   `~/.bash_profile`. The DevTools frontend builds with the
   `tsc` and `esbuild` found on `PATH`
+
+## Prerequisites (Linux)
+
+Linux builds run in CI (`linux-x64`, `linux-arm64`), on the x64 build runners, for both
+architectures: Chromium publishes its clang and Rust for x64 Linux hosts only, so arm64 is
+cross-compiled against Chromium's arm64 sysroot into `out/Default-arm64`. Its unit tests run
+natively on an arm64 runner (`linux-arm64-tests`, Graviton), from the build job's test binaries,
+after `install-build-deps.py` has installed the libraries they load. A machine of our own builds
+the same way: x64, Ubuntu 26.04 or similar, ~100 GB free disk, then, as root,
+`scripts/linux-build-host.sh desktop` (fetch tools, ninja, clang-format, sccache) and, once `fetch.sh` has made the tree, `build/src/build/install-build-deps.sh
+--no-prompt --no-chromeos-fonts --no-arm`. The toolchains are Chromium's own (`tools/clang`,
+`tools/rust`), Node.js comes from nodejs.org at the tree's version with its published checksum,
+the DevTools frontend builds with its own pinned TypeScript compiler from the tarball, and esbuild
+comes from npm at the version DevTools pins. The unit tests' fonts are Chromium's, from the
+Cloud Storage object `DEPS` pins, checked against its SHA-256. On both platforms, Dawn generates
+part of its source during the build with Go: `fetch.sh` downloads the release Dawn's `DEPS` pins
+from go.dev, checked against the SHA-256 Go publishes, into the tree where Dawn runs it (gclient
+puts it there; the source tarball leaves it out). `scripts/linux-unit-tests.sh` runs our unit tests of a
+build made with `LB_EXTRA_TARGETS="lb_unittests lb_core_unittests"`, on a machine of that build's
+architecture, and `scripts/run.sh` starts
+`out/Default/chrome` with the developer profile and the basic password store. User data lives in
+`~/.config/little-browser`, policies in `/etc/little-browser/policies`.
 
 ## Build
 
@@ -105,22 +129,21 @@ Those folders hold builds for this Mac's own architecture. A build for the other
 (`build.sh x64` on Apple silicon, `build.sh arm64` on an Intel Mac) goes to its own folder,
 `out/Default-x64` or `out/Dev-arm64`, so it never replaces the native build; `run.sh --arch x64`
 and `build.sh --package x64` use it. `build.sh` refuses to reuse a folder that holds another
-architecture's build. One source tree builds both: `fetch.sh` installs this Mac's toolchains
-and the other architecture's Rust standard library, which an x64 build on Apple silicon (or an
-arm64 one on Intel) links. `fetch.sh --toolchains-only` installs the toolchains again in an
-existing tree (the next build rebuilds bindgen and Crubit). Run the
+architecture's build. One source tree builds both: `fetch.sh` installs Chromium's own clang
+and Rust for this Mac (`tools/clang/scripts/update.py`, `tools/rust/update_rust.py`, at the
+revisions the tree pins), which build for either architecture: Chromium builds Rust's standard
+library itself, and its Rust package brings bindgen and Crubit. `fetch.sh --toolchains-only`
+installs them again in an existing tree. Run the
 scripts in a native shell: under Rosetta an Apple silicon Mac passes for an Intel one, and they stop.
 
 We follow ungoogled-chromium-macos's recipe (`third_party/ungoogled-chromium-macos`, pinned in
-`../chromium/VERSIONS`), with two differences: the Chromium **source tarball** instead of a git clone (no
-`depot_tools`, much smaller download), and PGO off (`chrome_pgo_phase = 0`: the tarball has no
-profiles).
-
-**Toolchain provenance — fix before any public release.** The recipe downloads prebuilt LLVM from a
-community buildbot on GitHub (pinned by SHA-512), Rust nightly from rust-lang.org, Node.js from
-nodejs.org and Crubit from Google's GitHub. For releases we should build LLVM ourselves or use
-Chromium's own published toolchain, so we don't ship binaries built with a compiler we can't vouch
-for.
+`../chromium/VERSIONS`), with three differences: the Chromium **source tarball** instead of a git
+clone (no `depot_tools`, much smaller download), PGO off (`chrome_pgo_phase = 0`: the tarball has
+no profiles), and **Chromium's own toolchains** instead of the recipe's: its clang and Rust, the
+ones Chrome is built with, from Google's Cloud Storage at the revisions the tree pins, and Node.js
+from nodejs.org with its published checksum, as on Linux. The recipe's own LLVM and Rust are its
+Chromium release's, so a macOS repo behind ours (`carried/mac`) would hold the toolchain back; its
+patches for them are skipped (`patches/ungoogled-exclude.txt`).
 
 CI cannot use standard hosted runners (time and disk limits). Builds run on Macs of our own, one
 per architecture (`lb-macos-arm64`, `lb-macos-x64`), each building natively with a local sccache
@@ -224,6 +247,16 @@ rebranded.
 ## Platform patches
 
 ungoogled-chromium's core repo is not enough to build on its own; each platform repo adds build
-patches and steps. **macOS is wired up** (`ungoogled-chromium-macos`, its series applied after the
-core series, minus `ungoogled-exclude.txt`). Windows (`ungoogled-chromium-windows`) and Linux
-(`ungoogled-chromium-portablelinux`) are still to add.
+patches and steps. **macOS and Linux are wired up** (`ungoogled-chromium-macos`,
+`ungoogled-chromium-portablelinux`, each series applied after the core series, minus
+`ungoogled-exclude.txt`). Linux skips the Linux repo's `fix-compiling-on-arm64.patch`, which
+builds LLVM and Rust on arm64 hosts; we cross-compile arm64 instead. Windows
+(`ungoogled-chromium-windows`) is still to add.
+
+A platform repo can lag behind ungoogled-chromium's release. Then `chromium/VERSIONS` pins its
+newest tag, for an older release, and `carried/<platform>/patches` holds our copies of its patches
+rebased for this one, at their paths in its repo (and its `series` when that changes: a patch the
+new Chromium already has drops out). `fetch.sh` and `check_patches.py --platform <name>` take them
+in place of its own; `check_patches.py` checks the platform's whole series, so it names each patch
+that still needs carrying. When the repo tags the release, the release bot's bump takes the tag
+and deletes the copies.

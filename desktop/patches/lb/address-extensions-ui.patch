@@ -12,7 +12,7 @@
  #include <algorithm>
  #include <memory>
  #include <ranges>
-@@ -909,6 +911,16 @@
+@@ -889,6 +891,16 @@
            /*max_fraction=*/0, intra_item_padding, edge_padding, view);
      }
    };

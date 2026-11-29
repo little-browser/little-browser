@@ -212,8 +212,8 @@ Google first and get a castLabs quote in parallel.
 > - **Platforms:** Windows (x64, arm64), macOS (arm64, x64), Linux (x64). *[adjust to the real
 >   release matrix]*
 > - **Source:** open source under MPL-2.0: [REPOSITORY URL]. Project site: https://littlebrowser.app
-> - **Distribution:** signed and notarised installers from our own site, with signed updates.
->   *[Add Linux packages/Flatpak if planned.]*
+> - **Distribution:** signed and notarised installers from our own site, with signed updates;
+>   on Linux, .deb and .rpm packages from our own repositories, and Flathub.
 > - **Stage and expected users:** pre-release. A public desktop beta is planned for [MONTH YEAR],
 >   and I expect fewer than 10,000 users in the first year.
 >

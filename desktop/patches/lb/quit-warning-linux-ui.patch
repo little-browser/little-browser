@@ -1,0 +1,45 @@
+# Little Browser: Settings › Appearance on Linux has "Show warning before quitting", where macOS
+# has Chromium's own toggle: while it is on, Ctrl+Shift+Q and the ⋮ menu's Exit ask first
+# (lb/browser/ui/views/lifetime/quit_dialog.h). Its own string, so macOS's stays as
+# confirm-every-quit.patch has it.
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -434,6 +434,11 @@
+         Show warning before quitting with ⌘Q
+       </message>
+     </if>
++    <if expr="is_linux">
++      <message name="IDS_SETTINGS_LB_WARN_BEFORE_QUITTING_PREF" desc="Little Browser: the 'Warn before quitting' preference on Linux, where Ctrl+Shift+Q and the app menu's Exit ask first while it is on.">
++        Show warning before quitting
++      </message>
++    </if>
+ 
+     <!-- Common -->
+     <message name="IDS_SETTINGS_ADVANCED" desc="Name of the settings page which displays advanced preferences.">
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -323,6 +323,11 @@
+         label="$i18n{warnBeforeQuitting}">
+     </settings-toggle-button>
+ </if>
++<if expr="is_linux">
++    <settings-toggle-button class="hr" pref-key="lb.warn_before_quitting"
++        label="$i18n{warnBeforeQuitting}">
++    </settings-toggle-button>
++</if>
+   </div>
+   <settings-toggle-button class="hr" id="splitViewDragAndDrop"
+       pref-key="browser.split_view_drag_and_drop_enabled"
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -695,6 +695,10 @@
+ #if BUILDFLAG(IS_MAC)
+       {"tabsToLinks", IDS_SETTINGS_TABS_TO_LINKS_PREF},
+       {"warnBeforeQuitting", IDS_SETTINGS_WARN_BEFORE_QUITTING_PREF},
++#endif
++#if BUILDFLAG(IS_LINUX)
++      // Little Browser: Linux's quit warning (lb/browser/lifetime).
++      {"warnBeforeQuitting", IDS_SETTINGS_LB_WARN_BEFORE_QUITTING_PREF},
+ #endif
+       {"themeManagedDialogTitle", IDS_NTP_THEME_MANAGED_DIALOG_TITLE},
+       {"themeManagedDialogBody", IDS_NTP_THEME_MANAGED_DIALOG_BODY},

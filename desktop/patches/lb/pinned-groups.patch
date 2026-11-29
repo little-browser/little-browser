@@ -39,7 +39,7 @@
        tab->GetController().GetDefaultSessionStorageNamespace();
 --- a/chrome/browser/ui/browser_live_tab_context.cc
 +++ b/chrome/browser/ui/browser_live_tab_context.cc
-@@ -59,6 +59,7 @@
+@@ -61,6 +61,7 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/session_storage_namespace_handle.h"
  #include "content/public/browser/web_contents.h"
@@ -47,10 +47,10 @@
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
  #include "ui/base/window_open_disposition.h"
-@@ -201,6 +202,12 @@
- 
-   glic::PopulateGlicExtraData(tab_strip_model_->GetTabAtIndex(index),
-                               &extra_data);
+@@ -208,6 +209,12 @@
+               &browser_.get())) {
+     extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
+   }
 +  // Little Browser: a pinned tab's pinned group (chromium/lb), so reopening it brings it back.
 +  if (std::string lb_group =
 +          lb::GetPinnedGroupSessionData(tab_strip_model_->GetWebContentsAt(index));
@@ -62,7 +62,7 @@
  }
 --- a/chrome/browser/ui/browser_tabrestore.cc
 +++ b/chrome/browser/ui/browser_tabrestore.cc
-@@ -39,6 +39,8 @@
+@@ -40,6 +40,8 @@
  #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
  #include "ui/gfx/geometry/size.h"
  #include "ui/gfx/range/range.h"
@@ -71,7 +71,7 @@
  
  using content::NavigationEntry;
  using content::RestoreType;
-@@ -287,9 +289,12 @@
+@@ -290,9 +292,12 @@
        last_active_time_ticks, last_active_time, session_storage_namespace,
        user_agent_override, extra_data, initially_hidden, from_session_restore);
  
@@ -89,7 +89,7 @@
  WebContents* ReplaceRestoredTab(
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -118,6 +118,7 @@
+@@ -129,6 +129,7 @@
  #include "ui/base/models/list_selection_model.h"
  #include "ui/base/page_transition_types.h"
  #include "ui/gfx/range/range.h"
@@ -97,7 +97,7 @@
  #include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
  
  using base::UserMetricsAction;
-@@ -1438,6 +1439,11 @@
+@@ -1449,6 +1450,11 @@
  }
  
  bool TabStripModel::IsTabCollapsed(int index) const {
@@ -109,7 +109,7 @@
    std::optional<tab_groups::TabGroupId> group = GetTabGroupForTab(index);
    return group.has_value() && IsGroupCollapsed(group.value());
  }
-@@ -2966,6 +2972,10 @@
+@@ -3014,6 +3020,10 @@
        }
  
        std::vector<int> indices = GetIndicesForCommand(context_index);
@@ -120,7 +120,7 @@
        if (WillContextMenuGroup(context_index)) {
          std::optional<tab_groups::TabGroupId> new_group_id =
              AddToNewGroup(indices);
-@@ -3243,6 +3253,12 @@
+@@ -3320,6 +3330,12 @@
    std::vector<int> indices_to_add = GetIndicesForCommand(context_index);
    CHECK(!indices_to_add.empty());
  

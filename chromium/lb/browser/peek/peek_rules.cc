@@ -32,17 +32,17 @@ constexpr float kStartShare = 0.15f;
 }  // namespace
 
 bool OpensInPeek(const LinkOpen& open) {
-  return open.disposition == WindowOpenDisposition::NEW_WINDOW && open.renderer_initiated &&
+  return open.disposition == WindowOpenDisposition::kNewWindow && open.renderer_initiated &&
          open.user_gesture && !open.untrusted_event && open.window != WindowKind::kOther;
 }
 
 bool AnnouncesBackgroundTab(const LinkOpen& open) {
-  return open.disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB && open.renderer_initiated &&
+  return open.disposition == WindowOpenDisposition::kNewBackgroundTab && open.renderer_initiated &&
          open.user_gesture && !open.untrusted_event && open.window != WindowKind::kOther;
 }
 
 PeekLinkAction ActionForLinkInPeek(const LinkOpen& open) {
-  if (open.disposition == WindowOpenDisposition::CURRENT_TAB) {
+  if (open.disposition == WindowOpenDisposition::kCurrentTab) {
     return PeekLinkAction::kLoadInPeek;
   }
   return OpensInPeek(open) ? PeekLinkAction::kReplacePeek : PeekLinkAction::kOpenInWindow;
@@ -53,10 +53,10 @@ bool PromotesPeekBeforeOpening(WindowOpenDisposition disposition, WindowKind win
     return false;  // its tabs open in the space's window: the Peek stays
   }
   switch (disposition) {
-    case WindowOpenDisposition::NEW_FOREGROUND_TAB:
-    case WindowOpenDisposition::SINGLETON_TAB:
-    case WindowOpenDisposition::SWITCH_TO_TAB:
-    case WindowOpenDisposition::NEW_SPLIT_VIEW:
+    case WindowOpenDisposition::kNewForegroundTab:
+    case WindowOpenDisposition::kSingletonTab:
+    case WindowOpenDisposition::kSwitchToTab:
+    case WindowOpenDisposition::kNewSplitView:
       return true;
     default:
       return false;
@@ -279,6 +279,31 @@ bool PeekBackdropDragStarts(const PeekWindowGrab& grab, bool exceeded_drag_thres
 bool PeekBackdropReleaseCloses(const PeekBackdropRelease& release) {
   return release.left_button && !release.on_card && !release.worked_window &&
          !release.exceeded_drag_threshold;
+}
+
+bool PeekBlocksPopup(const LinkOpen& open, bool site_allows_popups) {
+  // The dispositions Chromium considers for popup blocking
+  // (blocked_content::ConsiderForPopupBlocking, which needs //content, so not called here).
+  bool new_window = false;
+  switch (open.disposition) {
+    case WindowOpenDisposition::kNewPopup:
+    case WindowOpenDisposition::kNewForegroundTab:
+    case WindowOpenDisposition::kNewBackgroundTab:
+    case WindowOpenDisposition::kNewWindow:
+    case WindowOpenDisposition::kNewPictureInPicture:
+    case WindowOpenDisposition::kNewSplitView:
+      new_window = true;
+      break;
+    case WindowOpenDisposition::kUnknown:
+    case WindowOpenDisposition::kCurrentTab:
+    case WindowOpenDisposition::kSingletonTab:
+    case WindowOpenDisposition::kOffTheRecord:
+    case WindowOpenDisposition::kSaveToDisk:
+    case WindowOpenDisposition::kIgnoreAction:
+    case WindowOpenDisposition::kSwitchToTab:
+      break;
+  }
+  return new_window && open.renderer_initiated && !open.user_gesture && !site_allows_popups;
 }
 
 }  // namespace lb

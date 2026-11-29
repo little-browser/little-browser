@@ -6,7 +6,7 @@
 # border's colour between them.
 --- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
-@@ -37,7 +37,7 @@
+@@ -44,7 +44,7 @@
            collection_node && collection_node->orientation() ==
                                   TabStripOrientation::kHorizontal
                ? DragAxes::kHorizontalOnly
@@ -15,7 +15,7 @@
            collection_node && collection_node->orientation() ==
                                   TabStripOrientation::kHorizontal
                ? DragLayout::kHorizontal
-@@ -297,9 +297,9 @@
+@@ -270,9 +270,9 @@
      tabs::VerticalTabStripCollapseState state) {
    // Collapsed state only exists for the vertical orientation.
    CHECK_EQ(orientation_, TabStripOrientation::kVertical);
@@ -25,30 +25,12 @@
 +  // Little Browser: pinned tabs are a list, one per row, so they are dragged up and down only.
 +  (void)state;
 +  set_drag_axes(DragAxes::kVerticalOnly);
+   InvalidateLayout();
  }
  
- views::ScrollView* PinnedTabContainerView::GetScrollViewForContainer() const {
-@@ -410,14 +410,9 @@
- 
-     // When we are in collapsed state, only one child should be shown per row.
-     // During collapse animation and other cases, fit as many as possible.
--    children_on_row =
--        collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed
--            ? 1
--            : std::min(
--                  children_on_row,
--                  static_cast<int>(std::floor((available_width - child_width) /
--                                              (child_width + kTabPadding)) +
--                                   1));
-+    // Little Browser: one pinned tab per row, as a list.
-+    (void)collapse_state;
-+    children_on_row = 1;
- 
-     // Allocate extra space to the tabs.
-     available_width -=
 --- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-@@ -21,6 +21,8 @@
+@@ -23,6 +23,8 @@
  #include "components/tabs/public/tab_interface.h"
  #include "content/public/browser/navigation_controller.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
@@ -57,7 +39,7 @@
  #include "ui/gfx/geometry/rect.h"
  #include "ui/views/border.h"
  #include "ui/views/layout/delegating_layout_manager.h"
-@@ -112,6 +114,21 @@
+@@ -116,6 +118,21 @@
            GetInsets().top() / 2.0;
        canvas->DrawRoundRect(GetContentsBounds(), corner_radius, flags);
      }
@@ -79,7 +61,7 @@
    }
  
    views::View::OnPaint(canvas);
-@@ -310,6 +327,9 @@
+@@ -327,6 +344,9 @@
        pinned_
            ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness)
            : 0;
@@ -89,7 +71,7 @@
  
    // Layout children in order. Children will have their preferred height and
    // fill available width. If unbounded or uncollapsed and both children fit on
-@@ -331,13 +351,12 @@
+@@ -348,13 +368,12 @@
          // is done for the first child, the second fills the remaining space.
          bounds.set_width(
              is_first_child ? (std::floor(size_bounds.width().value() +
@@ -107,15 +89,15 @@
      }
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -1104,6 +1104,7 @@
- void TabView::OnCollapseStateChanged(
-     tabs::VerticalTabStripCollapseState state) {
-   collapsed_ = state == tabs::VerticalTabStripCollapseState::kCollapsed;
+@@ -1115,6 +1115,7 @@
+     collapsed_ = collapsed;
+     InvalidateLayout();
+   }
 +  UpdateBorder();  // Little Browser: pinned tabs are outlined tiles only while collapsed.
  }
  
  void TabView::OnTabStateChanged() {
-@@ -1224,7 +1225,8 @@
+@@ -1235,7 +1236,8 @@
      return;
    }
  
@@ -179,7 +161,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/tab_collection_node_browsertest.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_collection_node_browsertest.cc
-@@ -709,7 +709,10 @@
+@@ -711,7 +711,10 @@
        pinned_collection_node()->view());
    ASSERT_NE(pinned_view, nullptr);
  
@@ -191,7 +173,7 @@
  
    tabs::VerticalTabStripStateController::From(browser())->RequestCollapse(true);
    ASSERT_TRUE(base::test::RunUntil([&]() {
-@@ -720,7 +723,8 @@
+@@ -722,7 +725,8 @@
    tabs::VerticalTabStripStateController::From(browser())->RequestCollapse(
        false);
    ASSERT_TRUE(base::test::RunUntil([&]() {
@@ -201,3 +183,24 @@
    }));
  }
  
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+@@ -90,15 +90,9 @@
+ 
+     // When we are in collapsed state, only one child should be shown per row.
+     // During collapse animation and other cases, fit as many as possible.
+-    children_on_row =
+-        collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed
+-            ? 1
+-            : std::min(children_on_row,
+-                       static_cast<int>(
+-                           std::floor((available_width - child_width) /
+-                                      (child_width +
+-                                       PinnedTabContainerView::kTabPadding)) +
+-                           1));
++    // Little Browser: one pinned tab per row, as a list.
++    (void)collapse_state;
++    children_on_row = 1;
+ 
+     // Allocate extra space to the tabs.
+     available_width -=

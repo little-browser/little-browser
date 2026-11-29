@@ -18,7 +18,7 @@
 # (//lb:model).
 --- a/chrome/browser/ui/views/tabs/common/BUILD.gn
 +++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
-@@ -89,6 +89,7 @@
+@@ -97,6 +97,7 @@
    ]
  
    deps = [
@@ -45,8 +45,8 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/tab_style.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-@@ -20,8 +23,18 @@
- #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
+@@ -21,8 +24,18 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
  #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
  #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -64,7 +64,7 @@
  #include "ui/gfx/geometry/point.h"
  #include "ui/gfx/geometry/vector2d.h"
  #include "ui/views/controls/scroll_view.h"
-@@ -128,6 +141,8 @@
+@@ -153,6 +166,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragExited(const gfx::Point& point_in_screen) {
@@ -73,16 +73,16 @@
    ResetDragState();
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -135,6 +150,8 @@
+@@ -160,6 +175,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragEnded() {
 +  LbClearSplitHold();  // Little Browser: a drop before the hold lasted, Esc
 +  lb_row_under_drag_ = nullptr;
-   ResetDragState();
-   auto* scroll_view = GetScrollViewForContainer();
-   CHECK(scroll_view);
-@@ -145,6 +162,242 @@
+   // By the time `OnTabDragEnded()` is invoked, `TabDragHandler::IsDragging()`
+   // is already false, so explicitly allow layout animations for the dragged
+   // views to animate into their final slots.
+@@ -175,6 +192,242 @@
    return true;
  }
  
@@ -325,7 +325,7 @@
  void DraggedTabsContainer::HandleTabDragEnteredContainer() {
    last_move_drag_x_ = std::nullopt;
    CHECK(collection_node_);
-@@ -210,6 +463,8 @@
+@@ -240,6 +493,8 @@
      TabDragTarget::DragController& controller) {
    CHECK(dragging_views_.empty());
    last_move_drag_x_ = std::nullopt;
@@ -334,7 +334,7 @@
  
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -675,6 +930,12 @@
+@@ -711,6 +966,12 @@
      }
    }
  

@@ -56,6 +56,7 @@ rust_static_library("lb_core") {
     "//lb_core/src/import/cookies.rs",
     "//lb_core/src/import/extensions.rs",
     "//lb_core/src/import/history.rs",
+    "//lb_core/src/import/linux_apps.rs",
     "//lb_core/src/import/mod.rs",
     "//lb_core/src/import/plan.rs",
     "//lb_core/src/import/profiles.rs",
@@ -317,12 +318,16 @@ if (!is_android) {
       "browser/importer/imported_tabs.h",
       "browser/importer/chromium_profile_reader.cc",
       "browser/importer/chromium_profile_reader.h",
+      "browser/importer/import_sources_platform.cc",
+      "browser/importer/import_sources_platform.h",
       "browser/importer/cookie_decryptor.cc",
       "browser/importer/cookie_decryptor.h",
       "browser/importer/import_choices.cc",
       "browser/importer/import_choices.h",
       "browser/importer/imported_bookmarks.cc",
       "browser/importer/imported_bookmarks.h",
+      "browser/lifetime/quit_warning.cc",  # Linux: the quit warning
+      "browser/lifetime/quit_warning.h",
       "browser/little_window/little_window_rules.cc",
       "browser/little_window/little_window_rules.h",
       "browser/omnibox/address_display.cc",
@@ -331,6 +336,8 @@ if (!is_android) {
       "browser/password/password_manager_choice.h",
       "browser/peek/peek_rules.cc",
       "browser/peek/peek_rules.h",
+      "browser/spaces/space_keys.cc",
+      "browser/spaces/space_keys.h",
       "browser/spaces/swipe_tracker.cc",
       "browser/spaces/swipe_tracker.h",
       "browser/tabs/pinned_close.cc",
@@ -349,6 +356,8 @@ if (!is_android) {
       "browser/tabs/tab_to_show.h",
       "browser/tabs/toolbar_place.cc",
       "browser/tabs/toolbar_place.h",
+      "browser/tabs/window_buttons_row.cc",  # Linux: the window buttons in the title row
+      "browser/tabs/window_buttons_row.h",
       "browser/ui/lb_command_ids.h",  # also in the sidebar's views target, which includes it
       "browser/update/update_reminder.cc",
       "browser/update/update_reminder.h",
@@ -360,6 +369,8 @@ if (!is_android) {
       "//components/security_state/core",  # Peek: the site label's warning
       "//components/tab_groups",
       "//components/user_data_importer/common",  # import: Chromium importers' bookmark entries
+      "//ui/base",  # window_buttons_row: its properties
+      "//ui/events:event_constants",  # space_keys: the shortcuts' modifiers
       "//ui/base:types",
       "//ui/gfx/geometry",
     ]
@@ -367,6 +378,7 @@ if (!is_android) {
       "//base",
       "//chrome/app:command_ids",  # Peek: which browser commands act on the Peek's page
       "//components/pref_registry",
+      "//components/prefs",  # the quit warning's pref
       "//components/subresource_filter/core/common",
       "//components/subresource_filter/tools/rule_parser",
       "//components/url_formatter",
@@ -380,6 +392,21 @@ if (!is_android) {
       "//third_party/protobuf:protobuf_lite",
       "//url",
     ]
+    if (is_linux) {
+      sources += [
+        "browser/importer/import_app_icon.h",
+        "browser/importer/import_app_icon_linux.cc",  # import: other browsers' icons
+        "browser/importer/import_keyring_linux.cc",  # import: cookie keys (Secret Service)
+        "browser/importer/import_keyring_linux.h",
+        "browser/importer/import_sources_linux.cc",  # import: where browsers are, their icons
+      ]
+      deps += [
+        "//dbus",
+        "//skia",
+        "//ui/gfx",
+        "//ui/gfx/codec",
+      ]
+    }
   }
 }
 
@@ -437,8 +464,10 @@ if (!is_android) {
       "browser/importer/chromium_profile_reader_unittest.cc",
       "browser/importer/cookie_decryptor_unittest.cc",
       "browser/importer/import_choices_unittest.cc",
+      "browser/importer/import_sources_platform_unittest.cc",
       "browser/importer/import_text_unittest.cc",
       "browser/importer/imported_bookmarks_unittest.cc",
+      "browser/lifetime/quit_warning_unittest.cc",
       "browser/little_window/little_window_rules_unittest.cc",
       "browser/omnibox/address_display_unittest.cc",
       "browser/password/password_manager_choice_unittest.cc",
@@ -450,6 +479,7 @@ if (!is_android) {
       "browser/search/search_engine_choice_unittest.cc",
       "browser/spaces/space_model_unittest.cc",
       "browser/spaces/space_store_unittest.cc",
+      "browser/spaces/space_keys_unittest.cc",
       "browser/spaces/swipe_tracker_unittest.cc",
       "browser/tabs/pinned_close_unittest.cc",
       "browser/tabs/pinned_groups_unittest.cc",
@@ -461,6 +491,7 @@ if (!is_android) {
       "browser/tabs/tab_names_unittest.cc",
       "browser/tabs/tab_to_show_unittest.cc",
       "browser/tabs/toolbar_place_unittest.cc",
+      "browser/tabs/window_buttons_row_unittest.cc",
       "browser/ui/views/frame/contents_card_unittest.cc",
       "core_bridge/core_bridge_unittest.cc",
       "common/page_names_unittest.cc",
@@ -524,6 +555,20 @@ if (!is_android) {
       deps += [
         ":keychain",
         "//components/os_crypt/common:keychain_password_mac",
+      ]
+    }
+    if (is_linux) {
+      sources += [
+        "browser/importer/import_app_icon_linux_unittest.cc",
+        "browser/importer/import_keyring_linux_unittest.cc",
+        "browser/importer/import_sources_linux_unittest.cc",
+      ]
+      deps += [
+        "//dbus",
+        "//dbus:test_support",
+        "//skia",
+        "//ui/gfx",
+        "//ui/gfx/codec",
       ]
     }
   }

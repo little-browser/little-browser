@@ -1,3 +1,8 @@
 # macOS-specific args (appended after common.gn).
 target_os = "mac"
 # target_cpu comes from build.sh <arch>; each architecture ships as its own .dmg.
+
+# Chromium's own Rust toolchain (tools/rust/update_rust.py, desktop/platforms/mac.sh), which carries
+# Crubit: the macOS repo's flags are for its own Rust with a Crubit built beside it. These are
+# Chromium's defaults.
+rust_crubit_root = ""

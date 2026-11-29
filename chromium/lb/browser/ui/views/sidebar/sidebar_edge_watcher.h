@@ -16,8 +16,10 @@ namespace lb {
 // so this runs `on_move` whenever the pointer moves, and the strip (VerticalTabStripRegionView,
 // patches/lb/hidden-sidebar-ui.patch) looks at where it is. On macOS it is a pair of event
 // monitors for pointer moves (sidebar_edge_watcher_mac.mm), which only observe: clicks there still
-// go to whatever is under the pointer, and they need no Accessibility permission. Only macOS
-// defines Create; another platform adds its own file when it gets this.
+// go to whatever is under the pointer, and they need no Accessibility permission. On Linux under
+// X11 it is XInput2's raw pointer moves on an X connection of its own; Wayland tells an app nothing
+// about the pointer outside its windows, so there it watches nothing and only the window's own
+// margin slides the sidebar in (sidebar_edge_watcher_linux.cc).
 class SidebarEdgeWatcher {
  public:
   static std::unique_ptr<SidebarEdgeWatcher> Create(base::RepeatingClosure on_move);

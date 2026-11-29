@@ -11,12 +11,10 @@
 #   command bar or Settings.
 --- a/components/subresource_filter/core/browser/subresource_filter_features.cc
 +++ b/components/subresource_filter/core/browser/subresource_filter_features.cc
-@@ -116,6 +116,17 @@
-   int result = 0;
-   base::StringToInt(value, &result);
+@@ -115,6 +115,17 @@
    return result;
-+}
-+
+ }
+ 
 +// Little Browser: block ads on every site, with the filter lists the browser downloads
 +// (chromium/lb/browser/adblock). It outranks the presets below, so it decides activation.
 +constexpr char kPresetLiveRunOnAllSites[] = "lb_liverun_on_all_sites";
@@ -26,10 +24,12 @@
 +                       ActivationScope::ALL_SITES);
 +  config.activation_conditions.priority = 2000;
 +  return config;
- }
- 
++}
++
  std::vector<Configuration> FillEnabledPresetConfigurations(
-@@ -127,6 +138,7 @@
+     std::map<std::string, std::string>* params) {
+   // If ad tagging is enabled, turn on the dryrun automatically.
+@@ -124,6 +135,7 @@
      bool enabled_by_default;
      Configuration (*factory_method)();
    } kAvailablePresetConfigurations[] = {
@@ -37,15 +37,14 @@
        {kPresetLiveRunOnPhishingSites, true,
         &Configuration::MakePresetForLiveRunOnPhishingSites},
        {kPresetPerformanceTestingDryRunOnAllSites, ad_tagging_enabled,
-@@ -386,8 +398,11 @@
+@@ -381,8 +393,11 @@
    // This bit keeps track of BAS enforcement-style logging, not warning logging.
    // TODO(csharrison): Consider removing it since it can be computed directly
    // from the mojom::ActivationLevel.
--  state.enable_logging =
--      effective_activation_level == mojom::ActivationLevel::kEnabled;
 +  // Little Browser: not for the all-sites preset. The logging is Chrome's console messages for
 +  // sites Safe Browsing lists as showing abusive ads; here every page is filtered.
-+  state.enable_logging =
+   state.enable_logging =
+-      effective_activation_level == mojom::ActivationLevel::kEnabled;
 +      effective_activation_level == mojom::ActivationLevel::kEnabled &&
 +      activation_conditions.activation_scope != ActivationScope::ALL_SITES;
    return state;
@@ -92,7 +91,7 @@
  #include "net/base/data_url.h"
  #include "net/base/module/net_module.h"
  #include "pdf/buildflags.h"
-@@ -1717,6 +1718,8 @@
+@@ -1721,6 +1722,8 @@
    // available at no cost in an indexed format. This enables activating
    // subresource filtering, if needed, also for page loads on start-up.
    g_browser_process->subresource_filter_ruleset_service();

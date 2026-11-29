@@ -2,8 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# Desktop platform entry: macOS. Sourced by desktop/scripts/fetch.sh and build.sh, which set
-# DESKTOP, UG, PU (this platform's ungoogled-chromium repo), BUILD and SRC; see README.md here.
+# Desktop platform entry: macOS. Sourced by desktop/scripts/fetch.sh, build.sh and run.sh, which
+# set DESKTOP, UG, PU (this platform's ungoogled-chromium repo), BUILD and SRC; see README.md here.
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the PLATFORM_* variables are read by fetch.sh and build.sh
 
@@ -46,26 +46,37 @@ mac_arch() {
   esac
 }
 
-# LLVM, Rust, Node.js and Crubit, prebuilt by the macOS repo, for this Mac, and the Rust standard
-# library of the other architecture, so the tree builds both (build.sh <arch>). Given a target
-# that isn't the host, the macOS repo's script installs the host's toolchain plus that target's
-# standard library; the host's own comes with its Rust. That script tells the host by Python's
-# platform.machine(): a python3 built only for Intel, on Apple silicon, would pick Intel
-# toolchains, so it has to agree with this shell.
+# mac_node_dir: where Chromium looks for the tree's Node.js on this Mac (third_party/node/node.py),
+# and nodejs.org's name for its build.
+mac_node_dist() {
+  case "$(host_arch)" in
+    arm64) echo darwin-arm64 ;;
+    x64) echo darwin-x64 ;;
+  esac
+}
+mac_node_dir() {
+  case "$(host_arch)" in
+    arm64) echo "$SRC/third_party/node/mac_arm64/node-darwin-arm64" ;;
+    x64) echo "$SRC/third_party/node/mac/node-darwin-x64" ;;
+  esac
+}
+
+# Chromium's own clang and Rust for this Mac, at the revisions the tree pins, as on Linux
+# (chromium_toolchains): its Rust has the standard library of both architectures, so the tree
+# builds both (build.sh <arch>), and carries Crubit and bindgen. Not the macOS repo's own LLVM and
+# Rust, which are its Chromium release's: a macOS repo behind ours (desktop/carried/mac) would hold
+# the toolchain back too. Node.js at the tree's version, and Dawn's Go. Chromium's scripts tell
+# the host by Python's platform.machine(): a python3 built only for Intel, on Apple silicon, would
+# fetch Intel toolchains, so it has to agree with this shell.
 platform_toolchains() {
-  local host native="" other="" a py
+  local host py
   host="$(host_arch)"
   py="$(arch_from_machine "$(mac_python_machine)")"
   [ "$py" = "$host" ] ||
     die "python3 ($(command -v python3)) runs as $py on this $host Mac; use a native python3 first on PATH"
-  for a in $PLATFORM_ARCHS; do
-    if [ "$a" = "$host" ]; then native="$a"; else other="$a"; fi
-  done
-  mac_link_repo
-  python3 "$PU/retrieve_and_unpack_resource.py" --platform-specific "$(mac_arch "${other:-$native}")"
-  # Its unpacker leaves the rest of the other architecture's Rust package (compiler, cargo, about
-  # 600 MB) beside that standard library; nothing reads it.
-  rm -rf "${SRC:?}"/third_party/rust-toolchain/rustc/lib/rustlib/rust-nightly-*
+  chromium_toolchains objdump  # llvm-otool, for the linker driver
+  tree_node "$(mac_node_dist)" "$(mac_node_dir)"
+  dawn_go darwin
 }
 
 # The icons only macOS uses, after the shared ones (desktop/scripts/brand_assets.sh): the 22 px
@@ -132,7 +143,7 @@ platform_prebuild() {
   mac_check_metal
   sdk="${LB_MAC_SDK:-$(mac_pick_sdk)}"
   [ -f "$sdk/SDKSettings.json" ] || die "no usable macOS SDK (set LB_MAC_SDK)"
-  export SDKROOT="$sdk" # build_bindgen.py asks xcrun for the SDK
+  export SDKROOT="$sdk" # the build's scripts that ask xcrun for the SDK
   echo "macOS SDK: $sdk"
   # Chromium's sdk_inputs action requires the SDK path inside root_build_dir.
   mkdir -p "$out_rel/sdk" && ln -sfn "$sdk" "$out_rel/sdk/selected_macos_sdk"
@@ -152,8 +163,6 @@ platform_prebuild() {
   ln -s "$esbuild_module" third_party/devtools-frontend/src/node_modules/esbuild
 
   mac_bootstrap_gn
-  [ -x third_party/rust-toolchain/bin/bindgen ] || ./tools/rust/build_bindgen.py --skip-test
-  [ -x third_party/rust-toolchain/crubit/bin/cc_bindings_from_rs ] || "$PU/build_crubit.sh"
 }
 
 # The macOS repo's patches point the DevTools frontend at Homebrew's tsc and esbuild under
@@ -166,25 +175,14 @@ mac_devtools_tools() {
   tsc="$(command -v tsc)" || die "tsc isn't on PATH: brew install typescript"
   esbuild="$(command -v esbuild)" || die "esbuild isn't on PATH: brew install esbuild"
   if [ "$tsc" != /opt/homebrew/bin/tsc ]; then
-    mac_repoint /opt/homebrew/bin/tsc "$tsc" \
+    repoint_files /opt/homebrew/bin/tsc "$tsc" \
       "$dt/scripts/build/typescript/typescript_vars.gni" "$dt/third_party/typescript/typescript.py"
   fi
   [ "$esbuild" != /opt/homebrew/bin/esbuild ] || return 0
-  mac_repoint /opt/homebrew/bin/esbuild "$esbuild" \
+  repoint_files /opt/homebrew/bin/esbuild "$esbuild" \
     "$dt/scripts/build/ninja/bundle.gni" "$dt/scripts/devtools_paths.py"
   # esbuild.js spells the folder as path.join('/', 'opt', 'homebrew', 'bin', binaryName).
-  mac_repoint "'/',\s*'opt',\s*'homebrew',\s*'bin'," "'$(dirname "$esbuild")'," "$dt/scripts/build/esbuild.js"
-}
-
-# mac_repoint <perl regex> <replacement text> <file...>: replace the regex in each file that
-# matches it (perl, not sed: BSD and GNU sed disagree on -i).
-mac_repoint() {
-  local from="$1" to="$2" f
-  shift 2
-  for f in "$@"; do
-    LB_FROM="$from" perl -0ne 'exit(/$ENV{LB_FROM}/ ? 0 : 1)' "$f" || continue
-    LB_FROM="$from" LB_TO="$to" perl -0pi -e 's/$ENV{LB_FROM}/$ENV{LB_TO}/g' "$f"
-  done
+  repoint_files "'/',\s*'opt',\s*'homebrew',\s*'bin'," "'$(dirname "$esbuild")'," "$dt/scripts/build/esbuild.js"
 }
 
 # gn, built once into $PLATFORM_GN (out/Default/gn) for every build of the tree. Its bootstrap
@@ -202,6 +200,18 @@ platform_report() {
   for app in "$1"/*.app; do
     case "$app" in *" Helper"*) ;; *) echo "Built: $app"; break ;; esac
   done
+}
+
+# run.sh: start the build in <out dir> with <profile>, and the rest as browser arguments; <hint>
+# completes the build command to suggest when it isn't built. --use-mock-keychain: local builds get
+# a new ad-hoc signature on every rebuild, so macOS would ask for the "Safe Storage" keychain item
+# each time ("Always Allow" is tied to the signature). The dev profile doesn't need real keychain
+# protection.
+platform_run() {
+  local app="$1/Little Browser.app" profile="$2" hint="$3"
+  shift 3
+  [ -d "$app" ] || die "$app not built — run desktop/scripts/build.sh$hint"
+  exec "$app/Contents/MacOS/Little Browser" --user-data-dir="$profile" --use-mock-keychain "$@"
 }
 
 # build.sh --package: an ad-hoc signed .dmg of the release build.

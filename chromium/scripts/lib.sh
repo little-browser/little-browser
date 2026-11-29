@@ -40,6 +40,27 @@ series_for() {
     }' "$1"
 }
 
+# prepare_series <patches dir> <carried dir or ""> <copy> <platform> <exclude list>: copy the
+# patches dir to <copy>, with the carried dir's files (our rebased copies of a platform repo's
+# patches, and its series when that changes; desktop/carried/<platform>/patches) in place of the
+# repo's own, and leave in the copy's series only what to apply: the entries series_for picks for
+# the platform, minus those the exclude list names.
+prepare_series() {
+  local from="$1" carried="$2" to="$3" platform="$4" exclude="$5" series list excluded
+  [ -r "$from/series" ] || die "can't read the patch series $from/series"
+  [ -r "$exclude" ] || die "can't read the exclude list $exclude"
+  rm -rf "${to:?}"
+  cp -R "$from" "$to" || die "can't copy $from to $to"
+  if [ -n "$carried" ] && [ -d "$carried" ]; then
+    cp -R "$carried/." "$to" || die "can't copy the carried patches $carried"
+  fi
+  series="$(cat "$to/series")" || die "can't read the patch series $to/series"
+  list="$(series_for <(printf '%s\n' "$series") "$platform")" || return
+  excluded="$(clean_list "$exclude")" || die "can't read the exclude list $exclude"
+  # grep's 1 is no line left: nothing to apply.
+  { grep -v -x -F -f <(printf '%s\n' "$excluded") <<<"$list" || [ $? -eq 1 ]; } > "$to/series"
+}
+
 # series_paths <patches dir> <platform>: series_for of <patches dir>/series, each path prefixed
 # with <patches dir>/, one per line (any characters in the directory are kept as they are).
 series_paths() {
@@ -124,6 +145,109 @@ host_arch() {
   [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" != 1 ] ||
     die "this shell runs under Rosetta on Apple silicon; use a native one, and build.sh x64 for Intel"
   arch_from_machine "$(uname -m)"
+}
+
+# download <url> <file>: download to <file>, through a temporary name, so an interrupted download
+# never leaves a file that looks complete.
+download() {
+  curl -fsSL -o "$2.part" "$1" && mv "$2.part" "$2"
+}
+
+# Where Chromium's clang and Rust packages live. Domain substitution, which runs before the
+# toolchains step, rewrites this address in tools/clang/scripts/update.py (whose download
+# tools/rust/update_rust.py uses too); the scripts read it from this variable first.
+CHROMIUM_TOOLCHAIN_BUCKET="https://commondatastorage.googleapis.com/chromium-browser-clang"
+
+# chromium_toolchains [<package>...]: Chromium's own clang and Rust for this host, at the revisions
+# the tree pins (tools/clang/scripts/update.py, tools/rust/update_rust.py), from the real address,
+# then clang's other <package>s that the platform's build needs (update.py --package; macOS:
+# objdump, with llvm-otool, which its linker driver runs). Its Rust carries Crubit and bindgen, and
+# Chromium builds Rust's standard library for each architecture itself.
+chromium_toolchains() {
+  local package
+  CDS_CLANG_BUCKET_OVERRIDE="$CHROMIUM_TOOLCHAIN_BUCKET" python3 "$SRC/tools/clang/scripts/update.py"
+  CDS_CLANG_BUCKET_OVERRIDE="$CHROMIUM_TOOLCHAIN_BUCKET" python3 "$SRC/tools/rust/update_rust.py"
+  for package in "$@"; do
+    CDS_CLANG_BUCKET_OVERRIDE="$CHROMIUM_TOOLCHAIN_BUCKET" \
+      python3 "$SRC/tools/clang/scripts/update.py" --package="$package"
+  done
+}
+
+# tree_node_version: the Node.js release the tree pins (third_party/node/update_node_binaries,
+# whose downloads the tarball leaves out).
+tree_node_version() {
+  local v
+  v="$(sed -n 's/^NODE_VERSION="\(v[0-9.]*\)"$/\1/p' "$SRC/third_party/node/update_node_binaries")"
+  [ -n "$v" ] || die "no NODE_VERSION in $SRC/third_party/node/update_node_binaries"
+  echo "$v"
+}
+
+# tree_node <dist> <dir>: Node.js at the tree's version for <dist> (nodejs.org's name for a build:
+# linux-x64, darwin-arm64, darwin-x64), unpacked into <dir>, where Chromium looks for it
+# (third_party/node/node.py), with the checksum nodejs.org publishes for it. Kept in the download
+# cache; a cached file that doesn't match is deleted, so the next fetch downloads it again.
+tree_node() {
+  local dist="$1" dir="$2" v file sums cache="$BUILD/download_cache" want
+  v="$(tree_node_version)" || return
+  file="node-$v-$dist.tar.xz"
+  sums="$cache/node-$v-SHASUMS256.txt"
+  mkdir -p "$cache"
+  [ -f "$sums" ] || download "https://nodejs.org/dist/$v/SHASUMS256.txt" "$sums"
+  [ -f "$cache/$file" ] || download "https://nodejs.org/dist/$v/$file" "$cache/$file"
+  want="$(awk -v f="$file" '$2 == f {print $1}' "$sums")"
+  if [ -z "$want" ] || [ "$(sha256_of "$cache/$file")" != "$want" ]; then
+    rm -f "$cache/$file" "$sums"
+    die "$file doesn't match nodejs.org's checksum (both deleted: fetch again)"
+  fi
+  rm -rf "${dir:?}" && mkdir -p "$dir"
+  tar -xJf "$cache/$file" -C "$dir" --strip-components 1
+}
+
+# sha256_of <file>: its SHA-256, in hex (Python's: macOS has no sha256sum everywhere).
+sha256_of() {
+  python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
+}
+
+# dawn_go_version: the Go release Dawn's DEPS pins for its build-time source generator
+# (third_party/dawn/tools/generate-sources-gn.py), as "version:<n>@<release>".
+dawn_go_version() {
+  local v deps="$SRC/third_party/dawn/DEPS"
+  v="$(sed -n "s/^ *'dawn_go_version': *'version:[0-9]*@\([0-9][0-9.]*\)',\$/\1/p" "$deps" 2>/dev/null)"
+  [ -n "$v" ] || die "no dawn_go_version in $deps"
+  echo "$v"
+}
+
+# dawn_go <linux|darwin>: Go at the release Dawn's DEPS pins, for this host, where Dawn's generator
+# runs it (third_party/dawn/tools/golang/<linux|mac>-<amd64|arm64>/bin/go; gclient puts it there,
+# the source tarball leaves it out). From go.dev's downloads, checked against the SHA-256 Go
+# publishes beside each one. Kept in the download cache; a cached file that doesn't match is
+# deleted, so the next fetch downloads it again.
+dawn_go() {
+  local os="$1" v goarch file url cache="$BUILD/download_cache" sum dir
+  case "$os" in
+    linux) dir=linux ;;
+    darwin) dir=mac ;;
+    *) die "dawn_go takes linux or darwin, not $os" ;;
+  esac
+  case "$(host_arch)" in
+    arm64) goarch=arm64 ;;
+    x64) goarch=amd64 ;;
+  esac
+  v="$(dawn_go_version)" || return
+  file="go$v.$os-$goarch.tar.gz"
+  url="https://dl.google.com/go/$file"
+  dir="$SRC/third_party/dawn/tools/golang/$dir-$goarch"
+  mkdir -p "$cache"
+  [ -f "$cache/$file.sha256" ] || download "$url.sha256" "$cache/$file.sha256"
+  [ -f "$cache/$file" ] || download "$url" "$cache/$file"
+  sum="$(sha256_of "$cache/$file")"
+  if [ "$sum" != "$(tr -d '[:space:]' < "$cache/$file.sha256")" ]; then
+    rm -f "$cache/$file" "$cache/$file.sha256"
+    die "$file doesn't match Go's checksum (both deleted: fetch again)"
+  fi
+  rm -rf "${dir:?}" && mkdir -p "$dir"
+  tar -xzf "$cache/$file" -C "$dir" --strip-components 1
+  [ -x "$dir/bin/go" ] || die "$file has no bin/go"
 }
 
 # out_dir <kind> <arch> <host arch>: the output folder, relative to the source tree, for a build of
@@ -313,7 +437,7 @@ gn_build() {
 LB_PLATFORM_VARS=(PLATFORM_LABEL PLATFORM_HOST PLATFORM_ARCHS PLATFORM_REPO PLATFORM_REPO_URL
   PLATFORM_TAG PLATFORM_FLAGS PLATFORM_GN PLATFORM_NINJA PLATFORM_TARGETS)
 LB_PLATFORM_HOOKS=(platform_fetch_source platform_toolchains platform_branding platform_prebuild
-  platform_report platform_package)
+  platform_report platform_run platform_package)
 
 # host_platform: the desktop platform this machine builds by default.
 host_platform() {
@@ -343,6 +467,51 @@ load_platform() {
   done
   # shellcheck disable=SC2034  # read by the scripts that source this file
   PLATFORM="$name"
+}
+
+# check_platform_tag <platform tag> <ungoogled-chromium tag> <label> <carried dir>: the platform
+# repo's tag is for that ungoogled-chromium release, "<tag>" or "<tag>.<platform revision>", or,
+# while that repo hasn't tagged it yet, for an older release. Then its patches go on a newer tree
+# than they were made for, and the ones that no longer apply are our rebased copies in the carried
+# dir (desktop/carried/<platform>; check_patches.py checks they apply). Once the repo has tagged
+# the release, the carried copies are stale and have to go.
+check_platform_tag() {
+  if tag_is_for "$1" "$2"; then
+    [ ! -e "$4" ] ||
+      die "$3's repo has tagged ungoogled-chromium $2 ($1): delete $4, our copies of its patches for the release it hadn't tagged"
+  elif [ -z "$1" ] || ! release_older "$1" "$2"; then
+    die "$3's ungoogled-chromium tag ${1:-(none)} is for neither ungoogled-chromium $2 (chromium/VERSIONS) nor an older release"
+  fi
+}
+
+# release_older <tag> <tag>: whether both are ungoogled-chromium tags ("<chromium version>-<rev>",
+# maybe ".<platform rev>") and the first sorts before the second as a version (sort -V):
+# "157.0.1.2-1.1" before "158.0.1.2-1", "158.0.1.2-1.1" before "158.0.1.2-2".
+release_older() {
+  local tag='^[0-9]+(\.[0-9]+){3}-[0-9]+(\.[0-9]+)?$'
+  [[ "$1" =~ $tag && "$2" =~ $tag ]] && [ "$1" != "$2" ] &&
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]
+}
+
+# tag_is_for <platform tag> <ungoogled-chromium tag>: whether a platform repo's tag is for that
+# ungoogled-chromium release: the tag itself, or it plus ".<platform revision>".
+tag_is_for() {
+  case "$1" in
+    "$2" | "$2".*) [[ "${1#"$2"}" =~ ^(\.[0-9]+)?$ ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# repoint_files <perl regex> <replacement text> <file...>: replace the regex in each file that
+# matches it (perl, not sed: BSD and GNU sed disagree on -i). A file is only written when it still
+# matches, so running it again changes nothing and a build doesn't see the file as new.
+repoint_files() {
+  local from="$1" to="$2" f
+  shift 2
+  for f in "$@"; do
+    LB_FROM="$from" perl -0ne 'exit(/$ENV{LB_FROM}/ ? 0 : 1)' "$f" || continue
+    LB_FROM="$from" LB_TO="$to" perl -0pi -e 's/$ENV{LB_FROM}/$ENV{LB_TO}/g' "$f"
+  done
 }
 
 # check_arch <arch>: the arch is one the loaded platform builds.

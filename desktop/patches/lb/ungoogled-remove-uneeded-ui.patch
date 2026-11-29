@@ -2,7 +2,7 @@
 # (the engine half), which we skip and carry here instead: it is written on top of
 # remove-unused-preferences-fields.patch, which we also skip (Safe Browsing stays), so on our
 # tree its security-page hunk needs fuzz, and GNU patch rejects it. Same changes as upstream
-# (157.0.8103.78-1), rebased onto our tree.
+# (158.0.8127.88-1), rebased onto our tree.
 # The upstream description:
 #
 # Removes in order:
@@ -41,7 +41,7 @@
 
 --- a/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
 +++ b/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
-@@ -448,7 +448,6 @@
+@@ -455,7 +455,6 @@
  
    AddSeparator(ui::NORMAL_SEPARATOR);
    BuildLocalEntries();
@@ -51,7 +51,7 @@
  
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -1180,16 +1180,6 @@
+@@ -1189,16 +1189,6 @@
    SetElementIdentifierAt(
        GetIndexOfCommandId(IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS).value(),
        kManageExtensionsMenuItem);
@@ -70,7 +70,7 @@
  ////////////////////////////////////////////////////////////////////////////////
 --- a/media/base/media_switches.cc
 +++ b/media/base/media_switches.cc
-@@ -727,7 +727,7 @@
+@@ -741,7 +741,7 @@
  );
  
  // Enables the Live Caption feature on supported devices.

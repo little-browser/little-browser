@@ -6,7 +6,7 @@
 # not patched yet.)
 --- a/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
 +++ b/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
-@@ -200,8 +200,8 @@
+@@ -198,8 +198,8 @@
  }
  
  bool RecentTabsSubMenuModel::ShouldShowRecentTabEntries() const {

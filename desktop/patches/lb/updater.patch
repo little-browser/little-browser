@@ -4,7 +4,7 @@
 # (confirm-every-quit.patch).
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1722,6 +1722,7 @@
+@@ -1824,6 +1824,7 @@
        ":app_controller_mac",
        ":chrome_browser_application_mac",
        ":chrome_browser_main_mac",
