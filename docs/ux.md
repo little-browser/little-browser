@@ -200,11 +200,11 @@ The centre of the browser. A floating palette in the middle of the window.
 ## 6. Tabs
 
 - A link opened in a tab behind the page (Cmd+click or a middle click; on phones, a link's "Open
-  in new tab") shows a short **"Opened in a new tab"** notice, filled with colour (the accent on
-  the desktop, Chromium's blue on phones), since the new tab is out of sight: at the page's top
-  right on the desktop, where macOS shows its notifications (left of an open Peek's buttons), and
-  at the bottom on phones. A click on it (on phones, its **Show**) brings that
-  tab up. It stays
+  in new tab") shows a short **"Opened in a new tab"** notice, since the new tab is out of sight:
+  at the page's top right on the desktop, where macOS shows its notifications (left of an open
+  Peek's buttons), and at the bottom on phones. It looks like a snackbar: a light surface (dark in
+  dark mode) with dark text and **Show** at its end in the accent colour. A click on **Show** (on
+  the desktop, anywhere on the notice) brings that tab up. It stays
   while the pointer is on it. A link in a Peek opened that way, a target=_blank one included,
   shows it too, above the Peek. A little window's links open their tabs in the window with tabs:
   a click on the notice brings that window up on the tab. Tabs the browser opens itself (a

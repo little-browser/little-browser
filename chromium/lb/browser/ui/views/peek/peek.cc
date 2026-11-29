@@ -105,7 +105,6 @@
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/accelerators/accelerator_manager.h"
 #include "ui/base/cursor/cursor.h"
-#include "ui/events/base_event_utils.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -114,6 +113,7 @@
 #include "ui/color/color_id.h"
 #include "ui/compositor/layer.h"
 #include "ui/display/screen.h"
+#include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
@@ -122,6 +122,7 @@
 #include "ui/gfx/animation/slide_animation.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/font.h"
 #include "ui/gfx/geometry/cubic_bezier.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect_f.h"
@@ -141,7 +142,6 @@
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
-#include "ui/views/layout/fill_layout.h"
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/widget/widget.h"
@@ -224,6 +224,9 @@ std::map<const BrowserWindowInterface*, std::unique_ptr<Peek>>& Peeks() {
 // click on it brings that tab up; it stays while the pointer is on it.
 constexpr char16_t kBackgroundTabNotice[] = u"Opened in a new tab";
 constexpr char16_t kBackgroundTabNoticeAction[] = u"Show the new tab";
+// The notice's action, at its end; a click anywhere on it does the same.
+constexpr char16_t kBackgroundTabNoticeShow[] = u"Show";
+constexpr int kNoticeCorners = 10;
 constexpr base::TimeDelta kNoticeShownFor = base::Seconds(3);
 
 void HideBackgroundTabNotice(BrowserWindowInterface* browser);
@@ -239,13 +242,24 @@ class NoticeButton : public views::Button {
  public:
   NoticeButton(PressedCallback pressed, base::RepeatingCallback<void(bool)> hovered)
       : views::Button(std::move(pressed)), hovered_(std::move(hovered)) {
-    SetLayoutManager(std::make_unique<views::FillLayout>());
+    // As the platform's snackbars are (Android's for the same notice): a light surface with dark
+    // text and the action in the accent colour, so it reads at a glance over any page.
+    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16), 24));
+    layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
     label_ = AddChildView(std::make_unique<views::Label>(kBackgroundTabNotice));
-    // In the accent colour, so it reads as news rather than as something greyed out.
-    label_->SetEnabledColor(ui::kColorSysOnPrimary);
-    label_->SetCanProcessEventsWithinSubtree(false);
-    SetBackground(views::CreateRoundedRectBackground(ui::kColorSysPrimary, 8));
-    SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(8, 14)));
+    label_->SetEnabledColor(ui::kColorSysOnSurface);
+    action_ = AddChildView(std::make_unique<views::Label>(kBackgroundTabNoticeShow));
+    action_->SetEnabledColor(ui::kColorSysPrimary);
+    action_->SetFontList(action_->font_list().DeriveWithWeight(gfx::Font::Weight::MEDIUM));
+    for (views::Label* label : {label_.get(), action_.get()}) {
+      // Its colours are set for this background; Label would otherwise shift them.
+      label->SetAutoColorReadabilityEnabled(false);
+      label->SetCanProcessEventsWithinSubtree(false);
+    }
+    SetBackground(
+        views::CreateRoundedRectBackground(ui::kColorSysSurfaceContainerHigh, kNoticeCorners));
+    SetBorder(views::CreateRoundedRectBorder(1, kNoticeCorners, ui::kColorSysDivider));
     SetTooltipText(kBackgroundTabNoticeAction);
     GetViewAccessibility().SetName(std::u16string(kBackgroundTabNotice) + u". " +
                                    kBackgroundTabNoticeAction);
@@ -268,6 +282,7 @@ class NoticeButton : public views::Button {
 
  private:
   raw_ptr<views::Label> label_ = nullptr;
+  raw_ptr<views::Label> action_ = nullptr;
   base::RepeatingCallback<void(bool)> hovered_;
 };
 
@@ -337,6 +352,7 @@ class Notice : public TabStripModelObserver {
         browser_view->contents_container()->GetBoundsInScreen(),
         widget_->GetContentsView()->GetPreferredSize(), PeekControlsInScreen(browser_)));
     widget_->ShowInactive();
+    MaybeScheduleUiSnapshot(widget_.get(), "lb-ui-snapshot-notice");
     if (shown) {
       // Already up: above what opened over the page since (a Peek), as a new one would be.
       widget_->StackAtTop();

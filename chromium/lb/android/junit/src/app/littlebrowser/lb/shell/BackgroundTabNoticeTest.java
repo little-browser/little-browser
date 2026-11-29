@@ -50,12 +50,13 @@ public class BackgroundTabNoticeTest {
     }
 
     @Test
-    public void theNoticeIsInTheAccentColour() {
+    public void theNoticeIsThePlainSnackbar() {
         Runnable showTab = () -> {};
         Snackbar notice =
                 BackgroundTabNotice.make(mContext, TabLaunchType.FROM_LONGPRESS_BACKGROUND, showTab);
         assertNotNull(notice);
-        // Snackbar compares its theme in equals(); the same notice in the plain theme differs.
+        // Snackbar compares its theme in equals(): the notice keeps the plain snackbar's own (a
+        // light surface, dark text, Show in the accent colour), not Chromium's blue one.
         Snackbar plain =
                 Snackbar.make(
                                 "Opened in a new tab",
@@ -63,8 +64,8 @@ public class BackgroundTabNoticeTest {
                                 Snackbar.TYPE_ACTION,
                                 Snackbar.UMA_UNKNOWN)
                         .setAction("Show", showTab);
-        assertNotEquals(plain, notice);
-        assertEquals(plain.setTheme(Snackbar.Theme.GOOGLE), notice);
+        assertEquals(plain, notice);
+        assertNotEquals(plain.setTheme(Snackbar.Theme.GOOGLE), notice);
     }
 
     @Test

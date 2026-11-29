@@ -347,9 +347,9 @@ the space's window with the little window's notice, whose click brings that tab 
 notice must go when its window closes; Cmd+Option+N's command bar must open a little window (90% of
 its parent window, centred on it, "Open in <space>" following the space's name, Copy URL) whose button moves it into
 a tab, and a link's "Open Link in Little Window" must open one too; it then closes what it opened
-and deletes its pages (with `--lb-ui-snapshot-peek=<png>` or
-`--lb-ui-snapshot-little-window=<png>` it stops at the first Peek or little window and captures
-it); the
+and deletes its pages (with `--lb-ui-snapshot-peek=<png>`,
+`--lb-ui-snapshot-little-window=<png>` or `--lb-ui-snapshot-notice=<png>` it stops at the first
+Peek, little window or "Opened in a new tab" notice and captures it); the
 extension is uBlock Origin Lite unless
 `--lb-demo-extension=<id>`, and each logs
 `lb demo: <mode> PASS` or `FAIL` once, without `--vmodule`;
