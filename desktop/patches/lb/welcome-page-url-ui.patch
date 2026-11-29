@@ -3,7 +3,7 @@
 
 --- a/chrome/browser/ui/webui/ungoogled_first_run.h
 +++ b/chrome/browser/ui/webui/ungoogled_first_run.h
-@@ -14,113 +14,116 @@
+@@ -14,113 +14,132 @@
    UFRDataSource() {}
    UFRDataSource(const UFRDataSource&) = delete;
    UFRDataSource& operator=(const UFRDataSource&) = delete;
@@ -171,6 +171,22 @@
 + </section>
 +
 + <section>
++  <h2>Pinned tabs and split view</h2>
++  <ul>
++   <li><b>Pinned tabs</b>, above <b>+ New Tab</b>, are the tabs a space keeps. Closing one
++    (<kbd>⌘W</kbd> or its <b>✕</b>) puts it to sleep: it keeps its place, and a click loads it
++    again, back at the page you pinned. Its <b>−</b> removes it. The tabs below
++    <b>+ New Tab</b> stay until you close them.</li>
++   <li>Drag a tab across <b>+ New Tab</b> to pin or unpin it, or right-click it. Its menu also
++    renames it and moves it to another space.</li>
++   <li><b>Split view</b> shows two tabs side by side: drag a tab onto the middle of another, hold
++    until that tab lights up, and drop it. Pinned tabs split too.</li>
++   <li><kbd>⌘N</kbd> opens a window on the same space: both windows show its tabs, and a page
++    comes to the window you click it in.</li>
++  </ul>
++ </section>
++
++ <section>
 +  <h2>Getting around</h2>
 +  <ul>
 +   <li><kbd>⌘T</kbd> or <kbd>⌘L</kbd> opens the command bar: type an address or a search, find an
@@ -211,7 +227,7 @@
  )";
      std::move(callback).Run(base::MakeRefCounted<base::RefCountedString>(std::move(source)));
    }
-@@ -129,7 +132,7 @@
+@@ -129,7 +148,7 @@
  class UngoogledFirstRun;
  class UngoogledFirstRunUIConfig : public content::DefaultWebUIConfig<UngoogledFirstRun> {
    public:
