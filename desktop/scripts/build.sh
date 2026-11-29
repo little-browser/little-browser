@@ -58,6 +58,7 @@ HOST="$(host_arch)"
 ARCH="${ARCH:-$HOST}"
 check_arch "$ARCH"
 [ -d "$SRC" ] || die "run desktop/scripts/fetch.sh first"
+check_python
 check_tree_links "$SRC" "$DESKTOP/.."
 check_release_tree "$SRC"
 OUT_REL="$(out_dir Default "$ARCH" "$HOST")"

@@ -24,6 +24,7 @@ SRC="$ANDROID_DIR/build/src"
 CPU="${1:-arm64}"
 case "$CPU" in arm64|x64) ;; *) die "usage: build.sh [arm64|x64]" ;; esac
 [ -d "$SRC" ] || die "run android/scripts/fetch.sh first"
+check_python
 check_tree_links "$SRC" "$REPO"
 check_release_tree "$SRC"
 OUT_REL="out/$CPU"

@@ -64,6 +64,7 @@ fi
 
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] ||
   die "Chromium builds Android only on Linux x64 (see android/README.md)"
+check_python
 [ -e "$SRC" ] && die "$SRC already exists. Delete $BUILD to prepare it again."
 
 log "depot_tools"

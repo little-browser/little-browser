@@ -649,6 +649,51 @@ class AwsSecretTest(unittest.TestCase):
         self.assertIn("needs the aws CLI on PATH", result.stderr)
 
 
+class CheckPythonTest(unittest.TestCase):
+    """check_python: the python3 first on PATH is new enough for Chromium's build scripts."""
+
+    def check(self, script):
+        # A python3 stand-in first on PATH, running <script> whatever it is asked.
+        tmp = tempfile.mkdtemp(prefix="lb-python-")
+        write(os.path.join(tmp, "python3"), f"#!/bin/sh\n{script}\n", executable=True)
+        return bash("check_python; echo passed", env={"PATH": f"{tmp}:{os.environ['PATH']}"},
+                    check=False)
+
+    def test_3_10_and_newer_pass(self):
+        for version in ("3.10", "3.12", "3.14", "4.0"):
+            with self.subTest(version=version):
+                result = self.check(f"echo {version}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("passed", result.stdout)
+
+    def test_macos_own_3_9_stops_it_naming_the_python(self):
+        # /usr/bin/python3 on macOS: Chromium's scripts fail on its `X | Y` type unions.
+        for version in ("3.9", "3.6", "2.7"):
+            with self.subTest(version=version):
+                result = self.check(f"echo {version}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("passed", result.stdout)
+                self.assertIn(f"is {version}; the build needs 3.10 or newer", result.stderr)
+                self.assertIn("lb-python-", result.stderr)
+
+    def test_a_python3_that_does_not_run_stops_it(self):
+        result = self.check("exit 1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no working python3 on PATH", result.stderr)
+
+    def test_the_real_python3_passes(self):
+        # The one running these tests, which CI and the build hosts share.
+        self.assertEqual(bash("check_python").returncode, 0)
+
+    def test_the_build_scripts_check_it(self):
+        # Before any download or build step, so a bad python3 stops them at once.
+        for script in ("desktop/scripts/fetch.sh", "desktop/scripts/build.sh",
+                       "android/scripts/fetch.sh", "android/scripts/build.sh"):
+            with self.subTest(script=script):
+                with open(os.path.join(REPO, script)) as f:
+                    self.assertRegex(f.read(), r"(?m)^(\[ \"\$PATCHES_ONLY\" = 1 \] \|\| )?check_python$")
+
+
 class RunNinjaTest(unittest.TestCase):
     STEPS = "printf '[1/1000] a\\n[2/1000] b\\n[500/1000] c\\nwarning: w\\n[1000/1000] d\\n'"
 

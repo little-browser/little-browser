@@ -106,6 +106,18 @@ check_arch_name() {
   esac
 }
 
+# check_python: stop unless the python3 first on PATH is 3.10 or newer, which Chromium's build
+# scripts need (they use `X | Y` type unions). macOS's own /usr/bin/python3 is 3.9, and a build
+# with it fails only once ninja reaches the first of those scripts.
+check_python() {
+  local v major minor
+  v="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" ||
+    die "no working python3 on PATH; the build needs Python 3.10 or newer"
+  major="${v%%.*}" minor="${v#*.}"
+  [ "$major" -gt 3 ] || { [ "$major" -eq 3 ] && [ "$minor" -ge 10 ]; } ||
+    die "python3 ($(command -v python3)) is $v; the build needs 3.10 or newer first on PATH"
+}
+
 # host_arch: this machine's architecture. A shell running under Rosetta reports an Intel chip on
 # an Apple silicon Mac, which would fetch and build for the wrong host: stop.
 host_arch() {

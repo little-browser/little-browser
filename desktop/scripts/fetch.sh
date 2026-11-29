@@ -73,6 +73,7 @@ PU="$DESKTOP/third_party/$PLATFORM_REPO"
 HOST="$(host_arch)"
 ARCH="${ARCH:-$HOST}"
 check_arch "$ARCH"
+[ "$PATCHES_ONLY" = 1 ] || check_python
 if [ "$TOOLCHAINS_ONLY" = 1 ]; then
   [ -d "$SRC" ] || die "no source tree at $SRC: run fetch.sh first"
   log "$PLATFORM_LABEL toolchains"

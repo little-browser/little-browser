@@ -29,16 +29,21 @@ See [docs/design.md §4.1](../docs/design.md#41-desktop-how-we-fork-chromium).
   `xcrun metal --version` fails (≈840 MB from Apple)
 - A macOS SDK the pinned LLVM can read: `build.sh` picks the newest one without the `arm64e.x1`
   target (on this setup the Command Line Tools' 26.5 SDK); override with `LB_MAC_SDK=/path/to/sdk`
-- Homebrew tools:
+- Tools from Homebrew, or the same ones from MacPorts:
 
 ```bash
 brew install ninja coreutils esbuild typescript go python
 ```
 
 - Python 3.10 or newer as `python3`: macOS's own `/usr/bin/python3` (3.9) fails Chromium's build
-  scripts, so Homebrew's `bin` (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel)
-  has to come before `/usr/bin` in `PATH`. The DevTools frontend builds with the `tsc` and
-  `esbuild` found on `PATH`
+  scripts, so the package manager's `bin` (Homebrew: `/opt/homebrew/bin` on Apple silicon,
+  `/usr/local/bin` on Intel; MacPorts: `/opt/local/bin`, where `port select --set python3
+  python312` makes `python3`) has to come before `/usr/bin` in `PATH`;
+  `fetch.sh` and `build.sh` stop at once on an older one. A CI runner's shell executor runs jobs
+  in a login bash, where `/etc/profile`'s `path_helper` puts `/usr/bin` first again, whatever the
+  runner's `environment` says: put the package manager's `bin` first in that user's
+  `~/.bash_profile`. The DevTools frontend builds with the
+  `tsc` and `esbuild` found on `PATH`
 
 ## Build
 
