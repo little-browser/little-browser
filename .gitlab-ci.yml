@@ -266,7 +266,7 @@ macos-x64:
     LB_ARCH: x64
 
 # Chromium builds on the Linux build runners, for every Linux-hosted platform (Android now, Linux
-# desktop later): a fresh ubuntu:24.04 container per job on a 64 vCPU spot host, the tools and
+# desktop later): a fresh ubuntu:26.04 container per job on a 64 vCPU spot host, the tools and
 # sccache from desktop/scripts/linux-build-host.sh, and the compiler cache in S3 under the prefix
 # the host's role may write. Merge requests and manual runs use lb-linux-build (sccache/mr/);
 # release builds on protected refs extend .linux-chromium-release (lb-linux-release,
@@ -275,7 +275,7 @@ macos-x64:
 .linux-chromium:
   extends: .chromium
   tags: [lb-linux-build]
-  image: ubuntu:24.04
+  image: ubuntu:26.04
   variables:
     GIT_DEPTH: 1
     LB_CC_WRAPPER: sccache

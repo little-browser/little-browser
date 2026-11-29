@@ -43,7 +43,7 @@ helpers in `../chromium/scripts/lib.sh` (`die`, `log`, …).
    requires the tag on any patch that touches its files, and `patch-check` checks its series.
 5. A CI build job. A Linux-hosted one extends `.linux-chromium` (x64, merge requests) or
    `.linux-chromium-release` (protected refs), or their `-arm64` twins on the Graviton runners, in
-   `.gitlab-ci.yml`: the build runners, a fresh `ubuntu:24.04` with sccache
+   `.gitlab-ci.yml`: the build runners, a fresh `ubuntu:26.04` with sccache
    (`scripts/linux-build-host.sh`), and the compiler cache in S3, as the Android build uses them.
 
 `../chromium/scripts/test_lib_sh.py` loads every entry here and checks it is complete and has its args file.

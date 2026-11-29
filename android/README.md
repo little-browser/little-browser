@@ -96,9 +96,9 @@ turns into the Google account's picture when signing in, which this build doesn'
 
 ## Prerequisites
 
-Chromium builds Android only on Linux x64. Ubuntu 22.04 or 24.04, 100 GB+ free disk, 16 GB+
-RAM, and `git`, `python3`, `curl`, `lsb-release` and `sudo`. Not macOS, so not the desktop build
-machine.
+Chromium builds Android only on Linux x64. Ubuntu 26.04, as in CI (Chromium supports 22.04 and
+24.04 too), 100 GB+ free disk, 16 GB+ RAM, and `git`, `python3`, `curl`, `lsb-release` and
+`sudo`. Not macOS, so not the desktop build machine.
 
 ## Build
 
@@ -206,5 +206,5 @@ exactly: no fuzz.
   keeps `java-classpath.tar.gz`. Google Play serves the x64 APK to Intel and AMD Chromebooks and the
   arm64 one to everything else; Chromium gives each CPU its own version code, so both can be
   uploaded for the same release. It extends `.linux-chromium`, the template every Linux-hosted Chromium build uses:
-  a fresh `ubuntu:24.04` prepared by `desktop/scripts/linux-build-host.sh`, and sccache with its
+  a fresh `ubuntu:26.04` prepared by `desktop/scripts/linux-build-host.sh`, and sccache with its
   cache in S3 (`LB_CC_WRAPPER=sccache`, `sccache/mr/`).

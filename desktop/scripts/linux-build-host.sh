@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# Prepare a fresh ubuntu:24.04 CI container for a Chromium build on the Linux build runners
+# Prepare a fresh ubuntu:26.04 CI container for a Chromium build on the Linux build runners
 # (x64: lb-linux-build, lb-linux-release; arm64 on Graviton: lb-linux-arm64-build,
 # lb-linux-arm64-release): the tools the fetch scripts and Chromium's gclient hooks need (the
 # Android optimisation profile download unpacks with bzip2), and sccache. Every Linux-hosted
