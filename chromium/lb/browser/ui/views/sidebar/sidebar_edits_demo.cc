@@ -48,6 +48,7 @@
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
+#include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h"
 #include "chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.h"
@@ -82,6 +83,7 @@
 #include "ui/base/hit_test.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/compositor/layer.h"
+#include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/gfx/geometry/point_f.h"
@@ -89,6 +91,7 @@
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/resize_area.h"
+#include "ui/views/controls/scroll_view.h"
 #include "ui/views/view_tracker.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/window/non_client_view.h"
@@ -106,6 +109,7 @@ constexpr char kOtherAppsMode[] = "other-apps";
 constexpr char kFreshMode[] = "pinned-fresh";
 constexpr char kToolbarMode[] = "sidebar-toolbar";
 constexpr char kDropSplitMode[] = "tab-drop-split";
+constexpr char kScrollMode[] = "sidebar-scroll";
 constexpr char kSnapshotSwitch[] = "lb-ui-snapshot-sidebar";
 constexpr char kProgressSnapshotSwitch[] = "lb-ui-snapshot-load-progress";
 
@@ -1786,6 +1790,146 @@ void RunTabDropSplitDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&DropSplitStart), base::Seconds(2));
 }
 
+// --------------------------------------------------------------- sidebar-scroll
+
+struct ScrollRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  std::vector<tabs::TabHandle> added;
+
+  TabStripModel* model() { return browser->GetTabStripModel(); }
+  views::ScrollView* Scroll() {
+    VerticalTabStripRegionView* region = Region(browser.get());
+    return region ? region->lb_tabs_scroll() : nullptr;
+  }
+  // Whether `tab`'s row is wholly inside the scroll view's visible part.
+  bool RowInSight(tabs::TabInterface* tab) {
+    views::ScrollView* scroll = Scroll();
+    TabView* view = FindTabViewForDemo(browser.get(), tab);
+    if (!scroll || !view || !scroll->contents()) {
+      return false;
+    }
+    const gfx::Rect row =
+        views::View::ConvertRectToTarget(view, scroll->contents(), view->GetLocalBounds());
+    return scroll->GetVisibleRect().Contains(row);
+  }
+};
+
+ScrollRun& TheScrollRun() {
+  static base::NoDestructor<ScrollRun> run;
+  return *run;
+}
+
+// Closes the demo's tabs (unpinned first) and reports, on success and failure alike.
+void ScrollFinish(const std::string& failure = std::string()) {
+  ScrollRun& run = TheScrollRun();
+  if (!failure.empty()) {
+    run.Expect(false, failure);
+  }
+  if (run.browser) {
+    for (tabs::TabHandle tab : run.added) {
+      if (tab.Get() && tab.Get()->IsPinned()) {
+        run.model()->SetTabPinned(run.model()->GetIndexOfTab(tab.Get()), false);
+      }
+    }
+    for (tabs::TabHandle tab : run.added) {
+      if (tab.Get()) {
+        run.model()->CloseWebContentsAt(run.model()->GetIndexOfTab(tab.Get()),
+                                        TabCloseTypes::CLOSE_NONE);
+      }
+    }
+  }
+  ReportDemo(kScrollMode, run.ok, run.detail);
+}
+
+void ScrollFirstPinnedShown();
+
+void ScrollLastShown() {
+  ScrollRun& run = TheScrollRun();
+  if (!run.browser) {
+    ReportDemo(kScrollMode, false, "the window went away");
+    return;
+  }
+  // Showing the last tab brings its row into sight.
+  run.Expect(run.RowInSight(run.model()->GetActiveTab()), "the last tab, shown, in sight");
+  run.model()->ActivateTabAt(0);
+  PostDemoTask(base::BindOnce(&ScrollFirstPinnedShown), base::Seconds(1));
+}
+
+void ScrollFirstPinnedShown() {
+  ScrollRun& run = TheScrollRun();
+  if (!run.browser) {
+    ReportDemo(kScrollMode, false, "the window went away");
+    return;
+  }
+  // And showing the first pinned tab brings the top back.
+  run.Expect(run.model()->GetActiveTab()->IsPinned(), "the first tab is pinned");
+  run.Expect(run.RowInSight(run.model()->GetActiveTab()), "the first pinned tab, shown, in sight");
+  ScrollFinish();
+}
+
+void ScrollWheeled() {
+  ScrollRun& run = TheScrollRun();
+  views::ScrollView* scroll = run.browser ? run.Scroll() : nullptr;
+  if (!scroll) {
+    ScrollFinish("no scroll view");
+    return;
+  }
+  run.detail += " after_wheel=" + base::NumberToString(scroll->GetVisibleRect().y());
+  run.Expect(scroll->GetVisibleRect().y() > 0, "the wheel over a tab scrolls the whole sidebar");
+  run.model()->ActivateTabAt(run.model()->count() - 1);
+  PostDemoTask(base::BindOnce(&ScrollLastShown), base::Seconds(1));
+}
+
+void ScrollFilled() {
+  ScrollRun& run = TheScrollRun();
+  VerticalTabStripRegionView* region = run.browser ? Region(run.browser.get()) : nullptr;
+  views::ScrollView* scroll = run.browser ? run.Scroll() : nullptr;
+  if (!region || !scroll) {
+    ScrollFinish("no scroll view around the tab strip");
+    return;
+  }
+  // One scroll view: around the whole strip, overflowing; the strip's own lists never do.
+  auto* strip = views::AsViewClass<TabStripView>(scroll->contents());
+  run.Expect(strip != nullptr, "the strip in the scroll view");
+  run.Expect(scroll->IsVerticalContentOverflowing(), "the sidebar overflows");
+  run.Expect(strip && !strip->pinned_tabs_scroll_view()->IsVerticalContentOverflowing() &&
+                 !strip->unpinned_tabs_scroll_view()->IsVerticalContentOverflowing(),
+             "the lists don't scroll on their own");
+  run.detail += " visible=" + scroll->GetVisibleRect().ToString() +
+                " contents=" + scroll->contents()->bounds().ToString();
+  // The wheel over the first unpinned tab, scrolling down, as the mouse does.
+  run.model()->ActivateTabAt(0);
+  TabView* row = FindTabViewForDemo(run.browser.get(), run.added[2].Get());
+  if (!row) {
+    ScrollFinish("no row to scroll over");
+    return;
+  }
+  views::Widget* widget = row->GetWidget();
+  gfx::Point at = row->GetBoundsInScreen().CenterPoint();
+  views::View::ConvertPointFromScreen(widget->GetRootView(), &at);
+  ui::MouseWheelEvent wheel(gfx::Vector2d(0, -360), gfx::PointF(at), gfx::PointF(at),
+                            ui::EventTimeForNow(), ui::EF_NONE, ui::EF_NONE);
+  widget->OnMouseEvent(&wheel);
+  PostDemoTask(base::BindOnce(&ScrollWheeled), base::Milliseconds(500));
+}
+
+void RunSidebarScrollDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kScrollMode, base::Seconds(30));
+  ScrollRun& run = TheScrollRun();
+  run.browser = browser->GetWeakPtr();
+  // Two pinned tabs and forty more: far more than the sidebar holds.
+  for (int i = 0; i < 42; ++i) {
+    run.added.push_back(
+        AddDemoTab(browser, ("<title>Tab " + base::NumberToString(i) + "</title>").c_str()));
+  }
+  // The first two become the pinned tabs, at the top; the third is then the first unpinned one
+  // of those added.
+  for (int i = 0; i < 2; ++i) {
+    run.model()->SetTabPinned(run.model()->GetIndexOfTab(run.added[i].Get()), true);
+  }
+  PostDemoTask(base::BindOnce(&ScrollFilled), base::Seconds(2));
+}
+
 }  // namespace
 
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode) {
@@ -1815,6 +1959,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kDropSplitMode) {
     RunTabDropSplitDemo(browser);
+    return true;
+  }
+  if (mode == kScrollMode) {
+    RunSidebarScrollDemo(browser);
     return true;
   }
   return false;

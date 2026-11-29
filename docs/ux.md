@@ -75,6 +75,10 @@ Sidebar zones, top to bottom:
 | Today tabs | Unpinned tabs, in the tab strip's order | |
 | Footer | Space switcher (each space's icon, the current one highlighted; right-click for its menu, section 5), **＋** in the bottom-right corner | ＋ opens a menu: New space, then, set apart, the tab actions: New tab, New split view (only while a page is open), New tab group |
 
+- **The tabs scroll as a whole**: pinned tabs, "+ New Tab" and today's tabs move up and down
+  together between the space header and the footer, which stay put, however many pinned tabs
+  there are. Dragging a tab near the top or bottom of that area scrolls it, and showing a tab
+  brings its row into sight.
 - **Page area** is inset by 8 px on every side with rounded corners and a soft shadow; this frames the page and
   makes the sidebar feel like part of the window, not a toolbar.
 - **Hide the sidebar** with its toggle in the title row, or Shift+Cmd+L (the View menu's Collapse

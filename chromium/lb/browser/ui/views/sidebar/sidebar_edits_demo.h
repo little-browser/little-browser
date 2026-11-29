@@ -52,6 +52,12 @@ namespace lb {
 // split with G on the left and F on the right, F shown. H dropped on I's middle at once must
 // leave no light and no split. It closes its tabs, also when a step fails.
 //
+// --lb-sidebar-demo=sidebar-scroll: the sidebar scrolls as a whole (docs/ux.md §2). With two pinned
+// tabs and forty more, the one scroll view around the tab strip must hold the strip and overflow,
+// and neither list (pinned, today's) may scroll on its own; the wheel over a tab must scroll the
+// whole sidebar; showing the last tab must bring its row into sight, and showing the first pinned
+// tab must bring it back into sight. It then closes them.
+//
 // Returns false for any other mode.
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode);
 

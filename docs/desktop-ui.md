@@ -126,7 +126,18 @@ the recently closed lists in the History menu, the app menu's History submenu an
 removed (`patches/lb/no-reopen-closed.patch`).
 
 The footer's "+" menu runs Chromium's own commands: `IDC_NEW_TAB` (the command bar),
-`chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. A tab dropped onto another tab's middle
+`chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. The tabs scroll as a whole
+(`patches/lb/sidebar-one-scroll-ui.patch`): `VerticalTabStripRegionView::AddTabStripView` puts one
+`views::ScrollView` around Chromium's whole `TabStripView` (pinned tabs, "+ New Tab", today's tabs);
+with no height limit Chromium's vertical layout makes each list as tall as it needs, and the lists'
+own scroll views (`LbListScrollView`) pass the wheel, the trackpad and gestures on to it. It has the
+strip's own scroll bar (`VerticalTabStripScrollBar`) and viewport margins clear of its overflow fade,
+and takes over the strip's layer. Chromium's hooks that look for the scroll view around a tab use
+the outermost one (`GetOutermostScrollView` in `tab_strip_utils`): drags clamp to it, within their
+own list, and scroll it near its edges, with the dragged views laid out at their clamped bounds
+(`DraggedTabsContainer::GetDraggingViewsBoundsClamped`); its scrolling is synchronized during a
+drag, hides the hover card and closes a group's editor bubble; a touch swipe scrolls it. Showing a
+tab scrolls its row into sight in it from its own post-layout callback. A tab dropped onto another tab's middle
 after a hold makes a split view (`patches/lb/tab-drop-split-ui.patch`, in Chromium's
 `DraggedTabsContainer`, with its rules in `lb/browser/tabs/tab_drop_split.*`). In a column of rows
 (`DragAxes::kVerticalOnly`; a horizontal strip only reorders), `lb::TabDropZoneFor` says whether the
