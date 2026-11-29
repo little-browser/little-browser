@@ -343,6 +343,16 @@ sidebar switches space, once per gesture and without wrap-around.
   `DetachTabsAndCollectionsForInsertion` and re-insertion the way Chromium moves tabs between
   windows, so they keep their identity, title, colour and collapsed state. Chromium code assumes a
   tab always has a window, so detached tabs need guards (`patches/lb/tab-metrics-detached-guard.patch`).
+- **Moving a tab to a space.** The tab menu's Move Tab to Space ▸ (`patches/lb/move-to-space.patch`
+  over `TabMenuModel`, `lb/browser/ui/tabs/move_to_space_menu.*`, its command ids from 2000, the
+  space names without mnemonics) lists `lb::SpacesToMoveTo`, the profile's other spaces, and calls
+  `SidebarController::MoveTabsToSpace`: the tabs leave their split views, tab groups and pinned
+  groups, then (`lb::MoveDestinationFor`) move alive into the window showing that space
+  (`DetachTabAtForInsertion`, pinned ones after its pinned tabs), else join its parked tabs, frozen:
+  in the window that holds them, or in this one, which first parks the space's saved tabs there
+  (unloaded), as a switch to it and back would. They are also written into its saved tabs
+  (`AddSpaceTabs`, through lb-core's `merge_order`), and the session is rebuilt, so a restart keeps
+  them there. Nothing closes, so a page that asks before it is left can't keep a copy behind.
 - **Switching to a space in another profile** opens or reuses that profile's window at the same
   bounds and hides the current one.
 - **After every switch** the controller saves the window's space and calls

@@ -11,7 +11,7 @@
 # area's rule and the top row's are //lb:model's (lb/browser/tabs/sidebar_width.h).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -3226,6 +3226,7 @@
+@@ -3228,6 +3228,7 @@
      "//base",
      "//build:buildflag_header_h",
      "//chrome/browser/ui:layout_constants",

@@ -157,6 +157,21 @@ TEST_F(ChooseSpaceForWindowTest, NullForAProfileWithoutSpaces) {
   EXPECT_EQ(Choose("Profile 2", "", /*restoring=*/true), std::nullopt);
 }
 
+// A tab moves within its profile: its page can't change profile.
+TEST(SpaceModelTest, ATabMovesToTheProfilesOtherSpaces) {
+  const std::vector<Space> spaces = {MakeSpace("a", "Default"), MakeSpace("w", "Profile 1"),
+                                     MakeSpace("b", "Default"), MakeSpace("c", "Default")};
+  EXPECT_EQ(SpacesToMoveTo(spaces, "Default", "b"), (std::vector<size_t>{0, 3}));
+  EXPECT_EQ(SpacesToMoveTo(spaces, "Profile 1", "w"), std::vector<size_t>());
+  // A window on no known space offers all of its profile's.
+  EXPECT_EQ(SpacesToMoveTo(spaces, "Default", "gone"), (std::vector<size_t>{0, 2, 3}));
+}
+
+TEST(SpaceModelTest, AMovedTabGoesWhereTheSpaceIsShownElseIsParked) {
+  EXPECT_EQ(MoveDestinationFor(/*shown=*/true), MoveDestination::kWindow);
+  EXPECT_EQ(MoveDestinationFor(/*shown=*/false), MoveDestination::kParked);
+}
+
 TEST(SpaceModelTest, SpaceColoursMapToTheirGroupColours) {
   using tab_groups::TabGroupColorId;
   const std::map<std::u16string, TabGroupColorId> expected = {

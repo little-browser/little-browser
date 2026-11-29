@@ -191,6 +191,22 @@ std::optional<std::string> ChooseSpaceForWindow(
   return std::string(id);
 }
 
+std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces,
+                                   std::string_view profile,
+                                   std::string_view active_id) {
+  std::vector<size_t> indexes;
+  for (size_t i = 0; i < spaces.size(); ++i) {
+    if (spaces[i].profile == profile && spaces[i].id != active_id) {
+      indexes.push_back(i);
+    }
+  }
+  return indexes;
+}
+
+MoveDestination MoveDestinationFor(bool shown) {
+  return shown ? MoveDestination::kWindow : MoveDestination::kParked;
+}
+
 bool IsBlankTabUrl(const GURL& url) {
   const std::string_view spec = url.possibly_invalid_spec();
   return url.is_empty() || url == GURL(url::kAboutBlankURL) ||

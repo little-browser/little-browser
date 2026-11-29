@@ -155,6 +155,13 @@ class SidebarController : public TabStripModelObserver {
   void SetSpaceIcon(size_t index, const std::string& icon);
   void SetSpaceHue(size_t index, int hue);
 
+  // The tab menu's Move Tab to Space (docs/ux.md §5): `tabs` of this window go to space
+  // `space_id` of its profile, leaving their groups and split views, pinned ones after its pinned
+  // tabs and the others after its today tabs, none shown. Into the window showing that space if
+  // there is one, else among its parked tabs, else into its saved tabs. A window left without
+  // tabs gets a new one.
+  void MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs, const std::string& space_id);
+
   // All tabs of this window, in every space of its profile (ListsSpaceTabs); and going to one
   // (switches space if needed).
   std::vector<TabEntry> GetAllTabs() const;
@@ -221,6 +228,9 @@ class SidebarController : public TabStripModelObserver {
     tabs::TabHandle active;  // the space's active tab when it was left
   };
 
+  // `controller`'s parked tabs of `space_id`, or null when it has none.
+  static const ParkedSpace* ParkedIn(const SidebarController* controller,
+                                     const std::string& space_id);
   PrefService* prefs() const;
   PrefService* local_state() const;
   void EnsureSpaceForProfile();
@@ -266,6 +276,9 @@ class SidebarController : public TabStripModelObserver {
   void ScheduleSave();
   void SaveActiveTabs();
   void SaveTabs(bool closing);
+  // The saved records of `tabs` of this window (the shown one marked active, if `mark_active`).
+  std::vector<SavedTab> SavedTabsOf(const std::vector<tabs::TabInterface*>& tabs,
+                                    bool mark_active) const;
   // The saved tabs of a space in Local State, or null.
   const base::ListValue* SavedTabs(const std::string& space_id) const;
   void SaveWindowSpace();

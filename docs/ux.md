@@ -199,7 +199,14 @@ The centre of the browser. A floating palette in the middle of the window.
   all of a window's tabs leaves its space empty.
 - Tabs of a space that isn't shown are frozen: their pages run no scripts or timers until the
   space is shown again. After a restart they aren't loaded until they are shown.
-- On Android a tab's hold menu and the ⋯ menu have **Move to Space** (section 10).
+- A tab moves to another space with its menu's **Move Tab to Space ▸** (**Move Tabs to Space ▸**
+  for the selected tabs) on the desktop, in place of Chromium's Move Tab to Another Window, and with
+  **Move to Space** in the hold menu and the ⋯ menu on Android (section 10). The desktop lists the
+  other spaces of the tab's profile, and the tab moves alive, as it is; Android lists every other
+  space, and a tab moved into another profile's space opens there from its address, in that
+  profile. It leaves its group and split view and isn't shown: a pinned tab goes after that space's
+  pinned tabs, another after its today tabs. A space no window shows keeps it with its tabs; the
+  desktop window it leaves keeps at least a new tab.
 
 ## 6. Tabs
 
@@ -703,8 +710,8 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
 - **Incognito's own look on desktop**: a dark tint and an "Incognito" label in the sidebar.
 - **Tabs on top** (section 3): the space controls in the tab row (the space's name and menu, its
   spaces' icons) and a sideways swipe there to switch space.
-- **On desktop, as Android has them**: a tab's *Move to space ▸*, and a space's *Profile ▸* to
-  move it to another profile, reloading it in that profile's cookie jar.
+- **On desktop, as Android has it**: a space's *Profile ▸* to move it to another profile,
+  reloading it in that profile's cookie jar.
 - **Space switch**: the page cross-fading to the space's last active tab.
 - **Command bar**: a 120 ms fade and scale as it opens; archived tabs among its results; search
   suggestions from the engine, only if the user turns them on. On phones, the search screen's

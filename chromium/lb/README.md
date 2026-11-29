@@ -127,6 +127,7 @@ lb/browser/settings/
 lb/browser/ui/
   lb_ui_snapshot.*                  --lb-ui-snapshot=<png>: save the window's UI and quit (dev tool)
   tabs/pinned_tab_sleep.*           closing a pinned tab puts it to sleep instead
+  tabs/move_to_space_menu.*         the tab menu's Move Tab to Space ▸: the other spaces, the move
   tabs/pinned_group_tracker.*       a window's pinned groups: members, commands, session data
   tabs/tab_custom_data.*            a tab's name and pinned link, kept by the tab; the tab menu's
                                     items, the row's title, session data
@@ -139,7 +140,7 @@ lb/browser/ui/
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =sidebar-scroll
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =sidebar-scroll
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -278,6 +279,13 @@ real mouse's do (through the window's widget and root view, `demo_mouse.h`): pre
 below its middle, moved up two points at a time onto the middle of the tab above, held there
 (that tab must light up), released (the two must be one split view, the tab above on the left, the
 dragged one on the right and shown);
+`=move-to-space` checks the tab menu (Move Tab to Space ▸ listing the other spaces, no Move Tab to
+New Window), moves a today tab and a pinned tab to a space that is only saved (they must leave the
+window alive and be saved after its today tabs and after its pinned tabs), switches there (the same
+tabs and the space's own saved tabs must be there) and moves the today tab back to the space it
+left, now parked (it must stay alive, out of the strip, and come back after that space's today
+tabs, not shown); then, with a second window on the second space, two selected tabs (the menu must
+say Move Tabs to Space) must move into that window, the same tabs;
 `=tab-names` renames a tab (its row must show the name), checks the tab menu's items, renames it
 again through the command bar, pins it (its link must be its page), loads another page (Use
 Current Page as Link must be enabled, there must be no Back to Pinned Page, and the link's title

@@ -92,6 +92,18 @@ std::optional<std::string> ChooseSpaceForWindow(
     base::FunctionRef<bool(const std::string& id)> is_shown,
     bool restoring_session);
 
+// The spaces a tab can be moved to from a window showing `active_id` (the tab menu's Move Tab to
+// Space): the other spaces of `profile`, in their order, as indexes into `spaces`.
+std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces,
+                                   std::string_view profile,
+                                   std::string_view active_id);
+
+// Where a tab moved to another space goes: into the window that shows the space, else among its
+// tabs parked in a window (the window that has some, else the one it leaves), frozen, and into
+// its saved tabs. Either way it stays alive, as it is.
+enum class MoveDestination { kWindow, kParked };
+MoveDestination MoveDestinationFor(bool shown);
+
 // A page nobody has used yet: empty, about:blank or the new-tab page (Android's too).
 bool IsBlankTabUrl(const GURL& url);
 

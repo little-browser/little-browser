@@ -71,6 +71,7 @@
 #include "lb/browser/tabs/tab_drop_split.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
+#include "lb/browser/ui/tabs/move_to_space_menu.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
@@ -113,6 +114,7 @@ constexpr char kDropSplitMode[] = "tab-drop-split";
 constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
 constexpr char kPinnedSplitSnapshotSwitch[] = "lb-ui-snapshot-pinned-split";
 constexpr char kScrollMode[] = "sidebar-scroll";
+constexpr char kMoveToSpaceMode[] = "move-to-space";
 constexpr char kSnapshotSwitch[] = "lb-ui-snapshot-sidebar";
 constexpr char kProgressSnapshotSwitch[] = "lb-ui-snapshot-load-progress";
 
@@ -1955,6 +1957,227 @@ void RunTabDropSplitMouseDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&DropSplitMouseStart), base::Seconds(2));
 }
 
+// --------------------------------------------------------------- move-to-space
+
+// The tab menu's Move Tab to Space: tabs go to a space only saved, then to one parked in the
+// window.
+struct MoveRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  base::WeakPtr<BrowserWindowInterface> other;  // a second window, on the second space
+  tabs::TabHandle today, pinned, back;
+  std::string home, work;  // the space the window opened on, and the demo's second space
+  std::vector<base::OnceClosure> steps;
+
+  TabStripModel* model() { return browser->GetTabStripModel(); }
+  SidebarController* controller() { return SidebarController::FromBrowser(browser.get()); }
+  size_t IndexOf(const std::string& id) {
+    const std::vector<Space> spaces = controller()->GetSpaces();
+    for (size_t i = 0; i < spaces.size(); ++i) {
+      if (spaces[i].id == id) {
+        return i;
+      }
+    }
+    return 0;
+  }
+  // The titles of `id`'s saved tabs, pinned ones marked "*".
+  std::string Saved(const std::string& id) {
+    const base::ListValue* list =
+        g_browser_process->local_state()->GetDict("lb.space_tabs").FindList(id);
+    std::string titles;
+    for (const SavedTab& tab : list ? SavedTabsFromList(*list) : std::vector<SavedTab>()) {
+      titles += (titles.empty() ? "" : " ") + std::string(tab.pinned ? "*" : "") +
+                base::UTF16ToUTF8(tab.title);
+    }
+    return titles;
+  }
+  // Runs the tab menu's Move Tab to Space ▸ `space` for `tab`, as choosing it does.
+  void Move(tabs::TabHandle tab, const std::string& space) {
+    const int index = tab.Get() ? model()->GetIndexOfTab(tab.Get()) : -1;
+    std::unique_ptr<ui::SimpleMenuModel> menu =
+        index >= 0 ? CreateMoveToSpaceMenu(model(), index) : nullptr;
+    const std::vector<Space> spaces = controller()->GetSpaces();
+    const std::string label = spaces[IndexOf(space)].icon + " " + spaces[IndexOf(space)].name;
+    for (size_t i = 0; menu && i < menu->GetItemCount(); ++i) {
+      if (base::UTF16ToUTF8(menu->GetLabelAt(i)) == label) {
+        menu->ActivatedAt(i);
+        return;
+      }
+    }
+    Expect(false, "the submenu offers " + label);
+  }
+};
+
+MoveRun& TheMoveRun() {
+  static base::NoDestructor<MoveRun> run;
+  return *run;
+}
+
+void MoveNextStep() {
+  MoveRun& run = TheMoveRun();
+  if (!run.browser) {
+    ReportDemo(kMoveToSpaceMode, false, "the window went away");
+    return;
+  }
+  if (run.steps.empty()) {
+    ReportDemo(kMoveToSpaceMode, run.ok, run.detail);
+    return;
+  }
+  base::OnceClosure step = std::move(run.steps.front());
+  run.steps.erase(run.steps.begin());
+  std::move(step).Run();
+  // A second between steps: saving comes a second after a change.
+  PostDemoTask(base::BindOnce(&MoveNextStep), base::Milliseconds(1500));
+}
+
+void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kMoveToSpaceMode, base::Seconds(40));
+  MoveRun& run = TheMoveRun();
+  run.browser = browser->GetWeakPtr();
+  run.home = run.controller()->GetActiveSpaceId();
+  for (const Space& space : run.controller()->GetSpaces()) {
+    if (space.id != run.home) {
+      run.work = space.id;
+      break;
+    }
+  }
+  if (run.work.empty()) {
+    ReportDemo(kMoveToSpaceMode, false, "no second space");
+    return;
+  }
+  run.today = AddDemoTab(browser, "<title>Moved</title>M");
+  run.pinned = AddDemoTab(browser, "<title>Pin</title>P");
+  run.back = AddDemoTab(browser, "<title>Back</title>K");
+  run.model()->SetTabPinned(run.model()->GetIndexOfTab(run.pinned.Get()), true);
+  // The menu: Move Tab to Space ▸ with the other space, and nothing moving tabs to a window.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    NoMenuDelegate delegate;
+    const int index = run.model()->GetIndexOfTab(run.today.Get());
+    TabMenuModel menu(&delegate, TabMenuModelDelegate::From(run.browser.get()), run.model(), index);
+    std::string move_label;
+    bool new_window = false;
+    for (size_t i = 0; i < menu.GetItemCount(); ++i) {
+      if (menu.GetCommandIdAt(i) == TabStripModel::CommandMoveToExistingWindow) {
+        move_label = base::UTF16ToUTF8(menu.GetLabelAt(i));
+      }
+      new_window |= menu.GetCommandIdAt(i) == TabStripModel::CommandMoveTabsToNewWindow;
+    }
+    run.Expect(move_label == "Move Tab to Space", "menu item: " + move_label);
+    run.Expect(!new_window, "no Move Tab to New Window");
+    std::unique_ptr<ui::SimpleMenuModel> submenu = CreateMoveToSpaceMenu(run.model(), index);
+    run.Expect(submenu && submenu->GetItemCount() == run.controller()->GetSpaces().size() - 1,
+               "the submenu lists the other spaces");
+  }));
+  // To a space that is only saved: a today tab goes after its today tabs, a pinned one after its
+  // pinned tabs; both leave this window.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.detail += " work_before=[" + run.Saved(run.work) + "]";
+    run.Move(run.today, run.work);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    // Alive, as it is, parked with the space: out of this window's strip.
+    run.Expect(run.today.Get() && run.model()->GetIndexOfTab(run.today.Get()) < 0,
+               "the today tab left the window, alive");
+    run.Move(run.pinned, run.work);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(run.pinned.Get() && run.model()->GetIndexOfTab(run.pinned.Get()) < 0,
+               "the pinned tab left the window, alive");
+    const std::string saved = run.Saved(run.work);
+    run.detail += " work_after=[" + saved + "]";
+    run.Expect(saved == "*Hacker News *Pin Example Moved", "saved in their places: " + saved);
+    // On to that space: this one is parked in the window.
+    run.controller()->SwitchTo(run.IndexOf(run.work));
+  }));
+  // Back from there to the parked space: the tab joins its parked tabs, and comes back with them.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(run.controller()->GetActiveSpaceId() == run.work, "on the second space");
+    tabs::TabInterface* moved = nullptr;
+    for (tabs::TabInterface* tab : *run.model()) {
+      if (tab->GetContents()->GetTitle() == u"Moved") {
+        moved = tab;
+      }
+    }
+    run.Expect(moved != nullptr, "the moved tab is there");
+    run.Expect(moved && moved->GetHandle() == run.today, "the same tab, not a copy");
+    // The space's own saved tabs came with it.
+    bool hacker_news = false;
+    for (tabs::TabInterface* tab : *run.model()) {
+      hacker_news |= tab->IsPinned() && tab->GetContents()->GetTitle() == u"Hacker News";
+    }
+    run.Expect(hacker_news, "the space's saved tabs are there too");
+    if (moved) {
+      run.today = moved->GetHandle();
+      run.Move(run.today, run.home);
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(run.today.Get() && run.model()->GetIndexOfTab(run.today.Get()) < 0,
+               "parked with the other space's tabs, alive");
+    run.controller()->SwitchTo(run.IndexOf(run.home));
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    const int moved = run.today.Get() ? run.model()->GetIndexOfTab(run.today.Get()) : -1;
+    const int back = run.back.Get() ? run.model()->GetIndexOfTab(run.back.Get()) : -1;
+    run.Expect(moved >= 0 && back >= 0 && moved > back, "back, after the space's today tabs");
+    run.Expect(run.model()->GetActiveTab() != run.today.Get(), "not shown");
+    // A second window, on the second space (New Window shares this one's; it switches).
+    chrome::ExecuteCommand(run.browser.get(), IDC_NEW_WINDOW);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    for (SidebarController* controller : SidebarController::All()) {
+      if (controller->browser() != run.browser.get() && !controller->IsPrivate()) {
+        run.other = controller->browser()->GetWeakPtr();
+      }
+    }
+    if (!run.other) {
+      run.Expect(false, "a second window");
+      run.steps.clear();
+      return;
+    }
+    SidebarController::FromBrowser(run.other.get())->SwitchTo(run.IndexOf(run.work));
+  }));
+  // Two tabs selected: Move Tabs to Space, into the window that shows the space, alive.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    TabStripModel* model = run.model();
+    const int today = model->GetIndexOfTab(run.today.Get());
+    const int back = model->GetIndexOfTab(run.back.Get());
+    model->ActivateTabAt(today);
+    model->SelectTabAt(back);
+    NoMenuDelegate delegate;
+    TabMenuModel menu(&delegate, TabMenuModelDelegate::From(run.browser.get()), model, back);
+    std::string move_label;
+    for (size_t i = 0; i < menu.GetItemCount(); ++i) {
+      if (menu.GetCommandIdAt(i) == TabStripModel::CommandMoveToExistingWindow) {
+        move_label = base::UTF16ToUTF8(menu.GetLabelAt(i));
+      }
+    }
+    run.Expect(move_label == "Move Tabs to Space", "menu item for two tabs: " + move_label);
+    run.Move(run.back, run.work);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    TabStripModel* other = run.other ? run.other->GetTabStripModel() : nullptr;
+    run.Expect(other && run.today.Get() && run.back.Get() &&
+                   other->GetIndexOfTab(run.today.Get()) >= 0 &&
+                   other->GetIndexOfTab(run.back.Get()) >= 0,
+               "both in the window showing the space, the same tabs");
+    run.Expect(run.model()->GetIndexOfTab(run.today.Get()) < 0, "and out of this one");
+    if (run.other) {
+      run.other->GetWindow()->Close();
+    }
+  }));
+  PostDemoTask(base::BindOnce(&MoveNextStep), base::Seconds(2));
+}
+
 // --------------------------------------------------------------- sidebar-scroll
 
 struct ScrollRun : DemoChecks {
@@ -2128,6 +2351,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kDropSplitMouseMode) {
     RunTabDropSplitMouseDemo(browser);
+    return true;
+  }
+  if (mode == kMoveToSpaceMode) {
+    RunMoveToSpaceDemo(browser);
     return true;
   }
   if (mode == kScrollMode) {

@@ -781,6 +781,14 @@ bool SidebarController::IsSpaceInUse(const std::string& space_id) const {
   return false;
 }
 
+// static
+const SidebarController::ParkedSpace* SidebarController::ParkedIn(
+    const SidebarController* controller,
+    const std::string& space_id) {
+  const auto it = controller->detached_.find(space_id);
+  return it != controller->detached_.end() && !it->second.items.empty() ? &it->second : nullptr;
+}
+
 std::vector<Space> SidebarController::GetSpaces() const {
   if (is_private_) {
     return {Space{"private", "Private", "\U0001F576️", 270, "", u""}};
@@ -996,30 +1004,26 @@ void SidebarController::SaveActiveTabs() {
   SaveTabs(/*closing=*/false);
 }
 
-void SidebarController::SaveTabs(bool closing) {
-  TabStripModel* model = browser_->GetTabStripModel();
-  // A closing window empties its strip tab by tab; keep the last state instead.
-  if (is_private_ || (model->closing_all() && !closing) || model->empty()) {
-    return;
-  }
-  std::vector<SavedTab> saved;
-  const tabs::TabInterface* const active = model->GetActiveTab();
+std::vector<SavedTab> SidebarController::SavedTabsOf(const std::vector<tabs::TabInterface*>& tabs,
+                                                     bool mark_active) const {
+  TabStripModel* strip = browser_->GetTabStripModel();
+  const tabs::TabInterface* const active = mark_active ? strip->GetActiveTab() : nullptr;
   tab_groups::TabGroupSyncService* group_service =
       tab_groups::TabGroupSyncServiceFactory::GetForProfile(browser_->GetProfile());
   std::map<tab_groups::TabGroupId, std::string> saved_guids;  // one lookup per group
-  // Walk the tabs themselves: index lookups are linear in the tab tree.
-  for (tabs::TabInterface* strip_tab : *model) {
+  std::vector<SavedTab> saved;
+  for (tabs::TabInterface* strip_tab : tabs) {
     content::WebContents* contents = strip_tab->GetContents();
-    const GURL url = contents->GetLastCommittedURL().is_empty() ? contents->GetVisibleURL()
-                                                                : contents->GetLastCommittedURL();
     if (IsBlankTab(contents)) {
       continue;
     }
+    const GURL url = contents->GetLastCommittedURL().is_empty() ? contents->GetVisibleURL()
+                                                                : contents->GetLastCommittedURL();
     SavedTab tab{url, contents->GetTitle(), strip_tab->IsPinned(), strip_tab == active};
     tab.custom = GetTabCustom(strip_tab);
     if (const std::optional<tab_groups::TabGroupId> group = strip_tab->GetGroup()) {
       tab.group_id = group->ToString();
-      if (const TabGroup* tab_group = model->group_model()->GetTabGroup(*group)) {
+      if (const TabGroup* tab_group = strip->group_model()->GetTabGroup(*group)) {
         const tab_groups::TabGroupVisualData* visuals = tab_group->visual_data();
         tab.group_title = visuals->title();
         tab.group_color = static_cast<int>(visuals->color());
@@ -1042,14 +1046,26 @@ void SidebarController::SaveTabs(bool closing) {
     }
     if (const std::optional<split_tabs::SplitTabId> split = strip_tab->GetSplit()) {
       tab.split_id = split->ToString();
-      if (const split_tabs::SplitTabData* data = model->GetSplitData(*split)) {
+      if (const split_tabs::SplitTabData* data = strip->GetSplitData(*split)) {
         tab.split_layout = static_cast<int>(data->visual_data()->split_layout());
         tab.split_ratio = data->visual_data()->split_ratio();
       }
     }
     saved.push_back(std::move(tab));
   }
-  WriteSpaceTabs(*local_state(), active_id_, saved);
+  return saved;
+}
+
+void SidebarController::SaveTabs(bool closing) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // A closing window empties its strip tab by tab; keep the last state instead.
+  if (is_private_ || (model->closing_all() && !closing) || model->empty()) {
+    return;
+  }
+  // Walk the tabs themselves: index lookups are linear in the tab tree.
+  WriteSpaceTabs(*local_state(), active_id_,
+                 SavedTabsOf(std::vector<tabs::TabInterface*>(model->begin(), model->end()),
+                             /*mark_active=*/true));
 }
 
 const base::ListValue* SidebarController::SavedTabs(const std::string& space_id) const {
@@ -1815,6 +1831,127 @@ void SidebarController::AddImportedTabs(const std::string& space_id,
     }
   }
   AddSpaceTabs(*g_browser_process->local_state(), space_id, tabs);
+}
+
+void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs,
+                                        const std::string& space_id) {
+  const std::vector<Space> spaces = GetSpaces();
+  if (is_private_ || space_id == active_id_ || std::ranges::none_of(spaces, [&](const Space& s) {
+        return s.id == space_id && s.profile == GetProfileBaseName();
+      })) {
+    return;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<tabs::TabInterface*> moving;
+  for (tabs::TabInterface* tab : tabs) {
+    if (tab && model->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
+      moving.push_back(tab);
+    }
+  }
+  if (moving.empty()) {
+    return;
+  }
+  save_timer_.Stop();
+  // They leave their split views, tab groups and pinned groups.
+  std::set<split_tabs::SplitTabId> splits;
+  std::vector<int> grouped;
+  for (tabs::TabInterface* tab : moving) {
+    if (const std::optional<split_tabs::SplitTabId> split = tab->GetSplit()) {
+      splits.insert(*split);
+    }
+    if (tab->GetGroup()) {
+      grouped.push_back(model->GetIndexOfTab(tab));
+    }
+  }
+  for (const split_tabs::SplitTabId& split : splits) {
+    if (model->ContainsSplit(split)) {
+      model->RemoveSplit(split);
+    }
+  }
+  if (!grouped.empty()) {
+    model->RemoveFromGroup(grouped);
+  }
+  pinned_groups_->RemoveFromGroups(moving);
+  // The window keeps a tab: Chromium closes a window whose strip empties.
+  if (moving.size() == static_cast<size_t>(model->count())) {
+    chrome::AddTabAt(browser_, GURL(), -1, /*foreground=*/true);
+  }
+
+  SidebarController* owner = OwnerOf(space_id);
+  if (owner && owner->GetProfileBaseName() != GetProfileBaseName()) {
+    owner = nullptr;
+  }
+  // A window with the space's tabs parked; else this one parks them: the tabs stay alive, as
+  // they are, and nothing has to close (a page asking before it is left could keep it here too).
+  SidebarController* holder = this;
+  for (const auto& [browser, controller] : Registry()) {
+    if (!controller->is_private_ && controller->GetProfileBaseName() == GetProfileBaseName() &&
+        ParkedIn(controller, space_id)) {
+      holder = controller;
+      break;
+    }
+  }
+  switch (MoveDestinationFor(owner != nullptr)) {
+    case MoveDestination::kWindow: {
+      // A window shows the space: the tabs move into it, alive.
+      TabStripModel* target = owner->browser()->GetTabStripModel();
+      for (tabs::TabInterface* tab : moving) {
+        const bool pinned = tab->IsPinned();
+        std::unique_ptr<tabs::TabModel> detached =
+            model->DetachTabAtForInsertion(model->GetIndexOfTab(tab));
+        target->InsertDetachedTabAt(pinned ? target->IndexOfFirstNonPinnedTab() : target->count(),
+                                    std::move(detached),
+                                    pinned ? AddTabTypes::ADD_PINNED : AddTabTypes::ADD_NONE);
+      }
+      owner->ScheduleSave();
+      break;
+    }
+    case MoveDestination::kParked: {
+      // No window shows the space: the tabs join its parked tabs, frozen, and are written into
+      // its saved tabs, as parking a space writes them, so a restart keeps them there.
+      // Their records, before they leave the strip (and before the saved tabs below are read).
+      const std::vector<SavedTab> records = SavedTabsOf(moving, /*mark_active=*/false);
+      // A space only saved is parked here first with its saved tabs (unloaded, as a switch to it
+      // and back would leave it), so they still come back with it.
+      if (holder == this && !ParkedIn(this, space_id)) {
+        if (const base::ListValue* list = SavedTabs(space_id)) {
+          const std::vector<SavedTab> saved = SavedTabsFromList(*list);
+          const std::vector<tabs::TabInterface*> added = AddSavedTabs(saved, /*show_active=*/false);
+          std::vector<tabs::TabInterface*> opened;
+          std::ranges::copy_if(added, std::back_inserter(opened),
+                               [](tabs::TabInterface* tab) { return tab != nullptr; });
+          const size_t active = ActiveSavedTab(saved);
+          ParkTabs(space_id, opened, active < added.size() ? added[active] : nullptr);
+        }
+      }
+      ParkedSpace& parked = holder->detached_[space_id];
+      // Parked pinned tabs come first, as the strip keeps them when the space comes back.
+      std::ranges::stable_sort(moving, [](tabs::TabInterface* a, tabs::TabInterface* b) {
+        return a->IsPinned() && !b->IsPinned();
+      });
+      for (tabs::TabInterface* tab : moving) {
+        std::vector<
+            std::variant<std::unique_ptr<DetachedTab>, std::unique_ptr<DetachedTabCollection>>>
+            items;
+        {
+          base::AutoReset<bool> parking(&parking_, true);
+          items = model->DetachTabsAndCollectionsForInsertion({model->GetIndexOfTab(tab)});
+        }
+        for (auto& item : items) {
+          parked.items.push_back(std::move(item));
+        }
+        tab->GetContents()->SetPageFrozen(true);
+      }
+      AddSpaceTabs(*local_state(), space_id, records);
+      // Chromium's session file still lists the detached tabs in this window (see SwitchTo).
+      if (SessionService* session =
+              SessionServiceFactory::GetForProfileIfExisting(browser_->GetProfile())) {
+        session->ResetFromCurrentBrowsers();
+      }
+      break;
+    }
+  }
+  ScheduleSave();
 }
 
 void SidebarController::CreateSpace(const std::string& name,

@@ -1,0 +1,36 @@
+# Little Browser: in a window with spaces the tab menu moves tabs to another space, not to another
+# window (docs/ux.md §5): "Move Tab to Space ▸" (or "Move Tabs to Space ▸" for a selection) lists
+# the other spaces of the window's profile, and replaces Chromium's "Move Tab to Another Window" /
+# "Move Tab to New Window". The submenu and the move are chromium/lb's
+# (lb/browser/ui/tabs/move_to_space_menu.h, SidebarController::MoveTabsToSpace). Pop-ups, apps and
+# private windows keep Chromium's items.
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -74,6 +74,7 @@
+ #include "extensions/common/extension_features.h"
+ #endif
+ 
++#include "lb/browser/ui/tabs/move_to_space_menu.h"  // Little Browser
+ #include "lb/browser/ui/tabs/tab_custom_data.h"  // Little Browser
+ 
+ using base::UserMetricsAction;
+@@ -483,7 +484,18 @@
+     }
+   }
+ 
+-  if (ExistingWindowSubMenuModel::ShouldShowSubmenu(tab_strip_->profile())) {
++  // Little Browser: a window with spaces moves tabs to another space, not to
++  // another window (lb/browser/ui/tabs/move_to_space_menu.h).
++  if (lb::HasMoveToSpaceMenu(tab_strip_)) {
++    add_to_existing_window_submenu_ =
++        lb::CreateMoveToSpaceMenu(tab_strip_, index);
++    if (add_to_existing_window_submenu_) {
++      AddSubMenu(TabStripModel::CommandMoveToExistingWindow,
++                 lb::MoveToSpaceLabel(num_tabs),
++                 add_to_existing_window_submenu_.get());
++    }
++  } else if (ExistingWindowSubMenuModel::ShouldShowSubmenu(
++                 tab_strip_->profile())) {
+     // Create submenu with existing windows
+     add_to_existing_window_submenu_ = ExistingWindowSubMenuModel::Create(
+         delegate(), tab_menu_model_delegate_, tab_strip_, index);

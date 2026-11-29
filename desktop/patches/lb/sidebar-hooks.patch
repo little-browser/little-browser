@@ -8,7 +8,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -537,7 +537,101 @@
+@@ -537,7 +537,103 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -92,6 +92,8 @@
 +    "//lb/browser/ui/views/password/password_manager_choice_dialog.h",
 +    "//lb/browser/ui/views/search/search_choice_dialog.cc",
 +    "//lb/browser/ui/views/search/search_choice_dialog.h",
++    "//lb/browser/ui/tabs/move_to_space_menu.cc",
++    "//lb/browser/ui/tabs/move_to_space_menu.h",
 +    "//lb/browser/ui/tabs/pinned_group_tracker.cc",
 +    "//lb/browser/ui/tabs/pinned_group_tracker.h",
 +    "//lb/browser/ui/tabs/pinned_tab_sleep.cc",
