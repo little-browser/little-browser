@@ -144,6 +144,38 @@ secret() {
 }
 field() { jq -r --arg k "$2" '.[$k] // empty' <<<"$1" 2>/dev/null || true; }
 
+# signing_diagnosis <codesign's error file>: why this Mac can't sign with the identity, for the
+# job's log. macOS builds the certificate chain and reaches the key only in a logged-in user's own
+# session, from the intermediates in the keychain search list, as trusted now.
+signing_diagnosis() {
+  local me session console cas trust
+  me="$(id -un)"
+  session="$(launchctl managername 2>/dev/null || echo unknown)"
+  console="$(who | awk '$2 == "console" { print $1 }' | sort -u | paste -sd, - || true)"
+  # Each copy's SHA-256 and the keychain it is in; macOS lists the hashes first.
+  cas="$(security find-certificate -a -c "Developer ID Certification Authority" -Z 2>/dev/null |
+    awk -v pinned="$APPLE_DEVID_CA_SHA256" '
+      /^SHA-256 hash:/ { hash = tolower($3) }
+      /^keychain:/ { mark = (hash == pinned) ? " (G2, the one this script adds)" : ""
+                     print "    " hash mark " in " $2 }' || true)"
+  trust="unknown: the certificate isn't in the keychain"
+  if security find-certificate -c "$IDENTITY_NAME" -p "$KEYCHAIN" >"$TMP/leaf.pem" 2>/dev/null; then
+    trust="$(security verify-cert -c "$TMP/leaf.pem" -p codeSign 2>&1 | tail -n 1 || true)"
+  fi
+  echo "this Mac can't sign with $IDENTITY_NAME"
+  sed 's/^/  codesign: /' "$1"
+  echo "  launchd session: $session (signing needs a user's own, Aqua)"
+  echo "  logged in at the screen: ${console:-nobody} (the job runs as $me)"
+  echo "  Developer ID intermediates in the keychain search list:"
+  echo "${cas:-    none}"
+  echo "  the certificate's trust for code signing: $trust"
+  echo "  clock: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+  case ",$console," in
+    *",$me,"*) ;;
+    *) echo "  $me isn't logged in at the screen, so macOS has no session to check certificates in: log $me in (automatic login on a Mac kept as a runner)" ;;
+  esac
+}
+
 # --------------------------------------------------------------- signing identity (--release)
 if [ "$RELEASE" = 1 ]; then
   id_json="$(secret apple-developer-id)"
@@ -190,6 +222,13 @@ if [ "$RELEASE" = 1 ]; then
       die "no Team ID in the signing identity's name: $IDENTITY_NAME"
     TEAM_ID="${BASH_REMATCH[1]}"
     echo "signing as: $IDENTITY_NAME ($IDENTITY)"
+    # A throwaway file signed the way the app's code is: a Mac that can't sign stops here, with
+    # what it needs looked at, rather than on the app's first library with only codesign's word.
+    cp /usr/bin/true "$TMP/signing-check"
+    if ! codesign --sign "$IDENTITY" --force --timestamp --keychain "$KEYCHAIN" \
+        "$TMP/signing-check" 2>"$TMP/signing-check.err"; then
+      die "$(signing_diagnosis "$TMP/signing-check.err")"
+    fi
 
     # An App Store Connect API key: notarytool reads it from a file, so no secret ever appears in
     # a command line (which any process on the machine can list).
