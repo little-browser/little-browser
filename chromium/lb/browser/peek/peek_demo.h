@@ -18,6 +18,11 @@ namespace lb {
 //   - Reload acts on the Peek's page, not the page under it; View Source does nothing;
 //   - Esc, the Close button, Cmd+W pressed in the page, the Close Tab command and a click on the
 //     backdrop each close it, and no tab;
+//   - a drag on the backdrop moves the window and one from its right edge resizes it, the Peek
+//     following; a click in the edge band closes the Peek; with a stand-in pointer on the hidden
+//     strip's band (the strip's own checks of where it is), a hidden sidebar slides in above the
+//     Peek, which leaves it out, and the Peek covers the window again once the pointer moves over
+//     it and the sidebar slides out (not checked while the window isn't active);
 //   - Shift+click inside the Peek replaces its page (and the site shown);
 //   - its page can't open a window without a click; its alert() shows; its requestFullscreen()
 //     is refused;

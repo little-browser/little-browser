@@ -197,4 +197,88 @@ PeekSiteLabel PeekSiteLabelFor(const GURL& url, security_state::SecurityLevel le
   return label;
 }
 
+PeekWindowGrab PeekWindowGrabAt(const gfx::Point& point,
+                                const gfx::Size& window,
+                                bool fullscreen,
+                                PeekSidebarEdge sidebar_edge) {
+  PeekWindowGrab grab;
+  if (fullscreen) {
+    return grab;
+  }
+  // The hidden sidebar's edge is the sidebar's: no resizing from it, nor from its corners.
+  const bool left_free = sidebar_edge != PeekSidebarEdge::kLeft;
+  const bool right_free = sidebar_edge != PeekSidebarEdge::kRight;
+  const bool near_left = left_free && point.x() < kPeekResizeEdge;
+  const bool near_right = right_free && point.x() >= window.width() - kPeekResizeEdge;
+  const bool near_top = point.y() < kPeekResizeEdge;
+  const bool near_bottom = point.y() >= window.height() - kPeekResizeEdge;
+  // Along an edge near a corner, the corner's other edge too.
+  const bool corner_left = left_free && point.x() < kPeekResizeCorner;
+  const bool corner_right = right_free && point.x() >= window.width() - kPeekResizeCorner;
+  const bool corner_top = point.y() < kPeekResizeCorner;
+  const bool corner_bottom = point.y() >= window.height() - kPeekResizeCorner;
+  const bool on_vertical_edge = near_left || near_right;
+  const bool on_horizontal_edge = near_top || near_bottom;
+  grab.left = near_left || (on_horizontal_edge && corner_left);
+  grab.right = !grab.left && (near_right || (on_horizontal_edge && corner_right));
+  grab.top = near_top || (on_vertical_edge && corner_top);
+  grab.bottom = !grab.top && (near_bottom || (on_vertical_edge && corner_bottom));
+  grab.move = !grab.resizes();
+  return grab;
+}
+
+gfx::Rect PeekDraggedWindowBounds(const gfx::Rect& start,
+                                  const PeekWindowGrab& grab,
+                                  const gfx::Vector2d& delta,
+                                  const gfx::Size& minimum) {
+  if (grab.move) {
+    return start + delta;
+  }
+  int left = start.x();
+  int top = start.y();
+  int right = start.right();
+  int bottom = start.bottom();
+  if (grab.left) {
+    left = std::min(left + delta.x(), right - minimum.width());
+  } else if (grab.right) {
+    right = std::max(right + delta.x(), left + minimum.width());
+  }
+  if (grab.top) {
+    top = std::min(top + delta.y(), bottom - minimum.height());
+  } else if (grab.bottom) {
+    bottom = std::max(bottom + delta.y(), top + minimum.height());
+  }
+  return gfx::Rect(left, top, right - left, bottom - top);
+}
+
+bool SlidesSidebarInUnderPeek(const gfx::Point& pointer, const gfx::Rect& strip, bool peek_open) {
+  return peek_open && strip.Contains(pointer);
+}
+
+gfx::Rect PeekWidgetBounds(const gfx::Rect& window, const gfx::Rect& sidebar_over_page) {
+  if (sidebar_over_page.IsEmpty()) {
+    return window;
+  }
+  gfx::Rect bounds = window;
+  if (sidebar_over_page.CenterPoint().x() <= window.CenterPoint().x()) {
+    // The sidebar on the window's left: the Peek right of it.
+    const int left = std::clamp(sidebar_over_page.right(), window.x(), window.right());
+    bounds = gfx::Rect(left, window.y(), window.right() - left, window.height());
+  } else {
+    // On the right (a right-to-left UI): the Peek left of it.
+    const int right = std::clamp(sidebar_over_page.x(), window.x(), window.right());
+    bounds = gfx::Rect(window.x(), window.y(), right - window.x(), window.height());
+  }
+  return bounds.IsEmpty() ? window : bounds;
+}
+
+bool PeekBackdropDragStarts(const PeekWindowGrab& grab, bool exceeded_drag_threshold) {
+  return (grab.move || grab.resizes()) && exceeded_drag_threshold;
+}
+
+bool PeekBackdropReleaseCloses(const PeekBackdropRelease& release) {
+  return release.left_button && !release.on_card && !release.worked_window &&
+         !release.exceeded_drag_threshold;
+}
+
 }  // namespace lb

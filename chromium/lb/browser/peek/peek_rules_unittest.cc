@@ -112,16 +112,17 @@ TEST(PeekRulesTest, SplitViewOnlyBesideAPageNotSplitAlready) {
 }
 
 TEST(PeekRulesTest, ACmdClickedLinkAnnouncesItsBackgroundTab) {
-  const LinkOpen cmd_click = {WindowOpenDisposition::NEW_BACKGROUND_TAB, /*renderer_initiated=*/true,
+  const LinkOpen cmd_click = {WindowOpenDisposition::NEW_BACKGROUND_TAB,
+                              /*renderer_initiated=*/true,
                               /*user_gesture=*/true, WindowKind::kNormal};
   EXPECT_TRUE(AnnouncesBackgroundTab(cmd_click));
   LinkOpen little = cmd_click;
   little.window = WindowKind::kLittle;
   EXPECT_TRUE(AnnouncesBackgroundTab(little));
   // A tab in front shows itself; Shift+click is a Peek.
-  for (WindowOpenDisposition d : {WindowOpenDisposition::NEW_FOREGROUND_TAB,
-                                  WindowOpenDisposition::NEW_WINDOW,
-                                  WindowOpenDisposition::CURRENT_TAB}) {
+  for (WindowOpenDisposition d :
+       {WindowOpenDisposition::NEW_FOREGROUND_TAB, WindowOpenDisposition::NEW_WINDOW,
+        WindowOpenDisposition::CURRENT_TAB}) {
     LinkOpen other = cmd_click;
     other.disposition = d;
     EXPECT_FALSE(AnnouncesBackgroundTab(other)) << static_cast<int>(d);
@@ -144,19 +145,18 @@ TEST(PeekRulesTest, ACmdClickedLinkAnnouncesItsBackgroundTab) {
 TEST(PeekRulesTest, CommandsCloseThePeekOrActOnItsPage) {
   EXPECT_EQ(PeekCommandActionFor(IDC_CLOSE_TAB), PeekCommandAction::kClosePeek);
   EXPECT_EQ(PeekCommandActionFor(IDC_CLOSE_FIND_OR_STOP), PeekCommandAction::kClosePeek);
-  for (int id :
-       {IDC_RELOAD, IDC_RELOAD_BYPASSING_CACHE, IDC_RELOAD_CLEARING_CACHE, IDC_STOP, IDC_BACK,
-        IDC_FORWARD, IDC_ZOOM_PLUS, IDC_ZOOM_MINUS, IDC_ZOOM_NORMAL, IDC_COPY_URL, IDC_PRINT,
-        IDC_BASIC_PRINT}) {
+  for (int id : {IDC_RELOAD, IDC_RELOAD_BYPASSING_CACHE, IDC_RELOAD_CLEARING_CACHE, IDC_STOP,
+                 IDC_BACK, IDC_FORWARD, IDC_ZOOM_PLUS, IDC_ZOOM_MINUS, IDC_ZOOM_NORMAL,
+                 IDC_COPY_URL, IDC_PRINT, IDC_BASIC_PRINT}) {
     EXPECT_EQ(PeekCommandActionFor(id), PeekCommandAction::kForPeekPage) << id;
   }
 }
 
 TEST(PeekRulesTest, PageCommandsThePeekCantRunDoNothing) {
   // They would otherwise act on the dimmed page under the Peek.
-  for (int id : {IDC_FIND, IDC_FIND_NEXT, IDC_FIND_PREVIOUS, IDC_SAVE_PAGE, IDC_VIEW_SOURCE, IDC_DEV_TOOLS, IDC_DEV_TOOLS_CONSOLE,
-                 IDC_DEV_TOOLS_INSPECT, IDC_DEV_TOOLS_TOGGLE, IDC_FOCUS_LOCATION, IDC_HOME,
-                 IDC_BOOKMARK_THIS_TAB, IDC_DUPLICATE_TAB}) {
+  for (int id : {IDC_FIND, IDC_FIND_NEXT, IDC_FIND_PREVIOUS, IDC_SAVE_PAGE, IDC_VIEW_SOURCE,
+                 IDC_DEV_TOOLS, IDC_DEV_TOOLS_CONSOLE, IDC_DEV_TOOLS_INSPECT, IDC_DEV_TOOLS_TOGGLE,
+                 IDC_FOCUS_LOCATION, IDC_HOME, IDC_BOOKMARK_THIS_TAB, IDC_DUPLICATE_TAB}) {
     EXPECT_EQ(PeekCommandActionFor(id), PeekCommandAction::kIgnore) << id;
   }
 }
@@ -327,6 +327,165 @@ TEST(PeekRulesTest, LocalFileShowsItsPath) {
       PeekSiteLabelFor(GURL("file:///tmp/peek/b.html"), security_state::NONE);
   EXPECT_EQ(label.text, u"file:///tmp/peek/b.html");
   EXPECT_EQ(label.warning, PeekSiteWarning::kNone);
+}
+
+constexpr gfx::Size kGrabWindow(1000, 700);
+
+TEST(PeekRulesTest, BackdropAwayFromTheEdgesMovesTheWindow) {
+  const PeekWindowGrab grab = PeekWindowGrabAt({500, 30}, kGrabWindow, /*fullscreen=*/false);
+  EXPECT_TRUE(grab.move);
+  EXPECT_FALSE(grab.resizes());
+  // Just inside the edge band is still a move.
+  EXPECT_TRUE(PeekWindowGrabAt({kPeekResizeEdge, 300}, kGrabWindow, false).move);
+  EXPECT_TRUE(PeekWindowGrabAt({1000 - kPeekResizeEdge - 1, 300}, kGrabWindow, false).move);
+}
+
+TEST(PeekRulesTest, BackdropAtEachEdgeResizesFromIt) {
+  EXPECT_EQ(PeekWindowGrabAt({0, 300}, kGrabWindow, false), (PeekWindowGrab{.left = true}));
+  EXPECT_EQ(PeekWindowGrabAt({kPeekResizeEdge - 1, 300}, kGrabWindow, false),
+            (PeekWindowGrab{.left = true}));
+  EXPECT_EQ(PeekWindowGrabAt({999, 300}, kGrabWindow, false), (PeekWindowGrab{.right = true}));
+  EXPECT_EQ(PeekWindowGrabAt({500, 0}, kGrabWindow, false), (PeekWindowGrab{.top = true}));
+  EXPECT_EQ(PeekWindowGrabAt({500, 699}, kGrabWindow, false), (PeekWindowGrab{.bottom = true}));
+}
+
+TEST(PeekRulesTest, BackdropNearACornerResizesFromBothEdges) {
+  // In the corner itself.
+  EXPECT_EQ(PeekWindowGrabAt({0, 0}, kGrabWindow, false),
+            (PeekWindowGrab{.left = true, .top = true}));
+  EXPECT_EQ(PeekWindowGrabAt({999, 699}, kGrabWindow, false),
+            (PeekWindowGrab{.right = true, .bottom = true}));
+  // Along the left edge, near the bottom corner.
+  EXPECT_EQ(PeekWindowGrabAt({2, 700 - kPeekResizeCorner}, kGrabWindow, false),
+            (PeekWindowGrab{.left = true, .bottom = true}));
+  // Along the top edge, near the right corner.
+  EXPECT_EQ(PeekWindowGrabAt({1000 - kPeekResizeCorner, 1}, kGrabWindow, false),
+            (PeekWindowGrab{.top = true, .right = true}));
+  // Along the top edge, past the corner's reach: the top alone.
+  EXPECT_EQ(PeekWindowGrabAt({kPeekResizeCorner, 1}, kGrabWindow, false),
+            (PeekWindowGrab{.top = true}));
+  // Near a corner but on no edge: a move.
+  EXPECT_TRUE(
+      PeekWindowGrabAt({kPeekResizeEdge + 2, kPeekResizeEdge + 2}, kGrabWindow, false).move);
+}
+
+TEST(PeekRulesTest, TinyWindowGrabsOneEdgePerAxis) {
+  const PeekWindowGrab grab = PeekWindowGrabAt({1, 1}, gfx::Size(4, 4), false);
+  EXPECT_TRUE(grab.left && grab.top);
+  EXPECT_FALSE(grab.right || grab.bottom || grab.move);
+}
+
+TEST(PeekRulesTest, FullscreenWindowIsNeitherMovedNorResized) {
+  EXPECT_EQ(PeekWindowGrabAt({500, 30}, kGrabWindow, /*fullscreen=*/true), PeekWindowGrab());
+  EXPECT_EQ(PeekWindowGrabAt({0, 0}, kGrabWindow, /*fullscreen=*/true), PeekWindowGrab());
+}
+
+TEST(PeekRulesTest, MoveDragKeepsTheWindowsSize) {
+  EXPECT_EQ(PeekDraggedWindowBounds({100, 50, 1000, 700}, {.move = true}, {-30, 45}, {400, 300}),
+            gfx::Rect(70, 95, 1000, 700));
+}
+
+TEST(PeekRulesTest, ResizeDragMovesOnlyTheGrabbedEdges) {
+  const gfx::Rect start(100, 50, 1000, 700);
+  const gfx::Size minimum(400, 300);
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.right = true}, {60, 99}, minimum),
+            gfx::Rect(100, 50, 1060, 700));
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.left = true}, {-40, 7}, minimum),
+            gfx::Rect(60, 50, 1040, 700));
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.bottom = true}, {5, -100}, minimum),
+            gfx::Rect(100, 50, 1000, 600));
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.left = true, .top = true}, {20, 30}, minimum),
+            gfx::Rect(120, 80, 980, 670));
+}
+
+TEST(PeekRulesTest, ResizeDragStopsAtTheMinimumSize) {
+  const gfx::Rect start(100, 50, 1000, 700);
+  const gfx::Size minimum(400, 300);
+  // The right edge can't pass left of the minimum; the left edge stays.
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.right = true}, {-900, 0}, minimum),
+            gfx::Rect(100, 50, 400, 700));
+  // The left edge stops short of the right edge by the minimum; the right edge stays.
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.left = true}, {900, 0}, minimum),
+            gfx::Rect(700, 50, 400, 700));
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.top = true}, {0, 650}, minimum),
+            gfx::Rect(100, 450, 1000, 300));
+  EXPECT_EQ(PeekDraggedWindowBounds(start, {.bottom = true}, {0, -650}, minimum),
+            gfx::Rect(100, 50, 1000, 300));
+}
+
+TEST(PeekRulesTest, PointerOverTheStripUnderAPeekSlidesTheSidebarIn) {
+  const gfx::Rect band(100, 50, 8, 700);  // a hidden sidebar's edge band, in screen coordinates
+  EXPECT_TRUE(SlidesSidebarInUnderPeek({103, 400}, band, /*peek_open=*/true));
+  EXPECT_FALSE(SlidesSidebarInUnderPeek({108, 400}, band, true));  // just right of it
+  EXPECT_FALSE(SlidesSidebarInUnderPeek({300, 400}, band, true));
+  // Without a Peek the strip's own hover decides.
+  EXPECT_FALSE(SlidesSidebarInUnderPeek({103, 400}, band, /*peek_open=*/false));
+  // Slid in, the strip is wider: the pointer on it keeps it in.
+  EXPECT_TRUE(SlidesSidebarInUnderPeek({300, 400}, gfx::Rect(100, 50, 260, 700), true));
+}
+
+TEST(PeekRulesTest, PeekCoversTheWholeWindowWithoutASlidInSidebar) {
+  const gfx::Rect window(100, 50, 1000, 700);
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect()), window);
+}
+
+TEST(PeekRulesTest, PeekLeavesASlidInSidebarAboveIt) {
+  const gfx::Rect window(100, 50, 1000, 700);
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(100, 50, 260, 700)), gfx::Rect(360, 50, 740, 700));
+  // Halfway in, as it slides.
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(100, 50, 130, 700)), gfx::Rect(230, 50, 870, 700));
+  // Never past the window's edges.
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(0, 50, 50, 700)), window);
+  // A sidebar as wide as the window leaves the Peek all of it, never an empty window.
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(100, 50, 1000, 700)), window);
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(100, 50, 1200, 700)), window);
+}
+
+// In a right-to-left UI the sidebar is on the window's right: the Peek gives way on that side.
+TEST(PeekRulesTest, PeekLeavesASlidInSidebarOnTheRightAboveIt) {
+  const gfx::Rect window(100, 50, 1000, 700);
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(840, 50, 260, 700)), gfx::Rect(100, 50, 740, 700));
+  // Halfway in, as it slides.
+  EXPECT_EQ(PeekWidgetBounds(window, gfx::Rect(970, 50, 130, 700)), gfx::Rect(100, 50, 870, 700));
+}
+
+TEST(PeekRulesTest, HiddenSidebarsEdgeDoesntResize) {
+  // The left edge is the hidden sidebar's band: a press there neither resizes nor reaches its
+  // corners, so it moves the window (and the pointer there slides the sidebar in).
+  EXPECT_TRUE(PeekWindowGrabAt({2, 300}, kGrabWindow, false, PeekSidebarEdge::kLeft).move);
+  EXPECT_EQ(PeekWindowGrabAt({2, 2}, kGrabWindow, false, PeekSidebarEdge::kLeft),
+            (PeekWindowGrab{.top = true}));
+  EXPECT_EQ(PeekWindowGrabAt({2, 699}, kGrabWindow, false, PeekSidebarEdge::kLeft),
+            (PeekWindowGrab{.bottom = true}));
+  // The other edges still resize.
+  EXPECT_EQ(PeekWindowGrabAt({999, 300}, kGrabWindow, false, PeekSidebarEdge::kLeft),
+            (PeekWindowGrab{.right = true}));
+  // In a right-to-left UI it is the right edge.
+  EXPECT_TRUE(PeekWindowGrabAt({998, 300}, kGrabWindow, false, PeekSidebarEdge::kRight).move);
+  EXPECT_EQ(PeekWindowGrabAt({0, 300}, kGrabWindow, false, PeekSidebarEdge::kRight),
+            (PeekWindowGrab{.left = true}));
+}
+
+TEST(PeekRulesTest, BackdropDragStartsPastTheThreshold) {
+  EXPECT_FALSE(PeekBackdropDragStarts({.move = true}, /*exceeded_drag_threshold=*/false));
+  EXPECT_TRUE(PeekBackdropDragStarts({.move = true}, true));
+  // Resizing waits for the threshold too, so a click in the edge band stays a click.
+  EXPECT_FALSE(PeekBackdropDragStarts({.right = true}, false));
+  EXPECT_TRUE(PeekBackdropDragStarts({.right = true}, true));
+  // Nothing to work (fullscreen).
+  EXPECT_FALSE(PeekBackdropDragStarts(PeekWindowGrab(), true));
+}
+
+TEST(PeekRulesTest, ClickOnTheBackdropClosesThePeek) {
+  EXPECT_TRUE(PeekBackdropReleaseCloses({.left_button = true}));
+  // A click in the edge band (which a drag would resize from) closes it too.
+  EXPECT_TRUE(PeekBackdropReleaseCloses({.left_button = true, .worked_window = false}));
+  // Not a drag that moved or resized the window, nor one past the threshold, nor on the card,
+  // nor with another button.
+  EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = true, .worked_window = true}));
+  EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = true, .exceeded_drag_threshold = true}));
+  EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = true, .on_card = true}));
+  EXPECT_FALSE(PeekBackdropReleaseCloses({.left_button = false}));
 }
 
 }  // namespace

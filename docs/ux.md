@@ -85,7 +85,8 @@ Sidebar zones, top to bottom:
   left of the window within its height, slides the sidebar in *over* the page, the window's full
   height, at the sidebar's width, with its toolbar, and it slides out when the pointer
   leaves (the sidebar and that zone), unless a popup from its toolbar (the menu, the site's info,
-  an extension's popup) is open: it stays until that closes. The zone outside works only for the active window while
+  an extension's popup) is open: it stays until that closes. It slides in above an open Peek too
+  (§7). The zone outside works only for the active window while
   Little Browser is the app in front, and doesn't block clicks there. Dragging its edge while it is slid in resizes it there; it stays hidden, and the new
   width is the sidebar's when it is shown again. Showing it while it is slid in keeps it at its
   width while the page makes room. With Chromium's "Expand on hover" turned off (the toggle's
@@ -336,6 +337,14 @@ groups, Teal makes cyan); the group menu changes it.
   backdrop also close it; Esc closes it even on a page that uses Esc itself (to close its own
   menu, say), as the page never gets it. A page that asks before it is left ("Leave site?") asks
   first.
+- The window stays usable while a Peek is open: dragging the backdrop moves the window, and
+  dragging it within 5 pt of the window's edge resizes the window from that edge (from both edges
+  within 16 pt of a corner), with the resize pointer showing there. A click on the backdrop, near
+  the edges too, still closes the Peek. In fullscreen the backdrop neither moves nor resizes. A
+  hidden sidebar slides in *above* the Peek, as it does over the page (§2): the pointer on the
+  window's edge (its left, or its right in a right-to-left language) slides it in over the
+  backdrop, and the Peek gives that part of the window to it until it slides out; that edge
+  therefore doesn't resize the window while the sidebar is hidden.
 - Only one Peek per window. Shift+click inside it replaces its page. Other links in it that open a
   new tab or window open in the window, as from any tab (the popup blocker included); one that
   opens a tab in front first makes the Peek's page a tab, so the page that opened it stays. Showing

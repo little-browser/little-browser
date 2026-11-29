@@ -67,6 +67,11 @@ struct SidebarWidths {
   // the edge band (so the whole edge slides it in) and while it is slid in over the page. Beside
   // the page (shown, or Chromium's column of icons), Chromium places its top.
   bool full_height = false;
+  // Whether the strip lies over the page: a hidden sidebar slid in (or sliding), wider than the
+  // room the page leaves it and than the edge band. A Peek over the window leaves it above
+  // (lb::PeekWidgetBounds); it changes only together with the strip's width, which the Peek
+  // watches.
+  bool over_page = false;
 };
 
 // The strip's widths as Little Browser lays them out. Hiding and showing keep Chromium's

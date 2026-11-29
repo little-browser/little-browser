@@ -109,6 +109,47 @@ TEST(SidebarWidthTest, SlidesInToTheUsersWidthOverThePage) {
   EXPECT_EQ(Lay(kCollapsed, 1.0, 380).strip, 380);
 }
 
+TEST(SidebarWidthTest, OnlyASlidInSidebarIsOverThePage) {
+  // Hidden: only the band, beside the page.
+  EXPECT_FALSE(Lay(kCollapsed).over_page);
+  // Sliding in, and slid in.
+  EXPECT_TRUE(Lay(kCollapsed, 0.1).over_page);
+  EXPECT_TRUE(Lay(kCollapsed, 1.0).over_page);
+  // Shown: beside the page, whose room it takes.
+  EXPECT_FALSE(LayOutSidebar(
+                   {.strip = kWidth, .collapsed = kCollapsed, .uncollapsed = kWidth, .shown = true})
+                   .over_page);
+  // Shown while slid in: over the page until the page has made room for it.
+  EXPECT_TRUE(Lay(kCollapsed + (kWidth - kCollapsed) / 2, 0.5).over_page);
+  // Without expand on hover nothing slides in: Chromium's column of icons, beside the page.
+  EXPECT_FALSE(LayOutSidebar({.strip = kCollapsed,
+                              .collapsed = kCollapsed,
+                              .uncollapsed = kWidth,
+                              .slide_in = 1.0,
+                              .slides_in = false})
+                   .over_page);
+}
+
+// In fullscreen the page has no inset, so the band is over the page too. A slide that has only
+// just started (or nearly ended) leaves the strip at the band: not over the page yet, so that
+// over_page never flips while the strip's width stays the same.
+TEST(SidebarWidthTest, FullscreenBandIsNotOverThePage) {
+  const SidebarWidths barely = LayOutSidebar({.strip = kCollapsed,
+                                              .collapsed = kCollapsed,
+                                              .uncollapsed = kWidth,
+                                              .slide_in = 0.001,
+                                              .page_is_card = false});
+  EXPECT_EQ(barely.strip, kHiddenSidebarEdgeWidth);
+  EXPECT_FALSE(barely.over_page);
+  const SidebarWidths further = LayOutSidebar({.strip = kCollapsed,
+                                               .collapsed = kCollapsed,
+                                               .uncollapsed = kWidth,
+                                               .slide_in = 0.5,
+                                               .page_is_card = false});
+  EXPECT_GT(further.strip, kHiddenSidebarEdgeWidth);
+  EXPECT_TRUE(further.over_page);
+}
+
 TEST(SidebarWidthTest, SlideInOutOfRangeIsClamped) {
   EXPECT_EQ(Lay(kCollapsed, 1.5).strip, kWidth);
   const SidebarWidths below = Lay(kCollapsed, -0.5);

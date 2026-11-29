@@ -35,6 +35,9 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -57,6 +60,7 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/little_window/little_window_rules.h"
 #include "lb/browser/peek/peek_rules.h"
+#include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
@@ -71,11 +75,13 @@
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/hit_test.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/display/screen.h"
 #include "ui/events/base_event_utils.h"
 #include "ui/events/keycodes/dom/dom_code.h"
 #include "ui/events/keycodes/dom/dom_key.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/animation/animation.h"
+#include "ui/gfx/geometry/vector2d.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -248,8 +254,30 @@ class PeekDemo {
     CleanUp();
   }
 
-  // Closes what the demo opened and deletes its pages.
+  // Puts the sidebar back as it was: the real pointer again, and its hidden or shown state.
+  void RestoreSidebar() {
+    if (VerticalTabStripRegionView* strip = browser_ ? Strip() : nullptr) {
+      strip->LbSetPointerForTesting(std::nullopt);
+    }
+    if (auto* state = browser_ && sidebar_changed_
+                          ? tabs::VerticalTabStripStateController::From(browser_.get())
+                          : nullptr) {
+      state->RequestCollapse(sidebar_was_hidden_);
+    }
+    sidebar_changed_ = false;
+  }
+
+  // Closes what the demo opened and deletes its pages, and puts back what it changed: the
+  // window's bounds and the sidebar (also when a step failed halfway).
   void CleanUp() {
+    if (browser_) {
+      ClosePeek(browser_.get());
+      if (!window_start_.IsEmpty()) {
+        browser_->GetWindow()->SetBounds(window_start_);
+        window_start_ = gfx::Rect();
+      }
+      RestoreSidebar();
+    }
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* b) {
       if (WindowKindOf(b) == WindowKind::kLittle && b->GetProfile() == browser_->GetProfile()) {
         b->GetWindow()->Close();
@@ -360,9 +388,9 @@ class PeekDemo {
     return false;
   }
   void CheckPageNotice() {
-    Check("cmd_click_notice", BackgroundTabNoticeForTesting(browser_.get()) ==
-                                  std::u16string(u"Opened in a new tab") &&
-                                  model()->GetActiveWebContents() == page_.get());
+    Check("cmd_click_notice",
+          BackgroundTabNoticeForTesting(browser_.get()) == std::u16string(u"Opened in a new tab") &&
+              model()->GetActiveWebContents() == page_.get());
     Check("notice_at_top_right", IsBackgroundTabNoticeAtTopRightForTesting(browser_.get()));
     // A click on the notice brings up the tab it announced.
     content::WebContents* noticed = BackgroundTabNoticeTabForTesting(browser_.get());
@@ -430,9 +458,9 @@ class PeekDemo {
     Check("opens_in_peek", true);
     Check("no_new_tab",
           model()->count() == tabs_ && model()->GetActiveWebContents() == page_.get());
-    Check("card_window_height_narrower",
-          card == PeekCardBounds(page, window) && card.bottom() == window.bottom() &&
-              card.width() < page.width());
+    Check("card_window_height_narrower", card == PeekCardBounds(page, window) &&
+                                             card.bottom() == window.bottom() &&
+                                             card.width() < page.width());
     // With macOS's Reduce motion it fades in where it ends up.
     Check("grew", gfx::Animation::PrefersReducedMotion()
                       ? smallest_card_ == card
@@ -487,8 +515,9 @@ class PeekDemo {
             &PeekDemo::ClosePrintPreview);
   }
   bool PeekPrintPreviewShown() {
-    return peek() && printing::PrintPreviewDialogController::GetInstance()
-                         ->GetPrintPreviewForContents(peek());
+    return peek() &&
+           printing::PrintPreviewDialogController::GetInstance()->GetPrintPreviewForContents(
+               peek());
   }
   // Shown as a dialog over the Peek's page, which the Peek hosts.
   bool PeekPrintPreviewUp() {
@@ -587,15 +616,156 @@ class PeekDemo {
   }
   void ClickBackdrop() {
     ClickPeekBackdropForTesting(browser_.get());
-    WaitFor("the backdrop to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForPopup);
+    WaitFor("the backdrop to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForWindowDrag);
+  }
+
+  // 5b. The window under a Peek stays the user's: a drag on the backdrop moves it, one from its
+  // right edge resizes it, and the Peek follows. A hidden sidebar slides in above the Peek, which
+  // leaves it out, and the Peek covers the window again once it slides out.
+  void PeekForWindowDrag() {
+    Check("backdrop_closes", model()->count() == tabs_);
+    PeekB(&PeekDemo::DragWindow);
+  }
+  gfx::Rect WindowBounds() { return browser_->GetWindow()->GetBounds(); }
+  void DragWindow() {
+    window_start_ = window_before_ = WindowBounds();
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    // Left of the card, where a click closes the Peek, away from the window's edges.
+    const gfx::Point backdrop((card.x() - window_before_.x()) / 2,
+                              card.CenterPoint().y() - window_before_.y());
+    drag_ = gfx::Vector2d(window_before_.x() > 100 ? -40 : 40, 30);
+    if (!DragPeekBackdropForTesting(browser_.get(), backdrop, drag_)) {
+      return Finish("no Peek to drag");
+    }
+    WaitFor("the backdrop drag to move the window", Is(&PeekDemo::WindowMoved),
+            &PeekDemo::CheckMoved);
+  }
+  bool WindowMoved() { return WindowBounds() == window_before_ + drag_; }
+  bool PeekCoversWindow() {
+    return PeekShowsB() && GetPeekWindowBoundsForTesting(browser_.get()) == WindowBounds();
+  }
+  void CheckMoved() {
+    Check("backdrop_drag_moves_window", PeekCoversWindow());
+    window_before_ = WindowBounds();
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    // At the window's right edge, below the buttons beside the card.
+    const gfx::Point edge(window_before_.width() - 2, card.CenterPoint().y() - window_before_.y());
+    drag_ = gfx::Vector2d(-60, 25);
+    DragPeekBackdropForTesting(browser_.get(), edge, drag_);
+    WaitFor("the edge drag to resize the window", Is(&PeekDemo::WindowNarrower),
+            &PeekDemo::WaitForResize);
+  }
+  bool WindowNarrower() {
+    const gfx::Rect now = WindowBounds();
+    return now.origin() == window_before_.origin() && now.height() == window_before_.height() &&
+           now.width() == window_before_.width() + drag_.x();
+  }
+  // The window took the drag and the Peek has followed it.
+  bool PeekFollowedResize() {
+    // The card stays within the page's sides (it runs down to the window's bottom edge).
+    const gfx::Rect page = GetPeekPageBoundsForTesting(browser_.get());
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    return WindowNarrower() && PeekCoversWindow() && card.x() > page.x() &&
+           card.right() < page.right();
+  }
+  void WaitForResize() {
+    WaitFor("the Peek to follow the resized window", Is(&PeekDemo::PeekFollowedResize),
+            &PeekDemo::CheckResized);
+  }
+  void CheckResized() {
+    Check("backdrop_edge_resizes_window", true);
+    browser_->GetWindow()->SetBounds(window_start_);
+    window_start_ = gfx::Rect();  // restored
+    // A click (no drag) in the edge band closes the Peek, as on the rest of the backdrop.
+    const gfx::Rect window = WindowBounds();
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    DragPeekBackdropForTesting(browser_.get(),
+                               gfx::Point(window.width() - 2, card.CenterPoint().y() - window.y()),
+                               gfx::Vector2d());
+    WaitFor("a click in the edge band to close Peek", Is(&PeekDemo::PeekClosed),
+            &PeekDemo::EdgeClickClosed);
+  }
+  void EdgeClickClosed() {
+    Check("edge_click_closes", true);
+    HideSidebar();
+  }
+  VerticalTabStripRegionView* Strip() {
+    BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_.get());
+    return view ? view->vertical_tab_strip_region_view_for_testing() : nullptr;
+  }
+  // Whether the real mouse pointer is where a slid-in sidebar would be, which hovers it.
+  bool PointerOverSidebarArea() {
+    VerticalTabStripRegionView* strip = Strip();
+    if (!strip) {
+      return false;
+    }
+    gfx::Rect area = strip->GetBoundsInScreen();
+    area.set_width(std::max(area.width(), strip->uncollapsed_width()));
+    return area.Contains(display::Screen::Get()->GetCursorScreenPoint());
+  }
+  void HideSidebar() {
+    auto* state = tabs::VerticalTabStripStateController::From(browser_.get());
+    if (!state || !Strip()) {
+      Check("sidebar_above_peek", false);
+      return PeekForPopup();
+    }
+    if (PointerOverSidebarArea()) {
+      // The user's real pointer there keeps a slid-in sidebar in, as it should: these checks
+      // can't run. Say so rather than fail.
+      detail_ += " sidebar_above_peek=not-checked(the pointer is over the sidebar)";
+      return PeekForPopup();
+    }
+    sidebar_was_hidden_ = state->IsCollapsed();
+    sidebar_changed_ = true;
+    state->RequestCollapse(true);
+    WaitFor("the sidebar to hide", Is(&PeekDemo::SidebarHidden), &PeekDemo::PeekOverHiddenSidebar);
+  }
+  bool SidebarHidden() {
+    VerticalTabStripRegionView* strip = Strip();
+    return strip && strip->width() == kHiddenSidebarEdgeWidth && !strip->lb_over_page();
+  }
+  void PeekOverHiddenSidebar() { PeekB(&PeekDemo::SlideSidebarIn); }
+  void SlideSidebarIn() {
+    Check("peek_over_hidden_sidebar_covers_window", PeekCoversWindow());
+    // Chromium slides a hidden sidebar in only in the active window. If macOS kept another app
+    // in front (someone is using the Mac), these checks can't run: say so rather than fail.
+    if (!Strip()->GetWidget()->ShouldPaintAsActive()) {
+      detail_ += " sidebar_above_peek=not-checked(the window isn't active)";
+      return CheckPeekCoversAgain();
+    }
+    // The pointer on the hidden strip's band, under the Peek: the strip's own checks find it there
+    // (lb::SlidesSidebarInUnderPeek, lb::IsPeekOpen).
+    Strip()->LbSetPointerForTesting(Strip()->GetBoundsInScreen().CenterPoint());
+    WaitFor("the hidden sidebar to slide in", Is(&PeekDemo::SidebarSlidIn),
+            &PeekDemo::CheckSidebarAbovePeek);
+  }
+  bool SidebarSlidIn() {
+    VerticalTabStripRegionView* strip = Strip();
+    return strip && strip->lb_over_page() && strip->width() == strip->uncollapsed_width();
+  }
+  void CheckSidebarAbovePeek() {
+    const gfx::Rect peek_widget = GetPeekWindowBoundsForTesting(browser_.get());
+    const gfx::Rect strip = Strip()->GetBoundsInScreen();
+    const gfx::Rect window = WindowBounds();
+    Check("sidebar_above_peek", PeekShowsB() && peek_widget.x() == strip.right() &&
+                                    peek_widget.right() == window.right() &&
+                                    peek_widget.y() == window.y() &&
+                                    peek_widget.height() == window.height());
+    // The pointer over the Peek, away from the sidebar: it slides out.
+    Strip()->LbSetPointerForTesting(gfx::Point(window.right() - 60, window.CenterPoint().y()));
+    WaitFor("the hidden sidebar to slide out", Is(&PeekDemo::SidebarHidden),
+            &PeekDemo::CheckPeekCoversAgain);
+  }
+  void CheckPeekCoversAgain() {
+    Check("peek_covers_window_after_sidebar", PeekCoversWindow());
+    RestoreSidebar();
+    ClosePeek(browser_.get());
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForPopup);
   }
 
   // 6. The page in the Peek can't open a window without a click (the popup blocker); its
   // alert() shows; its requestFullscreen() is refused, not left hanging.
-  void PeekForPopup() {
-    Check("backdrop_closes", model()->count() == tabs_);
-    PeekB(&PeekDemo::OpenPopup);
-  }
+  void PeekForPopup() { PeekB(&PeekDemo::OpenPopup); }
   void OpenPopup() {
     peek()->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
         u"window.open('c.html'); true", base::DoNothing(), content::ISOLATED_WORLD_ID_GLOBAL);
@@ -958,8 +1128,8 @@ class PeekDemo {
     // above; the page right under it; the row drags the window, the address doesn't.
     const LittleWindowRow row = GetLittleWindowRowForTesting(little_.get());
     LOG(INFO) << "lb demo: peek little window row: buttons " << row.close_button.ToString()
-              << " address " << row.address.ToString() << " page at " << row.page_top
-              << " hits " << row.hit_after_buttons << "/" << row.hit_on_address;
+              << " address " << row.address.ToString() << " page at " << row.page_top << " hits "
+              << row.hit_after_buttons << "/" << row.hit_on_address;
     Check("little_window_one_row",
           !row.close_button.IsEmpty() && !row.address.IsEmpty() &&
               row.address.x() >= row.close_button.right() &&
@@ -1050,6 +1220,12 @@ class PeekDemo {
   GURL url_a_, url_b_, url_c_, url_d_;
   int tabs_ = 0;
   gfx::Rect smallest_card_;
+  // The window before a drag on the backdrop, and the drag.
+  gfx::Rect window_start_;
+  gfx::Rect window_before_;
+  gfx::Vector2d drag_;
+  bool sidebar_was_hidden_ = false;
+  bool sidebar_changed_ = false;
   std::string stamp_a_, stamp_a_after_, stamp_before_, stamp_after_;
   std::string fullscreen_;
   std::string opener_alive_;

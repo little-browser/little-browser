@@ -12,6 +12,8 @@
 #include "ui/base/window_open_disposition.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
+#include "ui/gfx/geometry/vector2d.h"
 
 class GURL;
 
@@ -131,6 +133,71 @@ gfx::Rect BackgroundTabNoticeBounds(const gfx::Rect& page,
 // `pointer` (the mouse pointer, where the link was clicked) when it is over `page`, otherwise on
 // the page's centre, and kept inside `page`.
 gfx::Rect PeekStartBounds(const gfx::Rect& page, const gfx::Rect& card, const gfx::Point& pointer);
+
+// The window stays the user's while a Peek dims it: a drag on the backdrop moves it, and one that
+// starts within kPeekResizeEdge of the window's edge resizes it from that edge, or from both edges
+// within kPeekResizeCorner of a corner. Nothing while the window is fullscreen.
+inline constexpr int kPeekResizeEdge = 5;
+inline constexpr int kPeekResizeCorner = 16;
+
+struct PeekWindowGrab {
+  bool move = false;  // a drag moves the window
+  // A drag resizes the window from these edges.
+  bool left = false;
+  bool top = false;
+  bool right = false;
+  bool bottom = false;
+  bool resizes() const { return left || top || right || bottom; }
+  bool operator==(const PeekWindowGrab&) const = default;
+};
+
+// The window edge a hidden sidebar's band lies along (the left, or the right in a right-to-left
+// UI), if the sidebar is hidden and slides in: the pointer there slides it in over the Peek, so
+// that edge doesn't resize the window.
+enum class PeekSidebarEdge { kNone, kLeft, kRight };
+
+// What a press at `point` on the backdrop grabs of the window, `window` big; `point` is in the
+// window's coordinates.
+PeekWindowGrab PeekWindowGrabAt(const gfx::Point& point,
+                                const gfx::Size& window,
+                                bool fullscreen,
+                                PeekSidebarEdge sidebar_edge = PeekSidebarEdge::kNone);
+
+// Whether a drag on the backdrop starts working the window: once it passes the drag threshold,
+// moving or resizing alike, so a click with a little jitter stays a click.
+bool PeekBackdropDragStarts(const PeekWindowGrab& grab, bool exceeded_drag_threshold);
+
+// A release on the Peek's backdrop.
+struct PeekBackdropRelease {
+  bool left_button = false;
+  bool on_card = false;
+  // The press moved or resized the window.
+  bool worked_window = false;
+  bool exceeded_drag_threshold = false;
+};
+// Whether it closes the Peek: a left-button click off the card, near the window's edges too, that
+// didn't move or resize the window.
+bool PeekBackdropReleaseCloses(const PeekBackdropRelease& release);
+
+// The window's bounds after a drag by `delta` that started with them at `start`: moved, or
+// resized from the grabbed edges, the other edges staying where they were, and never smaller than
+// `minimum`.
+gfx::Rect PeekDraggedWindowBounds(const gfx::Rect& start,
+                                  const PeekWindowGrab& grab,
+                                  const gfx::Vector2d& delta,
+                                  const gfx::Size& minimum);
+
+// A hidden sidebar slides in over a Peek, as it does over the page (docs/ux.md §2): the Peek (a
+// window of its own over the browser window) takes the pointer's moves, so the pointer over the
+// strip, under the Peek, slides it in as hovering it does.
+bool SlidesSidebarInUnderPeek(const gfx::Point& pointer, const gfx::Rect& strip, bool peek_open);
+
+// Where the Peek's own window lies over the browser `window`: all of it, but while a hidden sidebar
+// is slid in over the page (`sidebar_over_page`, in the same coordinates; empty otherwise) only
+// beside it, on the window's other side (right of it, or left of it in a right-to-left UI), so the
+// sidebar shows above the Peek and gets the pointer. Never empty: a sidebar covering the whole
+// window leaves the Peek all of it.
+gfx::Rect PeekWidgetBounds(const gfx::Rect& window, const gfx::Rect& sidebar_over_page);
 
 // What the site label above the card warns about. A secure page gets no icon: the label can't be
 // clicked, and a page that is secure needs nothing pointed out.

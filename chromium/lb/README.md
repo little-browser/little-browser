@@ -73,7 +73,8 @@ lb/browser/search/search_engine_choice.*  the first-run search engine choice on 
                                     offered, whether one was chosen, setting it (unit tested)
 lb/browser/peek/peek_rules.*        what opens in Peek, what links in it do, which commands act on it,
                                     the card's size, growth, site label and buttons, when it offers a
-                                    split view
+                                    split view, how its backdrop moves and resizes the window, and
+                                    where it leaves a slid-in sidebar above it
 lb/browser/peek/peek_demo.*         --lb-sidebar-demo=peek (below; also covers the little window)
 lb/browser/little_window/little_window_rules.*  a new little window's bounds, "Open in <space>"
 lb/browser/adblock/
@@ -326,7 +327,11 @@ Cmd+click on a target=_blank link must open it in a tab behind with the "Opened 
 notice, which must stay past its time while the pointer is on it; Shift+click must open a link in Peek with no new tab, growing to a card as tall as the window and a
 little narrower than the page, with its site shown above it and the ad blocker on its page; Reload
 must act on the Peek's page, View Source do nothing and Print open its print preview over the Peek; Esc (though the page takes Esc for itself), the Close button, Cmd+W pressed in
-the page, the Close Tab command and a click on the backdrop must each close it and no tab;
+the page, the Close Tab command and a click on the backdrop must each close it and no tab; a
+drag on the backdrop must move the window and one from its right edge resize it, the Peek
+following, a click in the edge band must close it, and a hidden sidebar slid in (a stand-in pointer
+on its band, through the strip's own checks) must show above the Peek, which covers the window
+again once it slides out;
 Shift+click inside the Peek must replace its page; its page must not open a window without a
 click, its alert() must show and its requestFullscreen() be refused; Cmd+click in it must open a
 tab behind it with the notice, the Peek keeping the keyboard, and so must Cmd+click on a

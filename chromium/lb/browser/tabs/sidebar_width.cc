@@ -62,6 +62,10 @@ SidebarWidths LayOutSidebar(const ChromiumSidebarWidths& chromium) {
   }
   widths.drawn = beside_page || slide_in > 0;
   widths.full_height = !beside_page || slide_in > 0;
+  // Over the page only once wider than the edge band too: in fullscreen (no inset) a strip just
+  // starting or just ending its slide is still the band, so over_page changes only with its width.
+  widths.over_page =
+      slide_in > 0 && widths.strip > std::max(widths.page_inset, kHiddenSidebarEdgeWidth);
   return widths;
 }
 

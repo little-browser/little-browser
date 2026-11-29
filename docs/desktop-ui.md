@@ -597,7 +597,19 @@ the page it came from and records the visit in history (a page isn't recorded wh
 "Open in split view" animates it to the right half (`PeekSplitBounds`), adds it the same way and
 pairs it with that page (`AddToNewSplit`, as Chromium's "Open link in split view" does), when
 `CanOpenPeekInSplitView` allows. A `TabStripModelObserver` lets the Peek go when the window shows
-another tab.
+another tab. The window stays the user's: the backdrop (`PeekView`) moves the browser window on a drag,
+or resizes it from the edges a drag starts near (`PeekWindowGrabAt`, `PeekDraggedWindowBounds`,
+never below the window's minimum size), showing the resize pointers there. A drag starts past the
+drag threshold, moving or resizing alike (`PeekBackdropDragStarts`), and follows the pointer's
+screen position (the window moves under the event's own); a release that didn't work the window
+closes the Peek, near the edges too (`PeekBackdropReleaseCloses`). A hidden sidebar slides in
+above the Peek: the Peek's widget takes the pointer's moves, so the strip counts the pointer over
+its bounds as hovering (`SlidesSidebarInUnderPeek`, `patches/lb/peek-hidden-sidebar-ui.patch`,
+through `lb::IsPeekOpen`), and while the layout has the strip over the page
+(`SidebarWidths::over_page`, which changes only with the strip's width) the Peek's widget lies
+beside it, on the window's other side (`PeekWidgetBounds`, never empty), following it as it slides;
+the window edge the hidden sidebar's band lies along doesn't resize (`PeekSidebarEdge`), and the
+backdrop keeps the window's own rounded corners.
 
 The **little window** (`lb/browser/ui/views/little_window/little_window.*`) is Chromium's popup
 window, whose toolbar is a single row with the address. On macOS that row is the window's title

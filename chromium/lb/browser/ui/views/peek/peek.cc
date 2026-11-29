@@ -19,8 +19,8 @@
 #include "base/no_destructor.h"
 #include "base/observer_list.h"
 #include "base/task/single_thread_task_runner.h"
-#include "base/timer/timer.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/app/vector_icons/vector_icons.h"
@@ -54,7 +54,9 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/common/pref_names.h"
 #include "components/blocked_content/popup_blocker.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
@@ -64,9 +66,9 @@
 #include "components/javascript_dialogs/app_modal_dialog_manager.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/omnibox/browser/location_bar_model_util.h"
-#include "components/prefs/pref_service.h"
 #include "components/performance_manager/embedder/performance_manager_registry.h"
 #include "components/performance_manager/public/graph/page_node.h"
+#include "components/prefs/pref_service.h"
 #include "components/security_state/core/security_state.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/tab_interface.h"
@@ -88,12 +90,12 @@
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/common/page_zoom.h"
 #include "extensions/browser/view_type_utils.h"
-#include "printing/buildflags/buildflags.h"
 #include "extensions/common/mojom/view_type.mojom.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/peek/peek_rules.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
+#include "printing/buildflags/buildflags.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
@@ -103,6 +105,7 @@
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/accelerators/accelerator_manager.h"
 #include "ui/base/cursor/cursor.h"
+#include "ui/events/base_event_utils.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -449,8 +452,7 @@ void ShowNoticedTab(BrowserWindowInterface* browser) {
   HideBackgroundTabNotice(browser);
 }
 
-void ShowBackgroundTabNotice(BrowserWindowInterface* browser,
-                             content::WebContents* new_contents) {
+void ShowBackgroundTabNotice(BrowserWindowInterface* browser, content::WebContents* new_contents) {
   std::unique_ptr<Notice>& notice = Notices()[browser];
   if (!notice) {
     notice = std::make_unique<Notice>(browser);
@@ -470,6 +472,17 @@ void MaybeNoticeBackgroundTab(BrowserWindowInterface* browser,
 Peek* PeekFor(const BrowserWindowInterface* browser) {
   auto it = Peeks().find(browser);
   return it == Peeks().end() ? nullptr : it->second.get();
+}
+
+// The window's sidebar strip (Chromium's vertical tab strip, ours on top), a child of its
+// BrowserView; null in a window without one (a little window).
+VerticalTabStripRegionView* StripOf(BrowserView* browser_view) {
+  for (views::View* child : browser_view->children()) {
+    if (auto* strip = views::AsViewClass<VerticalTabStripRegionView>(child)) {
+      return strip;
+    }
+  }
+  return nullptr;
 }
 
 const gfx::VectorIcon& Icon(PeekControl control) {
@@ -576,6 +589,25 @@ class PeekView : public views::View {
     return controls;
   }
   const gfx::Rect& card_bounds() const { return card_bounds_; }
+  // The browser window under the Peek, which the backdrop moves and resizes (PeekWindowGrabAt).
+  void SetWindow(views::Widget* window) {
+    window_ = window;
+    grab_ = PeekWindowGrab();
+    dragging_ = false;
+  }
+  // The window edge the hidden sidebar's band lies along, which doesn't resize the window.
+  void SetSidebarEdge(PeekSidebarEdge edge) { sidebar_edge_ = edge; }
+  // Stands in for the mouse pointer's screen position, for synthetic events (the demo).
+  void SetPointerForTesting(std::optional<gfx::Point> pointer) { pointer_for_testing_ = pointer; }
+  // That window in this view's coordinates: all of the view, but for a hidden sidebar slid in
+  // over the page, which the view leaves out (PeekWidgetBounds).
+  gfx::Rect WindowInView() const {
+    if (!window_ || !GetWidget()) {
+      return GetLocalBounds();
+    }
+    return window_->GetWindowBoundsInScreen() -
+           GetWidget()->GetWindowBoundsInScreen().OffsetFromOrigin();
+  }
   PeekSiteShown site() const {
     return {std::u16string(site_text_->GetText()), std::u16string(site_->GetTooltipText()),
             site_icon_->GetVisible()};
@@ -656,20 +688,78 @@ class PeekView : public views::View {
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setColor(SkColorSetA(SK_ColorBLACK, static_cast<SkAlpha>(kBackdropAlpha * backdrop_)));
-    canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()), kWindowRadius, flags);
+    // The window's rounded corners; where a slid-in sidebar is left out, the cut is square.
+    canvas->DrawRoundRect(gfx::RectF(WindowInView()), kWindowRadius, flags);
   }
 
-  // A left click on the backdrop lets the Peek go; other buttons and drags do nothing.
+  // A left click on the backdrop lets the Peek go; a drag on it moves the window, or resizes it
+  // from the edge it starts at (PeekWindowGrabAt). Other buttons do nothing.
   bool OnMousePressed(const ui::MouseEvent& event) override {
     press_ = event.location();
-    return event.IsOnlyLeftMouseButton() && !card_bounds_.Contains(event.location());
+    dragging_ = false;
+    grab_ = PeekWindowGrab();
+    if (!event.IsOnlyLeftMouseButton() || card_bounds_.Contains(event.location())) {
+      return false;
+    }
+    grab_ = GrabAt(event.location());
+    if (window_) {
+      grab_start_ = window_->GetWindowBoundsInScreen();
+      grab_pointer_ = PointerInScreen();
+    }
+    return true;
+  }
+
+  bool OnMouseDragged(const ui::MouseEvent& event) override {
+    if (!window_) {
+      return true;
+    }
+    if (!dragging_ &&
+        !PeekBackdropDragStarts(grab_, ExceededDragThreshold(event.location() - press_))) {
+      return true;
+    }
+    dragging_ = true;
+    // The window moves under the pointer, and this view with it: the pointer's path on the
+    // screen is the drag. Its screen position, not the event's, which is relative to where the
+    // window was when the event was made.
+    window_->SetBounds(PeekDraggedWindowBounds(
+        grab_start_, grab_, PointerInScreen() - grab_pointer_, window_->GetMinimumSize()));
+    return true;
   }
 
   void OnMouseReleased(const ui::MouseEvent& event) override {
-    if (event.IsOnlyLeftMouseButton() && !card_bounds_.Contains(event.location()) &&
-        !ExceededDragThreshold(event.location() - press_)) {
+    const bool closes = PeekBackdropReleaseCloses(
+        {.left_button = event.IsOnlyLeftMouseButton(),
+         .on_card = card_bounds_.Contains(event.location()),
+         .worked_window = dragging_,
+         .exceeded_drag_threshold = ExceededDragThreshold(event.location() - press_)});
+    dragging_ = false;
+    grab_ = PeekWindowGrab();
+    if (closes) {
       on_backdrop_.Run();  // may close the Peek
     }
+  }
+
+  void OnMouseCaptureLost() override {
+    dragging_ = false;
+    grab_ = PeekWindowGrab();
+  }
+
+  // Over the backdrop's edges, the window's resize pointers.
+  ui::Cursor GetCursor(const ui::MouseEvent& event) override {
+    const PeekWindowGrab grab = GrabAt(event.location());
+    if ((grab.left && grab.top) || (grab.right && grab.bottom)) {
+      return ui::mojom::CursorType::kNorthWestSouthEastResize;
+    }
+    if ((grab.right && grab.top) || (grab.left && grab.bottom)) {
+      return ui::mojom::CursorType::kNorthEastSouthWestResize;
+    }
+    if (grab.left || grab.right) {
+      return ui::mojom::CursorType::kEastWestResize;
+    }
+    if (grab.top || grab.bottom) {
+      return ui::mojom::CursorType::kNorthSouthResize;
+    }
+    return views::View::GetCursor(event);
   }
 
  private:
@@ -679,7 +769,29 @@ class PeekView : public views::View {
     site_->SetBounds(row.x(), row.y(), width, row.height());
   }
 
+  // What a press at `point` (in this view's coordinates) grabs of the window.
+  PeekWindowGrab GrabAt(const gfx::Point& point) const {
+    if (!window_) {
+      return PeekWindowGrab();
+    }
+    const gfx::Rect window = WindowInView();
+    return PeekWindowGrabAt(point - window.OffsetFromOrigin(), window.size(),
+                            window_->IsFullscreen(), sidebar_edge_);
+  }
+  gfx::Point PointerInScreen() const {
+    return pointer_for_testing_.value_or(display::Screen::Get()->GetCursorScreenPoint());
+  }
+
   base::RepeatingClosure on_backdrop_;
+  raw_ptr<views::Widget> window_ = nullptr;
+  // The drag under way on the backdrop: what it grabbed, the window's bounds and the pointer (in
+  // screen coordinates) when it started, and whether it has started moving the window.
+  PeekWindowGrab grab_;
+  gfx::Rect grab_start_;
+  gfx::Point grab_pointer_;
+  bool dragging_ = false;
+  PeekSidebarEdge sidebar_edge_ = PeekSidebarEdge::kNone;
+  std::optional<gfx::Point> pointer_for_testing_;
   raw_ptr<views::View> card_ = nullptr;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::View> site_ = nullptr;
@@ -724,6 +836,7 @@ class Peek : public content::WebContentsDelegate,
   content::WebContents* contents() { return contents_.get(); }
   PeekView* view() { return view_; }
   views::Widget* widget() { return widget_.get(); }
+  const views::Widget* browser_widget() const { return browser_widget_; }
   const gfx::Rect& page() const { return page_; }
   bool animating() const { return animation_.is_animating(); }
 
@@ -736,6 +849,7 @@ class Peek : public content::WebContentsDelegate,
     }
     browser_widget_ = browser_widget;
     page_view_ = browser_view->contents_container();
+    strip_ = StripOf(browser_view);
     widget_ = std::make_unique<views::Widget>();
     views::Widget::InitParams params(views::Widget::InitParams::CLIENT_OWNS_WIDGET,
                                      views::Widget::InitParams::TYPE_POPUP);
@@ -744,11 +858,13 @@ class Peek : public content::WebContentsDelegate,
     params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
     params.shadow_type = views::Widget::InitParams::ShadowType::kNone;
     params.name = "LittleBrowserPeek";
-    params.bounds = browser_widget->GetWindowBoundsInScreen();
+    params.bounds = WidgetBounds();
     widget_->Init(std::move(params));
     view_ = widget_->SetContentsView(std::make_unique<PeekView>(
         browser_->GetProfile(), base::BindRepeating(&Peek::OnControl, weak_factory_.GetWeakPtr()),
         base::BindRepeating(&Peek::RequestClose, weak_factory_.GetWeakPtr())));
+    view_->SetWindow(browser_widget);
+    view_->SetSidebarEdge(SidebarEdge());
     // Esc and Cmd+W, also when the page has focus and leaves the key alone.
     for (const ui::Accelerator& accelerator :
          {ui::Accelerator(ui::VKEY_ESCAPE, ui::EF_NONE),
@@ -759,6 +875,9 @@ class Peek : public content::WebContentsDelegate,
 
     browser_widget_observation_.Observe(browser_widget);
     page_view_observation_.Observe(page_view_.get());
+    if (strip_) {
+      strip_observation_.Observe(strip_.get());
+    }
     browser_->GetTabStripModel()->AddObserver(this);
 
     SetContents(std::move(contents));
@@ -837,6 +956,11 @@ class Peek : public content::WebContentsDelegate,
     DeleteContentsSoon();
     browser_widget_observation_.Reset();
     page_view_observation_.Reset();
+    strip_observation_.Reset();
+    strip_ = nullptr;
+    if (view_) {
+      view_->SetWindow(nullptr);  // the window may go first
+    }
     if (TabStripModel* model = browser_->GetTabStripModel()) {
       model->RemoveObserver(this);
     }
@@ -1106,7 +1230,7 @@ class Peek : public content::WebContentsDelegate,
     browser_widget_ = nullptr;
   }
 
-  // views::ViewObserver (the page area):
+  // views::ViewObserver (the page area, and the sidebar's strip as it slides in and out):
   void OnViewBoundsChanged(views::View* observed_view) override { Relayout(); }
   void OnViewIsDeleting(views::View* observed_view) override { Close(); }
 
@@ -1152,7 +1276,29 @@ class Peek : public content::WebContentsDelegate,
   gfx::Rect PageBounds() const {
     return page_view_->GetBoundsInScreen() - widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
   }
-  gfx::Rect Window() const { return gfx::Rect(widget_->GetWindowBoundsInScreen().size()); }
+  gfx::Rect Window() const {
+    return browser_widget_->GetWindowBoundsInScreen() -
+           widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
+  }
+  // Where the Peek's widget lies: over the whole window, but right of a hidden sidebar slid in
+  // over the page, which shows above it (PeekWidgetBounds).
+  // The window edge the hidden sidebar's band lies along, if the sidebar is hidden and slides in:
+  // the pointer there slides it in, so that edge doesn't resize the window.
+  PeekSidebarEdge SidebarEdge() const {
+    auto* state = browser_ ? tabs::VerticalTabStripStateController::From(browser_) : nullptr;
+    if (!strip_ || !state || !state->IsCollapsed() || !strip_->lb_slides_in()) {
+      return PeekSidebarEdge::kNone;
+    }
+    const gfx::Rect window = browser_widget_->GetWindowBoundsInScreen();
+    return strip_->GetBoundsInScreen().CenterPoint().x() <= window.CenterPoint().x()
+               ? PeekSidebarEdge::kLeft
+               : PeekSidebarEdge::kRight;
+  }
+  gfx::Rect WidgetBounds() const {
+    return PeekWidgetBounds(
+        browser_widget_->GetWindowBoundsInScreen(),
+        strip_ && strip_->lb_over_page() ? strip_->GetBoundsInScreen() : gfx::Rect());
+  }
   // The Peek's page (its WebView) in the widget's coordinates; empty before it opens.
   gfx::Rect PageInWidget() const {
     if (!widget_ || !view_) {
@@ -1176,7 +1322,8 @@ class Peek : public content::WebContentsDelegate,
                                                                             /*reset_state=*/true);
     // Dialogs over the page (print preview) were the Peek's: they go with it. A tab the page
     // becomes hosts its own.
-    if (auto* dialogs = web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get())) {
+    if (auto* dialogs =
+            web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get())) {
       dialogs->CloseAllDialogs();
       dialogs->SetDelegate(nullptr);
     }
@@ -1257,7 +1404,8 @@ class Peek : public content::WebContentsDelegate,
       case IDC_BASIC_PRINT: {
         // As for a tab: not while a dialog is over the page, or when printing is off by policy.
         PrefService* prefs = browser_->GetProfile()->GetPrefs();
-        const auto* dialogs = web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get());
+        const auto* dialogs =
+            web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get());
         if (!prefs->GetBoolean(prefs::kPrintingEnabled) || contents_->IsCrashed() ||
             (dialogs && dialogs->IsDialogActive())) {
           return;
@@ -1280,7 +1428,8 @@ class Peek : public content::WebContentsDelegate,
     if (!widget_ || !page_view_ || !browser_widget_ || closing_) {
       return;
     }
-    widget_->SetBounds(browser_widget_->GetWindowBoundsInScreen());
+    widget_->SetBounds(WidgetBounds());
+    view_->SetSidebarEdge(SidebarEdge());
     page_ = PageBounds();
     settled_ = PeekCardBounds(page_, Window());
     target_ = to_ = expanding_ ? ExpandedBounds() : settled_;
@@ -1361,6 +1510,8 @@ class Peek : public content::WebContentsDelegate,
   raw_ptr<PeekView> view_ = nullptr;
   raw_ptr<views::View> page_view_ = nullptr;
   raw_ptr<views::Widget> browser_widget_ = nullptr;
+  // The sidebar's strip, which the Peek leaves above it while it is slid in over the page.
+  raw_ptr<VerticalTabStripRegionView> strip_ = nullptr;
   views::UnhandledKeyboardEventHandler unhandled_keyboard_event_handler_;
   gfx::SlideAnimation animation_{this};
   // In the widget's coordinates: the page area; where the card is drawn from and to; the card's
@@ -1379,6 +1530,7 @@ class Peek : public content::WebContentsDelegate,
   bool closing_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver> browser_widget_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> page_view_observation_{this};
+  base::ScopedObservation<views::View, views::ViewObserver> strip_observation_{this};
   base::ObserverList<web_modal::ModalDialogHostObserver> dialog_host_observers_;
   base::WeakPtrFactory<Peek> weak_factory_{this};
 };
@@ -1461,8 +1613,8 @@ void NoticeNewContents(BrowserWindowInterface* browser,
                        bool user_gesture) {
   // As in ShouldShowNewContentsInPeek: only the user's input makes this disposition here.
   if (browser) {
-    MaybeNoticeBackgroundTab(browser, {disposition, /*renderer_initiated=*/true, user_gesture,
-                                       WindowKindOf(browser)});
+    MaybeNoticeBackgroundTab(
+        browser, {disposition, /*renderer_initiated=*/true, user_gesture, WindowKindOf(browser)});
   }
 }
 
@@ -1543,6 +1695,15 @@ size_t BackgroundTabNoticeCountForTesting() {
   return Notices().size();
 }
 
+bool IsPeekOpen(const views::Widget* browser_widget) {
+  for (const auto& [browser, peek] : Peeks()) {
+    if (browser_widget && peek->browser_widget() == browser_widget) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool ClosePeek(BrowserWindowInterface* browser) {
   Peek* peek = PeekFor(browser);
   if (!peek) {
@@ -1578,6 +1739,47 @@ bool ClickPeekBackdropForTesting(BrowserWindowInterface* browser) {
   }
   const gfx::Rect card = peek->view()->card_bounds();
   ClickViewForDemo(peek->view(), gfx::Point(std::max(0, card.x() / 2), card.CenterPoint().y()));
+  return true;
+}
+
+bool DragPeekBackdropForTesting(BrowserWindowInterface* browser,
+                                const gfx::Point& from,
+                                const gfx::Vector2d& by) {
+  Peek* peek = PeekFor(browser);
+  if (!peek || !peek->view() || !peek->view()->GetWidget()) {
+    return false;
+  }
+  PeekView* view = peek->view();
+  // `from` is in the window's coordinates; the pointer's path, in the screen's.
+  const gfx::Point start = from + view->WindowInView().OffsetFromOrigin();
+  gfx::Point screen = start;
+  views::View::ConvertPointToScreen(view, &screen);
+  // Where the pointer at `at` (in the screen) is in the view, which moves with the window.
+  auto in_view = [view](gfx::Point at) {
+    views::View::ConvertPointFromScreen(view, &at);
+    return at;
+  };
+  // The pointer stands at `at` while the view gets its event there.
+  auto event = [&](ui::EventType type, const gfx::Point& at) {
+    view->SetPointerForTesting(at);
+    const gfx::Point local = in_view(at);
+    return ui::MouseEvent(type, local, local, ui::EventTimeForNow(), ui::EF_LEFT_MOUSE_BUTTON,
+                          ui::EF_LEFT_MOUSE_BUTTON);
+  };
+  if (!view->OnMousePressed(event(ui::EventType::kMousePressed, screen))) {
+    view->SetPointerForTesting(std::nullopt);
+    return false;
+  }
+  constexpr int kSteps = 5;
+  for (int i = 1; i <= kSteps && !by.IsZero(); ++i) {
+    const gfx::Point at = screen + gfx::Vector2d(by.x() * i / kSteps, by.y() * i / kSteps);
+    view->OnMouseDragged(event(ui::EventType::kMouseDragged, at));
+  }
+  // The release may close the Peek: the view goes soon after, not now.
+  view->OnMouseReleased(event(ui::EventType::kMouseReleased, screen + by));
+  if (PeekFor(browser) == peek) {
+    view->SetPointerForTesting(std::nullopt);
+  }
   return true;
 }
 

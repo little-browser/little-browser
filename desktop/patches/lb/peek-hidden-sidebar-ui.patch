@@ -1,0 +1,75 @@
+# Little Browser: a hidden sidebar slides in above an open Peek (lb/browser/ui/views/peek), as it
+# does over the page. The Peek is a window of its own over the browser window, so it takes the
+# pointer's moves: over the strip they slide it in as hovering it does
+# (lb::SlidesSidebarInUnderPeek). The layout says when the strip lies over the page
+# (lb::SidebarWidths::over_page), and the Peek then leaves that part of the window to it
+# (lb::PeekWidgetBounds).
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -919,6 +919,7 @@
+       lb_sidebar_drawn = lb_widths.drawn;
+       views().vertical_tab_strip_region_view->layer()->SetOpacity(
+           lb_widths.drawn ? 1.0f : 0.0f);
++      views().vertical_tab_strip_region_view->LbSetOverPage(lb_widths.over_page);
+ 
+       if (vertical_tab_strip_animation.top_offset > 0) {
+         collapsed_vertical_tab_strip_adjustment = lb_widths.page_inset;
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -32,6 +32,8 @@
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/hover_tab_selector.h"
+ #include "lb/browser/tabs/sidebar_width.h"
++#include "lb/browser/peek/peek_rules.h"
++#include "lb/browser/ui/views/peek/peek.h"
+ #include "lb/browser/ui/views/sidebar/sidebar_edge_watcher.h"
+ #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
+ #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
+@@ -1042,7 +1044,15 @@
+   }
+   const gfx::Rect window = widget->GetWindowBoundsInScreen();
+   display::Screen* screen = display::Screen::Get();
+-  return lb::InSidebarOutsideZone(screen->GetCursorScreenPoint(), window,
++  const gfx::Point pointer =
++      lb_pointer_for_testing_.value_or(screen->GetCursorScreenPoint());
++  // Little Browser: a Peek over the window takes the pointer's moves; over
++  // the strip they slide it in as hovering it does.
++  if (lb::SlidesSidebarInUnderPeek(pointer, GetBoundsInScreen(),
++                                   lb::IsPeekOpen(widget))) {
++    return true;
++  }
++  return lb::InSidebarOutsideZone(pointer, window,
+                                   screen->GetDisplayMatching(window).bounds());
+ }
+ 
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -144,7 +144,19 @@
+   // on); the layout keeps Chromium's column of icons otherwise.
+   bool lb_slides_in() const {
+     return state_controller_->IsExpandOnHoverEnabled();
++  }
++  // Little Browser: whether the strip lies over the page, a hidden sidebar
++  // slid in (lb::SidebarWidths::over_page, set by the layout). A Peek over the
++  // window leaves it above (lb::PeekWidgetBounds).
++  bool lb_over_page() const { return lb_over_page_; }
++  // Little Browser: for --lb-sidebar-demo=peek, the mouse pointer's screen
++  // position as if it were there (std::nullopt: where it really is). Unlike
++  // LbSetPointerNearEdgeForTesting, the checks of where it is still run.
++  void LbSetPointerForTesting(std::optional<gfx::Point> pointer) {
++    lb_pointer_for_testing_ = pointer;
++    UpdateExpandOnHoverState();
+   }
++  void LbSetOverPage(bool over_page) { lb_over_page_ = over_page; }
+   // Little Browser: for --lb-sidebar-demo=hidden-sidebar, the pointer as if it
+   // were in (true) or out of (false) the zone left of the window; nullopt: where
+   // it really is.
+@@ -310,6 +322,8 @@
+   // the window (lb::SidebarEdgeWatcher), and the demo's stand-in pointer.
+   std::unique_ptr<lb::SidebarEdgeWatcher> lb_edge_watcher_;
+   std::optional<bool> lb_pointer_near_edge_for_testing_;
++  bool lb_over_page_ = false;
++  std::optional<gfx::Point> lb_pointer_for_testing_;
+   base::RepeatingTimer lb_popup_timer_;
+   base::flat_set<raw_ptr<VerticalTabStripExpandOnHoverLock>> hover_locks_;
+ 

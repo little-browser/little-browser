@@ -12,9 +12,15 @@
 
 #include "base/functional/callback_forward.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/vector2d.h"
 
 class BrowserWindowInterface;
+
+namespace views {
+class Widget;
+}  // namespace views
 
 namespace content {
 class NavigationHandle;
@@ -32,7 +38,8 @@ namespace lb {
 // own "Leave site?" if it asks. One per window: another Shift+click replaces it. It closes when
 // the window shows another tab. The page in it has the helpers a tab's page has from its first
 // load (the ad blocker, the popup blocker, passwords, ...), but it can't ask for permissions or go
-// fullscreen until it is a tab.
+// fullscreen until it is a tab. The window stays the user's: a drag on the backdrop moves it, or
+// resizes it from the edge the drag starts at, and a hidden sidebar slides in above the Peek.
 
 // Hooks in Chromium's BrowserWebContentsDelegate (patches/lb/peek-hooks.patch).
 //
@@ -54,8 +61,8 @@ content::WebContents* ShowNewContentsInPeek(BrowserWindowInterface* browser,
                                             std::unique_ptr<content::WebContents> contents);
 
 // A page the renderer created for a link: Cmd+click on a target=_blank link shows the "Opened in a
-// new tab" notice (a click on it brings that tab up), as one opened with OpenURLFromTab does (MaybeOpenLinkInPeek; lb::
-// AnnouncesBackgroundTab).
+// new tab" notice (a click on it brings that tab up), as one opened with OpenURLFromTab does
+// (MaybeOpenLinkInPeek; lb:: AnnouncesBackgroundTab).
 void NoticeNewContents(BrowserWindowInterface* browser,
                        WindowOpenDisposition disposition,
                        bool user_gesture);
@@ -77,6 +84,10 @@ void RaisePeekForTesting(BrowserWindowInterface* browser);
 // How many windows have a notice, shown or not yet gone.
 size_t BackgroundTabNoticeCountForTesting();
 
+// Whether the browser window `browser_widget` shows a Peek. The hidden sidebar's strip asks, as
+// the Peek takes the pointer's moves over it (lb::SlidesSidebarInUnderPeek).
+bool IsPeekOpen(const views::Widget* browser_widget);
+
 // Closes the window's Peek, as Esc does, if it has one. True if one was open.
 bool ClosePeek(BrowserWindowInterface* browser);
 
@@ -92,8 +103,14 @@ content::WebContents* GetPeekContentsForTesting(BrowserWindowInterface* browser)
 bool ClickPeekControlForTesting(BrowserWindowInterface* browser, PeekControl control);
 // Clicks the backdrop next to the card. False if no Peek is open.
 bool ClickPeekBackdropForTesting(BrowserWindowInterface* browser);
-// The card, the page area under it and the window it dims, in screen coordinates; empty if no
-// Peek is open.
+// Drags on the backdrop from `from` (in the window's coordinates) by `by`, as the mouse does: a
+// press, the pointer's moves (the window moving under it) and a release; by (0, 0) is a click.
+// False if no Peek is open.
+bool DragPeekBackdropForTesting(BrowserWindowInterface* browser,
+                                const gfx::Point& from,
+                                const gfx::Vector2d& by);
+// The card, the page area under it and the Peek's own window over the browser window, in screen
+// coordinates; empty if no Peek is open.
 gfx::Rect GetPeekCardBoundsForTesting(BrowserWindowInterface* browser);
 gfx::Rect GetPeekPageBoundsForTesting(BrowserWindowInterface* browser);
 gfx::Rect GetPeekWindowBoundsForTesting(BrowserWindowInterface* browser);
