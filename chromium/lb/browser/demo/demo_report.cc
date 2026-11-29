@@ -28,6 +28,18 @@
 
 namespace lb {
 
+void DemoChecks::Expect(bool condition, const std::string& what) {
+  if (!condition) {
+    ok = false;
+    detail += " FAIL(" + what + ")";
+  }
+}
+
+void DemoChecks::Check(bool condition, const std::string& name) {
+  detail += " " + name + "=" + (condition ? "1" : "0");
+  ok = ok && condition;
+}
+
 void SkipFirstRunQuestionsForDemo(Profile* profile) {
   g_browser_process->local_state()->SetBoolean(kImportOfferedPref, true);
   profile->GetPrefs()->SetBoolean(kSearchChoiceShownPref, true);

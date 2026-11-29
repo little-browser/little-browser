@@ -41,6 +41,17 @@ namespace lb {
 // launch's command line with a link must open it in a little window, and one that also has a page
 // that opens as a tab (about:blank) must be left to Chromium.
 //
+// --lb-sidebar-demo=tab-drop-split: drop a tab onto a tab to split (docs/ux.md §6). Drags move a
+// step at a time, as the mouse does, with layout between steps. With four today tabs B, A, C, D,
+// A dragged up onto B's middle and held there must light B (the light as big as its row) and split
+// nothing yet; dropped, A and B must be one split view, B on the left and A on the right, A shown,
+// the light gone. D dragged quickly up past C's middle must reorder and split nothing. C, now the
+// last tab, dragged up into the top of D's row must go above D, and a press on its row must reach
+// it. With C and D in a tab group and E after it, the last tab, E dragged up into the bottom of D's
+// row must join the group after D. F dragged down onto G's middle and held must light G and, dropped,
+// split with G on the left and F on the right, F shown. H dropped on I's middle at once must
+// leave no light and no split. It closes its tabs, also when a step fails.
+//
 // Returns false for any other mode.
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode);
 

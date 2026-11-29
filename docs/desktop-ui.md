@@ -126,7 +126,19 @@ the recently closed lists in the History menu, the app menu's History submenu an
 removed (`patches/lb/no-reopen-closed.patch`).
 
 The footer's "+" menu runs Chromium's own commands: `IDC_NEW_TAB` (the command bar),
-`chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. New split view is offered only while the
+`chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. A tab dropped onto another tab's middle
+after a hold makes a split view (`patches/lb/tab-drop-split-ui.patch`, in Chromium's
+`DraggedTabsContainer`, with its rules in `lb/browser/tabs/tab_drop_split.*`). In a column of rows
+(`DragAxes::kVerticalOnly`; a horizontal strip only reorders), `lb::TabDropZoneFor` says whether the
+dragged tab's middle is over another tab's middle (split), its near edge (stay on the side it came
+from, `TabDropWaitPlacementFor`: after that tab from below, before it from above, which puts a tab
+into a group's end) or elsewhere (Chromium's reorder); which side the dragged tab comes from is
+their order in the tab strip, since Chromium lays a dragged tab's own row out at the top of its list.
+`lb::TabDropSplitHold` times the hold over a middle: after `kTabDropSplitHold` that row lights up (a
+layer above it, sized to the row), and a drop then calls `TabStripModel::AddToNewSplit`, reversed
+when the dragged tab came first (`TabDropSplitNeedsReverse`, since a split orders its tabs as the
+tab strip does) so the tab dropped onto is on the left, and shows the dropped tab. The end of a drag,
+dropped or cancelled, lets the hold go. New split view is offered only while the
 active tab shows a page and isn't split already.
 
 **Pinned tabs as a list.** Upstream draws pinned tabs as outlined icon tiles in a flow layout. With

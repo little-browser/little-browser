@@ -77,3 +77,4 @@ lb/address-extensions-ui.patch        # in the sidebar, the extensions' icons ar
 lb/settings-no-google-ui.patch       # Settings: "Profile" without Google rows, "Autofill" without passwords or Google services
 lb/peek-hidden-sidebar-ui.patch       # a hidden sidebar slides in above an open Peek
 lb/check-for-updates-ui.patch         # About and the app menu have Check for Updates, in a release packaged with the updater
+lb/tab-drop-split-ui.patch            # a tab dragged onto another tab and held there makes a split view

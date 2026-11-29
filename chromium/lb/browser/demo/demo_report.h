@@ -37,6 +37,17 @@ namespace lb {
 // (chromium/lb/README.md). The result log (ReportDemo, FailDemoAfter, PostDemoTask) is
 // demo_log.h's.
 
+// What a demo's checks found as it runs: `detail` for its log line, `ok` while all passed.
+struct DemoChecks {
+  std::string detail;
+  bool ok = true;
+
+  // Notes " FAIL(<what>)" when `condition` is false.
+  void Expect(bool condition, const std::string& what);
+  // Notes " <name>=1" or " <name>=0".
+  void Check(bool condition, const std::string& name);
+};
+
 // Counts the first-run questions (the import offer, the search engine and password manager
 // choices) as answered, so they don't open over the window first (and take the
 // --lb-ui-snapshot-dialog snapshot). Call when the window opens, before they are asked.

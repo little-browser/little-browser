@@ -37,8 +37,8 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-#include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
+#include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
@@ -66,6 +66,7 @@
 #include "content/public/common/isolated_world_ids.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/tabs/sidebar_width.h"
+#include "lb/browser/tabs/tab_drop_split.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
@@ -104,6 +105,7 @@ constexpr char kOtherAppsMode[] = "other-apps";
 // for long (Cache-Control: max-age) whose title changes with each response.
 constexpr char kFreshMode[] = "pinned-fresh";
 constexpr char kToolbarMode[] = "sidebar-toolbar";
+constexpr char kDropSplitMode[] = "tab-drop-split";
 constexpr char kSnapshotSwitch[] = "lb-ui-snapshot-sidebar";
 constexpr char kProgressSnapshotSwitch[] = "lb-ui-snapshot-load-progress";
 
@@ -120,19 +122,11 @@ int PageLeft(BrowserWindowInterface* browser) {
   return view && view->multi_contents_view() ? view->multi_contents_view()->bounds().x() : -1;
 }
 
-struct HiddenRun {
+struct HiddenRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
-  std::string detail;
-  bool ok = true;
   int width = 0;  // the sidebar's width before the drag
   std::unique_ptr<ExpandOnHoverLock> slide_in;
 
-  void Expect(bool condition, const std::string& what) {
-    if (!condition) {
-      ok = false;
-      detail += " FAIL(" + what + ")";
-    }
-  }
   std::string State(VerticalTabStripRegionView* region) {
     return "strip=" + base::NumberToString(region->width()) +
            " opacity=" + base::NumberToString(region->layer()->opacity()) +
@@ -235,16 +229,16 @@ void HiddenWithoutHover() {
   // its toggle back, drawn inside it; the window buttons are on that row, off the page.
   BrowserView* view = BrowserView::GetBrowserViewForBrowser(run.browser.get());
   views::View* toggle = region->GetTopContainer()->GetCollapseButton();
-  const gfx::Rect toggle_bounds = views::View::ConvertRectToTarget(
-      toggle, region, toggle->GetLocalBounds());
+  const gfx::Rect toggle_bounds =
+      views::View::ConvertRectToTarget(toggle, region, toggle->GetLocalBounds());
   const gfx::Rect close = CloseButtonBoundsForTesting(region->GetWidget());
-  const gfx::Rect card =
-      view->multi_contents_view()->ConvertRectToWidget(view->multi_contents_view()->GetLocalBounds());
+  const gfx::Rect card = view->multi_contents_view()->ConvertRectToWidget(
+      view->multi_contents_view()->GetLocalBounds());
   run.detail += " toggle=" + toggle_bounds.ToString() + " close=" + close.ToString() +
                 " card=" + card.ToString();
-  run.Expect(!IsToolbarInSidebar(view->toolbar()) &&
-                 view->toolbar()->parent() == view->top_container(),
-             "toolbar above the page in the column");
+  run.Expect(
+      !IsToolbarInSidebar(view->toolbar()) && view->toolbar()->parent() == view->top_container(),
+      "toolbar above the page in the column");
   run.Expect(toggle->parent() == region->GetTopContainer() && toggle->IsDrawn() &&
                  region->GetLocalBounds().Contains(toggle_bounds),
              "the column's toggle in it");
@@ -385,19 +379,14 @@ class NoMenuDelegate : public ui::SimpleMenuModel::Delegate {
   void ExecuteCommand(int command_id, int event_flags) override {}
 };
 
-struct NamesRun {
+struct NamesRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   tabs::TabHandle tab;
   raw_ptr<const content::WebContents> contents_before_sleep = nullptr;
   bool only_tab = false;  // the window's only tab, so its drag must not move the window
   gfx::Rect window_before_drag;
-  std::string detail;
-  bool ok = true;
 
-  void Expect(bool condition, const std::string& what) {
-    detail += " " + what + "=" + (condition ? "1" : "0");
-    ok = ok && condition;
-  }
+  void Expect(bool condition, const std::string& what) { Check(condition, what); }
   TabStripModel* Model() { return browser ? browser->GetTabStripModel() : nullptr; }
   int Index() {
     TabStripModel* model = Model();
@@ -722,15 +711,10 @@ void RunTabNamesDemo(BrowserWindowInterface* browser) {
 
 // --------------------------------------------------------------- load-progress
 
-struct ProgressRun {
+struct ProgressRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
-  std::string detail;
-  bool ok = true;
 
-  void Expect(bool condition, const std::string& what) {
-    detail += " " + what + "=" + (condition ? "1" : "0");
-    ok = ok && condition;
-  }
+  void Expect(bool condition, const std::string& what) { Check(condition, what); }
 };
 
 ProgressRun& TheProgressRun() {
@@ -754,15 +738,15 @@ void ExpectLineOnThePage(ProgressRun& run, const std::string& when) {
   // along its top where it has no margin above it (fullscreen); in the window either way.
   const bool in_sidebar = IsToolbarInSidebar(view->toolbar());
   const gfx::Rect window = view->GetBoundsInScreen();
-  const bool above_card = shown->bounds.bottom() < card.y() &&
-                          shown->bounds.bottom() >= card.y() - kContentsCardInset;
+  const bool above_card =
+      shown->bounds.bottom() < card.y() && shown->bounds.bottom() >= card.y() - kContentsCardInset;
   const bool card_top = card.y() - window.y() < kLoadProgressHeight + kContentsCardInset / 2 &&
                         shown->bounds.y() == card.y();
-  run.Expect(shown->bounds.height() == kLoadProgressHeight && window.Contains(shown->bounds) &&
-                 (in_sidebar ? above_card || card_top
-                             : shown->bounds.bottom() == toolbar.bottom()) &&
-                 shown->bounds.x() == card.x() && shown->bounds.width() == card.width(),
-             "line_on_page_" + when + (in_sidebar ? "_sidebar_toolbar" : ""));
+  run.Expect(
+      shown->bounds.height() == kLoadProgressHeight && window.Contains(shown->bounds) &&
+          (in_sidebar ? above_card || card_top : shown->bounds.bottom() == toolbar.bottom()) &&
+          shown->bounds.x() == card.x() && shown->bounds.width() == card.width(),
+      "line_on_page_" + when + (in_sidebar ? "_sidebar_toolbar" : ""));
 }
 
 // The sidebar's toggle in the window, and the window's close button (empty without one).
@@ -896,15 +880,10 @@ GURL OtherAppPage(const char* path) {
   return GURL(std::string("http://127.0.0.1:9/") + path);
 }
 
-struct OtherAppsRun {
+struct OtherAppsRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
-  std::string detail;
-  bool ok = true;
 
-  void Expect(bool condition, const std::string& what) {
-    detail += " " + what + "=" + (condition ? "1" : "0");
-    ok = ok && condition;
-  }
+  void Expect(bool condition, const std::string& what) { Check(condition, what); }
 };
 
 OtherAppsRun& TheOtherAppsRun() {
@@ -978,11 +957,9 @@ void RunOtherAppsDemo(BrowserWindowInterface* browser) {
 
 // --------------------------------------------------------------- sidebar-toolbar
 
-struct ToolbarRun {
+struct ToolbarRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   GURL page;
-  std::string detail;
-  bool ok = true;
   std::unique_ptr<ExpandOnHoverLock> slide_in;
   // A popup left open from the slid-in sidebar's toolbar.
   std::unique_ptr<views::BubbleDialogDelegate> bubble;
@@ -990,10 +967,7 @@ struct ToolbarRun {
   // The toggle's lowest opacity while the sidebar hides.
   float toggle_opacity = 1.0f;
 
-  void Expect(bool condition, const std::string& what) {
-    detail += " " + what + "=" + (condition ? "1" : "0");
-    ok = ok && condition;
-  }
+  void Expect(bool condition, const std::string& what) { Check(condition, what); }
 };
 
 ToolbarRun& TheToolbarRun() {
@@ -1018,7 +992,8 @@ void ToolbarWebAddress() {
 
 void ToolbarBackInSidebar() {
   ToolbarRun& run = TheToolbarRun();
-  BrowserView* view = run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
+  BrowserView* view =
+      run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
   if (!view) {
     ReportDemo(kToolbarMode, false, "the window went away");
     return;
@@ -1031,7 +1006,8 @@ void ToolbarBackInSidebar() {
     const gfx::Rect reload =
         toolbar->reload_button()->ConvertRectToWidget(toolbar->reload_button()->GetLocalBounds());
     run.detail += " back: close=" + close.ToString() + " reload=" + reload.ToString();
-    run.Expect(!close.IsEmpty() && std::abs(close.CenterPoint().y() - reload.CenterPoint().y()) <= 3 &&
+    run.Expect(!close.IsEmpty() &&
+                   std::abs(close.CenterPoint().y() - reload.CenterPoint().y()) <= 3 &&
                    toolbar->height() == toolbar->GetPreferredSize().height(),
                "buttons_on_row_after_moving_back");
   }
@@ -1047,7 +1023,8 @@ void ToolbarBackInSidebar() {
 
 void ToolbarOnTop() {
   ToolbarRun& run = TheToolbarRun();
-  BrowserView* view = run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
+  BrowserView* view =
+      run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
   if (!view) {
     ReportDemo(kToolbarMode, false, "the window went away");
     return;
@@ -1061,11 +1038,10 @@ void ToolbarOnTop() {
              "no_profile_button_on_top");
   // The strip's top row has its toggle and Tab Search back.
   if (VerticalTabStripRegionView* region = Region(run.browser.get())) {
-    run.Expect(region->GetTopContainer()->GetCollapseButton()->parent() ==
-                       region->GetTopContainer() &&
-                   region->GetTopContainer()->GetComboButton()->parent() ==
-                       region->GetTopContainer(),
-               "top_row_buttons_back");
+    run.Expect(
+        region->GetTopContainer()->GetCollapseButton()->parent() == region->GetTopContainer() &&
+            region->GetTopContainer()->GetComboButton()->parent() == region->GetTopContainer(),
+        "top_row_buttons_back");
   }
   tabs::VerticalTabStripStateController::From(run.browser.get())->SetVerticalTabsEnabled(true);
   PostDemoTask(base::BindOnce(&ToolbarBackInSidebar), base::Seconds(2));
@@ -1130,7 +1106,8 @@ void ToolbarHeldByPopup() {
 void ToolbarSlidIn() {
   ToolbarRun& run = TheToolbarRun();
   VerticalTabStripRegionView* region = run.browser ? Region(run.browser.get()) : nullptr;
-  BrowserView* view = run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
+  BrowserView* view =
+      run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
   if (!region || !view) {
     ReportDemo(kToolbarMode, false, "the window went away");
     return;
@@ -1149,8 +1126,8 @@ void ToolbarSlidIn() {
   widget.reset();
   run.Expect(!KeepsSidebarOutForPopup(region, true), "closed_popup_doesnt");
   // A tab's hover card isn't a popup: it goes as the pointer leaves the tab.
-  if (TabView* row = FindTabViewForDemo(run.browser.get(),
-                                        run.browser->GetTabStripModel()->GetActiveTab())) {
+  if (TabView* row =
+          FindTabViewForDemo(run.browser.get(), run.browser->GetTabStripModel()->GetActiveTab())) {
     TabHoverCardBubbleView::InitParams params;
     params.use_animation = false;
     params.show_image_preview = false;
@@ -1207,7 +1184,8 @@ void WatchToggleOpacity(int ticks) {
 
 void ToolbarPlaced() {
   ToolbarRun& run = TheToolbarRun();
-  BrowserView* view = run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
+  BrowserView* view =
+      run.browser ? BrowserView::GetBrowserViewForBrowser(run.browser.get()) : nullptr;
   VerticalTabStripRegionView* region = run.browser ? Region(run.browser.get()) : nullptr;
   if (!view || !region) {
     ReportDemo(kToolbarMode, false, "no window or sidebar");
@@ -1220,9 +1198,10 @@ void ToolbarPlaced() {
   run.detail += " card=" + card.ToString();
   run.Expect(card.y() == kContentsCardInset, "card_inset_at_top");
   LocationBarView* bar = toolbar->location_bar_view();
-  run.Expect(bar && bar->GetVisible() &&
-                 bar->GetBoundsInScreen().y() > toolbar->reload_button()->GetBoundsInScreen().bottom(),
-             "address_under_buttons");
+  run.Expect(
+      bar && bar->GetVisible() &&
+          bar->GetBoundsInScreen().y() > toolbar->reload_button()->GetBoundsInScreen().bottom(),
+      "address_under_buttons");
   // The extensions' icons sit at the address's end (address-extensions-ui.patch), and a page that
   // isn't on the web shows its whole address (lb::AddressShowsDomainOnly).
   views::View* extensions = toolbar->extensions_container_for_testing();
@@ -1291,7 +1270,8 @@ void ToolbarPlaced() {
     // sidebar opens, and can be narrowed, only to a width that fits the whole row.
     run.Expect(!toolbar->avatar_toolbar_button() || !toolbar->avatar_toolbar_button()->GetVisible(),
                "no_profile_button_in_row");
-    const int inset = views::View::ConvertRectToTarget(toolbar, region, toolbar->GetLocalBounds()).x();
+    const int inset =
+        views::View::ConvertRectToTarget(toolbar, region, toolbar->GetLocalBounds()).x();
     const int row_needs = toolbar->GetPreferredSize().width() + 2 * inset;
     // Also with macOS 13-15's window buttons, which take 94 px with their margins (86 on 26).
     constexpr int kWidestWindowButtons = 94;
@@ -1315,8 +1295,9 @@ void ToolbarPlaced() {
     FindBar* find_bar = find ? find->find_bar() : nullptr;
     gfx::Point position;
     bool fully_visible = false;
-    const bool shown = find_bar && find_bar->GetFindBarTesting() &&
-                       find_bar->GetFindBarTesting()->GetFindBarWindowInfo(&position, &fully_visible);
+    const bool shown =
+        find_bar && find_bar->GetFindBarTesting() &&
+        find_bar->GetFindBarTesting()->GetFindBarWindowInfo(&position, &fully_visible);
     const gfx::Rect page = view->multi_contents_view()->GetBoundsInScreen();
     run.detail += " find_bar_at=" + position.ToString() + " page=" + page.ToString();
     // Its window starts a little above the page, for its shadow.
@@ -1324,8 +1305,7 @@ void ToolbarPlaced() {
                    std::abs(position.y() - page.y()) <= 16,
                "find_bar_on_page");
     if (find) {
-      find->EndFindSession(find_in_page::SelectionAction::kKeep,
-                           find_in_page::ResultAction::kKeep);
+      find->EndFindSession(find_in_page::SelectionAction::kKeep, find_in_page::ResultAction::kKeep);
     }
   }
   // A click on the address opens the command bar on the page's address.
@@ -1412,17 +1392,14 @@ void FreshReport(std::string script_after) {
   // Shown again, the page asks the server, which answers with a new title: not the cached copy.
   // Its script too (when the page has one): not the copy from before.
   const bool script_fresh = run.script_before == "-" || script_after != run.script_before;
-  ReportDemo(kFreshMode,
-             !after.empty() && after != run.title_before && !IsAsleep(*tab) && script_fresh,
-             "before=" + base::UTF16ToUTF8(run.title_before) + " after=" +
-                 base::UTF16ToUTF8(after) + " script_before=" + run.script_before +
-                 " script_after=" + script_after +
-                 (run.script_before == "-" ? " (the page has no script: not checked)" : "") +
-                 " asleep: " + run.slept + " awake: discarded=" +
-                 (tab->GetContents()->WasDiscarded() ? "1" : "0") + " live=" +
-                 (tab->GetContents()->GetPrimaryMainFrame()->IsRenderFrameLive() ? "1" : "0") +
-                 " needs_reload=" +
-                 (tab->GetContents()->GetController().NeedsReload() ? "1" : "0"));
+  ReportDemo(
+      kFreshMode, !after.empty() && after != run.title_before && !IsAsleep(*tab) && script_fresh,
+      "before=" + base::UTF16ToUTF8(run.title_before) + " after=" + base::UTF16ToUTF8(after) +
+          " script_before=" + run.script_before + " script_after=" + script_after +
+          (run.script_before == "-" ? " (the page has no script: not checked)" : "") + " asleep: " +
+          run.slept + " awake: discarded=" + (tab->GetContents()->WasDiscarded() ? "1" : "0") +
+          " live=" + (tab->GetContents()->GetPrimaryMainFrame()->IsRenderFrameLive() ? "1" : "0") +
+          " needs_reload=" + (tab->GetContents()->GetController().NeedsReload() ? "1" : "0"));
 }
 
 void FreshSlept() {
@@ -1433,8 +1410,7 @@ void FreshSlept() {
     return;
   }
   run.slept = "discarded=" + std::string(tab->GetContents()->WasDiscarded() ? "1" : "0") +
-              " needs_reload=" +
-              (tab->GetContents()->GetController().NeedsReload() ? "1" : "0");
+              " needs_reload=" + (tab->GetContents()->GetController().NeedsReload() ? "1" : "0");
   run.browser->GetTabStripModel()->ActivateTab(tab);
   // Showing it loads it once its window is visible; the demo's window may be behind others, so
   // load it as showing does.
@@ -1484,6 +1460,332 @@ void RunPinnedFreshDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&FreshLoaded), base::Seconds(3));
 }
 
+// --------------------------------------------------------------- tab-drop-split
+
+struct DropSplitRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  tabs::TabHandle a, b, c, d, e, f, g, h, i;
+  TabStripModel* model() { return browser->GetTabStripModel(); }
+  int IndexOf(tabs::TabHandle tab) { return tab.Get() ? model()->GetIndexOfTab(tab.Get()) : -1; }
+};
+
+DropSplitRun& TheDropSplitRun() {
+  static base::NoDestructor<DropSplitRun> run;
+  return *run;
+}
+
+tabs::TabHandle AddDemoTab(BrowserWindowInterface* browser, const char* page) {
+  content::WebContents* contents = chrome::AddAndReturnTabAt(
+      browser, GURL(std::string("data:text/html,") + page), -1, /*foreground=*/false);
+  return tabs::TabInterface::GetFromContents(contents)->GetHandle();
+}
+
+// Whether `tab`'s row is lit as a split target: the light the drag puts over it, as big as the row.
+bool LitForSplit(BrowserWindowInterface* browser, tabs::TabHandle tab) {
+  TabView* view = FindTabViewForDemo(browser, tab.Get());
+  if (!view || !view->layer() || !view->layer()->parent()) {
+    return false;
+  }
+  for (const ui::Layer* layer : view->layer()->parent()->children()) {
+    if (layer->name() == "LittleBrowserTabDropSplit") {
+      return !layer->bounds().IsEmpty() && layer->bounds().size() == view->size();
+    }
+  }
+  return false;
+}
+
+int RowMiddle(BrowserWindowInterface* browser, tabs::TabHandle tab) {
+  TabView* view = FindTabViewForDemo(browser, tab.Get());
+  return view ? view->GetBoundsInScreen().CenterPoint().y() : -1;
+}
+
+// Drags on the row of `tab`, whose drag StartViewDragForDemo began, through `ys` one step per
+// task, 40 ms apart, as the mouse does: the sidebar lays out between steps. Then runs `next`.
+void DragOnInSteps(tabs::TabHandle tab, std::vector<int> ys, base::OnceClosure next) {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  if (ys.empty()) {
+    std::move(next).Run();
+    return;
+  }
+  TabView* view = FindTabViewForDemo(run.browser.get(), tab.Get());
+  run.Expect(view && ContinueViewDragForDemo(view, {ys.front()}), "the drag goes on");
+  ys.erase(ys.begin());
+  PostDemoTask(base::BindOnce(&DragOnInSteps, tab, std::move(ys), std::move(next)),
+               base::Milliseconds(40));
+}
+
+// Drags `tab` from its row's middle to `to`, in steps across tasks, then runs `next`.
+void DragInSteps(tabs::TabHandle tab, int to, base::OnceClosure next) {
+  DropSplitRun& run = TheDropSplitRun();
+  TabView* view = FindTabViewForDemo(run.browser.get(), tab.Get());
+  const int from = RowMiddle(run.browser.get(), tab);
+  if (!view || from < 0 || to < 0) {
+    run.Expect(false, "a row to drag");
+    std::move(next).Run();
+    return;
+  }
+  std::vector<int> ys = DragPathForDemo(from, to);
+  run.Expect(StartViewDragForDemo(view, {ys.front()}), "the drag starts");
+  ys.erase(ys.begin());
+  DragOnInSteps(tab, std::move(ys), std::move(next));
+}
+
+// Closes the demo's tabs and reports, on success and failure alike.
+void DropSplitFinish(const std::string& failure = std::string()) {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!failure.empty()) {
+    run.Expect(false, failure);
+  }
+  if (run.browser) {
+    for (tabs::TabHandle tab : {run.a, run.b, run.c, run.d, run.e, run.f, run.g, run.h, run.i}) {
+      if (tab.Get()) {
+        run.model()->CloseWebContentsAt(run.IndexOf(tab), TabCloseTypes::CLOSE_NONE);
+      }
+    }
+  }
+  ReportDemo(kDropSplitMode, run.ok, run.detail);
+}
+
+void DropSplitQuickPassChecked();
+void DropSplitLastTabChecked();
+void DropSplitIntoGroup();
+void DropSplitIntoGroupChecked();
+void DropSplitDownward();
+void DropSplitDownwardHeld();
+void DropSplitDownwardChecked();
+void DropSplitQuickDrop();
+void DropSplitQuickDropChecked();
+
+void DropSplitDone() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  // Dropped on the lit B: B on the left, A on the right, A shown.
+  tabs::TabInterface* a = run.a.Get();
+  tabs::TabInterface* b = run.b.Get();
+  run.Expect(a && b && a->IsSplit() && b->IsSplit() && a->GetSplit() == b->GetSplit(),
+             "A and B in one split view");
+  run.Expect(run.IndexOf(run.b) + 1 == run.IndexOf(run.a), "B on the left, A on the right");
+  run.Expect(run.model()->GetActiveTab() == a, "A shown");
+  run.Expect(!LitForSplit(run.browser.get(), run.b), "the light goes with the drop");
+  // A quick pass over C's middle reorders it and splits nothing.
+  const int from = RowMiddle(run.browser.get(), run.d);
+  const int to = RowMiddle(run.browser.get(), run.c);
+  run.Expect(from > 0 && to > 0, "C's and D's rows");
+  const int c_before = run.IndexOf(run.c);
+  SimulateTabDragForDemo(run.browser.get(), run.d.Get(), DragPathForDemo(from, to - 30),
+                         /*drop=*/true);
+  run.detail += " c_before=" + base::NumberToString(c_before);
+  PostDemoTask(base::BindOnce(&DropSplitQuickPassChecked), base::Milliseconds(800));
+}
+
+void DropSplitQuickPassChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  run.Expect(run.c.Get() && run.d.Get() && !run.c.Get()->IsSplit() && !run.d.Get()->IsSplit(),
+             "a quick pass splits nothing");
+  run.Expect(run.IndexOf(run.d) < run.IndexOf(run.c), "a quick pass reorders");
+  // The last tab, C, dragged up into the top of D's row (past its middle) goes above D.
+  TabView* c_view = FindTabViewForDemo(run.browser.get(), run.c.Get());
+  TabView* d_view = FindTabViewForDemo(run.browser.get(), run.d.Get());
+  run.Expect(run.IndexOf(run.c) == run.model()->count() - 1, "C is the last tab");
+  if (c_view) {
+    // A press on the last tab's row reaches that row, not a view over it.
+    views::View* root = c_view->GetWidget()->GetRootView();
+    gfx::Point at = c_view->GetBoundsInScreen().CenterPoint();
+    views::View::ConvertPointFromScreen(root, &at);
+    views::View* hit = root->GetEventHandlerForPoint(at);
+    const bool on_row = hit && (hit == c_view || c_view->Contains(hit));
+    run.Expect(on_row, std::string("a press on the last tab reaches it, not ") +
+                           std::string(hit ? hit->GetClassName() : "nothing"));
+  }
+  if (c_view && d_view) {
+    const gfx::Rect d_row = d_view->GetBoundsInScreen();
+    DragInSteps(run.c, d_row.y() + d_row.height() / 16, base::BindOnce([] {
+                  DropSplitRun& run = TheDropSplitRun();
+                  if (run.browser) {
+                    EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+                  }
+                  PostDemoTask(base::BindOnce(&DropSplitLastTabChecked), base::Milliseconds(800));
+                }));
+    return;
+  }
+  PostDemoTask(base::BindOnce(&DropSplitLastTabChecked), base::Milliseconds(800));
+}
+
+void DropSplitLastTabChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  run.Expect(run.IndexOf(run.c) + 1 == run.IndexOf(run.d), "the last tab dragged up moves up");
+  run.detail += " c=" + base::NumberToString(run.IndexOf(run.c)) +
+                " d=" + base::NumberToString(run.IndexOf(run.d));
+  // C and D in a tab group, E after it, the last tab: E dragged up into the bottom of D's row,
+  // the group's last, joins the group after D.
+  run.model()->AddToNewGroup({run.IndexOf(run.c), run.IndexOf(run.d)});
+  run.e = AddDemoTab(run.browser.get(), "<title>E</title>E");
+  PostDemoTask(base::BindOnce(&DropSplitIntoGroup), base::Seconds(1));
+}
+
+void DropSplitIntoGroup() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  TabView* d_view = FindTabViewForDemo(run.browser.get(), run.d.Get());
+  if (!d_view) {
+    run.Expect(false, "a row for D");
+    DropSplitIntoGroupChecked();
+    return;
+  }
+  const gfx::Rect d_row = d_view->GetBoundsInScreen();
+  // Into D's bottom edge, the near one coming from below.
+  DragInSteps(run.e, d_row.y() + d_row.height() * 85 / 100, base::BindOnce([] {
+                DropSplitRun& run = TheDropSplitRun();
+                if (run.browser) {
+                  EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+                }
+                PostDemoTask(base::BindOnce(&DropSplitIntoGroupChecked), base::Milliseconds(800));
+              }));
+}
+
+void DropSplitIntoGroupChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  tabs::TabInterface* d = run.d.Get();
+  tabs::TabInterface* e = run.e.Get();
+  run.Expect(d && e && d->GetGroup() && e->GetGroup() == d->GetGroup(),
+             "E dropped at the group's end joins it");
+  run.Expect(run.IndexOf(run.d) + 1 == run.IndexOf(run.e), "E after D, the group's last");
+  // F above G, both at the end: F dragged down onto G's middle and held there.
+  run.f = AddDemoTab(run.browser.get(), "<title>F</title>F");
+  run.g = AddDemoTab(run.browser.get(), "<title>G</title>G");
+  PostDemoTask(base::BindOnce(&DropSplitDownward), base::Seconds(1));
+}
+
+void DropSplitDownward() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  DragInSteps(run.f, RowMiddle(run.browser.get(), run.g), base::BindOnce([] {
+                // The pointer rests: only the hold's timer can light G.
+                PostDemoTask(base::BindOnce(&DropSplitDownwardHeld), lb::kTabDropSplitHold * 2);
+              }));
+}
+
+void DropSplitDownwardHeld() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  run.Expect(LitForSplit(run.browser.get(), run.g), "G lit after a hold from above");
+  EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+  PostDemoTask(base::BindOnce(&DropSplitDownwardChecked), base::Milliseconds(800));
+}
+
+void DropSplitDownwardChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  // Dropped from above: still G, the tab dropped onto, on the left, and F on the right, shown.
+  tabs::TabInterface* f = run.f.Get();
+  tabs::TabInterface* g = run.g.Get();
+  run.Expect(f && g && f->IsSplit() && f->GetSplit() == g->GetSplit(), "F and G in one split");
+  run.Expect(run.IndexOf(run.g) + 1 == run.IndexOf(run.f), "G on the left, F on the right");
+  run.Expect(run.model()->GetActiveTab() == f, "F shown");
+  // H above I: H dropped on I's middle at once, before the hold lasts.
+  run.h = AddDemoTab(run.browser.get(), "<title>H</title>H");
+  run.i = AddDemoTab(run.browser.get(), "<title>I</title>I");
+  PostDemoTask(base::BindOnce(&DropSplitQuickDrop), base::Seconds(1));
+}
+
+void DropSplitQuickDrop() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  DragInSteps(run.h, RowMiddle(run.browser.get(), run.i), base::BindOnce([] {
+                DropSplitRun& run = TheDropSplitRun();
+                if (run.browser) {
+                  EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+                }
+                // Past the hold's time: the drop let it go, so nothing lights up later.
+                PostDemoTask(base::BindOnce(&DropSplitQuickDropChecked), lb::kTabDropSplitHold * 3);
+              }));
+}
+
+void DropSplitQuickDropChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  run.Expect(!LitForSplit(run.browser.get(), run.i), "no light after a quick drop");
+  run.Expect(run.h.Get() && run.i.Get() && !run.h.Get()->IsSplit() && !run.i.Get()->IsSplit(),
+             "a quick drop splits nothing");
+  DropSplitFinish();
+}
+
+void DropSplitHeld() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  // Held over B's middle: B lit, nothing reordered or split yet.
+  run.Expect(LitForSplit(run.browser.get(), run.b), "B lit after the hold");
+  run.Expect(run.a.Get() && !run.a.Get()->IsSplit(), "no split before the drop");
+  EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+  PostDemoTask(base::BindOnce(&DropSplitDone), base::Milliseconds(800));
+}
+
+void DropSplitStart() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  // Drag A (below B) up, a step at a time as the mouse does, until its middle rests on B's
+  // middle, and hold it there.
+  DragInSteps(run.a, RowMiddle(run.browser.get(), run.b), base::BindOnce([] {
+                // The pointer rests: only the hold's timer can light B.
+                PostDemoTask(base::BindOnce(&DropSplitHeld), lb::kTabDropSplitHold * 2);
+              }));
+}
+
+void RunTabDropSplitDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kDropSplitMode, base::Seconds(45));
+  DropSplitRun& run = TheDropSplitRun();
+  run.browser = browser->GetWeakPtr();
+  // Four today tabs at the end, in this order: B, A, C, D.
+  run.b = AddDemoTab(browser, "<title>B</title>B");
+  run.a = AddDemoTab(browser, "<title>A</title>A");
+  run.c = AddDemoTab(browser, "<title>C</title>C");
+  run.d = AddDemoTab(browser, "<title>D</title>D");
+  PostDemoTask(base::BindOnce(&DropSplitStart), base::Seconds(2));
+}
+
 }  // namespace
 
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode) {
@@ -1509,6 +1811,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kFreshMode) {
     RunPinnedFreshDemo(browser);
+    return true;
+  }
+  if (mode == kDropSplitMode) {
+    RunTabDropSplitDemo(browser);
     return true;
   }
   return false;

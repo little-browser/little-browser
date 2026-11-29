@@ -61,6 +61,9 @@ lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium'
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
                                     tabs as a list slid in, where pinned groups show (unit tested)
+lb/browser/tabs/tab_drop_split.*    a tab dropped onto another tab's middle: the zones of a row (split,
+                                    stay, reorder), which tabs can split, the hold's timer, the
+                                    split's order (unit tested)
 lb/browser/tabs/load_progress.*     the load progress line's state: grows, never shrinks during a load,
                                     fills and fades when it ends (unit tested)
 lb/browser/tabs/tab_names.*         tab names and pinned links: saved form, and over lb-core's tabs.rs:
@@ -134,7 +137,7 @@ lb/browser/ui/
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -255,6 +258,14 @@ no-cache` that sets `window.lbScript` to a value that changes with every respons
 it to sleep and shows it again, loading it as showing does: its title and `window.lbScript` must
 be new ones (the page and its script asked the server, not the cache; a page without the script
 logs its script as not checked);
+`=tab-drop-split` adds tabs and drags them a step at a time, with layout between steps: one up onto
+another's middle, held there (that row must light up, the light as big as the row, with no split
+yet), then dropped (the two must be one split view, the tab under it on the left and the dragged
+one on the right and shown, the light gone); another quickly past a tab's middle (it must reorder
+and split nothing); the last tab up past the one above (a press on its row must reach it, and it
+must move); a tab up into the bottom of a tab group's last tab (it must join the group as its
+last); one down onto a tab's middle, held and dropped (the same split order); and one dropped at
+once (no light, no split);
 `=tab-names` renames a tab (its row must show the name), checks the tab menu's items, renames it
 again through the command bar, pins it (its link must be its page), loads another page (Use
 Current Page as Link must be enabled, there must be no Back to Pinned Page, and the link's title
