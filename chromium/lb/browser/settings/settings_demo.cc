@@ -29,6 +29,33 @@ namespace {
 constexpr char kMode[] = "settings-pages";
 constexpr char kProfilePage[] = "chrome://settings/people";
 constexpr char kAutofillPage[] = "chrome://settings/autofill";
+constexpr char kAboutPage[] = "chrome://settings/help";
+
+// The About page's "Check for Updates…" button (check-for-updates-ui.patch), through shadow
+// roots, and the page's flag for whether the updater runs (its loadTimeData, read once the import
+// that starts on the first call is done): "missing" until both are there, then
+// "<shown|hidden> <updater|no-updater> <label>".
+constexpr char16_t kUpdateButton[] =
+    u"(() => {"
+    u"  if (window.lbUpdaterFlag === undefined) {"
+    u"    window.lbUpdaterFlag = null;"
+    u"    import('chrome://resources/js/load_time_data.js').then((m) => {"
+    u"      window.lbUpdaterFlag = m.loadTimeData.getBoolean('lbCanCheckForUpdates');"
+    u"    });"
+    u"  }"
+    u"  const find = (root) => {"
+    u"    const b = root.querySelector('#lbCheckForUpdates');"
+    u"    if (b) { return b; }"
+    u"    for (const n of root.querySelectorAll('*')) {"
+    u"      if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) { return f; } }"
+    u"    }"
+    u"    return null;"
+    u"  };"
+    u"  const b = find(document);"
+    u"  if (!b || window.lbUpdaterFlag === null) { return 'missing'; }"
+    u"  return (b.hidden ? 'hidden ' : 'shown ') +"
+    u"      (window.lbUpdaterFlag ? 'updater ' : 'no-updater ') + b.textContent.trim();"
+    u"})()";
 
 // The text a page shows: through shadow roots, leaving out what is hidden.
 constexpr char16_t kShownText[] =
@@ -75,8 +102,33 @@ class SettingsDemo {
       return;
     }
     tab_->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
-        kShownText, base::BindOnce(&SettingsDemo::OnText, weak_factory_.GetWeakPtr()),
+        url_ == kAboutPage ? kUpdateButton : kShownText,
+        base::BindOnce(url_ == kAboutPage ? &SettingsDemo::OnAbout : &SettingsDemo::OnText,
+                       weak_factory_.GetWeakPtr()),
         content::ISOLATED_WORLD_ID_GLOBAL);
+  }
+
+  // The About page: its "Check for Updates…" button is there, labelled, and shown exactly when
+  // the updater runs (a build packaged with Sparkle), as the page's flag says.
+  void OnAbout(base::Value result) {
+    const std::string button = result.is_string() ? result.GetString() : std::string();
+    if (button == "missing" && ++reads_ < 20) {
+      Later();  // Settings draws its pages a moment after they load
+      return;
+    }
+    checks_["update_button_labelled"] = Has(button, "Check for Updates");
+    checks_["update_button_shown_with_updater"] =
+        button.starts_with("shown updater ") || button.starts_with("hidden no-updater ");
+    bool pass = true;
+    std::string detail;
+    for (const auto& [name, ok] : checks_) {
+      pass = pass && ok;
+      detail += " " + name + "=" + (ok ? "1" : "0");
+    }
+    if (!pass) {
+      detail += " | update button: " + button + " | autofill page: " + autofill_text_;
+    }
+    Finish(pass, detail);
   }
 
   void OnText(base::Value result) {
@@ -105,16 +157,12 @@ class SettingsDemo {
         !Has(base::ToLowerASCII(text), "password") && !Has(text, "Password Manager");
     checks_["no_related_services"] = !Has(text, "Related services");
     checks_["no_google"] = checks_["no_google"] && !Has(text, "Google");
-    bool pass = true;
-    std::string detail;
-    for (const auto& [name, ok] : checks_) {
-      pass = pass && ok;
-      detail += " " + name + "=" + (ok ? "1" : "0");
-    }
-    if (!pass) {
-      detail += " | autofill page: " + text.substr(0, 600);
-    }
-    Finish(pass, detail);
+    autofill_text_ = text.substr(0, 600);
+    url_ = kAboutPage;
+    reads_ = 0;
+    tab_->GetController().LoadURL(GURL(kAboutPage), content::Referrer(), ui::PAGE_TRANSITION_TYPED,
+                                  std::string());
+    Later();
   }
 
   void Finish(bool pass, const std::string& detail) {
@@ -126,6 +174,7 @@ class SettingsDemo {
   std::string url_;
   int reads_ = 0;
   std::map<std::string, bool> checks_;
+  std::string autofill_text_;
   base::WeakPtrFactory<SettingsDemo> weak_factory_{this};
 };
 

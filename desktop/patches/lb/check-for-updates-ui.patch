@@ -1,0 +1,128 @@
+# Little Browser: the About page has "Check for Updates…" next to the version, in a release
+# packaged with the updater (lb::CanCheckForUpdates; development builds have none). It starts the
+# updater's own check (lb::CheckForUpdates, Sparkle on macOS), whose window says the browser is up
+# to date or offers the update. The app menu's item of the same name is the updater's own
+# (chromium/lb/browser/update/updater_mac.mm). The label is an English literal, as lb's strings are.
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -60,6 +60,10 @@
+ <if expr="not is_chromeos">
+     <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
+     <span id="buttonContainer" ?hidden="${!this.showButtonContainer_}">
++      <cr-button id="lbCheckForUpdates" ?hidden="${!this.lbCanCheckForUpdates_}"
++          @click="${this.onLbCheckForUpdatesClick_}">
++        $i18n{lbCheckForUpdates}
++      </cr-button>
+       <cr-button id="relaunch" ?hidden="${!this.showRelaunch_}"
+           @click="${this.onRelaunchClick_}">
+         $i18n{aboutRelaunch}
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -89,6 +89,7 @@
+       // <if expr="not is_chromeos">
+       obsoleteSystemInfo_: {type: Object},
+       showUpdateStatus_: {type: Boolean},
++      lbCanCheckForUpdates_: {type: Boolean},
+       showButtonContainer_: {type: Boolean},
+       showRelaunch_: {type: Boolean},
+       // </if>
+@@ -122,7 +123,12 @@
+         endOfLine: loadTimeData.getBoolean('aboutObsoleteEndOfTheLine'),
+       };
+   protected accessor showUpdateStatus_: boolean = false;
+-  protected accessor showButtonContainer_: boolean = false;
++  // Little Browser: "Check for Updates…" starts the updater's own check
++  // (lb::CheckForUpdates), in a release packaged with the updater.
++  protected accessor lbCanCheckForUpdates_: boolean =
++      loadTimeData.getBoolean('lbCanCheckForUpdates');
++  protected accessor showButtonContainer_: boolean =
++      this.lbCanCheckForUpdates_;
+   protected accessor showRelaunch_: boolean = false;
+   // </if>
+ 
+@@ -165,7 +171,8 @@
+     if (changedPrivateProperties.has('showRelaunch_')) {
+       // Hide the button container if all buttons are hidden, otherwise the
+       // container displays an unwanted border (see separator class).
+-      this.showButtonContainer_ = this.showRelaunch_;
++      this.showButtonContainer_ =
++          this.showRelaunch_ || this.lbCanCheckForUpdates_;
+     }
+   }
+   // </if>
+@@ -229,6 +236,10 @@
+     this.performRestart(RestartType.RELAUNCH);
+   }
+ 
++  protected onLbCheckForUpdatesClick_() {
++    chrome.send('lbCheckForUpdates');
++  }
++
+   // <if expr="not is_chromeos">
+   private updateShowUpdateStatus_() {
+     if (this.obsoleteSystemInfo_.endOfLine) {
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -376,6 +376,7 @@
+       "mac_system_settings_handler.cc",
+       "settings_utils_mac.mm",
+     ]
++    deps += [ "//lb:updater" ]  # Little Browser: About's Check for Updates
+   }
+ 
+   if (is_win) {
+--- a/chrome/browser/ui/webui/settings/about_handler.cc
++++ b/chrome/browser/ui/webui/settings/about_handler.cc
+@@ -38,6 +38,9 @@
+ #include "chrome/common/url_constants.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/google/core/common/google_util.h"
++#if BUILDFLAG(IS_MAC)
++#include "lb/browser/update/updater_mac.h"  // Little Browser: Check for Updates
++#endif
+ #include "components/policy/core/common/management/management_service.h"
+ #include "components/policy/core/common/policy_namespace.h"
+ #include "components/policy/policy_constants.h"
+@@ -303,7 +306,15 @@
+   web_ui()->RegisterMessageCallback(
+       "aboutPageReady", base::BindRepeating(&AboutHandler::HandlePageReady,
+                                             base::Unretained(this)));
++  // Little Browser: "Check for Updates…" next to the version starts the
++  // updater's own check (lb::CheckForUpdates).
+   web_ui()->RegisterMessageCallback(
++      "lbCheckForUpdates", base::BindRepeating([](const base::ListValue&) {
++#if BUILDFLAG(IS_MAC)
++        lb::CheckForUpdates();
++#endif
++      }));
++  web_ui()->RegisterMessageCallback(
+       "refreshUpdateStatus",
+       base::BindRepeating(&AboutHandler::HandleRefreshUpdateStatus,
+                           base::Unretained(this)));
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -141,6 +141,9 @@
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/strings/grit/ui_strings.h"
+ #include "ui/webui/webui_util.h"
++#if BUILDFLAG(IS_MAC)
++#include "lb/browser/update/updater_mac.h"  // Little Browser: Check for Updates
++#endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "ash/constants/ash_features.h"
+@@ -352,6 +355,14 @@
+   std::u16string browser_version = VersionUI::GetAnnotatedVersionStringForUi();
+ 
+   html_source->AddString("aboutBrowserVersion", browser_version);
++  // Little Browser: "Check for Updates…" next to the version, when the app has
++  // the updater (lb::CanCheckForUpdates).
++  html_source->AddString("lbCheckForUpdates", u"Check for Updates\u2026");
++#if BUILDFLAG(IS_MAC)
++  html_source->AddBoolean("lbCanCheckForUpdates", lb::CanCheckForUpdates());
++#else
++  html_source->AddBoolean("lbCanCheckForUpdates", false);
++#endif
+   html_source->AddString(
+       "aboutProductCopyright",
+       base::i18n::MessageFormatter::FormatWithNumberedArgs(

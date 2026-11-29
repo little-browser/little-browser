@@ -267,7 +267,8 @@ its link), checks the space's saved tabs, and shows it again (it must load its l
 there), the second the named rows at the end;
 `=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profile"
 with nothing about Google or sync, and "Autofill" with no passwords, Password Manager or Related
-services;
+services, then the About page, whose "Check for Updates…" button must be there and shown exactly
+when the updater runs (the page's `lbCanCheckForUpdates`);
 `=sidebar-header` checks the sidebar header holds the space name alone (no address field) and that
 ⌘L opens the command bar with the page's full address;
 `=tracking-params` (needs the network) loads a page whose address has tracking parameters (it
@@ -283,8 +284,8 @@ that a click on its address opens the command bar holding it, where another addr
 that same little window, Esc in it brings the little window back in front, and a search typed
 there opens in that little window (choosing a search engine first if the choice comes up);
 `=update-prompt` (an app packaged with the updater and a feed with a newer version:
-`desktop/scripts/package-macos.sh` with `LB_UPDATE_KEY_FILE` and `LB_UPDATE_FEED_URL`) checks the
-feed at once, waits for the update window (Sparkle shows it once the browser is the active app),
+`desktop/scripts/package-macos.sh` with `LB_UPDATE_KEY_FILE` and `LB_UPDATE_FEED_URL`) checks that
+the app menu has Check for Updates right after About, checks the feed at once, waits for the update window (Sparkle shows it once the browser is the active app),
 raises its browser window as a click does, makes another app active and the browser again, raises
 the window once more, and checks the update window stayed above it each time. Sparkle keeps its
 state in the app's user defaults, not the profile: a version skipped there, or put off with

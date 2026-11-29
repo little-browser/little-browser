@@ -43,6 +43,10 @@ typedef NS_ENUM(NSInteger, SPUUserUpdateChoice) {
 - (BOOL)startUpdater:(NSError**)error;
 // Checks for updates as the schedule does (the update-prompt demo).
 - (void)checkForUpdatesInBackground;
+// The user's own check: shows Sparkle's progress, then "You're up to date" or the update.
+- (void)checkForUpdates;
+// False while a check or an update is under way.
+@property(nonatomic, readonly) BOOL canCheckForUpdates;
 @end
 
 #endif  // LB_BROWSER_UPDATE_SPARKLE_API_H_

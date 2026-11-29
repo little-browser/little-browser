@@ -26,6 +26,12 @@
 
 namespace {
 
+// The running updater; nil until StartUpdater starts one (development builds never do).
+SPUUpdater* g_updater = nil;
+
+// The app menu's item, after "About Little Browser".
+NSString* const kCheckForUpdatesTitle = @"Check for Updates\u2026";
+
 // The last "Later" on the update prompt, next to Sparkle's own settings (it keeps them in the
 // app's user defaults too).
 NSString* const kLaterVersionKey = @"LBUpdateLaterVersion";
@@ -152,9 +158,8 @@ void Attach(NSWindow* window, NSWindow* parent) {
   if (![OwnCollectionBehavior() objectForKey:window]) {
     [OwnCollectionBehavior() setObject:@(window.collectionBehavior) forKey:window];
   }
-  window.collectionBehavior =
-      (window.collectionBehavior & ~NSWindowCollectionBehaviorManaged) |
-      NSWindowCollectionBehaviorTransient;
+  window.collectionBehavior = (window.collectionBehavior & ~NSWindowCollectionBehaviorManaged) |
+                              NSWindowCollectionBehaviorTransient;
   [parent addChildWindow:window ordered:NSWindowAbove];
 }
 
@@ -252,6 +257,54 @@ void NotStarted(const std::string& why) {
   if (InDemo()) {
     lb::ReportDemo(kDemoMode, false, "the updater didn't start: " + why);
   }
+}
+
+}  // namespace
+
+// The target of the app menu's "Check for Updates…": the user's own check, offered while none is
+// under way.
+@interface LBCheckForUpdatesTarget : NSObject
+@end
+
+@implementation LBCheckForUpdatesTarget
+
+- (void)checkForUpdates:(id)sender {
+  lb::CheckForUpdates();
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem*)item {
+  return lb::CanCheckForUpdates() && g_updater.canCheckForUpdates;
+}
+
+@end
+
+namespace {
+
+// Where the app menu has "About Little Browser", or -1.
+NSInteger IndexOfAboutItem(NSMenu* menu) {
+  for (NSInteger i = 0; i < menu.numberOfItems; ++i) {
+    if ([menu itemAtIndex:i].action == @selector(orderFrontStandardAboutPanel:)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Adds "Check for Updates…" to the app menu, after "About Little Browser" (Chromium's About item,
+// which opens the About page), as Mac apps that update themselves have it.
+void AddCheckForUpdatesMenuItem() {
+  static LBCheckForUpdatesTarget* const target = [[LBCheckForUpdatesTarget alloc] init];
+  NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+  if (!app_menu || [app_menu indexOfItemWithTarget:target
+                                         andAction:@selector(checkForUpdates:)] >= 0) {
+    return;
+  }
+  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:kCheckForUpdatesTitle
+                                                action:@selector(checkForUpdates:)
+                                         keyEquivalent:@""];
+  item.target = target;
+  const NSInteger about = IndexOfAboutItem(app_menu);
+  [app_menu insertItem:item atIndex:about >= 0 ? about + 1 : 0];
 }
 
 }  // namespace
@@ -430,7 +483,6 @@ void StartUpdater(base::RepeatingClosure before_update_quit) {
   static LBUpdaterDelegate* delegate = nil;
   static LBUserDriverDelegate* driver_delegate = nil;
   static SPUStandardUserDriver* driver = nil;
-  static SPUUpdater* updater = nil;
   // Only kept alive: it does its work in the notifications it observes.
   [[maybe_unused]] static LBUpdateWindowKeeper* const window_keeper =
       [[LBUpdateWindowKeeper alloc] init];
@@ -438,19 +490,40 @@ void StartUpdater(base::RepeatingClosure before_update_quit) {
   driver_delegate = [[LBUserDriverDelegate alloc] init];
   driver = [(SPUStandardUserDriver*)[driver_class alloc] initWithHostBundle:app
                                                                    delegate:driver_delegate];
-  updater = [(SPUUpdater*)[updater_class alloc] initWithHostBundle:app
-                                                 applicationBundle:app
-                                                        userDriver:driver
-                                                          delegate:delegate];
+  SPUUpdater* updater = [(SPUUpdater*)[updater_class alloc] initWithHostBundle:app
+                                                             applicationBundle:app
+                                                                    userDriver:driver
+                                                                      delegate:delegate];
   if (![updater startUpdater:&error]) {
     NotStarted("Sparkle didn't start: " + base::SysNSStringToUTF8(error.localizedDescription));
     return;
   }
+  g_updater = updater;  // alive as long as the browser runs
+  AddCheckForUpdatesMenuItem();
   if (InDemo()) {
+    // The app menu offers the user's own check, right after About.
+    NSMenu* app_menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    const NSInteger about = app_menu ? IndexOfAboutItem(app_menu) : -1;
+    NSMenuItem* next =
+        about >= 0 && about + 1 < app_menu.numberOfItems ? [app_menu itemAtIndex:about + 1] : nil;
+    if (![next.title isEqualToString:kCheckForUpdatesTitle] || !CanCheckForUpdates()) {
+      ReportDemo(kDemoMode, false, "no Check for Updates in the app menu after About");
+      return;
+    }
     // A check now, as the schedule makes one, whenever the last check was.
     [updater checkForUpdatesInBackground];
   }
   VLOG(1) << "Little Browser updater: checking " << base::SysNSStringToUTF8(feed);
+}
+
+bool CanCheckForUpdates() {
+  return g_updater != nil;
+}
+
+void CheckForUpdates() {
+  if (g_updater && g_updater.canCheckForUpdates) {
+    [g_updater checkForUpdates];
+  }
 }
 
 }  // namespace lb

@@ -76,3 +76,4 @@ lb/no-install-icon.patch              # no Install icon in the address; the menu
 lb/address-extensions-ui.patch        # in the sidebar, the extensions' icons are at the address's end
 lb/settings-no-google-ui.patch       # Settings: "Profile" without Google rows, "Autofill" without passwords or Google services
 lb/peek-hidden-sidebar-ui.patch       # a hidden sidebar slides in above an open Peek
+lb/check-for-updates-ui.patch         # About and the app menu have Check for Updates, in a release packaged with the updater

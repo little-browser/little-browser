@@ -448,7 +448,11 @@ the key built into the app (and its Apple signature) and offers to restart into 
 Later**; or **Skip This Version**. Later holds that version back for a day. A security release says
 it is an important update, can't be skipped, and asks again at the next check. The restart into an
 update doesn't ask "Quit Little Browser?". The check sends only the current version and platform
-(Sparkle's user agent); Sparkle's system profile is off. Development builds have no updater.
+(Sparkle's user agent); Sparkle's system profile is off. The app menu has **Check for
+Updates…** right after About Little Browser, and the About page has a button of the same name next
+to the version: the user's own check, which shows Sparkle's progress, then "You're up to date" or
+the update window, also for a version put off with Later. Development builds have no updater, and
+neither shows.
 A copy installed with Homebrew (§14) updates itself the same way: its cask says so
 (`auto_updates`), so `brew upgrade` leaves it to the browser. Windows will get our own updater and
 Linux the package repository: on installs managed by a package manager or Flatpak, the prompt
