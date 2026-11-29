@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Épingler d’un glisser ou d’un clic.</b> Faire glisser un onglet de l’autre côté de « + Nouvel onglet », ou passer par le menu contextuel.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "Non. Les onglets du jour restent jusqu’à ce que vous les fermiez, et fermer un onglet épinglé ne fait que le mettre en veille.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Les onglets épinglés se mettent en veille au lieu de se fermer et retiennent la page à laquelle ils appartiennent. Renommez n’importe quel onglet, et affichez-en deux côte à côte en vue scindée.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Onglets et espaces au même endroit, construits sur les onglets verticaux de Chromium. Masquez-la pour avoir plus de page : elle glisse par-dessus la page depuis le bord de la fenêtre."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Onglets et espaces au même endroit, construits sur les onglets verticaux de Chromium. Masquez-la pour avoir plus de page : elle glisse par-dessus la page depuis le bord de la fenêtre.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Sur un Mac avec Homebrew, l’installation se fait avec <code>brew install --cask little-browser/tap/little-browser</code>. Il se met ensuite à jour tout seul, comme une copie téléchargée."
  },
  "js": {
   "iPhone and iPad": "iPhone et iPad",

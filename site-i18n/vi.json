@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Ghim bằng cách kéo hoặc nhấp.</b> Kéo một tab qua “+ New Tab”, hoặc dùng menu chuột phải.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "Không. Tab hôm nay ở lại cho đến khi bạn đóng, và đóng một tab đã ghim chỉ cho nó ngủ.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Tab đã ghim ngủ thay vì đóng và nhớ trang mà nó thuộc về. Đổi tên bất kỳ tab nào, và đặt hai tab cạnh nhau ở chế độ chia đôi.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Tab và không gian ở cùng một chỗ, xây dựng trên tab dọc có sẵn của Chromium. Ẩn nó khi bạn muốn trang rộng hơn, và nó trượt ra đè lên trang từ mép cửa sổ."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Tab và không gian ở cùng một chỗ, xây dựng trên tab dọc có sẵn của Chromium. Ẩn nó khi bạn muốn trang rộng hơn, và nó trượt ra đè lên trang từ mép cửa sổ.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Trên máy Mac có Homebrew, có thể cài bằng <code>brew install --cask little-browser/tap/little-browser</code>. Sau đó trình duyệt tự cập nhật, giống như bản tải về."
  },
  "js": {
   "iPhone and iPad": "iPhone và iPad",

@@ -55,7 +55,7 @@ SPARKLE_URL="https://github.com/sparkle-project/Sparkle/releases/download/$SPARK
 UPDATE_CHECK_SECONDS=14400
 
 # shellcheck source=../../chromium/scripts/lib.sh
-source "$CHROMIUM/scripts/lib.sh"   # die, host_arch, out_dir, arch_from_machine, release_revision
+source "$CHROMIUM/scripts/lib.sh"   # die, host_arch, out_dir, arch_from_machine, release_revision, aws_secret
 warn() { echo "warning: $*" >&2; }
 usage() { die "usage: package-macos.sh [--arch <arch>] [--release] [<version>] (--release needs the version)"; }
 
@@ -139,15 +139,8 @@ trap cleanup EXIT
 # secret <name>: the secret's value, or nothing if it has none yet. Any other failure (no aws CLI,
 # no credentials, no permission) stops the run: a release must never fall back to ad-hoc silently.
 secret() {
-  local out
   command -v aws >/dev/null || die "--release needs the aws CLI on PATH"
-  if out="$(aws --region "$REGION" secretsmanager get-secret-value \
-      --secret-id "little-browser/signing/$1" --query SecretString --output text 2>&1)"; then
-    printf '%s' "$out"
-    return
-  fi
-  case "$out" in *ResourceNotFoundException*) return ;; esac
-  die "can't read little-browser/signing/$1: $out"
+  aws_secret "$REGION" "little-browser/signing/$1"
 }
 field() { jq -r --arg k "$2" '.[$k] // empty' <<<"$1" 2>/dev/null || true; }
 

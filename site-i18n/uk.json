@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Закріплення перетягуванням або клацанням.</b> Перетягніть вкладку через «+ New Tab» або скористайтеся контекстним меню.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "Ні. Сьогоднішні вкладки лишаються, доки ви їх не закриєте, а закриття закріпленої вкладки лише присипляє її.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Закріплені вкладки засинають замість закриття й пам’ятають сторінку, до якої належать. Перейменуйте будь-яку вкладку й покладіть дві поруч у розділеному вигляді.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Вкладки й простори в одному місці, збудовані на власних вертикальних вкладках Chromium. Сховайте панель, коли хочеться більше сторінки, і вона висуватиметься поверх сторінки від краю вікна."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Вкладки й простори в одному місці, збудовані на власних вертикальних вкладках Chromium. Сховайте панель, коли хочеться більше сторінки, і вона висуватиметься поверх сторінки від краю вікна.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "На Mac із Homebrew встановлення виконується командою <code>brew install --cask little-browser/tap/little-browser</code>. Далі браузер оновлюється сам, як і завантажена копія."
  },
  "js": {
   "iPhone and iPad": "iPhone та iPad",

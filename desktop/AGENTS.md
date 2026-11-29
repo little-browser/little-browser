@@ -127,8 +127,11 @@ from the tag. Without it the build shows the Chromium version alone.
   they put a release on downloads.littlebrowser.app (in `releases.json` and the update feed,
   written by `scripts/update_feed.py`) and upload `site/` to littlebrowser.app.
   `scripts/download-stats.sh` (CI-only, daily) counts each file's downloads and updates from the
-  downloads host's logs (`scripts/download_stats.py`) into `stats.json`. `LB_DRY_RUN=1` prints
-  what they would do. The Python scripts' tests: `python3 -I -m unittest discover -s scripts`.
+  downloads host's logs (`scripts/download_stats.py`) into `stats.json`.
+  `scripts/publish-homebrew.sh <version> macos-<arch>` (CI-only, after a macOS build's publish)
+  rewrites the Homebrew cask in our tap from `releases.json` (`scripts/homebrew_cask.py`, which is
+  safe to run locally) and pushes it to the tap's `main`. `LB_DRY_RUN=1` prints what they would
+  do. The Python scripts' tests: `python3 -I -m unittest discover -s scripts`.
 
 ## Run and verify
 

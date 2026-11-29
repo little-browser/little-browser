@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>拖动或点击即可固定。</b>把标签页拖过“+ 新标签页”，或使用右键菜单。",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "不会。今日标签页会一直留着，直到你关闭它们；关闭固定标签页只会让它休眠。",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "固定标签页会休眠而不是关闭，并记住它所属的页面。任何标签页都可以重命名，还能在分屏中并排显示两个。",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "标签页和空间集中在一处，基于 Chromium 自带的垂直标签页。想要更多页面空间时就隐藏它，它会从窗口边缘滑入页面上方。"
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "标签页和空间集中在一处，基于 Chromium 自带的垂直标签页。想要更多页面空间时就隐藏它，它会从窗口边缘滑入页面上方。",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "在装有 Homebrew 的 Mac 上，可以用 <code>brew install --cask little-browser/tap/little-browser</code> 安装。之后它会像下载安装的版本一样自行更新。"
  },
  "js": {
   "iPhone and iPad": "iPhone 和 iPad",

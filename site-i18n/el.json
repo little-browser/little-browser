@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Καρφίτσωμα με σύρσιμο ή κλικ.</b> Σύρετε μια καρτέλα πάνω από το «+ New Tab» ή χρησιμοποιήστε το μενού του δεξιού κλικ.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "Όχι. Οι καρτέλες της ημέρας μένουν μέχρι να τις κλείσετε, και το κλείσιμο μιας καρφιτσωμένης καρτέλας απλώς τη βάζει σε ύπνο.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Οι καρφιτσωμένες καρτέλες κοιμούνται αντί να κλείνουν και θυμούνται τη σελίδα στην οποία ανήκουν. Μετονομάστε οποιαδήποτε καρτέλα και βάλτε δύο δίπλα δίπλα σε διαχωρισμένη προβολή.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Καρτέλες και χώροι σε ένα μέρος, χτισμένα πάνω στις δικές του κάθετες καρτέλες του Chromium. Κρύψτε την όταν θέλετε περισσότερη σελίδα, και εμφανίζεται πάνω από τη σελίδα από την άκρη του παραθύρου."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Καρτέλες και χώροι σε ένα μέρος, χτισμένα πάνω στις δικές του κάθετες καρτέλες του Chromium. Κρύψτε την όταν θέλετε περισσότερη σελίδα, και εμφανίζεται πάνω από τη σελίδα από την άκρη του παραθύρου.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Σε Mac με Homebrew, η εγκατάσταση γίνεται με <code>brew install --cask little-browser/tap/little-browser</code>. Μετά ενημερώνεται μόνο του, όπως και ένα αντίγραφο από λήψη."
  },
  "js": {
   "iPhone and iPad": "iPhone και iPad",

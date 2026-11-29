@@ -590,6 +590,65 @@ class InstanceCredentialsTest(unittest.TestCase):
             self.assertEqual(f.read().strip(), "")
 
 
+# Stands in for `aws secretsmanager get-secret-value`: logs its arguments, and answers as
+# Secrets Manager does for $ANSWER: a value (with a warning on stderr, which must stay out of it),
+# no value yet, or no permission.
+FAKE_AWS_SECRETS = """#!/bin/sh
+echo "$*" >> "$AWS_LOG"
+case "$ANSWER" in
+  value) echo "a warning the CLI printed" >&2; printf 'line one\\nline two\\n' ;;
+  empty) echo "An error occurred (ResourceNotFoundException) when calling the GetSecretValue" \\
+              "operation: Secrets Manager can't find the specified secret value for staging" \\
+              "label: AWSCURRENT" >&2; exit 254 ;;
+  *) echo "An error occurred (AccessDeniedException) when calling the GetSecretValue" \\
+          "operation: not authorized" >&2; exit 254 ;;
+esac
+"""
+
+
+class AwsSecretTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        write(os.path.join(self.tmp, "bin", "aws"), FAKE_AWS_SECRETS, executable=True)
+        self.log = os.path.join(self.tmp, "log")
+
+    def run_it(self, answer, check=True):
+        return bash('v="$(aws_secret eu-west-1 some/secret)"; printf "[%s]" "$v"',
+                    env={"PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "AWS_LOG": self.log,
+                         "ANSWER": answer}, check=check)
+
+    def test_the_value_without_the_clis_stderr(self):
+        result = self.run_it("value")
+        self.assertEqual(result.stdout, "[line one\nline two]")
+        with open(self.log) as f:
+            self.assertEqual(f.read().split(), [
+                "--region", "eu-west-1", "secretsmanager", "get-secret-value", "--secret-id",
+                "some/secret", "--query", "SecretString", "--output", "text"])
+
+    def test_no_value_yet_is_nothing(self):
+        result = self.run_it("empty")
+        self.assertEqual(result.stdout, "[]")
+
+    # Any other failure stops the caller with the CLI's message.
+    def test_other_failures_stop_the_run(self):
+        result = self.run_it("denied", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("can't read some/secret: An error occurred (AccessDeniedException)",
+                      result.stderr)
+
+    def test_without_the_aws_cli_stops(self):
+        # A PATH with bash on it and no aws.
+        only_bash = os.path.join(self.tmp, "only-bash")
+        os.makedirs(only_bash)
+        os.symlink(shutil.which("bash"), os.path.join(only_bash, "bash"))
+        result = bash('v="$(aws_secret eu-west-1 some/secret)"', check=False,
+                      env={"PATH": only_bash})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs the aws CLI on PATH", result.stderr)
+
+
 class RunNinjaTest(unittest.TestCase):
     STEPS = "printf '[1/1000] a\\n[2/1000] b\\n[500/1000] c\\nwarning: w\\n[1000/1000] d\\n'"
 

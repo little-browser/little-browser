@@ -40,21 +40,24 @@ SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ARCHS = ("arm64", "x64")
 
 
-def _update_file(release: dict, platform: str, arch: str | None) -> dict | None:
-    """The release's update file for the platform and arch (None: any arch)."""
+def update_file(release: dict, platform: str, arch: str | None) -> dict | None:
+    """The release's update file for the platform and arch (None: any arch): a file with an
+    `update`, so a build that has the updater. A download-only build has none."""
     for f in release.get("files", []):
         if f.get("platform") == platform and arch in (None, f.get("arch")) and f.get("update"):
             return f
     return None
 
 
-def _newest_first(releases: list) -> list:
+def version_key(version: str) -> tuple:
+    """A release version's sort key: 157.0.8103.78-10 after -9."""
+    return tuple(int(p) for p in re.findall(r"[0-9]+", str(version)))
+
+
+def newest_first(releases: list) -> list:
     """Releases by version, newest first (157.0.8103.78-10 after -9), whatever the list's order:
     a release is listed when its first build is published, which can be after a newer one's."""
-    def key(r: dict) -> tuple:
-        parts = re.findall(r"[0-9]+", str(r.get("version", "")))
-        return tuple(int(p) for p in parts)
-    return sorted(releases, key=key, reverse=True)
+    return sorted(releases, key=lambda r: version_key(r.get("version", "")), reverse=True)
 
 
 def _pub_date(day: str) -> str:
@@ -64,17 +67,17 @@ def _pub_date(day: str) -> str:
 
 def appcast(releases: dict, platform: str, arch: str) -> str:
     """The feed XML."""
-    listed = _newest_first(releases.get("releases", []))
-    offered = next((i for i, r in enumerate(listed) if _update_file(r, platform, arch)), None)
+    listed = newest_first(releases.get("releases", []))
+    offered = next((i for i, r in enumerate(listed) if update_file(r, platform, arch)), None)
     items = []
     if offered is not None:
         release = listed[offered]
-        f = _update_file(release, platform, arch)
+        f = update_file(release, platform, arch)
         update = f["update"]
         # The newest security release from the offered one back, whichever architectures it had.
         security = next((u["update"]["bundle_version"] for r in listed[offered:]
                          if r.get("security")
-                         for u in [_update_file(r, platform, None)] if u is not None), None)
+                         for u in [update_file(r, platform, None)] if u is not None), None)
         item = [
             "      <title>Little Browser %s</title>" % escape(release["version"]),
             "      <pubDate>%s</pubDate>" % _pub_date(release["date"]),

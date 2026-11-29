@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Fija con un arrastre o un clic.</b> Arrastra una pestaña sobre «+ Nueva pestaña» o usa el menú del clic derecho.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "No. Las pestañas de hoy se quedan hasta que las cierras, y cerrar una pestaña fijada solo la duerme.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Las pestañas fijadas se duermen en lugar de cerrarse y recuerdan la página a la que pertenecen. Renombra cualquier pestaña y pon dos una junto a otra en vista dividida.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Pestañas y espacios en un solo lugar, basados en las pestañas verticales de Chromium. Ocúltala cuando quieras más página, y aparecerá deslizándose sobre la página desde el borde de la ventana."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Pestañas y espacios en un solo lugar, basados en las pestañas verticales de Chromium. Ocúltala cuando quieras más página, y aparecerá deslizándose sobre la página desde el borde de la ventana.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "En un Mac con Homebrew, se instala con <code>brew install --cask little-browser/tap/little-browser</code>. Después se actualiza solo, igual que una copia descargada."
  },
  "js": {
   "iPhone and iPad": "iPhone y iPad",

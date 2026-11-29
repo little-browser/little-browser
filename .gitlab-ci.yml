@@ -17,16 +17,18 @@
 #   lb-macos                EC2 Mac host allocated per release (macos-arm64-host job), protected refs;
 #                           paused while LB_MACOS_HOST is "local". It carries lb-macos-arm64 too, so the
 #                           arm64 jobs run on it instead when it is back.
-# CI/CD variables LB_SCCACHE_BUCKET, LB_AWS_REGION and LB_MACOS_* come from the infrastructure repository too:
-# LB_MACOS_HOST ("local" or "ec2") says where macOS builds run, LB_MACOS_SIGNING_ROLE_ARN is the role
-# our own Macs sign with (through a GitLab ID token; they have no AWS credentials of their own).
+# CI/CD variables LB_SCCACHE_BUCKET, LB_AWS_REGION, LB_MACOS_* and LB_HOMEBREW_* come from the
+# infrastructure repository too: LB_MACOS_HOST ("local" or "ec2") says where macOS builds run,
+# LB_MACOS_SIGNING_ROLE_ARN is the role our own Macs sign with (through a GitLab ID token; they have
+# no AWS credentials of their own), and LB_HOMEBREW_ROLE_ARN the one that reads the Homebrew tap's
+# deploy key, LB_HOMEBREW_TAP_URL the tap's address.
 #
 # Compiler cache: sccache via GN cc_wrapper, keyed by file content. S3 bucket shared by the
 # spot instances; local disk on the macOS runners.
 #
 # Release automation: the infrastructure repository also creates the release-bot
-# token (LB_BOT_TOKEN, masked and protected), the upstream-watch schedule (LB_SCHEDULE) and
-# the protection on main and v* tags.
+# token (LB_BOT_TOKEN, masked and protected) and the bot's commit identity (LB_BOT_NAME,
+# LB_BOT_EMAIL), the upstream-watch schedule (LB_SCHEDULE) and the protection on main and v* tags.
 #
 # Of the Chromium build jobs, only the Android ones have run; the macOS ones haven't run yet.
 
@@ -83,13 +85,13 @@ lb-tests:
     - python3 -I chromium/scripts/check_lb_tests.py
 
 # Unit tests of the release scripts (download counts, the update feed, release notes, publishing,
-# GitLab's release).
+# GitLab's release, the Homebrew cask).
 script-tests:
   extends: .check
   tags: [lb-linux]
   image: python:3-slim
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq   # release notes', publish-release.sh's tests
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq   # release notes', publish-release.sh's and publish-homebrew.sh's tests
   script:
     - python3 -I -m unittest discover -s chromium/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s desktop/scripts -p 'test_*.py'
@@ -346,9 +348,10 @@ android-x64:
 
 # ------------------------------------------------------------------ package, sign, publish
 # A tag builds and signs; the signed files are the internal test build (pipeline artifacts).
-# Each platform and architecture has its own chain (build -> package -> publish -> release), and
-# each step needs only the one before it in its chain, so a build is published as soon as it is
-# ready, hours before a slower one. After internal testing, a person runs that build's manual
+# Each platform and architecture has its own chain (build -> package -> publish, then the GitLab
+# release and, on macOS, the Homebrew cask, each needing only the publish), and each step needs
+# only the one before it in its chain, so a build is published as soon as it is ready, hours
+# before a slower one. After internal testing, a person runs that build's manual
 # `publish-<platform>-<arch>` job: it puts the same file on downloads.littlebrowser.app, lists it
 # in releases.json, which the website reads, and offers it in that architecture's update feed.
 # A release's first published build sets its notes and whether it is a security release: on that
@@ -463,6 +466,46 @@ release-macos-arm64:
 
 release-macos-x64:
   extends: .release
+  needs: [publish-macos-x64]
+  variables:
+    LB_BUILD: macos-x64
+
+# The Homebrew cask, once a build is public (desktop/scripts/publish-homebrew.sh): each job
+# rewrites the whole cask in the tap (LB_HOMEBREW_TAP_URL, github.com/little-browser/homebrew-tap)
+# from the live releases.json, so whichever runs last offers every architecture's newest build,
+# and never less than the tap already offers.
+# It pushes with the tap's deploy key from Secrets Manager, read through LB_HOMEBREW_ROLE_ARN,
+# which only v* tag jobs can assume, with this job's GitLab ID token.
+.homebrew:
+  extends: .aws
+  stage: publish
+  resource_group: homebrew-tap   # one push to the tap at a time
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+  variables:
+    GIT_DEPTH: 1
+  id_tokens:
+    LB_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - yum install -y -q python3 git openssh-clients
+    - |
+      export AWS_ROLE_ARN="${LB_HOMEBREW_ROLE_ARN:?}" AWS_ROLE_SESSION_NAME="gitlab-$CI_JOB_ID"
+      export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+      (umask 077 && printf '%s' "$LB_AWS_ID_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE")
+  script:
+    - desktop/scripts/publish-homebrew.sh "${CI_COMMIT_TAG#v}" "$LB_BUILD"
+  after_script:
+    - rm -f "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+
+homebrew-macos-arm64:
+  extends: .homebrew
+  needs: [publish-macos-arm64]
+  variables:
+    LB_BUILD: macos-arm64
+
+homebrew-macos-x64:
+  extends: .homebrew
   needs: [publish-macos-x64]
   variables:
     LB_BUILD: macos-x64

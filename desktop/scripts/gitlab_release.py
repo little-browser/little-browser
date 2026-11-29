@@ -86,7 +86,8 @@ def _api(base: str, token: str) -> Request:
     return request
 
 
-def _releases_json(url: str) -> dict:
+def fetch_releases(url: str) -> dict:
+    """releases.json at the address (https://, or file:// for tests), asking caches for a fresh copy."""
     req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read())
@@ -103,21 +104,27 @@ def has_build(releases: dict, version: str, build: str) -> bool:
 
 def published(url: str, version: str, build: str, fetch: Callable[[str], dict],
               wait: float = 900, pause: float = 30,
-              sleep: Callable[[float], None] = time.sleep) -> dict:
-    """releases.json once it lists the build, read again every `pause` s for up to `wait` s."""
+              sleep: Callable[[float], None] = time.sleep,
+              also: Callable[[dict], bool] = lambda releases: True) -> dict:
+    """releases.json once it lists the build (and `also` accepts that copy), read again every
+    `pause` s for up to `wait` s."""
     waited = 0.0
     while True:
         releases = fetch(url)
-        if has_build(releases, version, build):
+        listed = has_build(releases, version, build)
+        if listed and also(releases):
             return releases
         if waited >= wait:
+            if listed:
+                raise ReleaseError("%s lists %s's %s build, but is older than expected"
+                                   % (url, version, build))
             raise ReleaseError("%s doesn't list %s's %s build" % (url, version, build))
         sleep(pause)
         waited += pause
 
 
 def main(argv: list, env=None, request: Optional[Request] = None,
-         fetch: Callable[[str], dict] = _releases_json,
+         fetch: Callable[[str], dict] = fetch_releases,
          sleep: Callable[[float], None] = time.sleep) -> int:
     env = os.environ if env is None else env
     if len(argv) != 3 or not argv[0].startswith("v"):

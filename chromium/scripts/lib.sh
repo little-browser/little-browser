@@ -193,6 +193,25 @@ print(c["AccessKeyId"]); print(c["SecretAccessKey"]); print(c["Token"])' <<<"$js
   export AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$secret" AWS_SESSION_TOKEN="$session"
 }
 
+# aws_secret <region> <secret id>: a Secrets Manager secret's value, or nothing while it has none
+# (Secrets Manager answers ResourceNotFound). Any other failure (no aws CLI, no credentials, no
+# permission) stops the run, with the CLI's message. The CLI's stderr never mixes into the value.
+aws_secret() {
+  local err out msg
+  command -v aws >/dev/null || die "reading $2 needs the aws CLI on PATH"
+  err="$(mktemp)"
+  if out="$(aws --region "$1" secretsmanager get-secret-value --secret-id "$2" \
+      --query SecretString --output text 2>"$err")"; then
+    rm -f "$err"
+    printf '%s' "$out"
+    return
+  fi
+  msg="$(cat "$err")"
+  rm -f "$err"
+  case "$msg" in *ResourceNotFoundException*) return ;; esac
+  die "can't read $2: $msg"
+}
+
 # write_gn_args <out dir> <target cpu> <arg file>...: <out dir>/args.gn from the merged files,
 # then target_cpu (the only one: an arg file's own is dropped), then lb_release_revision when
 # LB_RELEASE names the release being built (its version, such as 157.0.8103.78-3, on

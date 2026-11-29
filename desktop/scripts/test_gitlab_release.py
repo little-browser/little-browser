@@ -4,9 +4,11 @@
 """Tests for gitlab_release.py: python3 -I -m unittest discover -s desktop/scripts"""
 
 import io
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
@@ -121,6 +123,26 @@ class MainTest(unittest.TestCase):
             gitlab_release.published(self.URL, "1.0.0.1-1", "linux-x64", lambda url: self.RELEASES,
                                      wait=90, pause=30, sleep=slept.append)
         self.assertEqual(slept, [30, 30, 30])
+
+    # `also` holds a copy back until it accepts it, and the error then says the copy is too old.
+    def test_also_waits_for_a_copy_it_accepts(self):
+        answers = iter([{"n": 1, **self.RELEASES}, {"n": 2, **self.RELEASES}])
+        slept = []
+        got = gitlab_release.published(self.URL, "1.0.0.1-1", "macos-x64",
+                                       lambda url: next(answers), sleep=slept.append,
+                                       also=lambda releases: releases["n"] == 2)
+        self.assertEqual((got["n"], slept), (2, [30]))
+        with self.assertRaisesRegex(gitlab_release.ReleaseError, "older than expected"):
+            gitlab_release.published(self.URL, "1.0.0.1-1", "macos-x64",
+                                     lambda url: self.RELEASES, wait=30, sleep=slept.append,
+                                     also=lambda releases: False)
+
+    def test_fetch_releases_reads_a_file_address(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "releases.json")
+            with open(path, "w") as f:
+                json.dump(self.RELEASES, f)
+            self.assertEqual(gitlab_release.fetch_releases("file://" + path), self.RELEASES)
 
     def test_a_version_not_published_yet_fails(self):
         with self.assertRaises(SystemExit):

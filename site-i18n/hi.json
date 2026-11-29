@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>खींचकर या क्लिक से पिन करें।</b> किसी टैब को “+ New Tab” के आर-पार खींचें, या राइट-क्लिक मेनू इस्तेमाल करें।",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "नहीं। आज के टैब तब तक रहते हैं जब तक आप उन्हें बंद न करें, और पिन किए गए टैब को बंद करने से वह बस सो जाता है।",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "पिन किए गए टैब बंद होने की जगह सो जाते हैं और उस पेज को याद रखते हैं जिसका वे हिस्सा हैं। किसी भी टैब का नाम बदलें, और स्प्लिट व्यू में दो टैब साथ-साथ रखें।",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "टैब और स्पेस एक ही जगह, Chromium के अपने वर्टिकल टैब पर बने। जब ज़्यादा पेज चाहिए तो इसे छिपाएँ, और यह विंडो के किनारे से पेज के ऊपर सरककर आ जाता है।"
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "टैब और स्पेस एक ही जगह, Chromium के अपने वर्टिकल टैब पर बने। जब ज़्यादा पेज चाहिए तो इसे छिपाएँ, और यह विंडो के किनारे से पेज के ऊपर सरककर आ जाता है।",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Homebrew वाले Mac पर इसे <code>brew install --cask little-browser/tap/little-browser</code> से इंस्टॉल किया जा सकता है। इसके बाद यह डाउनलोड की गई कॉपी की तरह अपने-आप अपडेट होता है।"
  },
  "js": {
   "iPhone and iPad": "iPhone और iPad",

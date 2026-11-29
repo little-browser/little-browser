@@ -523,7 +523,8 @@
   "<b>Pin with a drag or a click.</b> Drag a tab across \"+ New Tab\", or use the right-click menu.": "<b>Anheften per Ziehen oder Klick.</b> Ziehe einen Tab über „+ Neuer Tab“ oder nutze das Rechtsklickmenü.",
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "Nein. Die Tabs von heute bleiben, bis du sie schließt, und ein angehefteter Tab geht beim Schließen nur schlafen.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Angeheftete Tabs schlafen, statt zu schließen, und merken sich die Seite, zu der sie gehören. Benenne jeden Tab um und zeige zwei nebeneinander in der geteilten Ansicht.",
-  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Tabs und Spaces an einem Ort, gebaut auf den vertikalen Tabs von Chromium. Blende sie aus, wenn du mehr Seite willst: Sie schiebt sich vom Fensterrand über die Seite."
+  "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Tabs und Spaces an einem Ort, gebaut auf den vertikalen Tabs von Chromium. Blende sie aus, wenn du mehr Seite willst: Sie schiebt sich vom Fensterrand über die Seite.",
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Auf einem Mac mit Homebrew lässt es sich mit <code>brew install --cask little-browser/tap/little-browser</code> installieren. Danach aktualisiert es sich selbst, genau wie eine heruntergeladene Kopie."
  },
  "js": {
   "iPhone and iPad": "iPhone und iPad",

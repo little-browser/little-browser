@@ -47,7 +47,7 @@
 
 | Platform | Engine | Shell / UI | Extensions | Notes |
 |---|---|---|---|---|
-| macOS | Chromium (Blink/V8) | Chromium Views (C++) | Chrome Web Store, MV3 | Sign + notarize; Sparkle-style updates |
+| macOS | Chromium (Blink/V8) | Chromium Views (C++) | Chrome Web Store, MV3 | Sign + notarize; Sparkle-style updates; a `.dmg` download or a Homebrew cask |
 | Windows | Chromium | Chromium Views | Chrome Web Store, MV3 | Code signing; own updater |
 | Linux | Chromium | Chromium Views | Chrome Web Store, MV3 | x64 and arm64; Flatpak + .deb/.rpm repos |
 | Android | Chromium fork | Java, on Chromium's Android app | None | Play Store + F-Droid/APK |
@@ -449,8 +449,10 @@ Later**; or **Skip This Version**. Later holds that version back for a day. A se
 it is an important update, can't be skipped, and asks again at the next check. The restart into an
 update doesn't ask "Quit Little Browser?". The check sends only the current version and platform
 (Sparkle's user agent); Sparkle's system profile is off. Development builds have no updater.
-Windows will get our own updater and Linux the package repository: on installs managed by a
-package manager or Flatpak, the prompt points to that instead of updating itself. Android and iOS
+A copy installed with Homebrew (§14) updates itself the same way: its cask says so
+(`auto_updates`), so `brew upgrade` leaves it to the browser. Windows will get our own updater and
+Linux the package repository: on installs managed by a package manager or Flatpak, the prompt
+points to that instead of updating itself. Android and iOS
 leave updates to the app stores.
 
 ---
@@ -554,7 +556,7 @@ carrier networks.
 
 | Purpose | What it is | Sees |
 |---|---|---|
-| Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent; apt/rpm repos + Flatpak on Linux) | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§14) |
+| Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent; apt/rpm repos + Flatpak on Linux). Homebrew installs download the same files, from a cask in our tap on GitHub (§14), which GitHub serves to `brew` | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§14) |
 | Mobile distribution | App Store, Google Play, F-Droid/APK | — (store's own data) |
 | Filter-list updates | Every 4 days, straight from the lists' maintainers: `easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`; an hour later after a failed download | IP, version (the user agent); no cookies |
 | Widevine DRM component | Downloaded from Google, only after the user agrees on first use | IP, version |
@@ -615,11 +617,11 @@ Little Browser is open source. What that means in practice:
 | Topic | Plan |
 |---|---|
 | Licence | Our code: **MPL-2.0**. Chromium: BSD-3 (its third-party notices are generated into `about:credits`). Each file carries the MPL header. |
-| Repository | Hosted on **GitLab**, which runs CI and releases. A **read-only mirror on GitHub** (`github.com/little-browser/little-browser`) carries the protected branches (`main`) and release tags; feature, fix and `bump/*` branches stay on GitLab. GitHub pull requests are off, because the next push would overwrite a merge there; GitHub Issues are on for bug reports. |
+| Repository | Hosted on **GitLab**, which runs CI and releases. A **read-only mirror on GitHub** (`github.com/little-browser/little-browser`) carries the protected branches (`main`) and release tags; feature, fix and `bump/*` branches stay on GitLab. GitHub pull requests are off, because the next push would overwrite a merge there; GitHub Issues are on for bug reports. The **Homebrew tap**, `github.com/little-browser/homebrew-tap` (MPL-2.0), holds only the cask the release pipeline writes (§14), with its issues and pull requests off: reports go to the main repository. |
 | Name and IDs | **Little Browser**; site **littlebrowser.app**. App IDs use its reverse: macOS `app.littlebrowser.LittleBrowser`, Android `app.littlebrowser.browser`; iOS takes the same `app.littlebrowser.` prefix. An app ID can't change after release without breaking updates and store listings. Logo and usage rules: `branding/`. |
 | Contributions | **DCO** sign-off (`git commit -s`) rather than a CLA — lighter for contributors; see `CONTRIBUTING.md`. |
 | Trademark | MPL grants no rights to the name or logo. Forks must rebrand (Firefox model). |
-| What stays private | Code-signing keys, update-feed signing keys, app-store accounts, the Widevine licence and VMP certificate (forks need their own). |
+| What stays private | Code-signing keys, update-feed signing keys, the Homebrew tap's deploy key, app-store accounts, the Widevine licence and VMP certificate (forks need their own). |
 | Closed parts we use | The Widevine CDM (downloaded from Google only on user consent); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
 | Codecs | Distributing binaries with H.264/AAC is a **patent** question, separate from open-source licensing. Needs legal review, especially for Linux builds. |
@@ -676,8 +678,9 @@ on the macOS runner. A patch to a widely included header can cost almost as much
 6. **Internal channel.** The signed `.dmg` is kept as a pipeline artifact for 30 days; internal
    testers download it from the tag's pipeline.
 7. **Publish (manual), one build at a time.** Each platform and architecture has its own chain of
-   jobs (build, package, publish, GitLab release), each needing only the one before it, so a
-   build is published as soon as it is ready rather than when the slowest one is. After internal
+   jobs (build, package, publish, then the GitLab release and, on macOS, the Homebrew cask, both
+   needing only the publish), each needing only the one before it, so a build is published as
+   soon as it is ready rather than when the slowest one is. After internal
    testing, a person runs that build's `publish-<platform>-<arch>` job
    (`desktop/scripts/publish-release.sh`): it uploads the same file to
    `downloads.littlebrowser.app/<version>/` and adds it, with its size and SHA-256, to
@@ -706,6 +709,24 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    publish job, or, unset, when it is on a newer Chromium version than the release before it. Without a `.update.json` (no update key yet) the release is a download only.
    Published files are never replaced or deleted. Later: the exact build arguments and an SBOM
    alongside. Nothing is rebuilt.
+8. **Homebrew.** Once a macOS build is public, its `homebrew-macos-<arch>` job
+   (`desktop/scripts/publish-homebrew.sh`) points the cask at it: people install with
+   `brew install --cask little-browser/tap/little-browser`, from our tap,
+   `github.com/little-browser/homebrew-tap`. The job writes the whole cask from the published
+   `releases.json` (`homebrew_cask.py`) and pushes it to the tap's `main`. The cask offers what
+   the updater offers: each architecture gets the newest release whose build has the updater, in
+   its own `on_arm` / `on_intel` block, and an architecture with no such build yet is left out
+   (`depends_on arch`); a download-only build (no update key) is never offered. The job reads
+   `releases.json` again until it lists the build and offers each architecture at least at the
+   version the tap already has, so a stale copy never takes the cask back, whichever job runs
+   last offers both, and a job run again changes nothing. The cask downloads the same file as
+   the website, says the browser updates itself (`auto_updates`, §7.13), requires the oldest of
+   the offered builds' minimum macOS versions (Homebrew takes one for the whole cask), and lists
+   the data folders `brew uninstall --zap` removes. The job pushes it with the tap's deploy key
+   (write access to the tap only) from Secrets Manager, `little-browser/homebrew/tap-deploy-key`,
+   through a role only release-tag jobs can assume with their GitLab ID token; while the secret
+   is empty it prints the cask and pushes nothing. An edit made in the tap is replaced by the next
+   build's job.
 
 **Download counts.** CloudFront logs each request to `downloads.littlebrowser.app` with only its
 time, method, file, status, bytes sent and byte range, into a private bucket that deletes them after
