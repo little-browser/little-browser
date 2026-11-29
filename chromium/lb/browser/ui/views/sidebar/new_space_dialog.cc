@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/check_op.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -40,6 +41,7 @@
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/layout/box_layout.h"
+#include "ui/views/layout/table_layout.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/window/dialog_delegate.h"
@@ -52,6 +54,26 @@ namespace {
 constexpr size_t kIconsPerRow = 8;
 
 constexpr int kSwatchSize = 26;
+// Each colour and icon sits in a cell this big; the rows spread their cells across the dialog's
+// width, first at the left edge and last at the right, so colours and icons share columns.
+constexpr int kCellSize = 30;
+
+// A row of `cells` kCellSize cells spread across the width, with equal gaps between them.
+std::unique_ptr<views::View> SpreadRow(size_t cells, int bottom_margin) {
+  auto row = std::make_unique<views::View>();
+  auto* layout = row->SetLayoutManager(std::make_unique<views::TableLayout>());
+  for (size_t i = 0; i < cells; ++i) {
+    if (i) {
+      layout->AddPaddingColumn(1.0f, 0);
+    }
+    layout->AddColumn(views::LayoutAlignment::kCenter, views::LayoutAlignment::kCenter,
+                      views::TableLayout::kFixedSize, views::TableLayout::ColumnSize::kFixed,
+                      kCellSize, kCellSize);
+  }
+  layout->AddRows(1, views::TableLayout::kFixedSize, kCellSize);
+  row->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, bottom_margin, 0));
+  return row;
+}
 
 // A round colour swatch; selected ones get a ring.
 class Swatch : public views::Button {
@@ -60,7 +82,7 @@ class Swatch : public views::Button {
  public:
   Swatch(PressedCallback callback, SkColor colour, std::u16string name)
       : views::Button(std::move(callback)), colour_(colour) {
-    SetPreferredSize(gfx::Size(kSwatchSize, kSwatchSize));
+    SetPreferredSize(gfx::Size(kCellSize, kCellSize));
     SetTooltipText(name);
     GetViewAccessibility().SetName(std::move(name));
   }
@@ -164,9 +186,9 @@ class NewSpaceDialog : public BrowserModalDialog, public views::TextfieldControl
 
     // Theme: colour and icon.
     AddCaption(contents_, u"Colour");
-    auto* colours = contents_->AddChildView(std::make_unique<views::View>());
-    colours->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 6));
+    // In the icons' columns: one row, as many colours as icons in a row at most.
+    CHECK_LE(SpaceColours().size(), kIconsPerRow);
+    views::View* colours = contents_->AddChildView(SpreadRow(kIconsPerRow, 0));
     for (size_t i = 0; i < SpaceColours().size(); ++i) {
       swatches_.push_back(colours->AddChildView(std::make_unique<Swatch>(
           base::BindRepeating(&NewSpaceDialog::SelectColour, base::Unretained(this), i),
@@ -177,16 +199,14 @@ class NewSpaceDialog : public BrowserModalDialog, public views::TextfieldControl
     views::View* icons = nullptr;
     for (size_t i = 0; i < SpaceIcons().size(); ++i) {
       if (i % kIconsPerRow == 0) {
-        icons = contents_->AddChildView(std::make_unique<views::View>());
-        icons->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(0, 0, 4, 0), 4));
+        icons = contents_->AddChildView(SpreadRow(kIconsPerRow, 4));
       }
       auto* button = icons->AddChildView(std::make_unique<views::LabelButton>(
           base::BindRepeating(&NewSpaceDialog::SelectIcon, base::Unretained(this), i),
           base::UTF8ToUTF16(SpaceIcons()[i])));
       button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
-      button->SetMinSize(gfx::Size(30, 30));
-      button->SetMaxSize(gfx::Size(30, 30));
+      button->SetMinSize(gfx::Size(kCellSize, kCellSize));
+      button->SetMaxSize(gfx::Size(kCellSize, kCellSize));
       button->SetBorder(nullptr);
       icon_buttons_.push_back(button);
     }
