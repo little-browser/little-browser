@@ -1,7 +1,9 @@
 # Little Browser: the first-run page lives at chrome://welcome/ (not ungoogled-chromium's
-# chrome://ungoogled-first-run/) and introduces Little Browser: spaces, the command bar, privacy, and how-tos for extensions and
-# spellcheck. Chromium skips chrome://welcome first-run tabs (ungoogled-chromium removes its
-# own welcome page), so that check goes too.
+# chrome://ungoogled-first-run/) and introduces Little Browser: spaces, Peek and little windows, the
+# command bar, privacy, and how to install extensions. It has no spellcheck how-to: on macOS
+# Chromium checks spelling with the system's own dictionaries. With no script on the page, its
+# policy allows none. Chromium skips chrome://welcome first-run tabs (ungoogled-chromium removes
+# its own welcome page), so that check goes too.
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
 index 89c7179..a473c94 100644
 --- a/chrome/browser/chrome_browser_main.cc

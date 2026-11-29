@@ -1,11 +1,9 @@
 # The view half of welcome-page-url.patch (Views and WebUI), which says why. One patch never mixes
 # engine and view code (desktop/patches/README.md).
 
-diff --git a/chrome/browser/ui/webui/ungoogled_first_run.h b/chrome/browser/ui/webui/ungoogled_first_run.h
-index 2bb75f8..c771d9a 100644
 --- a/chrome/browser/ui/webui/ungoogled_first_run.h
 +++ b/chrome/browser/ui/webui/ungoogled_first_run.h
-@@ -14,7 +14,7 @@ class UFRDataSource : public content::URLDataSource {
+@@ -14,113 +14,116 @@
    UFRDataSource() {}
    UFRDataSource(const UFRDataSource&) = delete;
    UFRDataSource& operator=(const UFRDataSource&) = delete;
@@ -14,7 +12,11 @@ index 2bb75f8..c771d9a 100644
    std::string GetMimeType(const GURL& url) { return "text/html"; }
    std::string GetContentSecurityPolicy(network::mojom::CSPDirectiveName directive) {
      if (directive == network::mojom::CSPDirectiveName::ScriptSrc)
-@@ -25,92 +25,103 @@ class UFRDataSource : public content::URLDataSource {
+-      return "script-src 'unsafe-inline'";
++      return "script-src 'none';";  // Little Browser: the page has no script
+     return std::string();
+   }
+   void StartDataRequest(const GURL& url,
                          const content::WebContents::Getter& wc_getter,
                          GotDataCallback callback) {
      std::string source = R"(
@@ -126,6 +128,16 @@ index 2bb75f8..c771d9a 100644
 -  <a href="https://github.com/ungoogled-software/ungoogled-chromium/blob/master/docs/contributing.md">
 -   contributing</a> to ungoogled-chromium!
 -</section>
+-<script>
+- document.getElementById("bdic").onchange = function(e){
+-  var f = new FileReader;
+-  f.onload = function(){
+-   var a = document.createElement("a");
+-   a.setAttribute("href", "data:application/octet-stream;base64, " + f.result);
+-   a.setAttribute("download", e.target.files[0].name.replace(/\.[^/.]+$/, ".bdic"));
+-   a.click()
+-  }, f.readAsText(this.files[0])};
+-</script>
 +<main>
 + <h1>Welcome to Little Browser</h1>
 + <p class="lead">A calm, private Chromium browser. No account to sign in to, no Google services
@@ -141,6 +153,20 @@ index 2bb75f8..c771d9a 100644
 +    rename or delete it.</li>
 +   <li>Each space uses a <b>profile</b>: its own logins, cookies and history. Several spaces can
 +    share one profile, or keep a client's logins apart in a profile of its own.</li>
++  </ul>
++ </section>
++
++ <section>
++  <h2>Peek and little windows</h2>
++  <ul>
++   <li><b>Peek</b>: <kbd>⇧</kbd>-click a link to preview it in a card over the page. Open it as a tab,
++    or beside the page in a split view, with the buttons next to the card; <kbd>Esc</kbd> or a click
++    outside the card closes it.</li>
++   <li>A <b>little window</b> is a small window with no sidebar, for a quick look at a page.
++    <kbd>⌥⌘N</kbd> opens one, and so does a link's <b>Open Link in Little Window</b>. Links you
++    open from other apps, such as mail, open in little windows too.</li>
++   <li>A little window's <b>Open in ‹space›</b> button moves its page into your space as a tab,
++    without reloading it.</li>
 +  </ul>
 + </section>
 +
@@ -177,27 +203,15 @@ index 2bb75f8..c771d9a 100644
 +   <p class="small">You can also <a href="https://ungoogled-software.github.io/ungoogled-chromium-wiki/faq#downloading-the-crx-file">install
 +    extensions by hand</a>, but they won't update on their own.</p>
 +  </details>
-+  <details><summary>Turn on spellcheck</summary>
-+   <p>Dictionaries aren't downloaded automatically, because that would contact Google.</p>
-+   <ol>
-+    <li>Open the <a href="https://chromium.googlesource.com/chromium/deps/hunspell_dictionaries/+/main">dictionary list</a>,
-+     click the <code>.bdic</code> file for your language, then <b>txt</b> at the bottom right, and save it.</li>
-+    <li>Choose that file here to convert it: <input id="bdic" type="file" accept=".txt,text/plain"></li>
-+    <li>Move the converted <code>.bdic</code> into a <code>Dictionaries</code> folder next to your
-+     profiles (<a href="chrome://version" target="_self">chrome://version</a> shows the Profile Path;
-+     the folder goes one level up).</li>
-+    <li>Turn spellcheck on in <a href="chrome://settings/languages" target="_self">Settings › Languages</a>.</li>
-+   </ol>
-+  </details>
 + </section>
 +
 + <p class="small">This page is always at <a href="chrome://welcome" target="_self">chrome://welcome</a>.
 +  More settings for power users are in <a href="chrome://flags" target="_self">chrome://flags</a>.</p>
 +</main>
- <script>
-  document.getElementById("bdic").onchange = function(e){
-   var f = new FileReader;
-@@ -129,7 +140,7 @@ class UFRDataSource : public content::URLDataSource {
+ )";
+     std::move(callback).Run(base::MakeRefCounted<base::RefCountedString>(std::move(source)));
+   }
+@@ -129,7 +132,7 @@
  class UngoogledFirstRun;
  class UngoogledFirstRunUIConfig : public content::DefaultWebUIConfig<UngoogledFirstRun> {
    public:
