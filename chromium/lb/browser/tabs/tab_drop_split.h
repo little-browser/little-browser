@@ -17,7 +17,10 @@ namespace lb {
 // Drag a tab onto another tab in the sidebar to make a split view (docs/ux.md §6): held over the
 // middle of a tab for kTabDropSplitHold, the dragged tab stops reordering, the tab under it lights
 // up, and dropping it there pairs the two, the tab under it on the left and the dragged tab on the
-// right, shown. Passing over a tab more quickly reorders it as usual.
+// right, shown. Passing over a tab more quickly reorders it as usual. Until the dragged tab's
+// middle has left its own place in the column, nothing moves past a tab it can split with
+// (Chromium would reorder as soon as the dragged row's edge passes the next row's middle, before
+// the drag can reach that row's middle).
 
 // How long the dragged tab rests over another tab's middle before a drop there splits.
 inline constexpr base::TimeDelta kTabDropSplitHold = base::Milliseconds(300);
@@ -41,8 +44,9 @@ struct TabDropSplitTabs {
   bool same_window = true;
 };
 
-// Whether dropping the one dragged tab on the other makes a split view: neither pinned nor already
-// in a split view, in one window. Asked while dragging, and again when the drop splits them.
+// Whether dropping the one dragged tab on the other makes a split view: both pinned (a pinned split
+// view) or both not, neither already in a split view, in one window. Asked while dragging, and
+// again when the drop splits them.
 bool CanSplitByDrop(const TabDropSplitTabs& tabs);
 
 // A drag over another row of the sidebar.
@@ -55,10 +59,15 @@ struct TabDropSplitCandidate {
   // Where the middle of the dragged tab is in that row, from the row's top, and the row's height.
   int y_in_row = 0;
   int row_height = 0;
-  // The row's tab comes before the dragged tab in the tab strip (the row is above it).
+  // The drag came to this row from below: the row is above the dragged tab's place
+  // (EnteredRowFromBelow).
   bool row_above = false;
   // The drag already holds over this row's middle (its edges are then narrower).
   bool holding_row = false;
+  // The dragged tab's middle is still over its own place in the column, the gap the rows around
+  // it leave, rather than over a row. The row is then the one on the side it heads for (above it
+  // when its middle is in the gap's upper half); `y_in_row` and the rest don't count.
+  bool over_own_place = false;
 };
 
 // What the drag does over a row.
@@ -66,8 +75,26 @@ enum class TabDropZone {
   kReorder,  // as Chromium does: over a row it can't split with, or past one in its far edge
   kWait,     // the near edge of a tab it can split with: it stays on the side it came from
   kSplit,    // the middle of a tab it can split with
+  kStay,     // still over its own place, heading for a tab it can split with: it doesn't move
 };
 TabDropZone TabDropZoneFor(const TabDropSplitCandidate& candidate);
+
+// Over its own place (`over_own_place`), the gap from `gap_top` to `gap_bottom` that the rows
+// around the dragged tab leave (`has_above`, `has_below`: whether there is a row on that side): the
+// row its middle at `middle_y` heads for. The one above in the gap's upper half, the one below in
+// its lower half, the only one if there is one; none without rows.
+enum class OwnPlaceHeading { kAbove, kBelow };
+std::optional<OwnPlaceHeading> OwnPlaceHeadsFor(bool has_above,
+                                                bool has_below,
+                                                int middle_y,
+                                                int gap_top,
+                                                int gap_bottom);
+
+// The side a drag came to a row from, kept while it stays over that row (neither the tab strip's
+// order, which a drag into a tab group changes first, nor the dragged row's bounds, laid out at the
+// top of its list while dragged, say it): from below when the dragged tab's middle entered the row,
+// at `y_in_row` from its top, through its lower half.
+bool EnteredRowFromBelow(int y_in_row, int row_height);
 
 // Whether the drag is over the middle of a tab it can be split with.
 bool OffersTabDropSplit(const TabDropSplitCandidate& candidate);

@@ -11,12 +11,18 @@
 namespace lb {
 
 bool CanSplitByDrop(const TabDropSplitTabs& tabs) {
-  return tabs.same_window && !tabs.dragged_pinned && !tabs.dragged_split && !tabs.target_pinned &&
+  return tabs.same_window && tabs.dragged_pinned == tabs.target_pinned && !tabs.dragged_split &&
          !tabs.target_split;
 }
 
 TabDropZone TabDropZoneFor(const TabDropSplitCandidate& candidate) {
-  if (!candidate.vertical || !candidate.splittable || candidate.row_height <= 0) {
+  if (!candidate.vertical || !candidate.splittable) {
+    return TabDropZone::kReorder;
+  }
+  if (candidate.over_own_place) {
+    return TabDropZone::kStay;
+  }
+  if (candidate.row_height <= 0) {
     return TabDropZone::kReorder;
   }
   const double edge =
@@ -29,6 +35,31 @@ TabDropZone TabDropZoneFor(const TabDropSplitCandidate& candidate) {
   // Coming from below, the near edge is the row's bottom; from above, its top.
   const bool near = candidate.row_above ? in_bottom : in_top;
   return near ? TabDropZone::kWait : TabDropZone::kReorder;
+}
+
+std::optional<OwnPlaceHeading> OwnPlaceHeadsFor(bool has_above,
+                                                bool has_below,
+                                                int middle_y,
+                                                int gap_top,
+                                                int gap_bottom) {
+  if (has_above && has_below) {
+    // In 64-bit: a missing side's edge may be at the end of int's range.
+    return 2 * static_cast<int64_t>(middle_y) <
+                   static_cast<int64_t>(gap_top) + static_cast<int64_t>(gap_bottom)
+               ? OwnPlaceHeading::kAbove
+               : OwnPlaceHeading::kBelow;
+  }
+  if (has_above) {
+    return OwnPlaceHeading::kAbove;
+  }
+  if (has_below) {
+    return OwnPlaceHeading::kBelow;
+  }
+  return std::nullopt;
+}
+
+bool EnteredRowFromBelow(int y_in_row, int row_height) {
+  return y_in_row > row_height / 2;
 }
 
 bool OffersTabDropSplit(const TabDropSplitCandidate& candidate) {

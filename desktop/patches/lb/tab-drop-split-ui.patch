@@ -7,10 +7,15 @@
 # it only in the far edge of its row; in the near edge it stays on the side it came from (after
 # that tab coming from below, before it from above), so the tab doesn't move away before its
 # middle is reached, and a tab coming up into the bottom of a group's last tab still joins the
-# group as its last. Which side it comes from is the tabs' order in the tab strip. The end of a
-# drag lets the hold go. Only in a column of rows: a horizontal strip reorders as Chromium does.
-# The rules, the edges' sizes and the hold's timer are lb/browser/tabs/tab_drop_split.h
-# (//lb:model): one tab, neither pinned nor in a split view, onto such a tab.
+# group as its last. While its middle is still over its own place (the gap the rows around it
+# leave, where a drag starts), it doesn't move past a tab it could split with either: Chromium
+# would reorder as soon as the dragged row's edge passes that tab's middle. The side it came from
+# is the half of the row its middle entered through, and rows are where the drag's layout puts
+# them, as Chromium's own reorder takes them. The end of a drag lets the hold go. Only in a column
+# of rows: a horizontal strip reorders as Chromium does. The rules (one tab onto another of its
+# area, pinned or not, neither in a split view), the edges' sizes, the side a drag came from, the
+# row its own place heads for and the hold's timer are lb/browser/tabs/tab_drop_split.h
+# (//lb:model).
 --- a/chrome/browser/ui/views/tabs/common/BUILD.gn
 +++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
 @@ -89,6 +89,7 @@
@@ -23,7 +28,15 @@
      "//chrome/app/theme:theme_resources",
 --- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
 +++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
-@@ -12,6 +12,8 @@
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+ 
+ #include <algorithm>
++#include <limits>  // Little Browser
+ 
+ #include "base/auto_reset.h"
+ #include "base/callback_list.h"
+@@ -12,6 +13,8 @@
  #include "base/notreached.h"
  #include "base/time/time.h"
  #include "base/types/to_address.h"
@@ -32,7 +45,7 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/tab_style.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-@@ -20,8 +22,18 @@
+@@ -20,8 +23,18 @@
  #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
  #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
  #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
@@ -51,29 +64,28 @@
  #include "ui/gfx/geometry/point.h"
  #include "ui/gfx/geometry/vector2d.h"
  #include "ui/views/controls/scroll_view.h"
-@@ -128,6 +140,7 @@
+@@ -128,6 +141,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragExited(const gfx::Point& point_in_screen) {
 +  LbClearSplitHold();  // Little Browser: left this container
++  lb_row_under_drag_ = nullptr;
    ResetDragState();
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -135,6 +148,7 @@
+@@ -135,6 +150,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragEnded() {
 +  LbClearSplitHold();  // Little Browser: a drop before the hold lasted, Esc
++  lb_row_under_drag_ = nullptr;
    ResetDragState();
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -142,9 +156,186 @@
+@@ -145,6 +162,242 @@
+   return true;
  }
  
- bool DraggedTabsContainer::CanDropTab() {
-+  return true;
-+}
-+
 +void DraggedTabsContainer::HandleTabDrop(
 +    TabDragTarget::DragController& controller) {
 +  // Little Browser: dropped on a lit tab, the two become a split view, the
@@ -139,24 +151,74 @@
 +  const TabCollectionNode* under = nullptr;
 +  const TabCollectionNode* after_under = nullptr;  // the row after it, if any
 +  gfx::Rect under_bounds;
-+  if (collection_node_) {
-+    const auto& children = collection_node_->children();
-+    for (auto it = children.begin(); it != children.end(); ++it) {
-+      const auto& child = *it;
-+      views::View* view = child->view();
-+      if (!view || dragging_views_.contains(view)) {
-+        continue;
-+      }
-+      const gfx::Rect bounds = views::View::ConvertRectToTarget(
-+          view->parent(), base::to_address(host_view_), view->bounds());
-+      if (middle.y() >= bounds.y() && middle.y() < bounds.bottom()) {
-+        under = child.get();
-+        under_bounds = bounds;
-+        if (std::next(it) != children.end()) {
-+          after_under = std::next(it)->get();
++  // The rows where the layout puts them, as Chromium's own reorder takes them
++  // (GetTargetForTabDrag): while tabs move, the views are still on their way.
++  const views::ProposedLayout& layout = GetLayoutForDrag();
++  for (size_t i = 0; i < layout.child_layouts.size(); ++i) {
++    const auto& child_layout = layout.child_layouts[i];
++    views::View* const view = child_layout.child_view;
++    // Rows are tabs, groups and splits: not a group's header or its line.
++    const TabCollectionNode* const node =
++        view ? GetCollectionNodeFromView(*view) : nullptr;
++      if (!node || !child_layout.visible || dragging_views_.contains(view)) {
++      continue;
++    }
++    const gfx::Rect& bounds = child_layout.bounds;
++    if (middle.y() >= bounds.y() && middle.y() < bounds.bottom()) {
++      under = node;
++      under_bounds = bounds;
++      for (size_t j = i + 1; j < layout.child_layouts.size() && !after_under;
++           ++j) {
++        if (layout.child_layouts[j].child_view) {
++          after_under =
++              GetCollectionNodeFromView(*layout.child_layouts[j].child_view);
 +        }
-+        break;
 +      }
++      break;
++    }
++  }
++  // Over no row: maybe still over the dragged tab's own place, the gap the rows
++  // around it leave, as at the start of a drag. The row it heads for is then
++  // the one on the side of the gap its middle is in.
++  bool over_own_place = false;
++  if (!under && dragged) {
++    const auto is_row = [&](size_t i) {
++      views::View* const view = layout.child_layouts[i].child_view;
++      return view && layout.child_layouts[i].visible &&
++             !dragging_views_.contains(view) && GetCollectionNodeFromView(*view);
++    };
++    std::optional<size_t> own;
++    for (size_t i = 0; i < layout.child_layouts.size() && !own; ++i) {
++      if (layout.child_layouts[i].child_view &&
++          dragging_views_.contains(layout.child_layouts[i].child_view)) {
++        own = i;
++      }
++    }
++    std::optional<size_t> above;
++    std::optional<size_t> below;
++    for (size_t i = own.value_or(0); own && i-- > 0 && !above;) {
++      if (is_row(i)) {
++        above = i;
++      }
++    }
++    for (size_t i = own.value_or(0) + 1; own && i < layout.child_layouts.size() && !below;
++         ++i) {
++      if (is_row(i)) {
++        below = i;
++      }
++    }
++    const int gap_top = above ? layout.child_layouts[*above].bounds.bottom()
++                              : std::numeric_limits<int>::min();
++    const int gap_bottom = below ? layout.child_layouts[*below].bounds.y()
++                                 : std::numeric_limits<int>::max();
++    const std::optional<lb::OwnPlaceHeading> heading = lb::OwnPlaceHeadsFor(
++        above.has_value(), below.has_value(), middle.y(), gap_top, gap_bottom);
++    if (own && heading && middle.y() >= gap_top && middle.y() < gap_bottom) {
++      const std::optional<size_t> toward =
++          *heading == lb::OwnPlaceHeading::kAbove ? above : below;
++      over_own_place = true;
++      under = GetCollectionNodeFromView(*layout.child_layouts[*toward].child_view);
++      under_bounds = layout.child_layouts[*toward].bounds;
 +    }
 +  }
 +  const tabs::TabInterface* target =
@@ -164,14 +226,19 @@
 +          ? std::get<tabs::ConstDanglingUntriagedTabInterface>(
 +                under->GetNodeData())
 +          : nullptr;
-+  // Whether the row is above the dragged tab, by their order in the tab
-+  // strip: while dragged, a tab's own row is laid out at the top of its list,
-+  // so its bounds don't say where it is.
-+  TabDragContext* const context = GetDragHandler().GetDragContext();
-+  TabStripModel* const model = context ? context->GetTabStripModel() : nullptr;
-+  const bool row_above = model && target && dragged &&
-+                         model->GetIndexOfTab(target) <
-+                             model->GetIndexOfTab(dragged);
++  // The side the drag came from: the half of the row its middle entered it
++  // through, kept while it stays over that row. (Neither the tab strip's order,
++  // which a drag into a tab group changes first, nor the dragged row's bounds,
++  // laid out at the top of its list while dragged, say where it came from.)
++  if (over_own_place) {
++    lb_row_under_drag_ = nullptr;  // not entered yet
++  } else if (under != lb_row_under_drag_) {
++    lb_row_under_drag_ = under;
++    lb_entered_row_from_below_ =
++        under && lb::EnteredRowFromBelow(middle.y() - under_bounds.y(),
++                                         under_bounds.height());
++  }
++  const bool row_above = lb_entered_row_from_below_;
 +  const lb::TabDropZone zone = lb::TabDropZoneFor(
 +      {.vertical = drag_axes_ == DragAxes::kVerticalOnly,
 +       .splittable = dragged && target && target != dragged &&
@@ -184,9 +251,13 @@
 +       .row_height = under_bounds.height(),
 +       .row_above = row_above,
 +       .holding_row = target && lb_split_hold_ &&
-+                      lb_split_hold_->IsHolding(target->GetHandle().raw_value())});
++                      lb_split_hold_->IsHolding(target->GetHandle().raw_value()),
++       .over_own_place = over_own_place});
 +  if (zone != lb::TabDropZone::kSplit) {
 +    LbClearSplitHold();
++    if (zone == lb::TabDropZone::kStay) {
++      return true;  // over its own place: it doesn't move
++    }
 +    if (zone == lb::TabDropZone::kWait) {
 +      // In a tab's near edge the dragged tab stays on the side it came from
 +      // (lb::TabDropWaitPlacementFor).
@@ -214,7 +285,7 @@
 +  }
 +  lb_split_hold_->Hold(target->GetHandle().raw_value(),
 +                       dragged->GetHandle().raw_value());
-   return true;
++  return true;
 +}
 +
 +void DraggedTabsContainer::LbSplitReady() {
@@ -236,8 +307,8 @@
 +      GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius)));
 +  lb_split_light_->SetName("LittleBrowserTabDropSplit");
 +  view->AddLayerToRegion(lb_split_light_.get(), views::LayerRegion::kAbove);
- }
- 
++}
++
 +void DraggedTabsContainer::LbClearSplitHold() {
 +  if (lb_split_hold_) {
 +    lb_split_hold_->Clear();
@@ -254,15 +325,16 @@
  void DraggedTabsContainer::HandleTabDragEnteredContainer() {
    last_move_drag_x_ = std::nullopt;
    CHECK(collection_node_);
-@@ -210,6 +401,7 @@
+@@ -210,6 +463,8 @@
      TabDragTarget::DragController& controller) {
    CHECK(dragging_views_.empty());
    last_move_drag_x_ = std::nullopt;
 +  LbClearSplitHold();  // Little Browser
++  lb_row_under_drag_ = nullptr;
  
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -675,6 +867,12 @@
+@@ -675,6 +930,12 @@
      }
    }
  
@@ -311,7 +383,7 @@
    base::CallbackListSubscription RegisterWillDestroyCallback(
        base::OnceClosure callback) final;
  
-@@ -277,6 +288,20 @@
+@@ -277,6 +288,24 @@
  
    // True while resetting drag state in ResetDragState().
    bool is_resetting_drag_state_ = false;
@@ -327,6 +399,10 @@
 +  void LbClearSplitHold();
 +  // The hold over a tab's middle, the tab's row and the light over it.
 +  std::unique_ptr<lb::TabDropSplitHold> lb_split_hold_;
++  // The row under the drag's middle and whether the middle entered it from
++  // below (the side the drag came from, for the row's near edge).
++  raw_ptr<const TabCollectionNode> lb_row_under_drag_ = nullptr;
++  bool lb_entered_row_from_below_ = false;
 +  views::ViewTracker lb_split_target_view_;
 +  std::unique_ptr<ui::Layer> lb_split_light_;
  };

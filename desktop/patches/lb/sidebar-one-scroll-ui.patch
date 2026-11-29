@@ -155,7 +155,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
 +++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
-@@ -20,6 +20,7 @@
+@@ -21,6 +21,7 @@
  #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
  #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
  #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
@@ -163,7 +163,7 @@
  #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
  #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -73,6 +74,7 @@
+@@ -74,6 +75,7 @@
  }
  }  // namespace
  
@@ -171,7 +171,7 @@
  DraggedTabsContainer::DraggedTabsContainer(views::View& host_view,
                                             TabCollectionNode* collection_node,
                                             DragAxes drag_axes,
-@@ -127,7 +129,7 @@
+@@ -128,7 +130,7 @@
    gfx::Rect dragged_bounds_in_container =
        GetDraggingViewsBoundsAtPoint(point_in_container);
  
@@ -180,34 +180,34 @@
    CHECK(scroll_view);
    scroll_handler_.OnDraggedTabPositionUpdated(
        *scroll_view, views::View::ConvertRectToTarget(
-@@ -142,7 +144,7 @@
- void DraggedTabsContainer::OnTabDragExited(const gfx::Point& point_in_screen) {
+@@ -144,7 +146,7 @@
    LbClearSplitHold();  // Little Browser: left this container
+   lb_row_under_drag_ = nullptr;
    ResetDragState();
 -  auto* scroll_view = GetScrollViewForContainer();
 +  auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -150,7 +152,7 @@
- void DraggedTabsContainer::OnTabDragEnded() {
+@@ -153,7 +155,7 @@
    LbClearSplitHold();  // Little Browser: a drop before the hold lasted, Esc
+   lb_row_under_drag_ = nullptr;
    ResetDragState();
 -  auto* scroll_view = GetScrollViewForContainer();
 +  auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -403,7 +405,7 @@
-   last_move_drag_x_ = std::nullopt;
+@@ -466,7 +468,7 @@
    LbClearSplitHold();  // Little Browser
+   lb_row_under_drag_ = nullptr;
  
 -  auto* scroll_view = GetScrollViewForContainer();
 +  auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    on_scrolled_subscription_ =
        scroll_view->AddContentsScrolledCallback(base::BindRepeating(
-@@ -669,6 +671,12 @@
+@@ -732,6 +734,12 @@
    gfx::Rect bounding_box_for_point = dragging_views_bounds_;
    bounding_box_for_point.Offset(point_in_container.OffsetFromOrigin());
    return bounding_box_for_point;
@@ -220,7 +220,7 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsBounds() const {
-@@ -710,10 +718,16 @@
+@@ -773,10 +781,16 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsClampingBounds() const {

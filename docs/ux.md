@@ -258,9 +258,9 @@ The centre of the browser. A floating palette in the middle of the window.
   the other one for about 0.3 s, and that tab lights up; drop it there and the two become a split
   view, the tab you dropped onto on the left and the dragged one on the right, shown. Dragged past
   more quickly, a tab reorders as usual: it moves past another tab once it is over that tab's far
-  edge, and dropped on a tab group's last tab from below, it joins the group as its last. Only one tab dropped
-  onto one tab, neither pinned nor already in a split view; Chromium's drag of a tab to the page's
-  edge splits too.
+  edge, and dropped on a tab group's last tab from below, it joins the group as its last. Only one
+  tab dropped onto one tab, both pinned (a pinned split view) or both not, neither already in a
+  split view; Chromium's drag of a tab to the page's edge splits too.
 - Middle-click or ✕ on hover closes. Speaker icon on tabs playing audio; click to mute.
 - Ctrl+Tab / Ctrl+Shift+Tab cycle tabs in sidebar order.
 

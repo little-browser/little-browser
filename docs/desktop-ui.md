@@ -143,8 +143,14 @@ after a hold makes a split view (`patches/lb/tab-drop-split-ui.patch`, in Chromi
 (`DragAxes::kVerticalOnly`; a horizontal strip only reorders), `lb::TabDropZoneFor` says whether the
 dragged tab's middle is over another tab's middle (split), its near edge (stay on the side it came
 from, `TabDropWaitPlacementFor`: after that tab from below, before it from above, which puts a tab
-into a group's end) or elsewhere (Chromium's reorder); which side the dragged tab comes from is
-their order in the tab strip, since Chromium lays a dragged tab's own row out at the top of its list.
+into a group's end), still over its own place, the gap the rows around it leave, where every drag
+starts (it doesn't move: Chromium would reorder as soon as the dragged row's edge passes the next
+row's middle, before the drag reaches it; `OwnPlaceHeadsFor` picks the row it heads for), or
+elsewhere (Chromium's reorder). Rows are where the
+drag's layout puts them (`GetLayoutForDrag`), as Chromium's own reorder takes them; the side the
+dragged tab comes from is the half of the row its middle entered through (`EnteredRowFromBelow`), since Chromium lays a
+dragged tab's own row out at the top of its list and a drag into a group changes the tab strip's
+order first.
 `lb::TabDropSplitHold` times the hold over a middle: after `kTabDropSplitHold` that row lights up (a
 layer above it, sized to the row), and a drop then calls `TabStripModel::AddToNewSplit`, reversed
 when the dragged tab came first (`TabDropSplitNeedsReverse`, since a split orders its tabs as the

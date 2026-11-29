@@ -65,6 +65,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
+#include "lb/browser/demo/demo_mouse.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/tabs/tab_drop_split.h"
@@ -109,6 +110,8 @@ constexpr char kOtherAppsMode[] = "other-apps";
 constexpr char kFreshMode[] = "pinned-fresh";
 constexpr char kToolbarMode[] = "sidebar-toolbar";
 constexpr char kDropSplitMode[] = "tab-drop-split";
+constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
+constexpr char kPinnedSplitSnapshotSwitch[] = "lb-ui-snapshot-pinned-split";
 constexpr char kScrollMode[] = "sidebar-scroll";
 constexpr char kSnapshotSwitch[] = "lb-ui-snapshot-sidebar";
 constexpr char kProgressSnapshotSwitch[] = "lb-ui-snapshot-load-progress";
@@ -1468,7 +1471,7 @@ void RunPinnedFreshDemo(BrowserWindowInterface* browser) {
 
 struct DropSplitRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
-  tabs::TabHandle a, b, c, d, e, f, g, h, i;
+  tabs::TabHandle a, b, c, d, e, f, g, h, i, j, k;
   TabStripModel* model() { return browser->GetTabStripModel(); }
   int IndexOf(tabs::TabHandle tab) { return tab.Get() ? model()->GetIndexOfTab(tab.Get()) : -1; }
 };
@@ -1545,8 +1548,12 @@ void DropSplitFinish(const std::string& failure = std::string()) {
     run.Expect(false, failure);
   }
   if (run.browser) {
-    for (tabs::TabHandle tab : {run.a, run.b, run.c, run.d, run.e, run.f, run.g, run.h, run.i}) {
+    for (tabs::TabHandle tab :
+         {run.a, run.b, run.c, run.d, run.e, run.f, run.g, run.h, run.i, run.j, run.k}) {
       if (tab.Get()) {
+        if (tab.Get()->IsPinned()) {
+          run.model()->SetTabPinned(run.IndexOf(tab), false);
+        }
         run.model()->CloseWebContentsAt(run.IndexOf(tab), TabCloseTypes::CLOSE_NONE);
       }
     }
@@ -1563,6 +1570,8 @@ void DropSplitDownwardHeld();
 void DropSplitDownwardChecked();
 void DropSplitQuickDrop();
 void DropSplitQuickDropChecked();
+void DropSplitPinned();
+void DropSplitPinnedChecked();
 
 void DropSplitDone() {
   DropSplitRun& run = TheDropSplitRun();
@@ -1748,6 +1757,57 @@ void DropSplitQuickDropChecked() {
   run.Expect(!LitForSplit(run.browser.get(), run.i), "no light after a quick drop");
   run.Expect(run.h.Get() && run.i.Get() && !run.h.Get()->IsSplit() && !run.i.Get()->IsSplit(),
              "a quick drop splits nothing");
+  // Two pinned tabs, J above K: K dragged up onto J's middle, held and dropped.
+  run.j = AddDemoTab(run.browser.get(), "<title>J</title>J");
+  run.k = AddDemoTab(run.browser.get(), "<title>K</title>K");
+  run.model()->SetTabPinned(run.IndexOf(run.j), true);
+  run.model()->SetTabPinned(run.IndexOf(run.k), true);
+  PostDemoTask(base::BindOnce(&DropSplitPinned), base::Seconds(1));
+}
+
+void DropSplitPinned() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  DragInSteps(run.k, RowMiddle(run.browser.get(), run.j), base::BindOnce([] {
+                PostDemoTask(base::BindOnce([] {
+                               DropSplitRun& run = TheDropSplitRun();
+                               if (!run.browser) {
+                                 ReportDemo(kDropSplitMode, false, "the window went away");
+                                 return;
+                               }
+                               run.Expect(LitForSplit(run.browser.get(), run.j),
+                                          "pinned J lit after the hold");
+                               EndTabDragForDemo(run.browser.get(), /*drop=*/true);
+                               PostDemoTask(base::BindOnce(&DropSplitPinnedChecked),
+                                            base::Milliseconds(800));
+                             }),
+                             lb::kTabDropSplitHold * 2);
+              }));
+}
+
+void DropSplitPinnedChecked() {
+  DropSplitRun& run = TheDropSplitRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMode, false, "the window went away");
+    return;
+  }
+  tabs::TabInterface* j = run.j.Get();
+  tabs::TabInterface* k = run.k.Get();
+  run.Expect(j && k && j->IsSplit() && j->GetSplit() == k->GetSplit(), "J and K in one split");
+  run.Expect(j && k && j->IsPinned() && k->IsPinned(), "a pinned split view");
+  run.Expect(run.IndexOf(run.j) + 1 == run.IndexOf(run.k), "J on the left, K on the right");
+  run.Expect(run.model()->GetActiveTab() == k, "K shown");
+  // --lb-ui-snapshot-pinned-split=<png> captures the pinned split view's row (and quits), so its
+  // tabs stay.
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kPinnedSplitSnapshotSwitch)) {
+    ReportDemo(kDropSplitMode, run.ok, run.detail);
+    views::View* window = WindowViewForDemo(run.browser.get());
+    MaybeScheduleUiSnapshot(window ? window->GetWidget() : nullptr, kPinnedSplitSnapshotSwitch);
+    return;
+  }
   DropSplitFinish();
 }
 
@@ -1788,6 +1848,111 @@ void RunTabDropSplitDemo(BrowserWindowInterface* browser) {
   run.c = AddDemoTab(browser, "<title>C</title>C");
   run.d = AddDemoTab(browser, "<title>D</title>D");
   PostDemoTask(base::BindOnce(&DropSplitStart), base::Seconds(2));
+}
+
+// --------------------------------------------------------------- tab-drop-split-mouse
+
+// The same gesture as tab-drop-split, with mouse events the app's event queue delivers, as a real
+// mouse does: pressed on a tab's row away from its middle, moved up a few points at a time onto
+// the middle of the tab above it, held there without moving, released.
+struct DropSplitMouseRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  tabs::TabHandle a, b;
+  gfx::Point pointer;
+};
+
+DropSplitMouseRun& TheDropSplitMouseRun() {
+  static base::NoDestructor<DropSplitMouseRun> run;
+  return *run;
+}
+
+views::Widget* DemoWidget(BrowserWindowInterface* browser) {
+  views::View* window = WindowViewForDemo(browser);
+  return window ? window->GetWidget() : nullptr;
+}
+
+void DropSplitMouseChecked() {
+  DropSplitMouseRun& run = TheDropSplitMouseRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMouseMode, false, "the window went away");
+    return;
+  }
+  tabs::TabInterface* a = run.a.Get();
+  tabs::TabInterface* b = run.b.Get();
+  run.Expect(a && b && a->IsSplit() && a->GetSplit() == b->GetSplit(), "A and B in one split");
+  run.Expect(a && b &&
+                 run.browser->GetTabStripModel()->GetIndexOfTab(b) + 1 ==
+                     run.browser->GetTabStripModel()->GetIndexOfTab(a),
+             "B on the left, A on the right");
+  run.Expect(run.browser->GetTabStripModel()->GetActiveTab() == a, "A shown");
+  for (tabs::TabHandle tab : {run.a, run.b}) {
+    if (tab.Get()) {
+      run.browser->GetTabStripModel()->CloseWebContentsAt(
+          run.browser->GetTabStripModel()->GetIndexOfTab(tab.Get()), TabCloseTypes::CLOSE_NONE);
+    }
+  }
+  ReportDemo(kDropSplitMouseMode, run.ok, run.detail);
+}
+
+void DropSplitMouseHeld() {
+  DropSplitMouseRun& run = TheDropSplitMouseRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMouseMode, false, "the window went away");
+    return;
+  }
+  run.Expect(LitForSplit(run.browser.get(), run.b), "B lit after the hold");
+  SendMouseForDemo(DemoWidget(run.browser.get()), DemoMouse::kUp, run.pointer);
+  PostDemoTask(base::BindOnce(&DropSplitMouseChecked), base::Milliseconds(800));
+}
+
+// Moves the pointer towards `to_y` by `step` points per event, 16 ms apart, then holds.
+void DropSplitMouseMove(int to_y, int step) {
+  DropSplitMouseRun& run = TheDropSplitMouseRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMouseMode, false, "the window went away");
+    return;
+  }
+  if (run.pointer.y() == to_y) {
+    // The pointer rests: only the hold's timer can light B.
+    PostDemoTask(base::BindOnce(&DropSplitMouseHeld), lb::kTabDropSplitHold * 2);
+    return;
+  }
+  const int delta = to_y - run.pointer.y();
+  run.pointer.Offset(0, std::clamp(delta, -step, step));
+  SendMouseForDemo(DemoWidget(run.browser.get()), DemoMouse::kDragged, run.pointer);
+  PostDemoTask(base::BindOnce(&DropSplitMouseMove, to_y, step), base::Milliseconds(16));
+}
+
+void DropSplitMouseStart() {
+  DropSplitMouseRun& run = TheDropSplitMouseRun();
+  if (!run.browser) {
+    ReportDemo(kDropSplitMouseMode, false, "the window went away");
+    return;
+  }
+  TabView* a = FindTabViewForDemo(run.browser.get(), run.a.Get());
+  TabView* b = FindTabViewForDemo(run.browser.get(), run.b.Get());
+  if (!a || !b) {
+    ReportDemo(kDropSplitMouseMode, false, "no rows for the tabs");
+    return;
+  }
+  const gfx::Rect a_row = a->GetBoundsInScreen();
+  const gfx::Rect b_row = b->GetBoundsInScreen();
+  // Pressed left of the row's middle and below it, as a hand would.
+  run.pointer = gfx::Point(a_row.x() + a_row.width() / 3, a_row.CenterPoint().y() + 4);
+  SendMouseForDemo(DemoWidget(run.browser.get()), DemoMouse::kDown, run.pointer);
+  // The pointer ends where the dragged row's middle is on B's middle.
+  const int to_y = b_row.CenterPoint().y() + 4;
+  PostDemoTask(base::BindOnce(&DropSplitMouseMove, to_y, 2), base::Milliseconds(100));
+}
+
+void RunTabDropSplitMouseDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kDropSplitMouseMode, base::Seconds(30));
+  DropSplitMouseRun& run = TheDropSplitMouseRun();
+  run.browser = browser->GetWeakPtr();
+  // Two today tabs at the end: B, then A.
+  run.b = AddDemoTab(browser, "<title>B</title>B");
+  run.a = AddDemoTab(browser, "<title>A</title>A");
+  PostDemoTask(base::BindOnce(&DropSplitMouseStart), base::Seconds(2));
 }
 
 // --------------------------------------------------------------- sidebar-scroll
@@ -1959,6 +2124,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kDropSplitMode) {
     RunTabDropSplitDemo(browser);
+    return true;
+  }
+  if (mode == kDropSplitMouseMode) {
+    RunTabDropSplitMouseDemo(browser);
     return true;
   }
   if (mode == kScrollMode) {

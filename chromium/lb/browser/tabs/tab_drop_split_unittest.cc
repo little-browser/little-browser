@@ -96,16 +96,64 @@ TEST(TabDropSplitTest, RowsItCantSplitWithReorderAsChromiumDoes) {
   EXPECT_EQ(TabDropZoneFor(middle), TabDropZone::kReorder);
 }
 
+// A drag starts with the dragged tab's middle over its own place: nothing reorders past the tab it
+// heads for until its middle reaches that tab, however far the dragged row's edge overlaps it
+// (Chromium's own reorder, which goes by the edge, would move the tab away first).
+TEST(TabDropSplitTest, OverItsOwnPlaceItStaysBesideATabItCanSplitWith) {
+  TabDropSplitCandidate own_place{.splittable = true, .over_own_place = true};
+  EXPECT_EQ(TabDropZoneFor(own_place), TabDropZone::kStay);
+  EXPECT_FALSE(OffersTabDropSplit(own_place));
+  // Whatever the row's numbers say: they aren't the row under the middle.
+  own_place.row_height = 0;
+  own_place.y_in_row = 5;
+  EXPECT_EQ(TabDropZoneFor(own_place), TabDropZone::kStay);
+}
+
+TEST(TabDropSplitTest, OverItsOwnPlaceRowsItCantSplitWithReorderAsChromiumDoes) {
+  TabDropSplitCandidate group_header{.splittable = false, .over_own_place = true};
+  EXPECT_EQ(TabDropZoneFor(group_header), TabDropZone::kReorder);
+  TabDropSplitCandidate horizontal{.vertical = false, .splittable = true, .over_own_place = true};
+  EXPECT_EQ(TabDropZoneFor(horizontal), TabDropZone::kReorder);
+}
+
+TEST(TabDropSplitTest, OwnPlaceHeadsForTheNearerHalfsRow) {
+  // The gap from 64 to 94 (one row), with a row on each side.
+  EXPECT_EQ(OwnPlaceHeadsFor(true, true, 64, 64, 94), OwnPlaceHeading::kAbove);
+  EXPECT_EQ(OwnPlaceHeadsFor(true, true, 78, 64, 94), OwnPlaceHeading::kAbove);
+  EXPECT_EQ(OwnPlaceHeadsFor(true, true, 79, 64, 94), OwnPlaceHeading::kBelow);  // the middle
+  EXPECT_EQ(OwnPlaceHeadsFor(true, true, 93, 64, 94), OwnPlaceHeading::kBelow);
+}
+
+TEST(TabDropSplitTest, OwnPlaceWithARowOnOneSideHeadsForIt) {
+  // The first row of a list (nothing above) or the last (nothing below), wherever the middle is.
+  EXPECT_EQ(OwnPlaceHeadsFor(false, true, 10, 0, 30), OwnPlaceHeading::kBelow);
+  EXPECT_EQ(OwnPlaceHeadsFor(false, true, 29, 0, 30), OwnPlaceHeading::kBelow);
+  EXPECT_EQ(OwnPlaceHeadsFor(true, false, 70, 64, 94), OwnPlaceHeading::kAbove);
+  EXPECT_EQ(OwnPlaceHeadsFor(false, false, 70, 64, 94), std::nullopt);
+}
+
+TEST(TabDropSplitTest, TheSideADragCameFromIsTheHalfItEnteredThrough) {
+  EXPECT_TRUE(EnteredRowFromBelow(/*y_in_row=*/39, /*row_height=*/40));
+  EXPECT_TRUE(EnteredRowFromBelow(21, 40));
+  EXPECT_FALSE(EnteredRowFromBelow(20, 40));  // the middle itself counts as from above
+  EXPECT_FALSE(EnteredRowFromBelow(0, 40));
+}
+
 TEST(TabDropSplitTest, RowWithoutHeightOffersNothing) {
   EXPECT_FALSE(OffersTabDropSplit({.splittable = true}));
 }
 
-TEST(TabDropSplitTest, OnlyUnpinnedUnsplitTabsInOneWindowSplit) {
+TEST(TabDropSplitTest, TwoTabsOfOneAreaInOneWindowSplit) {
   EXPECT_TRUE(CanSplitByDrop({}));
+  // Two pinned tabs make a pinned split view.
+  EXPECT_TRUE(CanSplitByDrop({.dragged_pinned = true, .target_pinned = true}));
+  // A pinned tab and a today tab don't: they are in different areas.
   EXPECT_FALSE(CanSplitByDrop({.dragged_pinned = true}));
-  EXPECT_FALSE(CanSplitByDrop({.dragged_split = true}));
   EXPECT_FALSE(CanSplitByDrop({.target_pinned = true}));
+  EXPECT_FALSE(CanSplitByDrop({.dragged_split = true}));
   EXPECT_FALSE(CanSplitByDrop({.target_split = true}));
+  EXPECT_FALSE(
+      CanSplitByDrop({.dragged_pinned = true, .target_pinned = true, .target_split = true}));
   EXPECT_FALSE(CanSplitByDrop({.same_window = false}));
 }
 

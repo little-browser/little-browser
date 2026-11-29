@@ -62,7 +62,7 @@ lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge ban
                                     the user's width, resized while slid in, its resize area; pinned
                                     tabs as a list slid in, where pinned groups show (unit tested)
 lb/browser/tabs/tab_drop_split.*    a tab dropped onto another tab's middle: the zones of a row (split,
-                                    stay, reorder), which tabs can split, the hold's timer, the
+                                    stay, reorder; over the dragged tab's own place), which tabs can split, the hold's timer, the
                                     split's order (unit tested)
 lb/browser/tabs/load_progress.*     the load progress line's state: grows, never shrinks during a load,
                                     fills and fades when it ends (unit tested)
@@ -98,6 +98,8 @@ lb/common/page_names.*              the class and id names a page sends for elem
 lb/renderer/element_hiding_agent.*  in each frame: inserts the hiding rules as a user stylesheet
 lb/browser/demo/demo_log.*          PASS/FAIL logging and deadlines for the demo modes (unit tested)
 lb/browser/demo/demo_report.*       clicks, views and first-run skipping for the demo modes
+lb/browser/demo/demo_mouse.*        the left mouse button through a window's widget and root view, as a
+                                    real mouse's reaches the views
 lb/browser/keychain/
   keychain_key.*                    macOS: our own Safe Storage item's name, and when an existing
                                     install keeps the password from Chromium's item (unit tested)
@@ -137,7 +139,7 @@ lb/browser/ui/
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =sidebar-scroll
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =sidebar-scroll
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -267,8 +269,15 @@ yet), then dropped (the two must be one split view, the tab under it on the left
 one on the right and shown, the light gone); another quickly past a tab's middle (it must reorder
 and split nothing); the last tab up past the one above (a press on its row must reach it, and it
 must move); a tab up into the bottom of a tab group's last tab (it must join the group as its
-last); one down onto a tab's middle, held and dropped (the same split order); and one dropped at
-once (no light, no split);
+last); one down onto a tab's middle, held and dropped (the same split order); one dropped at once
+(no light, no split); and a pinned tab up onto another pinned tab's middle, held and dropped (a
+pinned split view, the same order; `--lb-ui-snapshot-pinned-split=<png>` captures its row and
+quits);
+`=tab-drop-split-mouse` makes the same split with mouse events that reach the tab rows the way a
+real mouse's do (through the window's widget and root view, `demo_mouse.h`): pressed on a tab
+below its middle, moved up two points at a time onto the middle of the tab above, held there
+(that tab must light up), released (the two must be one split view, the tab above on the left, the
+dragged one on the right and shown);
 `=tab-names` renames a tab (its row must show the name), checks the tab menu's items, renames it
 again through the command bar, pins it (its link must be its page), loads another page (Use
 Current Page as Link must be enabled, there must be no Back to Pinned Page, and the link's title
