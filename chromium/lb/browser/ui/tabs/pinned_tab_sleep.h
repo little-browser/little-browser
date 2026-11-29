@@ -40,6 +40,12 @@ void SleepPinnedTabs(TabStripModel& model, const std::vector<tabs::TabInterface*
 // or a space switch. A sleeping pinned tab's row is faded with a "−" button (TabView).
 bool IsAsleep(const tabs::TabInterface& tab);
 
+// When `tab` is the one `model` shows, shows the tab a sleeping pinned tab would leave the window
+// on instead (the one used last, preferring awake tabs outside collapsed groups), or a new tab if
+// there is none: before its page leaves for another window (lb::SidebarController's shared
+// spaces). Returns whether `tab` is no longer the one shown.
+bool ShowAnotherTabInstead(TabStripModel& model, const tabs::TabInterface* tab);
+
 // Whether a close only hid `tab`, as its page may hold unsaved input, or let the page ask before
 // it is left: its next close really closes it.
 bool IsHiddenAfterClose(const tabs::TabInterface& tab);

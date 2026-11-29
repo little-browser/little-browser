@@ -388,8 +388,9 @@ TEST(CoreBridgeTest, SpaceRules) {
   rust::Vec<core::WindowSpace> spaces;
   spaces.push_back({"a", "P", true});
   spaces.push_back({"b", "P", false});
-  EXPECT_EQ(std::string(core::choose_space_for_window(spaces, "P", "a", false)), "b");
-  EXPECT_EQ(std::string(core::choose_space_for_window(spaces, "Q", "", true)), "");
+  EXPECT_EQ(std::string(core::choose_space_for_window(spaces, "P", "a", "", false)), "b");
+  EXPECT_EQ(std::string(core::choose_space_for_window(spaces, "P", "b", "a", false)), "a");
+  EXPECT_EQ(std::string(core::choose_space_for_window(spaces, "Q", "", "", true)), "");
   const std::vector<int32_t> hues = {0, 120, 240};
   EXPECT_EQ(core::nearest_hue(rust::Slice<const int32_t>(hues.data(), hues.size()), 200), 2);
   EXPECT_EQ(core::nearest_hue(rust::Slice<const int32_t>(), 200), -1);
@@ -406,7 +407,8 @@ TEST(CoreBridgeTest, FilterListRules) {
   const core::DownloadedFilterRules in_use{.on_disk = true, .indexed = true, .hiding_loaded = true};
   EXPECT_TRUE(core::filter_lists_need_update(false, 0, 0, in_use));
   EXPECT_FALSE(core::filter_lists_need_update(true, 1000, 1000, in_use));
-  EXPECT_TRUE(core::decide_filter_lists_update(false, true, core::DownloadedFilterRules{}).forget_stamp);
+  EXPECT_TRUE(
+      core::decide_filter_lists_update(false, true, core::DownloadedFilterRules{}).forget_stamp);
   const core::FilterHidingRules hiding =
       core::filter_hiding_rules(rust::Vec<rust::String>{rust::String("##.ad\n||a.com^\n")});
   EXPECT_EQ(std::string(hiding.text), "##.ad\n");

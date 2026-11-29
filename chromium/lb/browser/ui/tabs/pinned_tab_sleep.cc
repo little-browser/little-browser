@@ -5,6 +5,7 @@
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -95,16 +96,8 @@ void Sleep(tabs::TabInterface::Handle handle) {
   }
 
   // The page on screen can't sleep: show another tab first, or a new one if there is none.
-  if (model->GetActiveTab() == tab) {
-    if (const int other = TabToShowInstead(*model, tab); other != -1) {
-      model->ActivateTabAt(
-          other, TabStripUserGestureDetails(TabStripUserGestureDetails::GestureType::kOther));
-    } else {
-      model->delegate()->AddTabAt(GURL(), -1, /*foreground=*/true);
-    }
-    if (model->GetActiveTab() == tab) {
-      return;
-    }
+  if (!ShowAnotherTabInstead(*model, tab)) {
+    return;
   }
 
   content::WebContents* contents = tab->GetContents();
@@ -131,7 +124,20 @@ void Sleep(tabs::TabInterface::Handle handle) {
   // Chromium's own discard, as chrome.tabs.discard does it (no eligibility policy for this
   // reason): the page unloads and loads again when the tab is next shown.
   if (!unit->DiscardTab(::mojom::LifecycleUnitDiscardReason::EXTERNAL)) {
-    return;
+    // Chromium still counts the tab as discarded although it holds a page again: one that came to
+    // it from another window of a shared space (sidebar_shared_space.cc) without being shown. The
+    // page is then replaced by an unloaded copy here, as Chromium's discard would.
+    if (unit->GetTabState() != ::mojom::LifecycleUnitState::DISCARDED) {
+      return;
+    }
+    content::WebContents::CreateParams params(contents->GetBrowserContext());
+    params.initially_hidden = true;
+    params.desired_renderer_state = content::WebContents::CreateParams::kNoRendererProcess;
+    std::unique_ptr<content::WebContents> copy = content::WebContents::Create(params);
+    copy->GetController().CopyStateFrom(&contents->GetController(), /*needs_reload=*/false);
+    copy->SetWasDiscarded(true);
+    std::unique_ptr<content::WebContents> old =
+        model->DiscardWebContents(contents, std::move(copy));
   }
   contents = tab->GetContents();
   // Load again whenever the tab is shown, not only once Chromium sees it focused in the active
@@ -149,6 +155,19 @@ void Sleep(tabs::TabInterface::Handle handle) {
 }
 
 }  // namespace
+
+bool ShowAnotherTabInstead(TabStripModel& model, const tabs::TabInterface* tab) {
+  if (model.GetActiveTab() != tab) {
+    return true;
+  }
+  if (const int other = TabToShowInstead(model, tab); other != -1) {
+    model.ActivateTabAt(
+        other, TabStripUserGestureDetails(TabStripUserGestureDetails::GestureType::kOther));
+  } else {
+    model.delegate()->AddTabAt(GURL(), -1, /*foreground=*/true);
+  }
+  return model.GetActiveTab() != tab;
+}
 
 bool IsAsleep(const tabs::TabInterface& tab) {
   content::WebContents* contents = tab.GetContents();

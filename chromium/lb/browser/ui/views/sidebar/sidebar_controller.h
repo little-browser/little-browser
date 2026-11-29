@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -28,6 +29,7 @@
 #include "lb/browser/command_bar/command_matching.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/space_model.h"
+#include "lb/browser/tabs/tab_mirror.h"
 #include "lb/browser/ui/tabs/pinned_group_tracker.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "url/gurl.h"
@@ -190,6 +192,23 @@ class SidebarController : public TabStripModelObserver {
   // See lb::OnRestoringIntoWindow().
   void PrepareForRestoredTabs(const std::string& space_id, int selected_tab_index);
 
+  // Shared spaces (docs/ux.md §5): windows of one profile that show the same space show the same
+  // tabs (lb/browser/tabs/tab_mirror.h), pinned and today tabs, groups and split views. Each window
+  // has its own tab for each, and a tab's page is open in at most one of them: the others show it
+  // asleep, and showing it there brings its page over. A new tab that has shown no page yet is each
+  // window's own until it does.
+  //
+  // The other windows that show this window's space.
+  std::vector<SidebarController*> Sharers() const;
+  // Sends this window's changes to its tabs (order, pinning, names and links, groups, split views)
+  // to the windows it shares its space with, once the current changes are over. A tab drag sends
+  // them when it ends.
+  void ScheduleMirror();
+
+  // The window is about to close its tabs (lb::OnWindowWillCloseTabs): while other windows share
+  // its space, its tabs' open pages go to their copies there.
+  void WillCloseSharedWindow();
+
   // TabStripModelObserver:
   void OnTabStripModelChanged(TabStripModel* tab_strip_model,
                               const TabStripModelChange& change,
@@ -197,6 +216,10 @@ class SidebarController : public TabStripModelObserver {
   void OnTabChangedAt(tabs::TabInterface* tab, TabChangeType change_type) override;
   // A new group starts in the space's colour.
   void OnTabGroupAdded(const tab_groups::TabGroupId& group) override;
+  // A group's name, colour or collapsed state, or a split view, changed: saved, and sent to the
+  // windows sharing the space.
+  void OnTabGroupChanged(const TabGroupChange& change) override;
+  void OnSplitTabChanged(const SplitTabChange& change) override;
   // A group closed with its Close is gone: its saved copy in Chromium's saved tab groups too.
   void OnTabGroupWillBeRemoved(const tab_groups::TabGroupId& group) override;
   // A pin or unpin that leaves the tab where it is (no move is reported): it leaves its pinned
@@ -208,6 +231,46 @@ class SidebarController : public TabStripModelObserver {
   void CloseAllTabsStopped(TabStripModel* tab_strip_model, CloseAllStoppedReason reason) override;
 
  private:
+  // Shared spaces (sidebar_shared_space.cc).
+  // This window's tabs that the windows sharing its space share: all but new tabs that have shown
+  // no page yet.
+  std::vector<tabs::TabInterface*> SharedTabsHere() const;
+  // Those tabs as the windows sharing the space compare them.
+  std::vector<MirroredTab> MirrorState() const;
+  void PushMirror();
+  // The other windows' sleeping copies of pages open in this window take their current address
+  // and title.
+  void RefreshCopies();
+  // Makes this window's shared tabs `wanted`, new ones as sleeping copies of `source`'s.
+  void MakeTabsLike(const std::vector<MirroredTab>& wanted, SidebarController* source);
+  // This window has just come to show a space other windows show: its tabs become theirs, with its
+  // own added for them.
+  void JoinSharedSpace();
+  // This window is about to leave a space other windows still show: their copies of its tabs among
+  // `outgoing` (the space's tabs here) take the pages it has open, and those tabs close here.
+  // Returns whether it shared.
+  bool LeaveSharedSpace(const std::vector<tabs::TabHandle>& outgoing);
+  // The windows sharing this window's space that aren't closing.
+  std::vector<SidebarController*> OpenSharers() const;
+  // Hands the pages `tabs` (tabs of this window) have open to `other`'s copies of them.
+  void HandPagesTo(const std::vector<tabs::TabInterface*>& tabs, SidebarController* other);
+  // `tabs` of this window are about to go (to another space): those that hold only a copy take
+  // their page from the window that has it open, so it goes with them.
+  void TakePagesHere(const std::vector<tabs::TabInterface*>& tabs);
+  // This window is closing: forgets what the windows sharing its space agreed on if one is left.
+  void ForgetSharedOnClose();
+  // A tab came into this window: one that stands for a tab this window has a copy of gets a mirror
+  // id of its own.
+  static void NoteMirrorInserted(tabs::TabInterface* tab);
+  // `tab`, a tab of this window, is shown: if it holds only a sleeping copy while another window
+  // sharing the space has its page open, the page comes over (both of a split view's); else it
+  // loads its own.
+  void PullPage(tabs::TabHandle tab);
+  // A tab's page was replaced (`has_page`: by a page, not by a sleeping copy, as a sleep or a page
+  // going to another window leaves one): whether it holds a page of its own.
+  static void NoteMirrorPage(tabs::TabInterface* tab, bool has_page);
+  bool mirror_pending_ = false;
+
   // Closes placeholders of groups that gained a real tab.
   void UpdateGroupPlaceholders();
   // Deletes a saved tab group that is still closed (see OnTabGroupWillBeRemoved).
@@ -245,8 +308,10 @@ class SidebarController : public TabStripModelObserver {
       size_t index) const;
   // Another window showing `space_id`, if any.
   SidebarController* OwnerOf(const std::string& space_id) const;
-  // Takes the live (detached) tabs of `space_id` from whichever window of this profile has them.
-  ParkedSpace TakeParkedSpace(const std::string& space_id);
+  // Takes the live (detached) tabs of `space_id`: from every window of this profile that has some,
+  // or, when `only_own`, from this window alone (a space another window shows, whose pinned tabs
+  // come from there).
+  ParkedSpace TakeParkedSpace(const std::string& space_id, bool only_own = false);
   void SwitchToOtherProfile(const Space& space);
   void ShowInPlaceOf(SidebarController* other);
   // Replaces a window's only blank tab with the space's saved tabs (new windows, startup).
@@ -307,6 +372,9 @@ class SidebarController : public TabStripModelObserver {
   // closes those still untouched, as the restored tabs replace them.
   std::vector<std::pair<tabs::TabHandle, GURL>> loaded_copies_;
   base::OneShotTimer save_timer_;
+  // A page shown here while it was in use in another window comes over once this window is used
+  // (PullPage).
+  base::CallbackListSubscription became_active_;
   // Active space of this window (each window has its own; new windows start on the profile's
   // last active space).
   std::string active_id_;
@@ -351,6 +419,10 @@ void OnTabClicked(const tabs::TabInterface* tab);
 
 // RegisterDesktopProfilePrefs and RegisterDesktopLocalStatePrefs, declared in
 // lb/browser/prefs/lb_prefs.h, are defined here.
+
+// Little Browser's hook into a window's close (desktop/patches/lb/shared-space-close.patch): the
+// window is about to close its tabs.
+void OnWindowWillCloseTabs(BrowserWindowInterface* browser);
 
 // Session hooks (desktop/patches/lb/session-spaces.patch): the space a window shows, for
 // saving; and putting a restored window back on its space.

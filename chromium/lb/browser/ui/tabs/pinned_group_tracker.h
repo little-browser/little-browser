@@ -114,6 +114,11 @@ class PinnedGroupTracker {
   // Session restore added `tab` with `extra_data` (lb::OnTabRestored).
   void OnTabRestored(tabs::TabInterface* tab, const std::map<std::string, std::string>& extra_data);
 
+  // Another window showing the same space changed its pinned groups (lb::MirroredTab): each of
+  // `tabs` takes the group given for it (or none), with that group's name, colour and collapsed
+  // state, without moving; then each group is kept one unbroken run, as after any change.
+  void Mirror(const std::vector<std::pair<tabs::TabInterface*, std::optional<PinnedGroup>>>& tabs);
+
   // Another window takes a space parked in this one: the groups of its tabs `tabs` go with them.
   std::vector<Membership> Release(const std::vector<tabs::TabInterface*>& tabs);
   // This window takes tabs whose groups another window released.

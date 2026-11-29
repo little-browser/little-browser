@@ -26,6 +26,7 @@
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/prefs/incognito_mode_prefs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -39,6 +40,7 @@
 #include "chrome/browser/ui/browser_tabrestore.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_pref_names.h"
 #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
@@ -492,6 +494,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
       browser_, base::BindRepeating(
                     [](SidebarController* self) {
                       self->ScheduleSave();
+                      self->ScheduleMirror();
                       for (Observer& observer : self->observers_) {
                         observer.OnPinnedGroupsChanged();
                       }
@@ -502,6 +505,15 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
   if (is_private_) {
     return;
   }
+  became_active_ = browser_->RegisterDidBecomeActive(base::BindRepeating(
+      [](SidebarController* self, BrowserWindowInterface* browser) {
+        if (tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab()) {
+          base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+              FROM_HERE, base::BindOnce(&SidebarController::PullPage,
+                                        self->weak_factory_.GetWeakPtr(), tab->GetHandle()));
+        }
+      },
+      base::Unretained(this)));
 
   EnsureSpaceForProfile();
   prefs()->ClearPref(kObsoleteFavouritesPref);
@@ -743,11 +755,23 @@ void SidebarController::EnsureSpaceForProfile() {
 }
 
 std::string SidebarController::ChooseInitialSpace() {
-  // The profile's last active space, else its first space that no window shows, else a new one.
+  // The space of the window this one was opened from (New Window, a link's Open in New Window),
+  // which the two then share; else the profile's last active space, else its first space that no
+  // window shows, else a new one.
   const std::string profile = GetProfileBaseName();
   const auto spaces = GetSpaces();
+  // The window used last, as the one a new window is opened from.
+  std::string opener_space;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* window) {
+    SidebarController* other = window == browser_ ? nullptr : FromBrowser(window);
+    if (other && !other->is_private_ && other->GetProfileBaseName() == profile) {
+      opener_space = other->active_id_;
+      return false;
+    }
+    return true;
+  });
   if (std::optional<std::string> id = ChooseSpaceForWindow(
-          spaces, profile, prefs()->GetString(kActiveSpacePref),
+          spaces, profile, prefs()->GetString(kActiveSpacePref), opener_space,
           [this](const std::string& space_id) { return IsSpaceInUse(space_id); },
           browser_->CreatedBySessionRestore())) {
     return *id;
@@ -772,13 +796,8 @@ bool SidebarController::IsSpaceInUse(const std::string& space_id) const {
   if (OwnerOf(space_id)) {
     return true;
   }
-  for (const auto& [browser, controller] : Registry()) {
-    if (auto it = controller->detached_.find(space_id);
-        it != controller->detached_.end() && !it->second.items.empty()) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::any_of(
+      Registry(), [&](const auto& entry) { return ParkedIn(entry.second, space_id) != nullptr; });
 }
 
 // static
@@ -841,22 +860,33 @@ SidebarController* SidebarController::OwnerOf(const std::string& space_id) const
   return nullptr;
 }
 
-SidebarController::ParkedSpace SidebarController::TakeParkedSpace(const std::string& space_id) {
+SidebarController::ParkedSpace SidebarController::TakeParkedSpace(const std::string& space_id,
+                                                                  bool only_own) {
+  ParkedSpace taken;
   for (const auto& [browser, controller] : Registry()) {
-    if (controller->is_private_ || controller->GetProfileBaseName() != GetProfileBaseName()) {
+    if (controller->is_private_ || controller->GetProfileBaseName() != GetProfileBaseName() ||
+        (only_own && controller != this)) {
       continue;
     }
-    if (auto it = controller->detached_.find(space_id); it != controller->detached_.end()) {
-      ParkedSpace parked = std::move(it->second);
-      controller->detached_.erase(it);
-      // The tabs' pinned groups go with them to this window.
-      if (controller != this) {
-        pinned_groups_->Adopt(controller->pinned_groups_->Release(parked.Tabs()));
-      }
-      return parked;
+    auto it = controller->detached_.find(space_id);
+    if (it == controller->detached_.end()) {
+      continue;
+    }
+    ParkedSpace parked = std::move(it->second);
+    controller->detached_.erase(it);
+    // The tabs' pinned groups go with them to this window.
+    if (controller != this) {
+      pinned_groups_->Adopt(controller->pinned_groups_->Release(parked.Tabs()));
+    }
+    // Windows that shared the space each parked their own tabs of it: they come back together.
+    if (!taken.active.Get()) {
+      taken.active = parked.active;
+    }
+    for (auto& item : parked.items) {
+      taken.items.push_back(std::move(item));
     }
   }
-  return {};
+  return taken;
 }
 
 // ---------------------------------------------------------------- spaces: saving
@@ -865,6 +895,23 @@ void SidebarController::OnTabStripModelChanged(TabStripModel* tab_strip_model,
                                                const TabStripModelChange& change,
                                                const TabStripSelectionChange& selection) {
   ScheduleSave();
+  // Shared spaces: the tabs' changes go to the windows sharing the space, a tab's page replaced by
+  // a sleeping copy (or by its page again) is noted, and a tab shown here takes its page from the
+  // window that has it open (sidebar_shared_space.cc).
+  if (change.type() == TabStripModelChange::kReplaced) {
+    NoteMirrorPage(change.GetReplace()->tab, !change.GetReplace()->new_contents->WasDiscarded());
+  } else if (change.type() == TabStripModelChange::kInserted) {
+    for (const auto& inserted : change.GetInsert()->contents) {
+      NoteMirrorInserted(inserted.tab);
+    }
+  }
+  ScheduleMirror();
+  // Also with no window sharing the space: a copy shown loads its own page then.
+  if (selection.active_tab_changed() && selection.new_tab) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&SidebarController::PullPage, weak_factory_.GetWeakPtr(),
+                                  selection.new_tab->GetHandle()));
+  }
   // Keeps pinned groups unbroken; it changes no tabs, so it can run inside the notification.
   std::vector<tabs::TabInterface*> moved;
   if (change.type() == TabStripModelChange::kMoved) {
@@ -914,11 +961,13 @@ void SidebarController::OnTabStripModelChanged(TabStripModel* tab_strip_model,
 void SidebarController::OnTabChangedAt(tabs::TabInterface* tab, TabChangeType change_type) {
   OnTabChangedForNames(tab);
   ScheduleSave();
+  ScheduleMirror();
 }
 
 void SidebarController::OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) {
   OnTabPinnedChangedForNames(tab);
   ScheduleSave();
+  ScheduleMirror();
   pinned_groups_->Update({tab});
 }
 
@@ -935,6 +984,16 @@ void SidebarController::OnTabGroupAdded(const tab_groups::TabGroupId& group) {
   model->ChangeTabGroupVisuals(
       group, tab_groups::TabGroupVisualData(visuals->title(), TabGroupColorForHue(*hue),
                                             visuals->is_collapsed()));
+}
+
+void SidebarController::OnTabGroupChanged(const TabGroupChange& change) {
+  ScheduleSave();
+  ScheduleMirror();
+}
+
+void SidebarController::OnSplitTabChanged(const SplitTabChange& change) {
+  ScheduleSave();
+  ScheduleMirror();
 }
 
 void SidebarController::OnTabGroupWillBeRemoved(const tab_groups::TabGroupId& group) {
@@ -980,13 +1039,36 @@ void SidebarController::ScheduleSave() {
 
 void SidebarController::WillCloseAllTabs(TabStripModel* tab_strip_model) {
   save_timer_.Stop();
+  // A window closing while others show its space leaves its tabs to them (they have them all), and
+  // the saving. When they are closing too (quitting), the first of them to close saves the space,
+  // and the others leave it so.
+  if (tab_strip_model->closing_all() && !Sharers().empty()) {
+    ForgetSharedOnClose();
+    if (const std::vector<SidebarController*> open = OpenSharers();
+        !open.empty() && !browser_shutdown::IsTryingToQuit()) {
+      for (SidebarController* sharer : open) {
+        sharer->ScheduleSave();
+      }
+      return;
+    }
+    if (OpenSharers().size() != Sharers().size()) {
+      return;  // another window of the space closed first and saved it
+    }
+  }
   if (tab_strip_model->closing_all()) {
     // The window is closing (or the app is quitting): the space keeps its tabs. Save now, as the
     // pending save would be lost with the window and a tab switched in the last second matters.
     SaveTabs(/*closing=*/true);
     return;
   }
-  // The user closed every tab of the window: closing is final, so the space is left empty.
+  // The user closed every tab of the window: closing is final, so the space is left empty (other
+  // windows showing it close those tabs too, and save it).
+  if (const std::vector<SidebarController*> sharers = Sharers(); !sharers.empty()) {
+    for (SidebarController* sharer : sharers) {
+      sharer->ScheduleSave();
+    }
+    return;
+  }
   if (!is_private_) {
     WriteSpaceTabs(*local_state(), active_id_, {});
   }
@@ -1062,6 +1144,7 @@ void SidebarController::SaveTabs(bool closing) {
   if (is_private_ || (model->closing_all() && !closing) || model->empty()) {
     return;
   }
+  // Every window sharing a space has all its tabs (docs/ux.md §5): any of them saves it whole.
   // Walk the tabs themselves: index lookups are linear in the tab tree.
   WriteSpaceTabs(*local_state(), active_id_,
                  SavedTabsOf(std::vector<tabs::TabInterface*>(model->begin(), model->end()),
@@ -1088,6 +1171,12 @@ void SidebarController::LoadSavedTabs() {
     return;
   }
   TabStripModel* model = browser_->GetTabStripModel();
+  // A window opened on a space another window shows: its tabs come from there, and the tabs it
+  // opened with join them (a new tab stays its own until it shows a page).
+  if (!Sharers().empty()) {
+    JoinSharedSpace();
+    return;
+  }
   for (tabs::TabInterface* tab : *model) {
     if (!IsBlankTab(tab->GetContents())) {
       // Opened with real tabs (a link, a dragged-out tab): keep them. They must not replace the
@@ -1438,7 +1527,24 @@ void SidebarController::RestoreSpace(const std::string& space_id) {
   const bool known = std::ranges::any_of(GetSpaces(), [&](const Space& s) {
     return s.id == space_id && s.profile == GetProfileBaseName();
   });
-  if (known && !IsSpaceInUse(space_id)) {
+  // Shown by another window, and parked in none: the two shared it before (docs/ux.md §5), and
+  // share it again once this window's tabs are in.
+  const bool shared = known && OwnerOf(space_id) &&
+                      OwnerOf(space_id)->GetProfileBaseName() == GetProfileBaseName() &&
+                      std::ranges::none_of(All(), [&](const SidebarController* other) {
+                        return ParkedIn(other, space_id) != nullptr;
+                      });
+  if (shared) {
+    active_id_ = space_id;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<SidebarController> self, std::string space_id) {
+                         if (self && self->active_id_ == space_id) {
+                           self->JoinSharedSpace();
+                         }
+                       },
+                       GetWeakPtr(), space_id));
+  } else if (known && !IsSpaceInUse(space_id)) {
     active_id_ = space_id;
   } else if (IsSpaceInUse(active_id_)) {
     // The saved space is shown or parked elsewhere, and so is the one picked for this window:
@@ -1527,10 +1633,8 @@ void SidebarController::SwitchTo(size_t index) {
     SwitchToOtherProfile(target);
     return;
   }
-  if (SidebarController* owner = OwnerOf(target.id)) {
-    owner->browser()->GetWindow()->Activate();  // another window of this profile shows it
-    return;
-  }
+  // Another window of this profile shows it: this one shares it (its pinned tabs come from there).
+  const bool target_shared = OwnerOf(target.id) != nullptr;
   const std::string target_id = target.id;
   TabStripModel* model = browser_->GetTabStripModel();
   save_timer_.Stop();
@@ -1538,8 +1642,10 @@ void SidebarController::SwitchTo(size_t index) {
 
   // 1. Remember the outgoing tabs.
   std::vector<tabs::TabInterface*> outgoing;
+  std::vector<tabs::TabHandle> outgoing_handles;
   for (int i = 0; i < model->count(); ++i) {
     outgoing.push_back(model->GetTabAtIndex(i));
+    outgoing_handles.push_back(outgoing.back()->GetHandle());
   }
 
   // 2. Bring in the target space's tabs first: Chromium closes a window whose tab strip
@@ -1547,8 +1653,11 @@ void SidebarController::SwitchTo(size_t index) {
   //    is shown again (docs/ux.md §5).
   tabs::TabInterface* const outgoing_active = model->GetActiveTab();
   tabs::TabInterface* to_activate = nullptr;
-  if (ParkedSpace parked = TakeParkedSpace(target_id); !parked.items.empty()) {
+  if (ParkedSpace parked = TakeParkedSpace(target_id, /*only_own=*/target_shared);
+      !parked.items.empty()) {
     to_activate = UnparkSpace(std::move(parked));
+  } else if (target_shared) {
+    // Only its pinned tabs, which come below: a new tab to start with.
   } else if (const base::ListValue* list = SavedTabs(target_id)) {
     const std::vector<SavedTab> saved = SavedTabsFromList(*list);
     if (std::ranges::any_of(AddSavedTabs(saved), [](tabs::TabInterface* t) { return t; })) {
@@ -1564,11 +1673,27 @@ void SidebarController::SwitchTo(size_t index) {
     model->ActivateTab(to_activate);
   }
 
-  // 3. Park the outgoing tabs; they stay alive in this window until we come back.
-  ParkTabs(active_id_, outgoing, outgoing_active);
+  // 3. Park the outgoing tabs; they stay alive in this window until we come back. A space other
+  //    windows still show keeps its tabs there instead (their pages go there).
+  const tabs::TabHandle outgoing_active_handle =
+      outgoing_active ? outgoing_active->GetHandle() : tabs::TabHandle();
+  const bool shared = LeaveSharedSpace(outgoing_handles);
+  if (shared) {
+    outgoing.clear();
+    for (const tabs::TabHandle& handle : outgoing_handles) {
+      if (tabs::TabInterface* tab = handle.Get();
+          tab && model->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
+        outgoing.push_back(tab);
+      }
+    }
+  }
+  ParkTabs(active_id_, outgoing, outgoing_active_handle.Get());
 
   const int direction = index > GetActiveIndex() ? 1 : -1;
   active_id_ = target_id;
+  if (target_shared) {
+    JoinSharedSpace();
+  }
   SaveWindowSpace();
   // Chromium's session file still lists the tabs we detached (it expects a detached tab to land
   // in another window); rebuild it from the tab strips as they are now.
@@ -1654,6 +1779,7 @@ std::vector<TabEntry> SidebarController::GetAllTabs() const {
   if (is_private_) {
     return result;
   }
+
   const auto spaces = GetSpaces();
   const std::string profile = GetProfileBaseName();
   for (size_t s = 0; s < spaces.size(); ++s) {
@@ -1661,21 +1787,25 @@ std::vector<TabEntry> SidebarController::GetAllTabs() const {
     if (s == active || !ListsSpaceTabs(profile, spaces[s].profile)) {
       continue;
     }
-    // Live tabs: in the window that shows the space, or parked in some window.
-    if (SidebarController* owner = OwnerOf(spaces[s].id)) {
-      for (tabs::TabInterface* tab : *owner->browser()->GetTabStripModel()) {
-        add_live(s, tab, false);
-      }
-      continue;
-    }
+    // Live tabs: in a window that shows the space (each has all of them), or parked in any window.
     bool live = false;
+    bool listed = false;
     for (const auto& [browser, controller] : Registry()) {
-      if (auto it = controller->detached_.find(spaces[s].id); it != controller->detached_.end()) {
-        for (tabs::TabInterface* tab : it->second.Tabs()) {
+      if (controller->is_private_ || controller->GetProfileBaseName() != profile) {
+        continue;
+      }
+      if (controller->active_id_ == spaces[s].id && !listed) {
+        for (tabs::TabInterface* tab : *controller->browser()->GetTabStripModel()) {
+          add_live(s, tab, false);
+        }
+        listed = true;
+        live = true;
+      }
+      if (const ParkedSpace* parked = ParkedIn(controller, spaces[s].id)) {
+        for (tabs::TabInterface* tab : parked->Tabs()) {
           add_live(s, tab, false);
         }
         live = true;
-        break;
       }
     }
     if (live) {
@@ -1696,7 +1826,16 @@ std::vector<TabEntry> SidebarController::GetAllTabs() const {
 }
 
 void SidebarController::GoToTab(const TabEntry& entry) {
-  SidebarController* target = this;
+  // A live tab in another window (one showing its space): that window comes up on it.
+  if (tabs::TabInterface* tab = entry.tab.Get()) {
+    BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
+    if (window && window != browser_ &&
+        window->GetTabStripModel()->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
+      window->GetTabStripModel()->ActivateTab(tab);
+      window->GetWindow()->Activate();
+      return;
+    }
+  }
   if (entry.space_index != GetActiveIndex()) {
     const auto spaces = GetSpaces();
     if (entry.space_index >= spaces.size()) {
@@ -1704,13 +1843,11 @@ void SidebarController::GoToTab(const TabEntry& entry) {
     }
     const Space space = spaces[entry.space_index];
     SwitchTo(entry.space_index);
-    if (SidebarController* owner = OwnerOf(space.id)) {
-      target = owner;  // the space is shown by another window
-    } else if (active_id_ != space.id) {
+    if (active_id_ != space.id) {
       return;  // it opens in another profile's window, maybe only once that profile has loaded
     }
   }
-  TabStripModel* model = target->browser()->GetTabStripModel();
+  TabStripModel* model = browser_->GetTabStripModel();
   // A live tab: exactly that one (two tabs may show the same page).
   if (tabs::TabInterface* tab = entry.tab.Get(); tab && model->GetIndexOfTab(tab) >= 0) {
     model->ActivateTab(tab);
@@ -1852,6 +1989,9 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
     return;
   }
   save_timer_.Stop();
+  // A tab of a shared space that holds only a copy takes its page from the window that has it
+  // open: the page goes with it, rather than closing there.
+  TakePagesHere(moving);
   // They leave their split views, tab groups and pinned groups.
   std::set<split_tabs::SplitTabId> splits;
   std::vector<int> grouped;
@@ -2004,26 +2144,33 @@ SidebarController::MovesForDeleting(size_t index) const {
   if (is_private_ || spaces.size() < 2 || index >= spaces.size()) {
     return std::nullopt;
   }
-  // Every window showing the space moves to a different space of the same profile that no
-  // window shows. (Usually one window; after a merged session restore there can be more.)
+  // Every window showing the space moves to another space of the same profile: the first one no
+  // window shows, else the first one (the windows then share it, docs/ux.md §5).
   auto shown = [](const std::string& space_id) {
     return std::ranges::any_of(Registry(), [&](const auto& entry) {
       return !entry.second->is_private_ && entry.second->active_id_ == space_id;
     });
   };
-  std::vector<size_t> free;
+  std::optional<size_t> target;
   for (size_t i = 0; i < spaces.size(); ++i) {
-    if (i != index && spaces[i].profile == spaces[index].profile && !shown(spaces[i].id)) {
-      free.push_back(i);
+    if (i == index || spaces[i].profile != spaces[index].profile) {
+      continue;
+    }
+    if (!shown(spaces[i].id)) {
+      target = i;
+      break;
+    }
+    if (!target) {
+      target = i;
     }
   }
   std::vector<std::pair<SidebarController*, size_t>> moves;
   for (const auto& [browser, controller] : Registry()) {
     if (!controller->is_private_ && controller->active_id_ == spaces[index].id) {
-      if (moves.size() == free.size()) {
+      if (!target) {
         return std::nullopt;  // nowhere to move this window
       }
-      moves.emplace_back(controller, free[moves.size()]);
+      moves.emplace_back(controller, *target);
     }
   }
   return moves;
@@ -2035,12 +2182,16 @@ void SidebarController::StartRename(size_t index) {
     return;
   }
   const std::string id = spaces[index].id;
+  // Another window of this profile shows it: renamed there, without moving this window.
+  if (SidebarController* owner = OwnerOf(id);
+      id != active_id_ && owner && owner->GetProfileBaseName() == GetProfileBaseName()) {
+    owner->browser()->GetWindow()->Activate();
+    owner->ShowCommandBar(CommandBarMode::kRenameSpace);
+    return;
+  }
   SwitchTo(index);
   if (active_id_ == id) {
     ShowCommandBar(CommandBarMode::kRenameSpace);
-  } else if (SidebarController* owner = OwnerOf(id);
-             owner && owner->GetProfileBaseName() == GetProfileBaseName()) {
-    owner->ShowCommandBar(CommandBarMode::kRenameSpace);  // another window shows it
   }
   // A space of another profile opens in that profile's window, maybe only once the profile has
   // loaded; rename it there.
@@ -2165,9 +2316,9 @@ void SidebarController::SeedDemoData() {
               // it, which opens that profile's window in place of this one.
               self->CreateSpace("Client", SpaceIcons()[2], 330, std::string(), u"Client");
             } else if (demo == "reopen-window") {
-              // Open a second window (it takes the free Personal space), give it a page, close
+              // Open a second window (it shares the first window's space), give it a page, close
               // it and reopen it through tab restore, as an extension can: it must come back on
-              // Personal, not on a new space.
+              // that space, not on a new one.
               BrowserWindowInterface* other = chrome::OpenEmptyWindow(
                   self->browser()->GetProfile(), /*should_trigger_session_restore=*/false);
               if (!other) {
@@ -2691,6 +2842,12 @@ bool HandleCommand(BrowserWindowInterface* browser, int command_id) {
     }
     default:
       return false;
+  }
+}
+
+void OnWindowWillCloseTabs(BrowserWindowInterface* browser) {
+  if (SidebarController* controller = SidebarController::FromBrowser(browser)) {
+    controller->WillCloseSharedWindow();
   }
 }
 

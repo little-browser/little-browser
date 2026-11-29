@@ -1,0 +1,790 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Shared spaces: windows of one profile that show the same space share its tabs (docs/ux.md §5,
+// docs/desktop-ui.md "Shared spaces"). The rules are lb/browser/tabs/tab_mirror.h.
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/auto_reset.h"
+#include "base/functional/bind.h"
+#include "base/no_destructor.h"
+#include "base/task/single_thread_task_runner.h"
+#include "chrome/browser/lifetime/browser_shutdown.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
+#include "chrome/browser/ui/views/tabs/dragging/tab_drag_controller.h"
+#include "components/split_tabs/split_tab_id.h"
+#include "components/split_tabs/split_tab_visual_data.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "components/tabs/public/split_tab_data.h"
+#include "components/tabs/public/tab_group.h"
+#include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/invalidate_type.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/web_contents.h"
+#include "lb/browser/spaces/space_model.h"
+#include "lb/browser/tabs/tab_mirror.h"
+#include "lb/browser/tabs/tab_names.h"
+#include "lb/browser/ui/tabs/pinned_group_tracker.h"
+#include "lb/browser/ui/tabs/pinned_tab_sleep.h"
+#include "lb/browser/ui/tabs/tab_custom_data.h"
+#include "lb/browser/ui/views/sidebar/sidebar_controller.h"
+
+namespace lb {
+
+namespace {
+
+// The mirror id of each tab that stands for a tab of a shared space (tab_mirror.h).
+std::map<tabs::TabHandle, uint64_t>& MirrorIds() {
+  static base::NoDestructor<std::map<tabs::TabHandle, uint64_t>> ids;
+  return *ids;
+}
+
+uint64_t MirrorIdOf(const tabs::TabInterface* tab) {
+  static uint64_t next = 1;
+  std::erase_if(MirrorIds(), [](const auto& entry) { return !entry.first.Get(); });
+  auto [it, inserted] = MirrorIds().try_emplace(tab->GetHandle(), next);
+  if (inserted) {
+    ++next;
+  }
+  return it->second;
+}
+
+// Gives `tab` a mirror id of its own: a tab new to the space's shared list.
+void NewMirrorId(const tabs::TabInterface* tab) {
+  MirrorIds().erase(tab->GetHandle());
+  MirrorIdOf(tab);
+}
+
+// The key the windows share for each window's tab group and split view (Chromium's ids are each
+// window's own): the first window's id, taken by the groups and splits made for it elsewhere.
+std::map<tab_groups::TabGroupId, std::string>& GroupKeys() {
+  static base::NoDestructor<std::map<tab_groups::TabGroupId, std::string>> keys;
+  return *keys;
+}
+std::map<split_tabs::SplitTabId, std::string>& SplitKeys() {
+  static base::NoDestructor<std::map<split_tabs::SplitTabId, std::string>> keys;
+  return *keys;
+}
+std::string KeyOf(const tab_groups::TabGroupId& group) {
+  auto [it, inserted] = GroupKeys().try_emplace(group, group.ToString());
+  return it->second;
+}
+std::string KeyOf(const split_tabs::SplitTabId& split) {
+  auto [it, inserted] = SplitKeys().try_emplace(split, split.ToString());
+  return it->second;
+}
+
+// The tabs of shared spaces that hold only a sleeping copy of their page: made as one, given one
+// when their page went to another window, or put to sleep. Shown, such a tab takes the page from
+// the window that has it open (PullPage), else loads its own. Kept here because Chromium forgets
+// that a tab slept as soon as it starts to load it again.
+std::set<tabs::TabHandle>& Copies() {
+  static base::NoDestructor<std::set<tabs::TabHandle>> copies;
+  return *copies;
+}
+
+bool HasOwnPage(const tabs::TabInterface* tab) {
+  return !IsAsleep(*tab) && !Copies().contains(tab->GetHandle());
+}
+
+// A new tab that has shown no page yet: each window's own, not shared until it shows one. A
+// sleeping copy never is one, even while it is blank (made while its page was still loading its
+// first address; it takes that page once it has).
+bool IsUnusedTab(const tabs::TabInterface* tab) {
+  content::WebContents* contents = tab->GetContents();
+  return !tab->IsPinned() && !Copies().contains(tab->GetHandle()) &&
+         !contents->GetController().CanGoBack() && IsBlankTabUrl(contents->GetVisibleURL());
+}
+
+// What the windows showing each shared space last agreed on, by space id: a window's change is
+// where it differs from this (DiffMirror).
+std::map<std::string, std::vector<MirroredTab>>& Shared() {
+  static base::NoDestructor<std::map<std::string, std::vector<MirroredTab>>> shared;
+  return *shared;
+}
+
+// Changes made to send a change on (closing, adding and moving tabs) are not changes of their
+// own: while this is above zero, nothing is sent.
+int g_applying = 0;
+
+// `controller`'s tab with mirror id `id`, or null.
+tabs::TabInterface* TabWithMirrorId(SidebarController* controller, uint64_t id) {
+  for (tabs::TabInterface* tab : *controller->browser()->GetTabStripModel()) {
+    if (const auto it = MirrorIds().find(tab->GetHandle());
+        it != MirrorIds().end() && it->second == id) {
+      return tab;
+    }
+  }
+  return nullptr;
+}
+
+// A sleeping copy of `contents`: its history and title, no page (as Chromium's own discard makes
+// one), and the mute of its tab. It doesn't load by itself when it is shown: the page comes over
+// from the window that has it open, or it loads its own then (PullPage), so it never loads a page
+// only to drop it.
+std::unique_ptr<content::WebContents> SleepingCopyOf(content::WebContents* contents) {
+  content::WebContents::CreateParams params(contents->GetBrowserContext());
+  params.initially_hidden = true;
+  params.desired_renderer_state = content::WebContents::CreateParams::kNoRendererProcess;
+  params.last_active_time = contents->GetLastActiveTime();
+  params.last_active_time_ticks = contents->GetLastActiveTimeTicks();
+  std::unique_ptr<content::WebContents> copy = content::WebContents::Create(params);
+  copy->GetController().CopyStateFrom(&contents->GetController(), /*needs_reload=*/false);
+  copy->SetWasDiscarded(true);
+  if (contents->IsAudioMuted()) {
+    copy->SetAudioMuted(true);
+  }
+  return copy;
+}
+
+// Loads `tab`'s own page: a sleeping copy shown while its page is open nowhere else (unless it
+// loads already: a tab Chromium itself put to sleep loads again as it is shown).
+void LoadOwnPage(tabs::TabInterface* tab) {
+  Copies().erase(tab->GetHandle());
+  content::WebContents* contents = tab->GetContents();
+  if (contents->IsLoading() || contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    return;
+  }
+  content::NavigationController& controller = contents->GetController();
+  if (!controller.NeedsReload()) {
+    controller.SetNeedsReload();
+  }
+  controller.LoadIfNecessary();
+}
+
+// Closes `tab` of `model` without history; a tab is added first if it is the window's last, as
+// Chromium closes a window whose strip empties.
+void CloseKeepingWindow(TabStripModel* model, tabs::TabInterface* tab) {
+  if (model->count() <= 1) {
+    model->delegate()->AddTabAt(GURL(), -1, /*foreground=*/true);
+  }
+  if (const int index = model->GetIndexOfTab(tab); index != TabStripModel::kNoTab) {
+    model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
+  }
+}
+
+// Whether `controller`'s window is in use: the window in front, of this app.
+bool IsWindowInUse(SidebarController* controller) {
+  return controller->browser()->IsActive();
+}
+
+// Moves the open page of `from` (in one window) into `to` (another window's tab for the same tab),
+// which gives up its sleeping copy; `from` keeps a sleeping copy of the page. A window showing
+// `from` (or the split view it is in) shows another tab first.
+void HandOverPage(tabs::TabInterface* from, tabs::TabInterface* to) {
+  BrowserWindowInterface* from_window = from->GetBrowserWindowInterface();
+  BrowserWindowInterface* to_window = to->GetBrowserWindowInterface();
+  if (!from_window || !to_window || from_window == to_window || !HasOwnPage(from)) {
+    return;
+  }
+  TabStripModel* from_model = from_window->GetTabStripModel();
+  TabStripModel* to_model = to_window->GetTabStripModel();
+  // Shown there, alone or in its split view: another tab is shown instead.
+  for (int tries = 0; tries < 2; ++tries) {
+    tabs::TabInterface* shown = from_model->GetActiveTab();
+    if (shown != from && !(from->IsSplit() && shown && shown->GetSplit() == from->GetSplit())) {
+      break;
+    }
+    if (!ShowAnotherTabInstead(*from_model, shown)) {
+      return;
+    }
+  }
+  base::AutoReset<int> applying(&g_applying, g_applying + 1);
+  content::WebContents* page = from->GetContents();
+  std::unique_ptr<content::WebContents> live =
+      from_model->DiscardWebContents(page, SleepingCopyOf(page));
+  // The copy `to` had goes; the page takes its place.
+  std::unique_ptr<content::WebContents> old =
+      to_model->DiscardWebContents(to->GetContents(), std::move(live));
+  from_model->UpdateWebContentsState(from->GetContents(), TabChangeType::kAll);
+  to_model->UpdateWebContentsState(to->GetContents(), TabChangeType::kAll);
+}
+
+// Adds a sleeping copy of `source` (a tab of another window) to `browser`, pinned or not, at the
+// end of its area, with `source`'s history, title, name, link and mirror id.
+tabs::TabInterface* AddSleepingCopy(BrowserWindowInterface* browser,
+                                    tabs::TabInterface* source,
+                                    bool pinned) {
+  TabStripModel* model = browser->GetTabStripModel();
+  const int at =
+      model->InsertWebContentsAt(pinned ? model->IndexOfFirstNonPinnedTab() : model->count(),
+                                 SleepingCopyOf(source->GetContents()),
+                                 pinned ? AddTabTypes::ADD_PINNED : AddTabTypes::ADD_NONE);
+  tabs::TabInterface* tab = model->GetTabAtIndex(at);
+  if (tab) {
+    Copies().insert(tab->GetHandle());
+    MirrorIds()[tab->GetHandle()] = MirrorIdOf(source);
+    SetTabCustom(tab, GetTabCustom(source));
+  }
+  return tab;
+}
+
+// Forgets what the windows showing `space_id` agreed on once fewer than two show it: a window that
+// comes to it later starts from the one that shows it then.
+void ForgetSharedIfAlone(const std::string& space_id, const SidebarController* leaving) {
+  int windows = 0;
+  for (SidebarController* controller : SidebarController::All()) {
+    if (controller != leaving && !controller->IsPrivate() &&
+        controller->GetActiveSpaceId() == space_id &&
+        !controller->browser()->GetTabStripModel()->closing_all()) {
+      ++windows;
+    }
+  }
+  if (windows < 2) {
+    Shared().erase(space_id);
+  }
+}
+
+// `model`'s tab group with the shared key `key`, if it has one.
+std::optional<tab_groups::TabGroupId> GroupWithKey(TabStripModel* model, const std::string& key) {
+  if (!model->SupportsTabGroups()) {
+    return std::nullopt;
+  }
+  for (const tab_groups::TabGroupId& group : model->group_model()->ListTabGroups()) {
+    if (KeyOf(group) == key) {
+      return group;
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::vector<SidebarController*> SidebarController::Sharers() const {
+  std::vector<SidebarController*> sharers;
+  if (is_private_) {
+    return sharers;
+  }
+  for (SidebarController* other : All()) {
+    if (other != this && !other->is_private_ && other->active_id_ == active_id_ &&
+        other->GetProfileBaseName() == GetProfileBaseName()) {
+      sharers.push_back(other);
+    }
+  }
+  return sharers;
+}
+
+std::vector<SidebarController*> SidebarController::OpenSharers() const {
+  std::vector<SidebarController*> open = Sharers();
+  std::erase_if(open, [](SidebarController* sharer) {
+    return sharer->browser()->GetTabStripModel()->closing_all();
+  });
+  return open;
+}
+
+std::vector<tabs::TabInterface*> SidebarController::SharedTabsHere() const {
+  std::vector<tabs::TabInterface*> shared;
+  for (tabs::TabInterface* tab : *browser_->GetTabStripModel()) {
+    if (!IsUnusedTab(tab)) {
+      shared.push_back(tab);
+    }
+  }
+  return shared;
+}
+
+std::vector<MirroredTab> SidebarController::MirrorState() const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<MirroredTab> state;
+  for (tabs::TabInterface* tab : SharedTabsHere()) {
+    MirroredTab mirrored{
+        .id = MirrorIdOf(tab), .pinned = tab->IsPinned(), .custom = GetTabCustom(tab)};
+    if (tab->IsPinned()) {
+      if (const PinnedGroup* group = pinned_groups_->GroupOf(tab)) {
+        mirrored.group = *group;
+      }
+    } else if (const std::optional<tab_groups::TabGroupId> group = tab->GetGroup()) {
+      PinnedGroup shared{.id = KeyOf(*group)};
+      if (const TabGroup* tab_group = model->group_model()->GetTabGroup(*group)) {
+        shared.title = tab_group->visual_data()->title();
+        shared.color = static_cast<int>(tab_group->visual_data()->color());
+        shared.collapsed = tab_group->visual_data()->is_collapsed();
+      }
+      mirrored.group = shared;
+    }
+    if (const std::optional<split_tabs::SplitTabId> split = tab->GetSplit()) {
+      MirroredSplit shared{.key = KeyOf(*split)};
+      if (const split_tabs::SplitTabData* data = model->GetSplitData(*split)) {
+        shared.layout = static_cast<int>(data->visual_data()->split_layout());
+        shared.ratio = data->visual_data()->split_ratio();
+      }
+      mirrored.split = shared;
+    }
+    state.push_back(std::move(mirrored));
+  }
+  return state;
+}
+
+void SidebarController::ScheduleMirror() {
+  if (is_private_ || g_applying > 0 || mirror_pending_ || Sharers().empty()) {
+    return;
+  }
+  mirror_pending_ = true;
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<SidebarController> self) {
+                       if (self) {
+                         self->mirror_pending_ = false;
+                         self->PushMirror();
+                       }
+                     },
+                     GetWeakPtr()));
+}
+
+void SidebarController::RefreshCopies() {
+  base::AutoReset<int> applying(&g_applying, g_applying + 1);
+  for (SidebarController* sharer : Sharers()) {
+    TabStripModel* model = sharer->browser()->GetTabStripModel();
+    if (model->closing_all()) {
+      continue;
+    }
+    for (tabs::TabInterface* copy : sharer->SharedTabsHere()) {
+      if (!Copies().contains(copy->GetHandle()) || copy->IsActivated()) {
+        continue;
+      }
+      tabs::TabInterface* original = TabWithMirrorId(this, MirrorIdOf(copy));
+      if (!original || !HasOwnPage(original)) {
+        continue;
+      }
+      content::WebContents* page = original->GetContents();
+      content::WebContents* old = copy->GetContents();
+      content::NavigationEntry* entry = page->GetController().GetLastCommittedEntry();
+      if (!entry || entry->IsInitialEntry()) {
+        continue;  // nothing of its own to show yet
+      }
+      if (page->GetLastCommittedURL() == old->GetLastCommittedURL()) {
+        // The same page with a new title (a count, a clock): the copy's entry takes it.
+        content::NavigationEntry* copied = old->GetController().GetLastCommittedEntry();
+        if (copied && copied->GetTitle() != page->GetTitle()) {
+          copied->SetTitle(page->GetTitle());
+          old->NotifyNavigationStateChanged(content::INVALIDATE_TYPE_TITLE);
+          model->UpdateWebContentsState(old, TabChangeType::kAll);
+        }
+        continue;
+      }
+      // Another page: a new copy, with its history.
+      std::unique_ptr<content::WebContents> replaced =
+          model->DiscardWebContents(old, SleepingCopyOf(page));
+      model->UpdateWebContentsState(copy->GetContents(), TabChangeType::kAll);
+    }
+  }
+}
+
+void SidebarController::PushMirror() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // A closing window's tabs are leaving, not being removed; a drag sends its change at its end.
+  if (g_applying > 0 || model->closing_all() || TabDragController::IsActive()) {
+    return;
+  }
+  const std::vector<SidebarController*> sharers = Sharers();
+  if (sharers.empty()) {
+    Shared().erase(active_id_);
+    return;
+  }
+  // The other windows' sleeping copies of the pages open here follow them: their rows show what
+  // the page shows.
+  RefreshCopies();
+  const std::vector<MirroredTab> window = MirrorState();
+  auto [it, inserted] = Shared().try_emplace(active_id_, window);
+  const MirrorChange change = DiffMirror(it->second, window);
+  if (change.empty()) {
+    return;
+  }
+  it->second = ApplyMirrorChange(it->second, change, window);
+  for (SidebarController* sharer : sharers) {
+    sharer->MakeTabsLike(ApplyMirrorChange(sharer->MirrorState(), change, window), this);
+  }
+}
+
+void SidebarController::MakeTabsLike(const std::vector<MirroredTab>& wanted,
+                                     SidebarController* source) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (model->closing_all()) {
+    return;
+  }
+  base::AutoReset<int> applying(&g_applying, g_applying + 1);
+  const std::vector<tabs::TabInterface*> current = SharedTabsHere();
+  std::vector<uint64_t> ids;
+  std::vector<bool> open;
+  for (tabs::TabInterface* tab : current) {
+    ids.push_back(MirrorIdOf(tab));
+    open.push_back(HasOwnPage(tab));
+  }
+  std::vector<uint64_t> wanted_ids;
+  for (const MirroredTab& tab : wanted) {
+    wanted_ids.push_back(tab.id);
+  }
+  const MirrorPlan plan = PlanMirror(ids, open, wanted_ids);
+
+  // New tabs first, so the window never runs out of tabs.
+  std::vector<tabs::TabInterface*> slots;
+  std::vector<const MirroredTab*> wanted_of;  // for each of `slots`
+  for (size_t i = 0; i < plan.slots.size(); ++i) {
+    tabs::TabInterface* tab = plan.slots[i] ? current[*plan.slots[i]] : nullptr;
+    if (!tab) {
+      if (tabs::TabInterface* original = TabWithMirrorId(source, wanted[i].id)) {
+        tab = AddSleepingCopy(browser_, original, wanted[i].pinned);
+      }
+    }
+    if (tab) {
+      slots.push_back(tab);
+      wanted_of.push_back(&wanted[i]);
+    }
+  }
+  for (size_t i : plan.close) {
+    tabs::TabInterface* tab = current[i];
+    // A page open here whose tab the other window still has (it went from the shared list some
+    // other way) goes to that tab.
+    if (HasOwnPage(tab)) {
+      if (tabs::TabInterface* there = TabWithMirrorId(source, ids[i]);
+          there && !HasOwnPage(there)) {
+        HandOverPage(tab, there);
+      }
+    }
+    CloseKeepingWindow(model, tab);
+  }
+
+  // Split views come apart first when they change, or when tabs pin, unpin or move (a split view's
+  // tabs move and pin together); the wanted ones are made again below.
+  const auto index_of = [&](tabs::TabInterface* tab) { return model->GetIndexOfTab(tab); };
+  bool reorders = false;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    reorders |=
+        index_of(slots[i]) != static_cast<int>(i) || slots[i]->IsPinned() != wanted_of[i]->pinned;
+  }
+  for (size_t i = 0; i < slots.size(); ++i) {
+    tabs::TabInterface* tab = slots[i];
+    const std::optional<split_tabs::SplitTabId> split = tab->GetSplit();
+    if (split && model->ContainsSplit(*split) &&
+        (reorders || !wanted_of[i]->split || wanted_of[i]->split->key != KeyOf(*split))) {
+      model->RemoveSplit(*split);
+    }
+  }
+  // Pinned or not, as wanted.
+  for (size_t i = 0; i < slots.size(); ++i) {
+    if (slots[i]->IsPinned() != wanted_of[i]->pinned) {
+      model->SetTabPinned(index_of(slots[i]), wanted_of[i]->pinned);
+    }
+  }
+  // In the wanted order.
+  for (size_t i = 0; i < slots.size(); ++i) {
+    const int index = index_of(slots[i]);
+    if (index != TabStripModel::kNoTab && index != static_cast<int>(i)) {
+      model->MoveWebContentsAt(index, static_cast<int>(i), /*select_after_move=*/false);
+    }
+  }
+  // Today tabs' groups: each shared key a group of this window's, with its name and colour.
+  if (model->SupportsTabGroups()) {
+    std::map<std::string, std::vector<tabs::TabInterface*>> members;
+    std::map<std::string, const PinnedGroup*> visuals;
+    std::vector<int> ungroup;
+    for (size_t i = 0; i < slots.size(); ++i) {
+      tabs::TabInterface* tab = slots[i];
+      if (tab->IsPinned()) {
+        continue;
+      }
+      if (wanted_of[i]->group) {
+        members[wanted_of[i]->group->id].push_back(tab);
+        visuals[wanted_of[i]->group->id] = &*wanted_of[i]->group;
+      } else if (tab->GetGroup()) {
+        ungroup.push_back(index_of(tab));
+      }
+    }
+    if (!ungroup.empty()) {
+      std::ranges::sort(ungroup);
+      model->RemoveFromGroup(ungroup);
+    }
+    for (const auto& [key, tabs] : members) {
+      std::optional<tab_groups::TabGroupId> group = GroupWithKey(model, key);
+      std::vector<int> joining;
+      for (tabs::TabInterface* tab : tabs) {
+        if (tab->GetGroup() != group || !group) {
+          joining.push_back(index_of(tab));
+        }
+      }
+      std::ranges::sort(joining);
+      if (!group && !joining.empty()) {
+        group = model->AddToNewGroup(joining);
+        GroupKeys()[*group] = key;
+      } else if (group && !joining.empty()) {
+        model->AddToExistingGroup(joining, *group);
+      }
+      const PinnedGroup* want = visuals[key];
+      if (group && model->group_model()->ContainsTabGroup(*group)) {
+        const tab_groups::TabGroupVisualData* now =
+            model->group_model()->GetTabGroup(*group)->visual_data();
+        if (now->title() != want->title || static_cast<int>(now->color()) != want->color ||
+            now->is_collapsed() != want->collapsed) {
+          model->ChangeTabGroupVisuals(
+              *group, tab_groups::TabGroupVisualData(
+                          want->title, static_cast<uint32_t>(want->color), want->collapsed));
+        }
+      }
+    }
+  }
+  // Split views: each pair with a shared key, side by side, one split view here.
+  for (size_t i = 0; i + 1 < slots.size(); ++i) {
+    const MirroredTab* left = wanted_of[i];
+    const MirroredTab* right = wanted_of[i + 1];
+    if (!left->split || !right->split || left->split->key != right->split->key) {
+      continue;
+    }
+    tabs::TabInterface* a = slots[i];
+    tabs::TabInterface* b = slots[i + 1];
+    if (a->IsSplit() && a->GetSplit() == b->GetSplit()) {
+      ++i;
+      continue;
+    }
+    std::vector<int> indices = {index_of(a), index_of(b)};
+    std::ranges::sort(indices);
+    if (a->IsSplit() || b->IsSplit() || a->IsPinned() != b->IsPinned() ||
+        indices[1] != indices[0] + 1 || a->GetGroup() != b->GetGroup()) {
+      continue;
+    }
+    const split_tabs::SplitTabId split = split_tabs::SplitTabId::GenerateNew();
+    SplitKeys()[split] = left->split->key;
+    model->RestoreSplit(
+        split, indices,
+        split_tabs::SplitTabVisualData(
+            left->split->layout == static_cast<int>(split_tabs::SplitTabLayout::kStacked)
+                ? split_tabs::SplitTabLayout::kStacked
+                : split_tabs::SplitTabLayout::kSideBySide,
+            left->split->ratio));
+    ++i;
+  }
+  // Names, links and pinned groups.
+  std::vector<std::pair<tabs::TabInterface*, std::optional<PinnedGroup>>> pinned_groups;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    SetTabCustom(slots[i], wanted_of[i]->custom);
+    if (slots[i]->IsPinned()) {
+      pinned_groups.emplace_back(slots[i], wanted_of[i]->group);
+    }
+  }
+  pinned_groups_->Mirror(pinned_groups);
+  ScheduleSave();
+}
+
+void SidebarController::JoinSharedSpace() {
+  const std::vector<SidebarController*> sharers = Sharers();
+  if (sharers.empty()) {
+    return;
+  }
+  SidebarController* other = sharers.front();
+  const std::vector<MirroredTab> theirs = other->MirrorState();
+  // With one other window, it is what that window shows now; windows that share already keep
+  // what they agreed on, so a change one of them hasn't sent yet still goes out.
+  if (sharers.size() == 1) {
+    Shared().insert_or_assign(active_id_, theirs);
+  } else {
+    Shared().try_emplace(active_id_, theirs);
+  }
+  // Its own tabs stand for theirs by link (after a restart, both windows come back with their own
+  // copies); the others are tabs of its own, which the other windows then get too.
+  const std::vector<tabs::TabInterface*> own = SharedTabsHere();
+  const std::vector<tabs::TabInterface*> their_tabs = other->SharedTabsHere();
+  const auto link = [](const tabs::TabInterface* tab) {
+    return tab->IsPinned() ? PinnedUrlOf(tab) : CurrentUrlOf(tab);
+  };
+  std::vector<GURL> own_links;
+  std::vector<GURL> their_links;
+  std::ranges::transform(own, std::back_inserter(own_links), link);
+  std::ranges::transform(their_tabs, std::back_inserter(their_links), link);
+  const std::vector<std::optional<size_t>> match = MatchTabsByLink(own_links, their_links);
+  for (size_t i = 0; i < own.size(); ++i) {
+    if (match[i]) {
+      MirrorIds()[own[i]->GetHandle()] = MirrorIdOf(their_tabs[*match[i]]);
+    } else {
+      NewMirrorId(own[i]);
+    }
+  }
+  // Tabs not loaded yet (after a restart) hold no page of their own: shown, they take it from the
+  // window that has it open.
+  for (SidebarController* window : {static_cast<SidebarController*>(this), other}) {
+    for (tabs::TabInterface* tab : window->SharedTabsHere()) {
+      if (IsAsleep(*tab)) {
+        Copies().insert(tab->GetHandle());
+      }
+    }
+  }
+  // The shared tabs, with its own after them (pinned ones after the pinned tabs).
+  std::vector<MirroredTab> wanted = Shared()[active_id_];
+  const std::vector<MirroredTab> mine = MirrorState();
+  for (size_t i = 0; i < own.size(); ++i) {
+    if (!match[i]) {
+      wanted.push_back(mine[i]);
+    }
+  }
+  std::ranges::stable_partition(wanted, &MirroredTab::pinned);
+  MakeTabsLike(wanted, other);
+  ScheduleMirror();  // its own tabs go to the others
+}
+
+bool SidebarController::LeaveSharedSpace(const std::vector<tabs::TabHandle>& outgoing) {
+  const std::vector<SidebarController*> sharers = OpenSharers();
+  if (sharers.empty()) {
+    Shared().erase(active_id_);
+    return false;
+  }
+  // The space's tabs among the tabs leaving, not those of the space this window goes to: the
+  // others have them all, so they close here once their open pages are there.
+  std::vector<tabs::TabInterface*> leaving;
+  for (const tabs::TabHandle& handle : outgoing) {
+    if (tabs::TabInterface* tab = handle.Get();
+        tab && tab->GetBrowserWindowInterface() == browser_) {
+      leaving.push_back(tab);
+    }
+  }
+  HandPagesTo(leaving, sharers.front());
+  ForgetSharedIfAlone(active_id_, this);
+  base::AutoReset<int> applying(&g_applying, g_applying + 1);
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (tabs::TabInterface* tab : leaving) {
+    CloseKeepingWindow(model, tab);
+  }
+  return true;
+}
+
+void SidebarController::HandPagesTo(const std::vector<tabs::TabInterface*>& tabs,
+                                    SidebarController* other) {
+  for (tabs::TabInterface* tab : tabs) {
+    if (IsUnusedTab(tab) || !HasOwnPage(tab)) {
+      continue;
+    }
+    if (tabs::TabInterface* there = TabWithMirrorId(other, MirrorIdOf(tab));
+        there && !HasOwnPage(there)) {
+      HandOverPage(tab, there);
+    }
+  }
+}
+
+void SidebarController::ForgetSharedOnClose() {
+  ForgetSharedIfAlone(active_id_, this);
+}
+
+void SidebarController::WillCloseSharedWindow() {
+  // Quitting closes every window: the pages close with the app.
+  if (browser_shutdown::IsTryingToQuit()) {
+    return;
+  }
+  const std::vector<SidebarController*> sharers = OpenSharers();
+  if (sharers.empty()) {
+    return;
+  }
+  const std::vector<tabs::TabInterface*> tabs = SharedTabsHere();
+  HandPagesTo(tabs, sharers.front());
+}
+
+void SidebarController::TakePagesHere(const std::vector<tabs::TabInterface*>& tabs) {
+  for (tabs::TabInterface* tab : tabs) {
+    if (!tab || HasOwnPage(tab)) {
+      continue;
+    }
+    for (SidebarController* sharer : OpenSharers()) {
+      if (tabs::TabInterface* there = TabWithMirrorId(sharer, MirrorIdOf(tab));
+          there && HasOwnPage(there)) {
+        HandOverPage(there, tab);
+        break;
+      }
+    }
+  }
+}
+
+void SidebarController::PullPage(tabs::TabHandle handle) {
+  tabs::TabInterface* tab = handle.Get();
+  if (!tab || tab->GetBrowserWindowInterface() != browser_ || !Copies().contains(handle)) {
+    return;
+  }
+  // Shown with its split view: both of its tabs.
+  std::vector<tabs::TabInterface*> shown = {tab};
+  if (const std::optional<split_tabs::SplitTabId> split = tab->GetSplit()) {
+    for (tabs::TabInterface* other : *browser_->GetTabStripModel()) {
+      if (other != tab && other->GetSplit() == split) {
+        shown.push_back(other);
+      }
+    }
+  }
+  if (!tab->IsActivated()) {
+    // Shown and left before this ran: if it loaded a page of its own meanwhile, it holds it.
+    if (!IsAsleep(*tab)) {
+      Copies().erase(handle);
+    }
+    return;
+  }
+  for (tabs::TabInterface* each : shown) {
+    if (!Copies().contains(each->GetHandle())) {
+      continue;
+    }
+    const uint64_t id = MirrorIdOf(each);
+    bool pulled = false;
+    bool waits = false;
+    for (SidebarController* sharer : OpenSharers()) {
+      tabs::TabInterface* there = TabWithMirrorId(sharer, id);
+      if (!there || !HasOwnPage(there)) {
+        continue;
+      }
+      // Not out of the window in use, unless this one is used: then it comes once this one is.
+      tabs::TabInterface* shown_tab = sharer->browser()->GetTabStripModel()->GetActiveTab();
+      const bool shown_there = there->IsActivated() || (there->IsSplit() && shown_tab &&
+                                                        shown_tab->GetSplit() == there->GetSplit());
+      if (!ShouldPullPage(IsWindowInUse(this), shown_there, IsWindowInUse(sharer))) {
+        waits = true;
+        break;
+      }
+      HandOverPage(there, each);
+      pulled = true;
+      break;
+    }
+    if (!pulled && !waits) {
+      // Open nowhere else: it loads its own page.
+      LoadOwnPage(each);
+    }
+  }
+}
+
+// static
+void SidebarController::NoteMirrorInserted(tabs::TabInterface* tab) {
+  // A tab that came from another window showing the space, beside this window's copy of it (a
+  // drag), is a tab of its own here: the window it left gives the old one up.
+  const auto it = MirrorIds().find(tab->GetHandle());
+  BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
+  if (it == MirrorIds().end() || !window) {
+    return;
+  }
+  for (tabs::TabInterface* other : *window->GetTabStripModel()) {
+    if (other != tab) {
+      if (const auto other_id = MirrorIds().find(other->GetHandle());
+          other_id != MirrorIds().end() && other_id->second == it->second) {
+        NewMirrorId(tab);
+        return;
+      }
+    }
+  }
+}
+
+// static
+void SidebarController::NoteMirrorPage(tabs::TabInterface* tab, bool has_page) {
+  std::erase_if(Copies(), [](const tabs::TabHandle& handle) { return !handle.Get(); });
+  if (has_page) {
+    Copies().erase(tab->GetHandle());
+  } else {
+    Copies().insert(tab->GetHandle());
+  }
+}
+
+}  // namespace lb

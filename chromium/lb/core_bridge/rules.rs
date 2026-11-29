@@ -151,6 +151,7 @@ mod ffi {
             spaces: &Vec<WindowSpace>,
             profile: &str,
             last_active_id: &str,
+            opener_space: &str,
             restoring_session: bool,
         ) -> String;
         fn merge_order(existing_pinned: &[bool], added_pinned: &[bool]) -> Vec<MergeSlot>;
@@ -298,6 +299,7 @@ fn choose_space_for_window(
     list: &Vec<ffi::WindowSpace>,
     profile: &str,
     last_active_id: &str,
+    opener_space: &str,
     restoring_session: bool,
 ) -> String {
     let list: Vec<spaces::WindowSpace> = list
@@ -308,8 +310,14 @@ fn choose_space_for_window(
             shown: s.shown,
         })
         .collect();
-    spaces::choose_space_for_window(&list, profile, last_active_id, restoring_session)
-        .unwrap_or_default()
+    spaces::choose_space_for_window(
+        &list,
+        profile,
+        last_active_id,
+        opener_space,
+        restoring_session,
+    )
+    .unwrap_or_default()
 }
 
 fn merge_order(existing_pinned: &[bool], added_pinned: &[bool]) -> Vec<ffi::MergeSlot> {

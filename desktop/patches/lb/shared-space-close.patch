@@ -1,0 +1,24 @@
+# Little Browser: windows that share a space share its pinned tabs (docs/ux.md §5). A window that
+# closes while others share its space leaves its pinned tabs' open pages to them: lb's hook runs
+# just before the window closes its tabs, while the tab strip can still change (its own close
+# notifications can't change it).
+--- a/chrome/browser/ui/unload_controller.cc
++++ b/chrome/browser/ui/unload_controller.cc
+@@ -50,6 +50,7 @@
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "lb/browser/ui/views/sidebar/sidebar_controller.h"  // Little Browser
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/profiles/profile.h"
+@@ -210,6 +211,9 @@
+   }
+ 
+   if (!browser_->GetTabStripModel()->empty()) {
++    // Little Browser: while other windows share this window's space, its pinned
++    // tabs' open pages go to them before its tabs close (chromium/lb).
++    lb::OnWindowWillCloseTabs(browser_);
+     // Closing all the tabs results in eventually calling back to
+     // OnWindowClosing() again.
+     browser_->GetTabStripModel()->CloseAllTabs();

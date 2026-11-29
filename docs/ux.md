@@ -180,7 +180,7 @@ The centre of the browser. A floating palette in the middle of the window.
   already. Profiles (switch, add, manage) are in the ⋮ menu's **Profile** submenu, and
   Cmd+Shift+M, Chromium's shortcut for its profile menu, opens the ⋮ menu.
 - Space menu (right-click its icon in the footer): **Rename…**, **Icon ▸**, **Colour ▸** and, when
-  every window showing it has another space to go to, **Delete “‹name›”**. A space outside the
+  its profile has another space for the windows showing it to go to, **Delete “‹name›”**. A space outside the
   default profile shows a small 🔒 badge with the profile's name in its header, so it's clear its
   logins are separate. On the desktop a
   space's profile is chosen when it is made; on Android a space's options also move it to another
@@ -194,6 +194,21 @@ The centre of the browser. A floating palette in the middle of the window.
   asks for its search engine the first time it opens, as first run does.
 - Spaces are browser-wide. A Chromium window belongs to one profile, so switching to a space in
   another profile brings that profile's window up in the same place and hides the current one.
+- **Windows sharing a space** (desktop). A new window (File › New Window, ⌘N, a link's Open Link
+  in New Window, Move Tab to New Window) opens on the space of the window it was opened from, and
+  switching a window to a space another window shows does the same: the windows share the space.
+  They show the same tabs, pinned and today tabs, in the same order, with the same names, links,
+  groups and split views; a change in one window shows in the others. A new tab is the window's own
+  until it shows a page (a new window starts with one), then it is in all of them. A tab's page is
+  open in one window at a time: the other windows show it asleep, and showing it there brings the
+  page over, as it was, while the window that had it shows another tab (as when a pinned tab is
+  closed); while the page is on screen in the window in use, it comes over once the other window is
+  used. Closing a tab closes it in every window; closing a pinned tab puts it to sleep, as alone. A
+  tab dragged to another window's sidebar moves there, and the window it left shows it asleep. A
+  window that leaves the space, or closes, leaves its tabs to the others, with the pages it had
+  open (except when the app quits). The command bar lists a space's tabs once, and going to one in
+  a space another window shows brings that window up. After a restart the windows share their space
+  again.
 - Each space keeps its tabs across restarts: the browser continues where you left off by default,
   and every window comes back on its space. Closing a window keeps its space's tabs too; closing
   all of a window's tabs leaves its space empty.

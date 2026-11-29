@@ -700,6 +700,42 @@ std::vector<PinnedGroupTracker::Membership> PinnedGroupTracker::Release(
   return released;
 }
 
+void PinnedGroupTracker::Mirror(
+    const std::vector<std::pair<tabs::TabInterface*, std::optional<PinnedGroup>>>& tabs) {
+  bool changed = false;
+  for (const auto& [tab, group] : tabs) {
+    if (!tab) {
+      continue;
+    }
+    if (group) {
+      auto [it, inserted] = groups_.try_emplace(group->id, *group);
+      if (!inserted && !(it->second == *group)) {
+        it->second = *group;
+        changed = true;
+      }
+      changed |= inserted;
+    }
+    changed |= SetMembership(tab, group ? group->id : std::string());
+  }
+  if (!changed) {
+    return;
+  }
+  // Groups no tab is in any more go.
+  std::erase_if(groups_, [&](const auto& entry) {
+    return std::ranges::none_of(group_of_,
+                                [&](const auto& member) { return member.second == entry.first; });
+  });
+  for (const auto& [tab, group] : tabs) {
+    if (tab) {
+      WriteSession(tab);
+    }
+  }
+  // Each group one unbroken run, as after any change here (this window's order may not be the
+  // other window's yet).
+  Update();
+  on_changed_.Run();
+}
+
 void PinnedGroupTracker::Adopt(const std::vector<Membership>& memberships) {
   for (const auto& [handle, group] : memberships) {
     groups_.try_emplace(group.id, group);

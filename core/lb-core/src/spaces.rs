@@ -184,16 +184,25 @@ pub struct WindowSpace {
     pub shown: bool,
 }
 
-/// Which space a new window of `profile` opens on: the profile's last active space, else its
-/// first space no window shows; during session restore (the window is put on its saved space
-/// right after), any of its spaces. None means "create a new space".
+/// Which space a new window of `profile` opens on. A window opened from another window of the
+/// profile (New Window, a link opened in a new window) opens on that window's space,
+/// `opener_space`, and shares it: both show its pinned tabs (docs/ux.md §5). Any other window: the
+/// profile's last active space, else its first space no window shows; during session restore (the
+/// window is put on its saved space right after), any of its spaces. None means "create a new
+/// space".
 pub fn choose_space_for_window(
     spaces: &[WindowSpace],
     profile: &str,
     last_active_id: &str,
+    opener_space: &str,
     restoring_session: bool,
 ) -> Option<String> {
     let mine = || spaces.iter().filter(|s| s.profile == profile);
+    if !restoring_session {
+        if let Some(opener) = mine().find(|s| !opener_space.is_empty() && s.id == opener_space) {
+            return Some(opener.id.clone());
+        }
+    }
     mine()
         .find(|s| s.id == last_active_id && !s.shown)
         .or_else(|| mine().find(|s| !s.shown))
@@ -374,7 +383,7 @@ mod tests {
             space("c", "Q", false),
         ];
         assert_eq!(
-            choose_space_for_window(&spaces, "P", "b", false).as_deref(),
+            choose_space_for_window(&spaces, "P", "b", "", false).as_deref(),
             Some("b")
         );
     }
@@ -388,13 +397,42 @@ mod tests {
         ];
         // The last active one is shown: the first unshown space of the profile.
         assert_eq!(
-            choose_space_for_window(&spaces, "P", "a", false).as_deref(),
+            choose_space_for_window(&spaces, "P", "a", "", false).as_deref(),
             Some("c")
         );
         // Another profile's last active space doesn't count.
         assert_eq!(
-            choose_space_for_window(&spaces, "P", "b", false).as_deref(),
+            choose_space_for_window(&spaces, "P", "b", "", false).as_deref(),
             Some("c")
+        );
+    }
+
+    #[test]
+    fn window_opened_from_another_shares_its_space() {
+        let spaces = [
+            space("a", "P", true),
+            space("b", "P", false),
+            space("q", "Q", true),
+        ];
+        // Shown by the window it was opened from, and shared.
+        assert_eq!(
+            choose_space_for_window(&spaces, "P", "b", "a", false).as_deref(),
+            Some("a")
+        );
+        // Only a space of its own profile.
+        assert_eq!(
+            choose_space_for_window(&spaces, "P", "a", "q", false).as_deref(),
+            Some("b")
+        );
+        // An opener's space that is gone counts for nothing.
+        assert_eq!(
+            choose_space_for_window(&spaces, "P", "a", "gone", false).as_deref(),
+            Some("b")
+        );
+        // Session restore puts each window on its saved space: no opener then.
+        assert_eq!(
+            choose_space_for_window(&spaces, "P", "b", "a", true).as_deref(),
+            Some("b")
         );
     }
 
@@ -405,15 +443,15 @@ mod tests {
             space("b", "P", true),
             space("c", "Q", false),
         ];
-        assert_eq!(choose_space_for_window(&spaces, "P", "a", false), None);
+        assert_eq!(choose_space_for_window(&spaces, "P", "a", "", false), None);
         // Restoring a session: any of the profile's spaces (the window moves right after).
         assert_eq!(
-            choose_space_for_window(&spaces, "P", "", true).as_deref(),
+            choose_space_for_window(&spaces, "P", "", "", true).as_deref(),
             Some("a")
         );
         // A profile without spaces.
-        assert_eq!(choose_space_for_window(&spaces, "R", "", true), None);
-        assert_eq!(choose_space_for_window(&[], "P", "", true), None);
+        assert_eq!(choose_space_for_window(&spaces, "R", "", "", true), None);
+        assert_eq!(choose_space_for_window(&[], "P", "", "", true), None);
     }
 
     #[test]

@@ -61,6 +61,10 @@ lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium'
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
                                     tabs as a list slid in, where pinned groups show (unit tested)
+lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window changed in its tabs, the
+                                    change made to another's, the tabs to close, keep and add, which
+                                    tabs stand for which after a restart, when a page comes over
+                                    (unit tested)
 lb/browser/tabs/tab_drop_split.*    a tab dropped onto another tab's middle: the zones of a row (split,
                                     stay, reorder; over the dragged tab's own place), which tabs can split, the hold's timer, the
                                     split's order (unit tested)
@@ -140,7 +144,9 @@ lb/browser/ui/
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =sidebar-scroll
+  views/sidebar/sidebar_shared_space.cc  windows sharing a space: their tabs kept alike, a page moving
+                                       to the window that shows it (SidebarController)
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -286,6 +292,23 @@ tabs and the space's own saved tabs must be there) and moves the today tab back 
 left, now parked (it must stay alive, out of the strip, and come back after that space's today
 tabs, not shown); then, with a second window on the second space, two selected tabs (the menu must
 say Move Tabs to Space) must move into that window, the same tabs;
+`=shared-space` pins two tabs and runs New Window: the new window must show the same space with
+sleeping copies of the pinned tabs and a tab of its own; a rename and a new pinned tab in the first
+window must reach it, a today tab of its own must reach the first window, asleep, and the space must
+be saved with its pinned tabs once and that today tab; a move and a new pinned group in it must
+reach the first window; showing a pinned tab in it must bring that page over (the same page, the
+first window's copy asleep); removing a pinned tab there must remove it in the first window; when
+it switches to another space the pages must go back to the first window, which keeps the tabs, and
+that space must keep its own pinned tab, which the first window's command bar must list and go to
+in the second window; back on the shared space it must have the copies again, and the space must
+be deletable; a tab group made in the first window and a split view made in the second must reach
+the other; unpinning in the first window must unpin in both, the page staying where it was; closing
+the second window must hand its open pages back; and Move Tab to New Window on a pinned tab must
+open the same space with that tab and its page, the first window keeping a copy;
+`=shared-space-quit` sets up two
+windows on one space with two pinned tabs and a today tab and quits, and `=shared-space-restart`,
+run next on that profile, checks both windows are back on the one space with the same tabs (by
+their links, in order), sharing it again (a rename in one must reach the other);
 `=tab-names` renames a tab (its row must show the name), checks the tab menu's items, renames it
 again through the command bar, pins it (its link must be its page), loads another page (Use
 Current Page as Link must be enabled, there must be no Back to Pinned Page, and the link's title

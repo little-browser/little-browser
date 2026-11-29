@@ -176,6 +176,7 @@ std::optional<std::string> ChooseSpaceForWindow(
     const std::vector<Space>& spaces,
     std::string_view profile,
     std::string_view last_active_id,
+    std::string_view opener_space,
     base::FunctionRef<bool(const std::string& id)> is_shown,
     bool restoring_session) {
   rust::Vec<core::WindowSpace> list;
@@ -184,7 +185,8 @@ std::optional<std::string> ChooseSpaceForWindow(
   }
   const rust::String id = core::choose_space_for_window(
       list, rust::Str(profile.data(), profile.size()),
-      rust::Str(last_active_id.data(), last_active_id.size()), restoring_session);
+      rust::Str(last_active_id.data(), last_active_id.size()),
+      rust::Str(opener_space.data(), opener_space.size()), restoring_session);
   if (id.empty()) {
     return std::nullopt;
   }

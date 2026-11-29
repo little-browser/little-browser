@@ -30,8 +30,8 @@ public final class ProfileSpaces {
     /**
      * The space a window of {@code profile} opens on: the one it was opened for ({@code
      * requested}), else the profile's last ({@code saved}), else the profile's first, skipping
-     * those another window shows ({@code shownElsewhere}: two windows never show one space, as
-     * lb-core's choose_space_for_window); null when the profile has none free (a new one is made).
+     * those another window shows ({@code shownElsewhere}: Android has one window per profile, so
+     * no two windows show one space); null when the profile has none free (a new one is made).
      */
     public static @Nullable String initialSpace(
             List<Space> spaces,

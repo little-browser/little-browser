@@ -19,6 +19,8 @@ struct PinnedGroup {
   std::u16string title;
   int color = 0;  // tab_groups::TabGroupColorId
   bool collapsed = false;
+
+  bool operator==(const PinnedGroup&) const = default;
 };
 
 // A pinned group tab's group in Chromium's session (tab extra data under this key), so the

@@ -293,6 +293,9 @@ specified but not built. How Android gets each macOS feature, and how far each i
   memory, so "New profile" explains that. A new profile starts with empty cookies (we don't copy
   logins across).
 - Switch: Ctrl+1…9, Ctrl+Option+←/→, the footer or a swipe on the sidebar. Inactive spaces' tabs sleep (section 6).
+- On the desktop, windows of one profile can share a space (a new window opens on its opener's):
+  one list of tabs, pinned and today, each page open in one window at a time (ux.md §5). Android
+  has one window per profile.
 - Chromium has tab groups and "saved tab groups"; we build spaces as our own model in the core and
   use Chromium profiles for logins, not tab groups.
 

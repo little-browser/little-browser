@@ -353,6 +353,52 @@ sidebar switches space, once per gesture and without wrap-around.
   (unloaded), as a switch to it and back would. They are also written into its saved tabs
   (`AddSpaceTabs`, through lb-core's `merge_order`), and the session is rebuilt, so a restart keeps
   them there. Nothing closes, so a page that asks before it is left can't keep a copy behind.
+- **Shared spaces** (ux.md §5). A window opened from another window of its profile opens on that
+  window's space (lb-core's `choose_space_for_window` takes the space of the window used last,
+  outside session restore), and `SwitchTo` a space another window of the profile shows shares it
+  too. Windows that show the same space keep the same tabs (`sidebar_shared_space.cc`, its rules in
+  `lb/browser/tabs/tab_mirror.*`): every tab but a new tab that has shown no page yet, pinned and
+  today tabs, with their names and links, pinned groups, tab groups and split views. Each window
+  has its own Chromium tab for each, and the tabs that stand for one share a mirror id; a window's
+  tab groups and split views have Chromium ids of their own, so the windows share a key for each.
+  After any change to a window's tab strip, a tab's data, its pinned groups, a group or a split
+  view, it compares its tabs with what the windows sharing the space last agreed on (`DiffMirror`)
+  and sends what it did: tabs added (after which tab), removed and moved, pinned or unpinned,
+  names and links, groups, split views. The other windows make that change to their own tabs
+  (`ApplyMirrorChange`), so changes two windows made before either saw the other's both stay (a tab
+  drag holds a window's change back until it ends), and a window that is merely behind undoes
+  nothing; then they close, add, pin and move tabs (`PlanMirror`), group them (a tab group of their
+  own for each key, `AddToNewGroup`, with the same name, colour and collapsed state), split them
+  (`RestoreSplit`), and take the names and links (`SetTabCustom`) and pinned groups
+  (`PinnedGroupTracker::Mirror`, which then keeps each group unbroken). Split views come apart
+  first when tabs move or pin, as a split view's tabs move together. Changes made to apply a change
+  send nothing, and a closing window's leaving tabs aren't removals. A tab dragged in from another
+  window showing the space gets a mirror id of its own (`NoteMirrorInserted`), so it is a new tab
+  there and the window it left gives up the old one. A new tab elsewhere is added as a sleeping
+  copy, with the original's history and mute, which doesn't load by itself and is never taken for
+  an unused new tab; a copy follows the original's page (a new copy when it goes to another page,
+  its title in place when only that changes), so its row shows what it shows. A tab's page is open
+  in one window at a time: the controller keeps which tabs hold only a sleeping copy (Chromium
+  forgets that a tab slept as soon as it loads it again), and when a window shows one (both of a
+  split view's), the page moves over (`TabStripModel::DiscardWebContents` in both windows: the
+  window that had it gets a sleeping copy of it, after showing another tab,
+  `lb::ShowAnotherTabInstead`), or the copy loads its own page if none is open; a page in use in the
+  window in use stays there until the window showing its copy is used (`ShouldPullPage`,
+  `RegisterDidBecomeActive`). A tab that Chromium put to sleep and that got a page this way sleeps
+  again with an unloaded copy of its own (Chromium still counts it as discarded). A window leaving
+  the space hands the pages its outgoing tabs have open to another window's copies and closes them
+  (the other windows have them all, so nothing is parked); a window closing does the same just
+  before it closes its tabs (`patches/lb/shared-space-close.patch`, `lb::OnWindowWillCloseTabs`),
+  except when the app quits. A tab moved to another space with Move Tab to Space that holds only a
+  copy takes its page along first. A window coming to a shared space takes its own parked tabs, its
+  tabs stand for the others' by link (`MatchTabsByLink`, as after a restart, where both come back
+  with their own copies), and those that stand for none (a link opened in a new window, Move Tab to
+  New Window) join the shared tabs; with one other window, what they agreed on is what that window
+  shows. Any window of a shared space saves it whole; a window closing while others share its space
+  leaves saving to them, and when all of them close (quitting) the first one saves it. The command
+  bar lists a space's tabs once and goes to a tab in the window that has it; deleting a shared space
+  moves its windows to the same other space. Each window's copy of a tab group is saved separately
+  in Chromium's saved tab groups. Android has one window per profile, so it has no shared spaces.
 - **Switching to a space in another profile** opens or reuses that profile's window at the same
   bounds and hides the current one.
 - **After every switch** the controller saves the window's space and calls
@@ -379,7 +425,8 @@ sidebar switches space, once per gesture and without wrap-around.
   tabs belong to the space the window shows, only the untouched copies it loaded from saved tabs
   close, so nothing the user opened is lost. If they belong to a free space, the window's own
   tabs are parked and the window moves there, unless it was opened for a chosen space, in which
-  case the restored tabs are parked. A space another window uses is never taken twice.
+  case the restored tabs are parked. A space parked in another window is never taken twice; one
+  another window shows is shared again (below), as after a restart of windows that shared it.
 - A window reopened through Chromium's tab restore returns to its space through
   `lb::OnWindowRestored`, called from `BrowserLiveTabContext::Create`. The browser itself offers
   no reopening (see "No reopening" above); an extension can, with `chrome.sessions.restore`.

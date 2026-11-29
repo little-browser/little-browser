@@ -24,6 +24,7 @@
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
@@ -32,6 +33,8 @@
 #include "chrome/browser/ui/find_bar/find_bar.h"
 #include "chrome/browser/ui/find_bar/find_bar_controller.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
+#include "chrome/browser/ui/tabs/split_tab_metrics.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_menu_model.h"
 #include "chrome/browser/ui/tabs/tab_menu_model_delegate.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -60,6 +63,11 @@
 #include "components/find_in_page/find_types.h"
 #include "components/omnibox/browser/location_bar_model.h"
 #include "components/prefs/pref_service.h"
+#include "components/split_tabs/split_tab_id.h"
+#include "components/split_tabs/split_tab_visual_data.h"
+#include "components/tab_groups/tab_group_color.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -115,6 +123,9 @@ constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
 constexpr char kPinnedSplitSnapshotSwitch[] = "lb-ui-snapshot-pinned-split";
 constexpr char kScrollMode[] = "sidebar-scroll";
 constexpr char kMoveToSpaceMode[] = "move-to-space";
+constexpr char kSharedSpaceMode[] = "shared-space";
+constexpr char kSharedQuitMode[] = "shared-space-quit";
+constexpr char kSharedRestartMode[] = "shared-space-restart";
 constexpr char kSnapshotSwitch[] = "lb-ui-snapshot-sidebar";
 constexpr char kProgressSnapshotSwitch[] = "lb-ui-snapshot-load-progress";
 
@@ -2178,6 +2189,456 @@ void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&MoveNextStep), base::Seconds(2));
 }
 
+// --------------------------------------------------------------- shared-space
+
+// File > New Window opens on the window's space, the two windows share its pinned tabs, and a
+// pinned tab's page goes to the window that shows it.
+struct SharedRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> first;
+  base::WeakPtr<BrowserWindowInterface> second;
+  std::string space;
+  tabs::TabHandle one, two;                                // pinned tabs of the first window
+  raw_ptr<const content::WebContents> page_one = nullptr;  // the page of `one`
+  raw_ptr<const content::WebContents> page_two = nullptr;  // the page of `two`
+  std::vector<base::OnceClosure> steps;
+
+  SidebarController* Of(base::WeakPtr<BrowserWindowInterface>& window) {
+    return window ? SidebarController::FromBrowser(window.get()) : nullptr;
+  }
+  // A window's pinned tabs as "title(name)" with "~" for a sleeping one and "[group]" for one in a
+  // pinned group.
+  std::string Pinned(base::WeakPtr<BrowserWindowInterface>& window) {
+    if (!window) {
+      return "gone";
+    }
+    TabStripModel* model = window->GetTabStripModel();
+    SidebarController* controller = Of(window);
+    std::string text;
+    for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+      std::string title = base::UTF16ToUTF8(TabRowTitle(tab, tab->GetContents()->GetTitle()));
+      if (const PinnedGroup* group = controller->pinned_groups().GroupOf(tab)) {
+        title += "[" + base::UTF16ToUTF8(group->title) + "]";
+      }
+      text += (text.empty() ? "" : " ") + std::string(IsAsleep(*tab) ? "~" : "") + title;
+    }
+    return text;
+  }
+  // `window`'s today tab titled `title`, or null.
+  tabs::TabInterface* TodayTab(base::WeakPtr<BrowserWindowInterface>& window,
+                               const std::u16string& title) {
+    if (!window) {
+      return nullptr;
+    }
+    for (tabs::TabInterface* tab : *window->GetTabStripModel()) {
+      if (!tab->IsPinned() && TabRowTitle(tab, tab->GetContents()->GetTitle()) == title) {
+        return tab;
+      }
+    }
+    return nullptr;
+  }
+  tabs::TabInterface* PinnedAt(base::WeakPtr<BrowserWindowInterface>& window, int index) {
+    TabStripModel* model = window ? window->GetTabStripModel() : nullptr;
+    return model && index < model->IndexOfFirstNonPinnedTab() ? model->GetTabAtIndex(index)
+                                                              : nullptr;
+  }
+};
+
+SharedRun& TheSharedRun() {
+  static base::NoDestructor<SharedRun> run;
+  return *run;
+}
+
+void SharedNextStep() {
+  SharedRun& run = TheSharedRun();
+  if (!run.first) {
+    ReportDemo(kSharedSpaceMode, false, "the first window went away");
+    return;
+  }
+  if (run.steps.empty()) {
+    ReportDemo(kSharedSpaceMode, run.ok, run.detail);
+    return;
+  }
+  base::OnceClosure step = std::move(run.steps.front());
+  run.steps.erase(run.steps.begin());
+  std::move(step).Run();
+  PostDemoTask(base::BindOnce(&SharedNextStep), base::Milliseconds(1500));
+}
+
+void RunSharedSpaceDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kSharedSpaceMode, base::Seconds(60));
+  SharedRun& run = TheSharedRun();
+  run.first = browser->GetWeakPtr();
+  run.space = run.Of(run.first)->GetActiveSpaceId();
+  TabStripModel* model = browser->GetTabStripModel();
+  // Two pinned tabs, the first one's page open.
+  run.one = AddDemoTab(browser, "<title>One</title>1");
+  run.two = AddDemoTab(browser, "<title>Two</title>2");
+  model->SetTabPinned(model->GetIndexOfTab(run.one.Get()), true);
+  model->SetTabPinned(model->GetIndexOfTab(run.two.Get()), true);
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.page_one = run.one.Get()->GetContents();
+    run.page_two = run.two.Get()->GetContents();
+    run.detail += " first=[" + run.Pinned(run.first) + "]";
+    chrome::ExecuteCommand(run.first.get(), IDC_NEW_WINDOW);
+  }));
+  // The new window shows the same space, with sleeping copies of its pinned tabs and a tab of its
+  // own.
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    for (SidebarController* controller : SidebarController::All()) {
+      if (controller->browser() != run.first.get() && !controller->IsPrivate()) {
+        run.second = controller->browser()->GetWeakPtr();
+      }
+    }
+    if (!run.second) {
+      run.Expect(false, "a new window");
+      run.steps.clear();
+      return;
+    }
+    const std::string pinned = run.Pinned(run.second);
+    run.detail += " second=[" + pinned + "]";
+    run.Expect(run.Of(run.second)->GetActiveSpaceId() == run.space, "the new window's space");
+    run.Expect(pinned == "~One ~Two", "the new window's pinned tabs: " + pinned);
+    TabStripModel* second = run.second->GetTabStripModel();
+    run.Expect(second->count() == second->IndexOfFirstNonPinnedTab() + 1 &&
+                   !second->GetActiveTab()->IsPinned(),
+               "the new window shows a tab of its own");
+    // A today tab of the second window's own.
+    chrome::AddAndReturnTabAt(run.second.get(), GURL("data:text/html,<title>Own</title>O"), -1,
+                              /*foreground=*/false);
+    // A rename and a new pinned tab in the first window reach the second.
+    RenameTab(run.one.Get(), u"Mail");
+    content::WebContents* three = chrome::AddAndReturnTabAt(
+        run.first.get(), GURL("data:text/html,<title>Three</title>3"), -1, /*foreground=*/false);
+    run.first->GetTabStripModel()->SetTabPinned(
+        run.first->GetTabStripModel()->GetIndexOfWebContents(three), true);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    const std::string pinned = run.Pinned(run.second);
+    run.Expect(pinned == "~Mail ~Two ~Three", "renamed and added there: " + pinned);
+    // The space is saved with its pinned tabs once and both windows' today tabs.
+    const base::ListValue* list =
+        g_browser_process->local_state()->GetDict("lb.space_tabs").FindList(run.space);
+    int pinned_saved = 0;
+    bool own_saved = false;
+    for (const SavedTab& tab : list ? SavedTabsFromList(*list) : std::vector<SavedTab>()) {
+      pinned_saved += tab.pinned;
+      own_saved |= !tab.pinned && tab.title == u"Own";
+    }
+    run.Expect(pinned_saved == 3, "saved with its pinned tabs once");
+    run.Expect(own_saved, "saved with the other window's today tab");
+    // Today tabs are shared too: the first window has the second's, asleep.
+    tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
+    std::string today;
+    for (tabs::TabInterface* tab : *run.first->GetTabStripModel()) {
+      if (!tab->IsPinned()) {
+        today += " [" + base::UTF16ToUTF8(TabRowTitle(tab, tab->GetContents()->GetTitle())) +
+                 (IsAsleep(*tab) ? "~" : "") + "]";
+      }
+    }
+    run.Expect(own && IsAsleep(*own),
+               "the first window has the second's today tab, asleep:" + today);
+    // A move and a pinned group in the second window reach the first.
+    TabStripModel* second = run.second->GetTabStripModel();
+    second->MoveWebContentsAt(2, 0, /*select_after_move=*/false);
+    run.Of(run.second)
+        ->pinned_groups()
+        .Create({run.PinnedAt(run.second, 2)}, PinnedGroup{.title = u"G"});
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    const std::string first = run.Pinned(run.first);
+    run.Expect(first == "Three Mail Two[G]", "moved and grouped there: " + first);
+    // Showing a pinned tab in the second window brings its page over.
+    tabs::TabInterface* mail = run.PinnedAt(run.second, 1);
+    run.second->GetTabStripModel()->ActivateTab(mail);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    tabs::TabInterface* mail = run.PinnedAt(run.second, 1);
+    run.Expect(mail && mail->GetContents() == run.page_one, "the page came over");
+    run.Expect(
+        run.one.Get() && run.one.Get()->GetContents() != run.page_one && IsAsleep(*run.one.Get()),
+        "the first window's copy sleeps");
+    run.detail += " after_show: first=[" + run.Pinned(run.first) + "] second=[" +
+                  run.Pinned(run.second) + "]";
+    // Removing a pinned tab in one window removes it in the other: Three, asleep, closed.
+    tabs::TabInterface* three = run.PinnedAt(run.second, 0);
+    run.second->GetTabStripModel()->CloseWebContentsAt(
+        run.second->GetTabStripModel()->GetIndexOfTab(three), TabCloseTypes::CLOSE_USER_GESTURE);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    const std::string first = run.Pinned(run.first);
+    run.Expect(first == "~Mail Two[G]", "removed there: " + first);
+    // The second window goes to another space: the page goes back to the first window.
+    SidebarController* second = run.Of(run.second);
+    const std::vector<Space> spaces = second->GetSpaces();
+    for (size_t i = 0; i < spaces.size(); ++i) {
+      if (spaces[i].id != run.space && spaces[i].profile == second->GetProfileBaseName()) {
+        second->SwitchTo(i);
+        break;
+      }
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.Expect(run.Of(run.second)->GetActiveSpaceId() != run.space, "the second window left");
+    run.Expect(run.one.Get() && run.one.Get()->GetContents() == run.page_one,
+               "the page went back to the first window");
+    const std::string first = run.Pinned(run.first);
+    run.Expect(first == "Mail Two[G]", "the first window keeps them: " + first);
+    tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
+    run.Expect(own && !IsAsleep(*own), "and the today tab, with its page");
+    const std::string second = run.Pinned(run.second);
+    run.Expect(second.find("Mail") == std::string::npos, "none of them in the other space");
+    run.Expect(!run.TodayTab(run.second, u"Own"), "nor its today tabs");
+    // The space it went to keeps its own pinned tab.
+    run.Expect(second.find("Hacker News") != std::string::npos,
+               "the other space's pinned tabs: " + second);
+    // The first window's command bar lists that tab, and going to it brings the second window up
+    // on it without moving the first.
+    SidebarController* controller = run.Of(run.first);
+    std::optional<TabEntry> entry;
+    for (const TabEntry& tab : controller->GetAllTabs()) {
+      if (tab.page_title == u"Hacker News" && tab.tab.Get()) {
+        entry = tab;
+      }
+    }
+    run.Expect(entry.has_value(), "the command bar lists the other window's tab");
+    if (entry) {
+      controller->GoToTab(*entry);
+      run.Expect(run.second->GetTabStripModel()->GetActiveTab() == entry->tab.Get() &&
+                     controller->GetActiveSpaceId() == run.space,
+                 "going to it shows it in its window");
+    }
+    // Back to the shared space: its tabs come from the first window.
+    SidebarController* second_controller = run.Of(run.second);
+    const std::vector<Space> spaces = second_controller->GetSpaces();
+    for (size_t i = 0; i < spaces.size(); ++i) {
+      if (spaces[i].id == run.space) {
+        second_controller->SwitchTo(i);
+      }
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    const std::string second = run.Pinned(run.second);
+    run.Expect(run.Of(run.second)->GetActiveSpaceId() == run.space, "back on the shared space");
+    run.Expect(second == "~Mail ~Two[G]", "its pinned tabs again: " + second);
+    tabs::TabInterface* own = run.TodayTab(run.second, u"Own");
+    run.Expect(own && IsAsleep(*own), "and the today tab, asleep");
+    // Two windows share it and one other space has none: it can still be deleted (both would go
+    // there).
+    SidebarController* first = run.Of(run.first);
+    const std::vector<Space> spaces = first->GetSpaces();
+    for (size_t i = 0; i < spaces.size(); ++i) {
+      if (spaces[i].id == run.space) {
+        run.Expect(first->CanDeleteSpace(i), "a shared space can be deleted");
+      }
+    }
+    // Mail's page to the second window again.
+    run.second->GetTabStripModel()->ActivateTab(run.PinnedAt(run.second, 0));
+  }));
+  // Today tabs' groups and split views are shared too: a group made in the first window, a split
+  // view made of its tabs in the second.
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    chrome::AddAndReturnTabAt(run.first.get(), GURL("data:text/html,<title>Notes</title>N"), -1,
+                              /*foreground=*/false);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    TabStripModel* first = run.first->GetTabStripModel();
+    tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
+    tabs::TabInterface* notes = run.TodayTab(run.first, u"Notes");
+    if (!own || !notes) {
+      run.Expect(false, "the first window's today tabs");
+      return;
+    }
+    std::vector<int> indices = {first->GetIndexOfTab(own), first->GetIndexOfTab(notes)};
+    std::ranges::sort(indices);
+    const tab_groups::TabGroupId group = first->AddToNewGroup(indices);
+    first->ChangeTabGroupVisuals(
+        group, tab_groups::TabGroupVisualData(u"Docs", tab_groups::TabGroupColorId::kGreen));
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    TabStripModel* second = run.second->GetTabStripModel();
+    tabs::TabInterface* own = run.TodayTab(run.second, u"Own");
+    tabs::TabInterface* notes = run.TodayTab(run.second, u"Notes");
+    const std::optional<tab_groups::TabGroupId> group = own ? own->GetGroup() : std::nullopt;
+    run.Expect(group && notes && notes->GetGroup() == group &&
+                   second->group_model()->GetTabGroup(*group)->visual_data()->title() == u"Docs",
+               "the group is in the second window too");
+    if (!own || !notes) {
+      return;
+    }
+    second->AddToNewSplit({second->GetIndexOfTab(own), second->GetIndexOfTab(notes)},
+                          split_tabs::SplitTabVisualData(),
+                          split_tabs::SplitTabCreatedSource::kDragAndDropTab);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
+    tabs::TabInterface* notes = run.TodayTab(run.first, u"Notes");
+    run.Expect(own && notes && own->IsSplit() && own->GetSplit() == notes->GetSplit(),
+               "the split view is in the first window too");
+    run.Expect(own && notes && own->GetGroup() && own->GetGroup() == notes->GetGroup(),
+               "still in their group");
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.Expect(
+        run.PinnedAt(run.second, 0) && run.PinnedAt(run.second, 0)->GetContents() == run.page_one,
+        "the page came over again");
+    // The first window unpins Mail: it is a today tab in both windows, its page where it was.
+    TabStripModel* first = run.first->GetTabStripModel();
+    first->SetTabPinned(first->GetIndexOfTab(run.one.Get()), false);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.Expect(run.one.Get() && !run.one.Get()->IsPinned(), "unpinned in the first window");
+    const std::string second = run.Pinned(run.second);
+    run.Expect(second == "~Two[G]", "unpinned in the second window too: " + second);
+    tabs::TabInterface* mail = run.TodayTab(run.second, u"Mail");
+    run.Expect(mail && mail->GetContents() == run.page_one, "a today tab there, with its page");
+    // Two's page to the second window, then the second window closes: the pages come back.
+    run.second->GetTabStripModel()->ActivateTab(run.PinnedAt(run.second, 0));
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.Expect(
+        run.PinnedAt(run.second, 0) && run.PinnedAt(run.second, 0)->GetContents() == run.page_two,
+        "Two's page came over");
+    run.second->GetWindow()->Close();
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    run.Expect(!run.second, "the second window closed");
+    run.Expect(run.two.Get() && run.two.Get()->GetContents() == run.page_two && run.one.Get() &&
+                   run.one.Get()->GetContents() == run.page_one,
+               "its open pages came back to the first window");
+    // Move Tab to New Window on a pinned tab: the new window shows the space with that tab and its
+    // page, and the first window keeps a copy.
+    run.first->GetTabStripModel()->ActivateTab(run.two.Get());
+    chrome::ExecuteCommand(run.first.get(), IDC_MOVE_TAB_TO_NEW_WINDOW);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    tabs::TabInterface* two = run.two.Get();
+    BrowserWindowInterface* window = two ? two->GetBrowserWindowInterface() : nullptr;
+    run.Expect(window && window != run.first.get() && two->IsPinned() &&
+                   two->GetContents() == run.page_two,
+               "the moved pinned tab is in the new window, with its page");
+    SidebarController* controller = window ? SidebarController::FromBrowser(window) : nullptr;
+    run.Expect(controller && controller->GetActiveSpaceId() == run.space, "on the same space");
+    const std::string first = run.Pinned(run.first);
+    // (It left its pinned group as it went to another window, as any tab does.)
+    run.Expect(first == "~Two", "the first window keeps it, asleep: " + first);
+    if (window && window != run.first.get()) {
+      window->GetWindow()->Close();
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    TabStripModel* model = run.first->GetTabStripModel();
+    while (model->IndexOfFirstNonPinnedTab() > 0) {
+      model->SetTabPinned(0, false);
+    }
+    for (const std::u16string& title : {u"Mail", u"Two", u"Own", u"Notes"}) {
+      if (tabs::TabInterface* tab = run.TodayTab(run.first, title)) {
+        model->CloseWebContentsAt(model->GetIndexOfTab(tab), TabCloseTypes::CLOSE_NONE);
+      }
+    }
+  }));
+  PostDemoTask(base::BindOnce(&SharedNextStep), base::Seconds(2));
+}
+
+// shared-space-quit: two pinned tabs and a today tab, a second window from New Window, a clean
+// quit. shared-space-restart, run next on the same profile: both windows come back on the one space
+// with the same tabs and share it again (a rename in one reaches the other).
+void RunSharedQuitDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kSharedQuitMode, base::Seconds(30));
+  TabStripModel* model = browser->GetTabStripModel();
+  for (const char* page : {"<title>Mail</title>M", "<title>Docs</title>D"}) {
+    const tabs::TabHandle tab = AddDemoTab(browser, page);
+    model->SetTabPinned(model->GetIndexOfTab(tab.Get()), true);
+  }
+  AddDemoTab(browser, "<title>Today</title>T");  // and a today tab
+  PostDemoTask(base::BindOnce(
+                   [](base::WeakPtr<BrowserWindowInterface> browser) {
+                     if (browser) {
+                       chrome::ExecuteCommand(browser.get(), IDC_NEW_WINDOW);
+                     }
+                   },
+                   browser->GetWeakPtr()),
+               base::Seconds(2));
+  PostDemoTask(base::BindOnce([] {
+                 std::vector<std::string> spaces;
+                 for (SidebarController* controller : SidebarController::All()) {
+                   spaces.push_back(controller->GetActiveSpaceId());
+                 }
+                 const bool shared = spaces.size() == 2 && spaces[0] == spaces[1];
+                 ReportDemo(kSharedQuitMode, shared, shared ? "two windows on one space" : "");
+                 // A clean quit, so the next launch restores this session.
+                 PostDemoTask(base::BindOnce(&chrome::AttemptExit), base::Seconds(1));
+               }),
+               base::Seconds(5));
+}
+
+void RunSharedRestartDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kSharedRestartMode, base::Seconds(30));
+  PostDemoTask(
+      base::BindOnce([] {
+        SharedRun& run = TheSharedRun();
+        std::vector<SidebarController*> windows = SidebarController::All();
+        if (windows.size() != 2) {
+          ReportDemo(kSharedRestartMode, false, "windows: " + base::NumberToString(windows.size()));
+          return;
+        }
+        run.first = windows[0]->browser()->GetWeakPtr();
+        run.second = windows[1]->browser()->GetWeakPtr();
+        run.Expect(windows[0]->GetActiveSpaceId() == windows[1]->GetActiveSpaceId(),
+                   "both windows on one space");
+        const std::string first = run.Pinned(run.first);
+        const std::string second = run.Pinned(run.second);
+        run.detail += " first=[" + first + "] second=[" + second + "]";
+        // The restored tabs haven't loaded: titles are the saved ones, and no copy over.
+        run.Expect(
+            first.find("Mail") != std::string::npos && second.find("Mail") != std::string::npos,
+            "both have the pinned tabs");
+        RenameTab(run.PinnedAt(run.first, 0), u"Renamed");
+      }),
+      base::Seconds(4));
+  PostDemoTask(
+      base::BindOnce([] {
+        SharedRun& run = TheSharedRun();
+        const std::string second = run.Pinned(run.second);
+        run.Expect(second.find("Renamed") != std::string::npos,
+                   "the rename reached the other window: " + second);
+        // The same pinned tabs, in the same order: their links (a restored tab that hasn't
+        // loaded may show its address for a title).
+        const auto links = [](base::WeakPtr<BrowserWindowInterface>& window) {
+          std::string text;
+          for (tabs::TabInterface* tab : *window->GetTabStripModel()) {
+            const GURL link = tab->IsPinned() ? PinnedUrlOf(tab) : CurrentUrlOf(tab);
+            if (tab->IsPinned() || !IsBlankTabUrl(link)) {
+              text += link.spec() + " ";
+            }
+          }
+          return text;
+        };
+        run.Expect(links(run.first) == links(run.second),
+                   "the same pinned tabs: [" + links(run.first) + "] [" + links(run.second) + "]");
+        ReportDemo(kSharedRestartMode, run.ok, run.detail);
+      }),
+      base::Seconds(6));
+}
+
 // --------------------------------------------------------------- sidebar-scroll
 
 struct ScrollRun : DemoChecks {
@@ -2355,6 +2816,18 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kMoveToSpaceMode) {
     RunMoveToSpaceDemo(browser);
+    return true;
+  }
+  if (mode == kSharedQuitMode) {
+    RunSharedQuitDemo(browser);
+    return true;
+  }
+  if (mode == kSharedRestartMode) {
+    RunSharedRestartDemo(browser);
+    return true;
+  }
+  if (mode == kSharedSpaceMode) {
+    RunSharedSpaceDemo(browser);
     return true;
   }
   if (mode == kScrollMode) {

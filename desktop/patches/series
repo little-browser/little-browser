@@ -16,6 +16,7 @@ lb/new-tab-row.patch                  # a slot between pinned and today's tabs f
 lb/command-hooks.patch                # Cmd+T / Cmd+L → command bar
 lb/tab-metrics-detached-guard.patch   # don't crash on tabs of inactive spaces (detached)
 lb/session-spaces.patch               # restored windows return to their space
+lb/shared-space-close.patch           # a closing window leaves its open pinned pages to the windows sharing its space
 lb/continue-session-default.patch     # "continue where you left off" by default (spaces keep tabs)
 lb/confirm-every-quit.patch           # [mac] every quit asks while "Warn Before Quitting" is on
 lb/profile-picker-off-at-startup.patch # launches restore spaces, not the profile picker

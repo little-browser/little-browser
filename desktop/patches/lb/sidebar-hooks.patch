@@ -8,7 +8,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -537,7 +537,103 @@
+@@ -537,7 +537,104 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -81,6 +81,7 @@
 +    "//lb/browser/ui/views/sidebar/sidebar_edits_demo.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_footer_view.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_footer_view.h",
++    "//lb/browser/ui/views/sidebar/sidebar_shared_space.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_header_view.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_header_view.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_toolbar.cc",

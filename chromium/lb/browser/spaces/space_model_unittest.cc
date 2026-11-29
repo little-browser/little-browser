@@ -118,9 +118,10 @@ class ChooseSpaceForWindowTest : public testing::Test {
  protected:
   std::optional<std::string> Choose(std::string_view profile,
                                     std::string_view last_active,
-                                    bool restoring = false) {
+                                    bool restoring = false,
+                                    std::string_view opener = "") {
     return ChooseSpaceForWindow(
-        spaces_, profile, last_active,
+        spaces_, profile, last_active, opener,
         [this](const std::string& id) { return shown_.contains(id); }, restoring);
   }
 
@@ -151,6 +152,13 @@ TEST_F(ChooseSpaceForWindowTest, SessionRestoreReusesAShownSpace) {
   // Restore puts the window on its saved space right after; creating a space would leak one.
   shown_ = {"home", "work"};
   EXPECT_EQ(Choose("Default", "home", /*restoring=*/true), "home");
+}
+
+// New Window: the window it was opened from shows its space, and the two share it.
+TEST_F(ChooseSpaceForWindowTest, AWindowOpenedFromAnotherSharesItsSpace) {
+  shown_ = {"work"};
+  EXPECT_EQ(Choose("Default", "home", /*restoring=*/false, /*opener=*/"work"), "work");
+  EXPECT_EQ(Choose("Default", "home", /*restoring=*/true, /*opener=*/"work"), "home");
 }
 
 TEST_F(ChooseSpaceForWindowTest, NullForAProfileWithoutSpaces) {

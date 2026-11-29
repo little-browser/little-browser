@@ -82,13 +82,16 @@ size_t NearestSpaceColour(int hue);
 // colour (docs/ux.md §6.1). Grey is never chosen.
 tab_groups::TabGroupColorId TabGroupColorForHue(int hue);
 
-// Which space a new window of `profile` opens on: the profile's last active space, else its
-// first space no window shows; during session restore (the window is put on its saved space
-// right after), any of its spaces. Null means "create a new space".
+// Which space a new window of `profile` opens on (lb-core's choose_space_for_window): the space of
+// the window it was opened from (`opener_space`, empty for none), which the two then share; else
+// the profile's last active space, else its first space no window shows; during session restore
+// (the window is put on its saved space right after), any of its spaces. Null means "create a new
+// space".
 std::optional<std::string> ChooseSpaceForWindow(
     const std::vector<Space>& spaces,
     std::string_view profile,
     std::string_view last_active_id,
+    std::string_view opener_space,
     base::FunctionRef<bool(const std::string& id)> is_shown,
     bool restoring_session);
 

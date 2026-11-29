@@ -1101,6 +1101,10 @@ void OnTabDragEnded(bool cancelled) {
                        for (SidebarController* controller : SidebarController::All()) {
                          controller->pinned_groups().EndTabDrag(cancelled);
                        }
+                       // Changes to the pinned tabs of a shared space go to its other windows.
+                       for (SidebarController* controller : SidebarController::All()) {
+                         controller->ScheduleMirror();
+                       }
                        // Links of tabs the drag pinned or unpinned.
                        OnTabDragEndedForNames();
                      },
