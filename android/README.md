@@ -125,6 +125,29 @@ android/scripts/build.sh
 The APK is `android/build/src/out/arm64/apks/ChromePublic.apk` (`out/x64/` for an x64 build).
 It is signed with Chromium's public debug key, so it is for testing only.
 
+### CI's compiler cache
+
+A build on your own machine can read the compiler cache that merge-request builds fill in S3
+(`sccache/mr/`), and download what CI already compiled rather than compiling it: on a small
+machine, the first build after a Chromium bump drops from a day to a few hours. It finds CI's
+objects only with CI's settings: the same Chromium version, `android/args/android.gn` unchanged
+and the same build folder (`out/arm64`, `out/x64`). It reads with a key for a read-only IAM user,
+which a maintainer makes and puts in your `~/.aws/credentials` as the `lb-cache` profile (the
+orinta-build infrastructure repo, little-browser README, "Compiler cache on our own machines").
+It never writes to the cache, and can't reach the release builds' `sccache/release/`.
+
+Put sccache 0.19.0 on your `PATH` (the version `desktop/scripts/linux-build-host.sh` installs in
+CI), then build with, in place of `<bucket>`, the `LB_SCCACHE_BUCKET` CI/CD variable:
+
+```bash
+export LB_CC_WRAPPER=sccache AWS_PROFILE=lb-cache SCCACHE_BUCKET=<bucket> SCCACHE_REGION=ap-southeast-2 \
+  SCCACHE_S3_KEY_PREFIX=sccache/mr/ SCCACHE_S3_SERVER_SIDE_ENCRYPTION=true
+android/scripts/build.sh
+```
+
+sccache notices it can't write and runs read-only; its statistics at the end of the build count
+the objects it found.
+
 ## Run it on an emulator
 
 The emulator runs on any machine with the Android SDK, such as a Mac with Android Studio. Copy the
