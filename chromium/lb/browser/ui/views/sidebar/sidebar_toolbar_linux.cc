@@ -14,6 +14,7 @@
 #include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "lb/browser/tabs/window_buttons_row.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
 #include "ui/gfx/geometry/rect.h"
