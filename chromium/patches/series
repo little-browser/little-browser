@@ -14,3 +14,4 @@ ad-blocking-page-info.patch        # an Ads switch in the site-info panel's "Coo
 tracking-params.patch              # a page navigation loses its tracking parameters (utm_*, fbclid, ...)
 element-hiding.patch               # element hiding: each frame gets the CSS that hides ads' leftovers
 fresh-on-wake.patch                # a page shown again checks the server for a newer version, not the cached copy
+build-scripts-fork.patch           # Linux build scripts fork their per-CPU workers, as before Python 3.14 (else CI runs out of memory)

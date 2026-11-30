@@ -1,0 +1,38 @@
+# Little Browser: Chromium's build scripts that run a worker per CPU fork those workers on Linux,
+# as they did before Python 3.14 (Ubuntu 26.04's) made forkserver the default there. A forked
+# worker shares its parent's memory; a forkserver one loads everything again. Blink's bindings
+# generator loads the whole IDL database in each worker, and its 11 generate_bindings actions run
+# together once the compiles before them come from the compiler cache: about 700 workers on a
+# 64-core CI host, which ran out of 128 GB. The mojom parser already forks on macOS for the same
+# reason, and grit forks everywhere (tools/grit/grit/node/misc.py).
+--- a/third_party/blink/renderer/bindings/scripts/bind_gen/task_queue.py
++++ b/third_party/blink/renderer/bindings/scripts/bind_gen/task_queue.py
+@@ -43,7 +43,14 @@
+                 # TODO(crbug.com/1190269) - we can't use more than 56
+                 # cores on Windows or Python3 may hang.
+                 self._pool_size = min(self._pool_size, 56)
+-            self._pool = multiprocessing.Pool(
++            # Little Browser: on Linux the workers fork, as they did before
++            # Python 3.14 made forkserver the default there. A forkserver
++            # worker loads the whole IDL database itself instead of sharing
++            # the parent's, so the generate_bindings actions, each with a
++            # worker per CPU, run out of memory on a many-core build host.
++            context = (multiprocessing.get_context('fork')
++                       if sys.platform.startswith('linux') else multiprocessing)
++            self._pool = context.Pool(
+                 self._pool_size, package_initializer().init
+             )
+         self._requested_tasks = []  # List of _Task
+--- a/mojo/public/tools/mojom/mojom_parser.py
++++ b/mojo/public/tools/mojom/mojom_parser.py
+@@ -31,7 +31,9 @@
+ _ENABLE_MULTIPROCESSING = True
+ 
+ # https://docs.python.org/3/library/multiprocessing.html#:~:text=bpo-33725
+-if __name__ == '__main__' and sys.platform == 'darwin':
++# Little Browser: Linux too, where Python 3.14 made forkserver the default and
++# each worker of every parse action would load its modules again.
++if __name__ == '__main__' and sys.platform in ('darwin', 'linux'):
+   multiprocessing.set_start_method('fork')
+ _MULTIPROCESSING_USES_FORK = multiprocessing.get_start_method() == 'fork'
+ 
