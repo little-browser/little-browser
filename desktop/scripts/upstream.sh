@@ -63,7 +63,9 @@ linux_tags="$(tags "$LINUX_REPO" | grep -E '^[0-9]+(\.[0-9]+){3}-[0-9]+(\.[0-9]+
 [ -n "$ug_tags" ] && [ -n "$mac_tags" ] && [ -n "$linux_tags" ] ||
   { echo "error: could not list upstream tags" >&2; exit 1; }
 
-new_ug="$(sort -V -r <<<"$ug_tags" | head -1)"
+# tail, not sort -r | head: head stops reading after one line, and the sort still writing gets
+# SIGPIPE, which pipefail turns into a silent exit 141.
+new_ug="$(sort -V <<<"$ug_tags" | tail -1)"
 new_mac="$(newest_for "$new_ug" "$mac_tags" "$UNGOOGLED_MACOS_TAG")"
 new_linux="$(newest_for "$new_ug" "$linux_tags" "${UNGOOGLED_LINUX_TAG:-}")"
 new_chromium="${new_ug%-*}"

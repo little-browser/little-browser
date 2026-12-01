@@ -136,6 +136,14 @@ class UpstreamTest(unittest.TestCase):
         self.assertIn("up to date", result.stdout)
         self.assertEqual(self.pins()["UNGOOGLED_TAG"], "157.0.1.2-1")
 
+    def test_a_long_tag_list_is_read_to_its_end(self):
+        # Far more tags than a pipe holds: a reader that stops at the newest one would kill the
+        # sort feeding it (SIGPIPE, exit 141 under pipefail) before anything is printed.
+        old = [f"100.0.{n}.0-1" for n in range(20000)]
+        result = self.run_with(old + ["158.0.1.2-1"], ["158.0.1.2-1.1"], ["158.0.1.2-1"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("update available: Chromium 158.0.1.2", result.stdout)
+
     def test_tags_it_cant_list_are_an_error(self):
         result = self.run_with(["157.0.1.2-1"], [], ["157.0.1.2-1"])
         self.assertNotEqual(result.returncode, 0)
