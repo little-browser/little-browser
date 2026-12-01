@@ -1,0 +1,46 @@
+# Little Browser: the macOS menu bar has a Spaces menu (every space, New Space…, Manage Spaces…) in
+# place of Chromium's Profiles menu, as the ⋮ menu has (spaces-menu.patch); profiles are managed in
+# Settings (docs/ux.md §5). The menu is lb::BuildSpacesMenuBarItem; without a Profiles item,
+# AppController sets up no profile menu controller.
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -1982,6 +1982,11 @@
+ - (void)initProfileMenu {
+   NSMenu* mainMenu = [NSApp mainMenu];
+   NSMenuItem* profileMenu = [mainMenu itemWithTag:IDC_PROFILE_MAIN_MENU];
++  // Little Browser: no Profiles menu; the menu bar has Spaces in its place
++  // (main_menu_builder.mm).
++  if (!profileMenu) {
++    return;
++  }
+ 
+   if (!profiles::IsMultipleProfilesEnabled()) {
+     [mainMenu removeItem:profileMenu];
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -30,6 +30,7 @@
+ #include "ui/strings/grit/ui_strings.h"
+ 
+ #include "lb/browser/ui/views/little_window/little_window_menu.h"
++#include "lb/browser/ui/views/sidebar/spaces_menu_mac.h"
+ 
+ namespace chrome {
+ namespace {
+@@ -444,14 +445,9 @@
+                               const std::u16string& product_name,
+                               bool is_pwa,
+                               bool is_rtl) {
+-  // clang-format off
+-  NSMenuItem* item =
+-      Item(IDS_PROFILES_MENU_NAME)
+-          .tag(IDC_PROFILE_MAIN_MENU)
+-          .submenu({})
+-          .Build();
+-  // clang-format on
+-  return item;
++  // Little Browser: a Spaces menu in place of Profiles; profiles are managed
++  // in Settings (lb/browser/ui/views/sidebar/spaces_menu_mac.h).
++  return is_pwa ? nil : lb::BuildSpacesMenuBarItem();
+ }
+ 
+ NSMenuItem* BuildWindowMenu(NSApplication* nsapp,

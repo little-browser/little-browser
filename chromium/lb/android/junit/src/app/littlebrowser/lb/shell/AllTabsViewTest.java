@@ -143,6 +143,17 @@ public class AllTabsViewTest {
         assertEquals(View.GONE, view.viewForTesting().getVisibility());
         view.setTyping(false);
         assertEquals(View.VISIBLE, view.viewForTesting().getVisibility());
+        // So does a bottom sheet (the spaces sheet), which it would otherwise cover; both must be
+        // gone for it to come back, and showing it again doesn't bring it over the sheet.
+        view.setSheetOpen(true);
+        assertEquals(View.GONE, view.viewForTesting().getVisibility());
+        view.setTyping(true);
+        view.setTyping(false);
+        assertEquals(View.GONE, view.viewForTesting().getVisibility());
+        view.show(/* forNewTab= */ true);
+        assertEquals(View.GONE, view.viewForTesting().getVisibility());
+        view.setSheetOpen(false);
+        assertEquals(View.VISIBLE, view.viewForTesting().getVisibility());
         view.dismiss();
     }
 

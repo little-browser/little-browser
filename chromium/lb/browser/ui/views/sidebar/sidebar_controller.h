@@ -20,9 +20,12 @@
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
+#include "base/scoped_observation.h"
 #include "base/timer/timer.h"
 #include "base/uuid.h"
 #include "base/values.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_attributes_storage_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -87,7 +90,7 @@ inline constexpr char kWindowSpaceKey[] = "lb_space";
 // A private (incognito) window has one unsaved "Private" space.
 //
 // Storage is C++ prefs (Local State and profile prefs).
-class SidebarController : public TabStripModelObserver {
+class SidebarController : public TabStripModelObserver, public ProfileAttributesStorageObserver {
  public:
   class Observer : public base::CheckedObserver {
    public:
@@ -156,6 +159,8 @@ class SidebarController : public TabStripModelObserver {
   void RenameSpace(size_t index, const std::string& name);
   void SetSpaceIcon(size_t index, const std::string& icon);
   void SetSpaceHue(size_t index, int hue);
+  // Moves space `from` to `to` in the spaces' order (docs/ux.md §5), in every window.
+  void MoveSpace(size_t from, size_t to);
 
   // The tab menu's Move Tab to Space (docs/ux.md §5): `tabs` of this window go to space
   // `space_id` of its profile, leaving their groups and split views, pinned ones after its pinned
@@ -208,6 +213,10 @@ class SidebarController : public TabStripModelObserver {
   // The window is about to close its tabs (lb::OnWindowWillCloseTabs): while other windows share
   // its space, its tabs' open pages go to their copies there.
   void WillCloseSharedWindow();
+
+  // ProfileAttributesStorageObserver: a profile renamed (in Settings) renames it in the sidebar.
+  void OnProfileNameChanged(const base::FilePath& profile_path,
+                            const std::u16string& old_profile_name) override;
 
   // TabStripModelObserver:
   void OnTabStripModelChanged(TabStripModel* tab_strip_model,
@@ -388,6 +397,8 @@ class SidebarController : public TabStripModelObserver {
   // An UpdateGroupPlaceholders() is posted and hasn't run yet.
   bool placeholder_check_pending_ = false;
   PrefChangeRegistrar local_registrar_;
+  base::ScopedObservation<ProfileAttributesStorage, ProfileAttributesStorageObserver>
+      profile_names_{this};
   base::ObserverList<Observer> observers_;
   base::WeakPtrFactory<SidebarController> weak_factory_{this};
 };

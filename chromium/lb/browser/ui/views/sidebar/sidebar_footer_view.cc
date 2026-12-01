@@ -4,12 +4,18 @@
 
 #include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/no_destructor.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
+#include "cc/paint/paint_flags.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
@@ -19,17 +25,28 @@
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "lb/browser/demo/demo_log.h"
+#include "lb/browser/demo/demo_mouse.h"
+#include "lb/browser/demo/demo_report.h"
+#include "lb/browser/spaces/space_model.h"
+#include "lb/browser/spaces/space_store.h"
+#include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/models/image_model.h"
 #include "ui/base/models/menu_separator_types.h"
 #include "ui/base/mojom/menu_source_type.mojom-shared.h"
 #include "ui/color/color_id.h"
+#include "ui/events/event.h"
+#include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/insets.h"
+#include "ui/gfx/image/canvas_image_source.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/label_button.h"
+#include "ui/views/controls/label.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/layout/box_layout.h"
 
@@ -57,17 +74,21 @@ constexpr char16_t kNewTabGroup[] = u"New Tab Group";
 constexpr char16_t kRenameSpace[] = u"Rename…";
 constexpr char16_t kSpaceIcon[] = u"Icon";
 constexpr char16_t kSpaceColour[] = u"Colour";
+constexpr char16_t kDeleteSpaceText[] =
+    u"Its tabs close, pinned ones included, in every window. This can’t be undone.";
+constexpr char16_t kDelete[] = u"Delete";
+constexpr char16_t kCancel[] = u"Cancel";
 std::u16string DeleteSpaceLabel(const std::u16string& name) {
   return u"Delete “" + name + u"”";
+}
+std::u16string DeleteSpaceTitle(const std::u16string& name) {
+  return DeleteSpaceLabel(name) + u"?";
 }
 std::u16string SpaceButtonName(const std::u16string& name, const std::u16string& profile_name) {
   return name + u" (" + profile_name + u")";
 }
 
-std::unique_ptr<views::LabelButton> MakeButton(std::u16string text,
-                                               std::u16string name,
-                                               views::Button::PressedCallback cb) {
-  auto button = std::make_unique<views::LabelButton>(std::move(cb), std::move(text));
+void StyleButton(views::LabelButton* button, const std::u16string& name) {
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
   button->SetMinSize(gfx::Size(kButtonSize, kButtonSize));
   button->SetMaxSize(gfx::Size(kButtonSize, kButtonSize));
@@ -75,8 +96,116 @@ std::unique_ptr<views::LabelButton> MakeButton(std::u16string text,
   button->SetEnabledTextColors(ui::kColorSysOnSurfaceSubtle);
   button->SetTooltipText(name);
   button->GetViewAccessibility().SetName(name);
+}
+
+std::unique_ptr<views::LabelButton> MakeButton(std::u16string text,
+                                               std::u16string name,
+                                               views::Button::PressedCallback cb) {
+  auto button = std::make_unique<views::LabelButton>(std::move(cb), std::move(text));
+  StyleButton(button.get(), name);
   return button;
 }
+
+// A space colour's swatch for the Colour menu: a filled circle of its tint (the sidebar's colour).
+class SwatchSource : public gfx::CanvasImageSource {
+ public:
+  explicit SwatchSource(SkColor colour)
+      : gfx::CanvasImageSource(gfx::Size(kSwatchSize, kSwatchSize)), colour_(colour) {}
+
+  void Draw(gfx::Canvas* canvas) override {
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(colour_);
+    canvas->DrawCircle(gfx::PointF(kSwatchSize / 2.0f, kSwatchSize / 2.0f), kSwatchSize / 2.0f - 1,
+                       flags);
+  }
+
+ private:
+  static constexpr int kSwatchSize = 16;
+  SkColor colour_;
+};
+
+ui::ImageModel SwatchImage(int hue) {
+  return ui::ImageModel::FromImageSkia(
+      gfx::CanvasImageSource::MakeImageSkia<SwatchSource>(SpaceTint(hue)));
+}
+
+// A space's button, which can be dragged along the footer to reorder the spaces.
+class SpaceButton : public views::LabelButton {
+  METADATA_HEADER(SpaceButton, views::LabelButton)
+
+ public:
+  SpaceButton(SidebarFooterView* footer, PressedCallback callback, std::u16string text)
+      : views::LabelButton(std::move(callback), std::move(text)), footer_(footer) {}
+
+  bool OnMousePressed(const ui::MouseEvent& event) override {
+    footer_->OnSpacePressed(this, event);
+    return views::LabelButton::OnMousePressed(event);
+  }
+  bool OnMouseDragged(const ui::MouseEvent& event) override {
+    if (footer_->OnSpaceDragged(this, event)) {
+      SetState(STATE_NORMAL);
+      return true;
+    }
+    return views::LabelButton::OnMouseDragged(event);
+  }
+  void OnMouseReleased(const ui::MouseEvent& event) override {
+    if (footer_->OnSpaceReleased(this)) {
+      SetState(STATE_NORMAL);  // dropped: no click
+      return;
+    }
+    views::LabelButton::OnMouseReleased(event);
+  }
+  void OnMouseCaptureLost() override {
+    footer_->CancelSpaceDrag();
+    views::LabelButton::OnMouseCaptureLost();
+  }
+
+ private:
+  raw_ptr<SidebarFooterView> footer_;
+};
+
+BEGIN_METADATA(SpaceButton)
+END_METADATA
+
+// The question before a space is deleted: Delete deletes the space it was asked about, wherever it
+// is in the order by then.
+class DeleteSpaceDialog : public BrowserModalDialog {
+ public:
+  DeleteSpaceDialog(base::WeakPtr<SidebarController> controller,
+                    std::string id,
+                    const std::u16string& name)
+      : controller_(std::move(controller)), id_(std::move(id)) {
+    SetTitle(DeleteSpaceTitle(name));
+    SetModalType(ui::mojom::ModalType::kWindow);
+    SetShowCloseButton(false);
+    SetButtonLabel(ui::mojom::DialogButton::kOk, kDelete);
+    SetButtonLabel(ui::mojom::DialogButton::kCancel, kCancel);
+    SetAcceptCallback(base::BindOnce(&DeleteSpaceDialog::Delete, base::Unretained(this)));
+    auto text = std::make_unique<views::Label>(kDeleteSpaceText);
+    text->SetMultiLine(true);
+    text->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    SetContentsView(std::move(text));
+    set_fixed_width(360);
+  }
+
+ private:
+  void Delete() {
+    if (!controller_) {
+      return;
+    }
+    const auto spaces = controller_->GetSpaces();
+    for (size_t i = 0; i < spaces.size(); ++i) {
+      if (spaces[i].id == id_) {
+        controller_->DeleteSpace(i);
+        return;
+      }
+    }
+  }
+
+  base::WeakPtr<SidebarController> controller_;
+  std::string id_;
+};
 
 }  // namespace
 
@@ -136,6 +265,7 @@ void SidebarFooterView::OnSidebarModelChanged() {
 }
 
 void SidebarFooterView::Rebuild() {
+  CancelSpaceDrag();
   spaces_->RemoveAllChildViews();
   new_button_->SetVisible(!compact_ && controller_);
   if (!controller_) {
@@ -149,8 +279,10 @@ void SidebarFooterView::Rebuild() {
     if (spaces[i].profile != chrome::kInitialProfile && !spaces[i].profile_name.empty()) {
       name = SpaceButtonName(name, spaces[i].profile_name);
     }
-    auto button = MakeButton(base::UTF8ToUTF16(spaces[i].icon), name,
-                             base::BindRepeating(&SidebarController::SwitchTo, controller_, i));
+    auto button = std::make_unique<SpaceButton>(
+        this, base::BindRepeating(&SidebarController::SwitchTo, controller_, i),
+        base::UTF8ToUTF16(spaces[i].icon));
+    StyleButton(button.get(), name);
     if (i == active) {
       button->SetBackground(
           views::CreateRoundedRectBackground(ui::kColorSysOmniboxContainer, kRadius));
@@ -218,7 +350,9 @@ void SidebarFooterView::ShowContextMenuForViewImpl(views::View* source,
   }
   colour_menu_ = std::make_unique<ui::SimpleMenuModel>(this);
   for (size_t i = 0; i < SpaceColours().size(); ++i) {
-    colour_menu_->AddItem(kCmdColourBase + static_cast<int>(i), SpaceColours()[i].name);
+    // Each colour as itself, beside its name.
+    colour_menu_->AddItemWithIcon(kCmdColourBase + static_cast<int>(i), SpaceColours()[i].name,
+                                  SwatchImage(SpaceColours()[i].hue));
   }
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   menu_model_->AddItem(kCmdRenameSpace, kRenameSpace);
@@ -259,7 +393,7 @@ void SidebarFooterView::ExecuteCommand(int command_id, int event_flags) {
   }
   const size_t index = static_cast<size_t>(context_index_);
   if (command_id == kCmdDeleteSpace) {
-    controller_->DeleteSpace(index);
+    ConfirmDeleteSpace(controller_.get(), index);
   } else if (command_id == kCmdRenameSpace) {
     controller_->StartRename(index);
   } else if (command_id >= kCmdColourBase &&
@@ -271,7 +405,390 @@ void SidebarFooterView::ExecuteCommand(int command_id, int event_flags) {
   }
 }
 
+void SidebarFooterView::OnSpacePressed(views::View* button, const ui::MouseEvent& event) {
+  CancelSpaceDrag();
+  // One space, the collapsed strip's one, or the private window's: nothing to reorder.
+  if (!event.IsOnlyLeftMouseButton() || compact_ || !controller_ || controller_->IsPrivate() ||
+      spaces_->children().size() < 2) {
+    return;
+  }
+  drag_from_ = button->GetID() - 1;
+  press_point_ = event.location();
+  views::View::ConvertPointToTarget(button, spaces_, &press_point_);
+}
+
+bool SidebarFooterView::OnSpaceDragged(views::View* button, const ui::MouseEvent& event) {
+  if (drag_from_ < 0) {
+    return false;
+  }
+  gfx::Point point = event.location();
+  views::View::ConvertPointToTarget(button, spaces_, &point);
+  if (!dragging_ && !views::View::ExceededDragThreshold(point - press_point_)) {
+    return false;
+  }
+  dragging_ = true;
+  // In the row's own direction, as the buttons are laid out (mirrored in a right-to-left UI).
+  std::vector<int> centres;
+  for (const views::View* child : spaces_->children()) {
+    centres.push_back(child->bounds().CenterPoint().x());
+  }
+  const std::optional<size_t> at = spaces_->GetIndexOf(button);
+  if (!at) {
+    return true;
+  }
+  const size_t to = SpaceDropIndex(centres, *at, spaces_->GetMirroredXInView(point.x()));
+  if (to != *at) {
+    spaces_->ReorderChildView(button, to);
+    spaces_->InvalidateLayout();
+  }
+  return true;
+}
+
+bool SidebarFooterView::OnSpaceReleased(views::View* button) {
+  const bool dropped = dragging_;
+  const int from = drag_from_;
+  const std::optional<size_t> to = spaces_->GetIndexOf(button);
+  drag_from_ = -1;
+  dragging_ = false;
+  if (!dropped) {
+    return false;
+  }
+  if (to && static_cast<int>(*to) != from && controller_) {
+    // Moving the space rebuilds the row, this button included: after the button is done.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<SidebarController> controller, size_t from, size_t to) {
+                         if (controller) {
+                           controller->MoveSpace(from, to);
+                         }
+                       },
+                       controller_, static_cast<size_t>(from), *to));
+  }
+  return true;
+}
+
+void SidebarFooterView::CancelSpaceDrag() {
+  const bool was_dragging = dragging_;
+  drag_from_ = -1;
+  dragging_ = false;
+  if (was_dragging) {
+    // Back in the spaces' order.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&SidebarFooterView::Rebuild, weak_factory_.GetWeakPtr()));
+  }
+}
+
 BEGIN_METADATA(SidebarFooterView)
 END_METADATA
+
+void ConfirmDeleteSpace(SidebarController* controller, size_t index) {
+  if (!controller || !controller->CanDeleteSpace(index)) {
+    return;
+  }
+  const Space space = controller->GetSpaces()[index];
+  BrowserModalDialog::Show(std::make_unique<DeleteSpaceDialog>(controller->GetWeakPtr(), space.id,
+                                                               base::UTF8ToUTF16(space.name)),
+                           controller->browser());
+}
+
+namespace {
+
+constexpr char kSpaceOrderMode[] = "space-order";
+constexpr char kDemoSpaceB[] = "lb-demo-order-b";
+constexpr char kDemoSpaceC[] = "lb-demo-order-c";
+
+struct SpaceOrderRun {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  std::string created;                // the space the demo made new
+  std::string first;                  // the space the window showed, moved to the front
+  std::vector<std::string> expected;  // the order the drag must leave
+  gfx::Point pointer;
+  int to_x = 0;
+};
+
+SpaceOrderRun& TheSpaceOrderRun() {
+  static base::NoDestructor<SpaceOrderRun> run;
+  return *run;
+}
+
+PrefService& DemoLocalState() {
+  return *g_browser_process->local_state();
+}
+
+std::vector<std::string> SpaceIds() {
+  std::vector<std::string> ids;
+  for (const Space& space : ReadSpaces(DemoLocalState(), chrome::kInitialProfile)) {
+    ids.push_back(space.id);
+  }
+  return ids;
+}
+
+SidebarFooterView* DemoFooter(BrowserWindowInterface* browser) {
+  const std::vector<SidebarFooterView*> footers =
+      FindViewsForDemo<SidebarFooterView>(WindowViewForDemo(browser));
+  return footers.size() == 1 ? footers[0] : nullptr;
+}
+
+// The footer's space buttons, in the row's order.
+std::vector<views::View*> SpaceButtons(SidebarFooterView* footer) {
+  std::vector<views::View*> buttons;
+  for (SpaceButton* button : FindViewsForDemo<SpaceButton>(footer)) {
+    buttons.push_back(button);
+  }
+  std::ranges::sort(buttons, {}, [](const views::View* button) { return button->x(); });
+  return buttons;
+}
+
+std::string ShownSpace(BrowserWindowInterface* browser) {
+  SidebarController* controller = SidebarController::FromBrowser(browser);
+  if (!controller) {
+    return std::string();
+  }
+  const std::vector<Space> spaces = controller->GetSpaces();
+  const size_t active = controller->GetActiveIndex();
+  return active < spaces.size() ? spaces[active].id : std::string();
+}
+
+void SpaceOrderCleanUp() {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  RemoveSpace(DemoLocalState(), kDemoSpaceB);
+  RemoveSpace(DemoLocalState(), kDemoSpaceC);
+  if (!run.first.empty()) {
+    MoveSpace(DemoLocalState(), run.first, 0);
+  }
+}
+
+// The dialog over the window asking about deleting `name`, if one is showing.
+views::Widget* DeleteQuestion(BrowserWindowInterface* browser, const std::u16string& name) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
+  if (!view || !view->GetWidget()) {
+    return nullptr;
+  }
+  for (views::Widget* child :
+       views::Widget::GetAllOwnedWidgets(view->GetWidget()->GetNativeView())) {
+    if (child->IsVisible() && child->widget_delegate() &&
+        child->widget_delegate()->GetWindowTitle() == DeleteSpaceTitle(name)) {
+      return child;
+    }
+  }
+  return nullptr;
+}
+
+void SpaceOrderFinish(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  const bool back = run.browser && ShownSpace(run.browser.get()) == run.first;
+  SpaceOrderCleanUp();
+  ReportDemo(kSpaceOrderMode, pass && back, detail + " switched_back=" + (back ? "1" : "0"));
+}
+
+// Delete, chosen in the question, deletes the space: the window goes back to another.
+void SpaceOrderDeleted(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  const bool gone = !run.created.empty() && !std::ranges::contains(SpaceIds(), run.created);
+  detail += std::string(" delete_after_yes=") + (gone ? "1" : "0");
+  SidebarController* controller =
+      run.browser ? SidebarController::FromBrowser(run.browser.get()) : nullptr;
+  const std::vector<std::string> ids = SpaceIds();
+  for (size_t i = 0; controller && i < ids.size(); ++i) {
+    if (ids[i] == run.first) {
+      controller->SwitchTo(i);
+    }
+  }
+  PostDemoTask(base::BindOnce(&SpaceOrderFinish, detail, pass && gone), base::Milliseconds(500));
+}
+
+// Deleting asks first: a question over the window, and the space stays until Delete is chosen.
+void SpaceOrderAskedToDelete(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  views::Widget* question =
+      run.browser ? DeleteQuestion(run.browser.get(), u"Welcome demo") : nullptr;
+  const bool asked =
+      question && !run.created.empty() && std::ranges::contains(SpaceIds(), run.created);
+  detail += std::string(" delete_asks=") + (asked ? "1" : "0");
+  if (question && question->widget_delegate()->AsDialogDelegate()) {
+    question->widget_delegate()->AsDialogDelegate()->AcceptDialog();
+  }
+  PostDemoTask(base::BindOnce(&SpaceOrderDeleted, detail, pass && asked), base::Milliseconds(500));
+}
+
+// A new space opens on the welcome page.
+void SpaceOrderNewSpaceShown(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  SidebarController* controller =
+      run.browser ? SidebarController::FromBrowser(run.browser.get()) : nullptr;
+  if (!controller) {
+    return SpaceOrderFinish(detail + " no window", false);
+  }
+  const std::vector<Space> spaces = controller->GetSpaces();
+  const size_t active = controller->GetActiveIndex();
+  const bool is_new = active < spaces.size() && spaces[active].name == "Welcome demo";
+  content::WebContents* shown = run.browser->GetTabStripModel()->GetActiveWebContents();
+  const bool welcome = is_new && shown && shown->GetVisibleURL() == GURL(kWelcomePageUrl);
+  detail += std::string(" new_space_welcome=") + (welcome ? "1" : "0");
+  if (is_new) {
+    run.created = spaces[active].id;
+    ConfirmDeleteSpace(controller, active);
+  }
+  PostDemoTask(base::BindOnce(&SpaceOrderAskedToDelete, detail, pass && welcome),
+               base::Milliseconds(500));
+}
+
+void SpaceOrderSwitchedBack(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  const bool back = run.browser && ShownSpace(run.browser.get()) == run.first;
+  detail += std::string(" switched_back=") + (back ? "1" : "0");
+  SidebarController* controller =
+      run.browser ? SidebarController::FromBrowser(run.browser.get()) : nullptr;
+  if (!controller) {
+    return SpaceOrderFinish(detail, false);
+  }
+  controller->CreateSpace("Welcome demo", SpaceIcons()[3], FirstSpaceHue(), chrome::kInitialProfile,
+                          std::u16string());
+  PostDemoTask(base::BindOnce(&SpaceOrderNewSpaceShown, detail, pass && back),
+               base::Milliseconds(800));
+}
+
+void SpaceOrderClicked(std::string detail, bool pass) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  if (!run.browser) {
+    return SpaceOrderCleanUp();
+  }
+  const bool switched = ShownSpace(run.browser.get()) == kDemoSpaceC;
+  detail += std::string(" click_switches=") + (switched ? "1" : "0");
+  SidebarController* controller = SidebarController::FromBrowser(run.browser.get());
+  const std::vector<std::string> ids = SpaceIds();
+  for (size_t i = 0; controller && i < ids.size(); ++i) {
+    if (ids[i] == run.first) {
+      controller->SwitchTo(i);
+    }
+  }
+  PostDemoTask(base::BindOnce(&SpaceOrderSwitchedBack, detail, pass && switched),
+               base::Milliseconds(500));
+}
+
+void SpaceOrderDropped() {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  SidebarFooterView* footer = run.browser ? DemoFooter(run.browser.get()) : nullptr;
+  if (!footer) {
+    SpaceOrderCleanUp();
+    ReportDemo(kSpaceOrderMode, false, "the window or its footer went away");
+    return;
+  }
+  const std::vector<std::string> ids = SpaceIds();
+  const bool moved = ids == run.expected;
+  const std::vector<views::View*> buttons = SpaceButtons(footer);
+  // The row is rebuilt in the new order: its buttons' ids count up again.
+  bool row = buttons.size() == ids.size();
+  for (size_t i = 0; row && i < buttons.size(); ++i) {
+    row = buttons[i]->GetID() == static_cast<int>(i) + 1;
+  }
+  const bool no_click = ShownSpace(run.browser.get()) == run.first;
+  std::string detail = std::string("moved=") + (moved ? "1" : "0") + " row=" + (row ? "1" : "0") +
+                       " drag_is_no_click=" + (no_click ? "1" : "0");
+  if (buttons.size() < 3) {
+    SpaceOrderCleanUp();
+    ReportDemo(kSpaceOrderMode, false, detail + " no buttons");
+    return;
+  }
+  // A click on space C's button, now next to last, switches to it.
+  const gfx::Point c = buttons[buttons.size() - 2]->GetBoundsInScreen().CenterPoint();
+  SendMouseForDemo(footer->GetWidget(), DemoMouse::kDown, c);
+  SendMouseForDemo(footer->GetWidget(), DemoMouse::kUp, c);
+  PostDemoTask(base::BindOnce(&SpaceOrderClicked, detail, moved && row && no_click),
+               base::Milliseconds(500));
+}
+
+// Moves the pointer right a few points per event, as a hand would, then lets go.
+void SpaceOrderDrag() {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  SidebarFooterView* footer = run.browser ? DemoFooter(run.browser.get()) : nullptr;
+  if (!footer) {
+    SpaceOrderCleanUp();
+    ReportDemo(kSpaceOrderMode, false, "the window or its footer went away");
+    return;
+  }
+  if (run.pointer.x() >= run.to_x) {
+    const bool dragging = footer->IsDraggingSpaceForTesting();
+    SendMouseForDemo(footer->GetWidget(), DemoMouse::kUp, run.pointer);
+    if (!dragging) {
+      SpaceOrderCleanUp();
+      ReportDemo(kSpaceOrderMode, false, "the press never became a drag");
+      return;
+    }
+    PostDemoTask(base::BindOnce(&SpaceOrderDropped), base::Milliseconds(500));
+    return;
+  }
+  run.pointer.Offset(std::min(3, run.to_x - run.pointer.x()), 0);
+  SendMouseForDemo(footer->GetWidget(), DemoMouse::kDragged, run.pointer);
+  PostDemoTask(base::BindOnce(&SpaceOrderDrag), base::Milliseconds(16));
+}
+
+void SpaceOrderStart() {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  SidebarFooterView* footer = run.browser ? DemoFooter(run.browser.get()) : nullptr;
+  const std::vector<views::View*> buttons =
+      footer ? SpaceButtons(footer) : std::vector<views::View*>();
+  if (buttons.size() != run.expected.size()) {
+    SpaceOrderCleanUp();
+    ReportDemo(kSpaceOrderMode, false,
+               "a button per space expected, found " + base::NumberToString(buttons.size()));
+    return;
+  }
+  run.pointer = buttons[0]->GetBoundsInScreen().CenterPoint();
+  // Past the last button's middle (left to right: a right-to-left UI isn't checked).
+  run.to_x = buttons.back()->GetBoundsInScreen().CenterPoint().x() + 6;
+  SendMouseForDemo(footer->GetWidget(), DemoMouse::kDown, run.pointer);
+  PostDemoTask(base::BindOnce(&SpaceOrderDrag), base::Milliseconds(100));
+}
+
+}  // namespace
+
+void SpaceOrderAddSpaces(int tries) {
+  SpaceOrderRun& run = TheSpaceOrderRun();
+  if (!run.browser) {
+    return;
+  }
+  run.first = ShownSpace(run.browser.get());
+  // A fresh profile's first space is made once its window is up.
+  if (run.first.empty() && tries < 50) {
+    PostDemoTask(base::BindOnce(&SpaceOrderAddSpaces, tries + 1), base::Milliseconds(100));
+    return;
+  }
+  if (run.first.empty()) {
+    ReportDemo(kSpaceOrderMode, false, "the window shows no space");
+    return;
+  }
+  MoveSpace(DemoLocalState(), run.first, 0);
+  for (const auto& [id, name] : {std::pair(kDemoSpaceB, "B"), std::pair(kDemoSpaceC, "C")}) {
+    Space space;
+    space.id = id;
+    space.name = name;
+    space.icon = SpaceIcons()[1];
+    space.hue = FirstSpaceHue();
+    space.profile = chrome::kInitialProfile;
+    AppendSpace(DemoLocalState(), space);
+  }
+  // Dragged from the front past the last button, the shown space goes last.
+  run.expected = SpaceIds();
+  run.expected.erase(run.expected.begin());
+  run.expected.push_back(run.first);
+  PostDemoTask(base::BindOnce(&SpaceOrderStart), base::Milliseconds(300));
+}
+
+std::vector<std::u16string> SpaceButtonNamesForDemo(BrowserWindowInterface* browser) {
+  std::vector<std::u16string> names;
+  if (SidebarFooterView* footer = DemoFooter(browser)) {
+    for (views::View* button : SpaceButtons(footer)) {
+      names.push_back(static_cast<views::LabelButton*>(button)->GetTooltipText());
+    }
+  }
+  return names;
+}
+
+void RunSpaceOrderDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kSpaceOrderMode, base::Seconds(30));
+  TheSpaceOrderRun().browser = browser->GetWeakPtr();
+  SpaceOrderAddSpaces(0);
+}
 
 }  // namespace lb

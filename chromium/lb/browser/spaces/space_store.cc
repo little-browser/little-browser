@@ -4,6 +4,7 @@
 
 #include "lb/browser/spaces/space_store.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,6 +20,17 @@ namespace {
 bool HasId(const base::Value& entry, std::string_view id) {
   const std::string* value = entry.is_dict() ? entry.GetDict().FindString("id") : nullptr;
   return value && *value == id;
+}
+
+// Whether `entry` is a space ReadSpaces reads, with an id.
+bool IsSpace(const base::Value& entry) {
+  return entry.is_dict() && SpaceFromDict(entry.GetDict(), "").has_value();
+}
+
+bool Exists(const PrefService& local_state, std::string_view id) {
+  return std::ranges::any_of(local_state.GetList(kSpacesPref), [&](const base::Value& entry) {
+    return IsSpace(entry) && HasId(entry, id);
+  });
 }
 
 base::ListValue ToRecords(const std::vector<SavedTab>& tabs) {
@@ -58,11 +70,48 @@ void SetSpaceField(PrefService& local_state, std::string_view id, std::string_vi
   }
 }
 
+void MoveSpace(PrefService& local_state, std::string_view id, size_t index) {
+  const base::ListValue& list = local_state.GetList(kSpacesPref);
+  // The spaces' places in the list, which may hold entries ReadSpaces skips.
+  std::vector<size_t> places;
+  std::optional<size_t> from;
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (IsSpace(list[i])) {
+      if (HasId(list[i], id)) {
+        from = places.size();
+      }
+      places.push_back(i);
+    }
+  }
+  if (!from) {
+    return;
+  }
+  index = std::min(index, places.size() - 1);
+  if (index == *from) {
+    return;
+  }
+  ScopedListPrefUpdate update(local_state, kSpacesPref);
+  base::Value moved = (*update)[places[*from]].Clone();
+  update->erase(update->begin() + places[*from]);
+  // Moving up, it goes where the space at `index` was, before it; moving down, after it, which
+  // the erase moved one place up: the same place in the list either way.
+  update->Insert(update->begin() + places[index], std::move(moved));
+}
+
 void RemoveSpace(PrefService& local_state, std::string_view id) {
   ScopedDictPrefUpdate(local_state, kSpaceTabsPref)->Remove(id);
   ScopedListPrefUpdate(local_state, kSpacesPref)->EraseIf([&](const base::Value& entry) {
     return HasId(entry, id);
   });
+}
+
+void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir) {
+  // A space saved without a profile is the first one's, which is never deleted.
+  for (const Space& space : ReadSpaces(local_state, "")) {
+    if (space.profile == dir) {
+      RemoveSpace(local_state, space.id);
+    }
+  }
 }
 
 std::vector<SavedTab> ReadSpaceTabs(const PrefService& local_state, std::string_view id) {
@@ -72,6 +121,10 @@ std::vector<SavedTab> ReadSpaceTabs(const PrefService& local_state, std::string_
 
 bool WriteSpaceTabs(PrefService& local_state, std::string_view id,
                     const std::vector<SavedTab>& tabs) {
+  // A removed space's window may still save as it closes; that would keep its tabs forever.
+  if (!Exists(local_state, id)) {
+    return false;
+  }
   base::ListValue records = ToRecords(tabs);
   if (const base::ListValue* old = local_state.GetDict(kSpaceTabsPref).FindList(id);
       old && *old == records) {

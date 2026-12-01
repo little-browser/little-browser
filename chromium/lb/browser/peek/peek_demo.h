@@ -12,6 +12,9 @@ namespace lb {
 // --lb-sidebar-demo=peek: checks Peek and the little window in a running browser and logs
 // "lb demo: peek PASS ..." or "... FAIL ..." (chromium/lb/README.md). On local pages, with real
 // mouse and key events sent to the page:
+//   - on a page that handles clicks itself (as Gmail does), a Cmd+click its script passes on to
+//     a link opens a tab behind with the notice, a Shift+click passed on opens Peek, and a sized
+//     window.open during a Shift+click opens Peek, not a little window;
 //   - Shift+click on a link opens it in Peek, growing from a smaller card to one as tall as the
 //     window and a little narrower than the page, with no new tab, its site shown above it and
 //     the ad blocker on its page;

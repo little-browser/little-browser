@@ -32,14 +32,23 @@ void AppendSpace(PrefService& local_state, const Space& space);
 void SetSpaceField(PrefService& local_state, std::string_view id, std::string_view key,
                    base::Value value);
 
+// Moves the space with `id` to `index` in the spaces' order (ReadSpaces's), the others keeping
+// theirs; an index past the end moves it to the end. Nothing if there is no such space. The order
+// is the footer's, the menus' and Ctrl+1…9's (docs/ux.md §5).
+void MoveSpace(PrefService& local_state, std::string_view id, size_t index);
+
 // Removes the space with `id` and its saved tabs.
 void RemoveSpace(PrefService& local_state, std::string_view id);
+
+// Removes every space of profile `dir` (as RemoveSpace), when that profile is deleted.
+void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir);
 
 // The saved tabs of the space with `id`, in order; none if it has none saved.
 std::vector<SavedTab> ReadSpaceTabs(const PrefService& local_state, std::string_view id);
 
 // Saves `tabs` as the tabs of the space with `id`. An unchanged list isn't written again, so
-// observers of Local State aren't woken for nothing: returns whether it was written.
+// observers of Local State aren't woken for nothing, and nor is a space that doesn't exist (a
+// removed space's closing window): returns whether it was written.
 bool WriteSpaceTabs(PrefService& local_state, std::string_view id,
                     const std::vector<SavedTab>& tabs);
 

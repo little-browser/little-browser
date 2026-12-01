@@ -5,7 +5,7 @@
 # (command-hooks.patch), as the shortcut does.
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -118,6 +118,8 @@
+@@ -122,6 +122,8 @@
  #include "chrome/grit/generated_resources.h"
  #include "chrome/grit/theme_resources.h"
  #include "components/autofill/core/common/autofill_features.h"
@@ -14,7 +14,7 @@
  #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
  #include "components/bookmarks/common/bookmark_pref_names.h"
  #include "components/contextual_tasks/public/features.h"
-@@ -2065,6 +2067,10 @@
+@@ -2073,6 +2075,10 @@
        return IncognitoModePrefs::IsIncognitoTypeAllowed(
            browser_->GetProfile(),
            IncognitoModePrefs::IncognitoModeType::kStandard);
@@ -25,7 +25,7 @@
      case kOtherDeviceTabsMenuPlaceholder:
        return base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu);
      default:
-@@ -2189,6 +2195,13 @@
+@@ -2197,6 +2203,13 @@
      }
    }
  
@@ -38,4 +38,4 @@
 +
    AddSeparator(ui::NORMAL_SEPARATOR);
  
- #if !BUILDFLAG(IS_CHROMEOS)
+   // Little Browser: a Spaces submenu in place of the Profile one; profiles

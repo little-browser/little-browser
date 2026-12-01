@@ -8,6 +8,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -126,8 +127,24 @@ static void JNI_SpaceStore_SetProfile(JNIEnv* env,
   SetSpaceField(LocalState(), id, "profile", base::Value(profile));
 }
 
+static void JNI_SpaceStore_Move(JNIEnv* env, const std::string& id, int32_t index) {
+  MoveSpace(LocalState(), id, static_cast<size_t>(std::max(index, 0)));
+}
+
+static int32_t JNI_SpaceStore_DropIndex(JNIEnv* env,
+                                        const std::vector<int32_t>& centres,
+                                        int32_t from,
+                                        int32_t pointer) {
+  return static_cast<int32_t>(SpaceDropIndex(std::vector<int>(centres.begin(), centres.end()),
+                                             static_cast<size_t>(std::max(from, 0)), pointer));
+}
+
 static void JNI_SpaceStore_Remove(JNIEnv* env, const std::string& id) {
   RemoveSpace(LocalState(), id);
+}
+
+static void JNI_SpaceStore_RemoveOfProfile(JNIEnv* env, const std::string& dir) {
+  RemoveSpacesOfProfile(LocalState(), dir);
 }
 
 static std::vector<std::string> JNI_SpaceStore_TabUrls(JNIEnv* env, const std::string& id) {

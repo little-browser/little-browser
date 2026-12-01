@@ -139,7 +139,7 @@ lb/browser/extensions/
   extensions_demo.*                 --lb-sidebar-demo=<extension modes> (below)
   extension_icons.*                 which extensions' icons to pin, once per profile (unit tested)
 lb/browser/settings/
-  settings_demo.*                   --lb-sidebar-demo=settings-pages (below)
+  settings_demo.*                   --lb-sidebar-demo=settings-pages, =spaces-settings and =profiles (below)
 lb/browser/ui/
   lb_ui_snapshot.*                  --lb-ui-snapshot=<png>: save the window's UI and quit (dev tool)
   tabs/pinned_tab_sleep.*           closing a pinned tab puts it to sleep instead
@@ -151,7 +151,14 @@ lb/browser/ui/
   views/sidebar/sidebar_header_view.*  the space name; --lb-sidebar-demo=sidebar-header (below)
   views/sidebar/sidebar_toolbar.*      the window's toolbar moved into the sidebar, its address row and
                                        click, the window buttons and popups of a hidden sidebar
-  views/sidebar/sidebar_footer_view.*  space switcher (switch; right-click rename/icon/colour/delete) and the "+" menu
+  views/sidebar/sidebar_footer_view.*  space switcher (switch; right-click rename/icon/colour/delete;
+                                       drag to reorder) and the "+" menu; --lb-sidebar-demo=space-order (below)
+  views/sidebar/spaces_menu_model.*    the Spaces menu (the ⋮ menu's submenu; its entries are
+                                       lb/browser/spaces/spaces_menu.*, unit tested)
+  webui/spaces_settings_handler.*      Settings › Spaces and the profiles on Settings › Profiles: the
+                                       spaces and profiles for the pages, their edits, deleting a
+                                       profile with its spaces
+  views/sidebar/spaces_menu_mac.*      macOS: the menu bar's Spaces menu; --lb-sidebar-demo=spaces-menu (below)
   views/sidebar/new_tab_row_view.*     "+ New Tab" between the pinned and today's tabs
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
@@ -335,10 +342,29 @@ with the new page it gets, its unnamed title must be its link's, and it must be 
 its link), checks the space's saved tabs, and shows it again (it must load its link); with
 `--lb-ui-snapshot-sidebar=<png>` the first captures the slid-in sidebar after the drag (and stops
 there), the second the named rows at the end;
-`=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profile"
+`=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profiles"
 with nothing about Google or sync, and "Autofill" with no passwords, Password Manager or Related
 services, then the About page, whose "Check for Updates…" button must be there and shown exactly
 when the updater runs (the page's `lbCanCheckForUpdates`);
+`=spaces-settings` opens Settings › Spaces: a row per space, Spaces and Profiles in Settings'
+menu; through the page, the first space's down button moves it, a typed name renames and a chosen
+colour colours (checked in Local State); Settings › Profiles lists the one profile as this
+window's, without Delete; the spaces are put back (`--lb-ui-snapshot-spaces-settings=<png>` and
+`--lb-ui-snapshot-profiles-settings=<png>` capture the two pages);
+`=profiles` opens Settings at its top, where Profiles must show and be selected in the menu; then,
+through the page, New profile ("Clients") must make a profile with a space of its own, the list must
+show both (this window's marked), the new one's page must offer import, all of its settings and
+Delete, a typed name must rename it, all of its settings must open Settings in a window of that
+profile, and Delete must ask, then delete it: off the list with its spaces, its windows closed, the
+page back on the list with one profile (`--lb-ui-snapshot-other-profile=<png>` captures its page);
+`=spaces-menu` (macOS) checks the menu bar has Spaces and no Profiles; with a space added, it lists
+nothing for a hidden window, and for the shown one every space (the shown one ticked, Ctrl+1 beside
+the first), then New Space… and Manage Spaces…, the ⋮ menu has the same Spaces submenu, enabled,
+and no Profile, and choosing the added space switches to it although it moved while the menu was
+open;
+`=space-order` adds two spaces and drags the shown space's footer icon with the mouse past the
+last: the spaces and the row must be in the new order and the window still on its space, and a
+click on an icon must still switch to it (it removes the spaces it added);
 `=sidebar-header` checks the sidebar header holds the space name alone (no address field) and that
 ⌘L opens the command bar with the page's full address;
 `=tracking-params` (needs the network) loads a page whose address has tracking parameters (it

@@ -79,6 +79,8 @@ final class AllTabsView {
     private List<Space> mSpaces = new ArrayList<>();
     private boolean mIncognito;
     private boolean mShown;
+    private boolean mTyping;
+    private boolean mSheetOpen;
     // Shown for a blank new tab, in place of its page, rather than over a page.
     private boolean mForNewTab;
     private final View.OnLayoutChangeListener mDock =
@@ -166,7 +168,7 @@ final class AllTabsView {
         mForNewTab = forNewTab;
         // A new tab's home is of the regular tabs, whatever page it was on before.
         if (forNewTab && !(mShown && wasForNewTab)) mIncognito = false;
-        mRoot.setVisibility(View.VISIBLE);
+        updateVisibility();
         if (mShown) {
             if (wasForNewTab != forNewTab) listenToBack();
             refresh();
@@ -193,7 +195,18 @@ final class AllTabsView {
 
     /** Out of the way while the bar's address is typed in (the search screen), and back after. */
     void setTyping(boolean typing) {
-        mRoot.setVisibility(typing ? View.GONE : View.VISIBLE);
+        mTyping = typing;
+        updateVisibility();
+    }
+
+    /** Out of the way while a bottom sheet is open over the window (Home.visible). */
+    void setSheetOpen(boolean open) {
+        mSheetOpen = open;
+        updateVisibility();
+    }
+
+    private void updateVisibility() {
+        mRoot.setVisibility(Home.visible(mTyping, mSheetOpen) ? View.VISIBLE : View.GONE);
     }
 
     private void listenToBack() {
@@ -649,6 +662,13 @@ final class AllTabsView {
 
     @Nullable FrameLayout viewForTesting() {
         return mShown ? mRoot : null;
+    }
+
+    /** The spaces home's pages show, in order. */
+    List<String> spaceIdsForTesting() {
+        List<String> ids = new ArrayList<>();
+        for (Space space : mSpaces) ids.add(space.id);
+        return ids;
     }
 
     /** Little Blue's accent, lighter in dark mode and in incognito. */

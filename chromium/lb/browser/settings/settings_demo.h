@@ -13,12 +13,23 @@ namespace lb {
 
 // --lb-sidebar-demo=settings-pages: opens Settings' profile page and its autofill page in a tab,
 // reads the text each shows (hidden rows left out) and logs, once, "lb demo: settings-pages PASS
-// ..." or "... FAIL ...": the first must be called "Profile", with no "Google" in it, and the
+// ..." or "... FAIL ...": the first must be called "Profiles", with no "Google" in it, and the
 // second "Autofill", with no passwords, Password Manager or "Related services"
 // (desktop/patches/lb/settings-no-google-ui.patch). Then the About page: its "Check for Updates…"
 // button must be there, labelled, and shown exactly when the updater runs, as the page's
 // lbCanCheckForUpdates says (desktop/patches/lb/check-for-updates-ui.patch). Returns false for
 // any other mode.
+// --lb-sidebar-demo=spaces-settings: Settings › Spaces lists every space and the menu has Spaces,
+// and Profiles in place of Profile; on the page, the first space's down button moves it below the
+// second, a name typed in its row renames it and a colour chosen there colours it (all in Local
+// State, the list following); Settings › Profiles lists the one profile as this window's, without
+// Delete. It puts the spaces back as they were.
+// --lb-sidebar-demo=profiles: Settings opened at its top shows Profiles, selected in its menu.
+// Through the page: New profile, named "Clients", makes a profile with a space of its own; the list
+// shows both, this window's marked; the new one's page offers import, all of its settings and
+// Delete, and a name typed there renames it; all of its settings opens Settings in a window of
+// that profile; Delete asks, and Delete in the question deletes it: it leaves the list with its
+// spaces, its windows close, and the page is back on the list, with one profile.
 bool MaybeRunSettingsDemo(BrowserWindowInterface* browser, const std::string& mode);
 
 }  // namespace lb

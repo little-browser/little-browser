@@ -75,6 +75,18 @@ uint32_t SpaceTintArgb(int hue);
 int NormalizeHue(int hue);
 int HueDistance(int a, int b);
 
+// Whether `profile` (a profile directory's base name) can be deleted, its spaces with it: not the
+// only one of `profiles`, and only while a space of another profile is left (lb-core's
+// can_delete_profile). Settings › Profiles offers Delete only then.
+bool CanDeleteProfile(const std::string& profile,
+                      const std::vector<std::string>& profiles,
+                      const std::vector<Space>& spaces);
+
+// Where a space dragged from `from` goes when dropped with the pointer at `pointer`, given the
+// centres of the spaces' buttons along the footer (rows down Android's spaces sheet), in their
+// order and the row's own direction (lb-core's space_drop_index).
+size_t SpaceDropIndex(const std::vector<int>& centres, size_t from, int pointer);
+
 // The index into SpaceColours() of the colour closest to `hue` (the new-space dialog's preset).
 size_t NearestSpaceColour(int hue);
 
@@ -107,6 +119,10 @@ std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces,
 enum class MoveDestination { kWindow, kParked };
 MoveDestination MoveDestinationFor(bool shown);
 
+// The welcome page (desktop's first-run page, chrome://welcome/), which introduces Little
+// Browser.
+inline constexpr char kWelcomePageUrl[] = "chrome://welcome/";
+
 // A page nobody has used yet: empty, about:blank or the new-tab page (Android's too).
 bool IsBlankTabUrl(const GURL& url);
 
@@ -138,6 +154,10 @@ struct SavedTab {
   // (lb/browser/tabs/tab_names.h).
   TabCustom custom;
 };
+
+// Whether a space no window shows, with these saved tabs, is still empty for import and for reuse:
+// none, or only untouched pages (a new space's welcome page).
+bool AreUntouchedTabs(const std::vector<SavedTab>& tabs);
 
 base::DictValue SavedTabToDict(const SavedTab& tab);
 

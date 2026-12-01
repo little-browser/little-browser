@@ -1,6 +1,6 @@
 # Little Browser: Settings has no Google account, sync or Google services (docs/design.md §5), and
 # Chromium doesn't save passwords: that is a password manager's job (lb/browser/prefs). So the
-# "You and Google" page is "Profile", without its sign-in, sync, Google services and Google
+# "You and Google" page is "Profiles", without its sign-in, sync, Google services and Google
 # Account rows, and "Autofill and passwords" is "Autofill", without the account card, the Password
 # Manager card or "Related services" (Password Manager, Google Wallet, Google Account). Search
 # suggestions' switch, which only the Google services page had, is on the Search engine page. Other
@@ -33,8 +33,8 @@
      <!-- Sync / People Page -->
 -    <message name="IDS_SETTINGS_PEOPLE" desc="Name of the settings page which manages the user's relationship to Google.">
 -      You and Google
-+    <message name="IDS_SETTINGS_PEOPLE" desc="Name of the settings page with the profile's name and picture, and import.">
-+      Profile
++    <message name="IDS_SETTINGS_PEOPLE" desc="Name of the settings page that lists every profile, with the profile's picture and import.">
++      Profiles
      </message>
      <message name="IDS_SETTINGS_CHANGE_PICTURE_PROFILE_PHOTO" desc="The text on the Google profile photo of the user.">
        Google Profile photo

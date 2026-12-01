@@ -31,7 +31,10 @@ Strings (`.grd`, `.grdp`) can go with either. A change that needs both layers is
 `<name>.patch` with the engine half and its reason, and `<name>-ui.patch` with the view half,
 listed right after it. Linux and Windows use the same Views code, but Android and any other shell
 don't: keeping the layers apart lets them take the engine half as it is. Our own UI lives in
-`../../chromium/lb/`; view patches only hook it in.
+`../../chromium/lb/`; view patches only hook it in. The one exception is WebUI pages inside a
+Chromium WebUI: its `build_webui` takes only files in its own folder, so a page of ours there
+(Settings' `lb_spaces/`) is new files in its `-ui.patch`, whose C++ side is still in
+`../../chromium/lb/`.
 
 ## Platform tags
 

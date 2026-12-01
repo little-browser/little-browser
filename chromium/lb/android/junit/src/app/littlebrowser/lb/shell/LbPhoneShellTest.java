@@ -23,6 +23,7 @@ import static org.mockito.Mockito.verify;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.view.View;
 
 import org.junit.After;
 import org.junit.Before;
@@ -67,6 +68,7 @@ import app.littlebrowser.lb.tabs.TabRules;
 import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -108,6 +110,122 @@ public class LbPhoneShellTest {
         doReturn(new String[0]).when(mStore).spaceIcons();
         doReturn(new int[0]).when(mStore).hues();
         doReturn(new String[0]).when(mStore).profiles();
+        mProfileNatives = org.mockito.Mockito.mock(Profiles.Natives.class);
+        Profiles.setNativesForTesting(mProfileNatives);
+    }
+
+    private Profiles.Natives mProfileNatives;
+
+    // Deleting a profile (Settings › Profiles) removes its spaces, and only its, then the profile.
+    @Test
+    public void deletingAProfileRemovesItsSpacesThenIt() {
+        doReturn(new String[] {"a", "b"}).when(mStore).ids();
+        doReturn(new String[] {"Personal", "Clients"}).when(mStore).names();
+        doReturn(new String[] {"🏠", "📁"}).when(mStore).spaceIcons();
+        doReturn(new int[] {220, 30}).when(mStore).hues();
+        doReturn(new String[] {"Default", "Profile 1"}).when(mStore).profiles();
+        doReturn(true).when(mProfileNatives).canDelete("Profile 1");
+        assertTrue(LbPhoneShell.deleteProfile("Profile 1"));
+        // The spaces first (the shared rule: lb::RemoveSpacesOfProfile), then the profile.
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(mStore, mProfileNatives);
+        order.verify(mStore).removeOfProfile("Profile 1");
+        order.verify(mProfileNatives).delete("Profile 1");
+    }
+
+    // A profile the rule keeps (the first, or the one whose spaces are all there are) stays.
+    @Test
+    public void aProfileThatCantBeDeletedStays() {
+        assertFalse(LbPhoneShell.deleteProfile("Default"));
+        verify(mStore, never()).remove(any());
+        verify(mStore, never()).removeOfProfile(any());
+        verify(mProfileNatives, never()).delete(any());
+    }
+
+    // The first window wipes what profiles deleted while loaded left behind.
+    @Test
+    public void theFirstWindowCleansUpDeletedProfiles() {
+        Profiles.resetCleanUpForTesting();
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        verify(mProfileNatives).cleanUpDeleted();
+        if (shell != null) shell.destroy();
+    }
+
+    // The shell watches the bottom sheet, so home steps aside while one is open, and stops with
+    // the window.
+    @Test
+    public void theShellWatchesTheBottomSheet() {
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        org.mockito.ArgumentCaptor<
+                        org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver>
+                observer =
+                        org.mockito.ArgumentCaptor.forClass(
+                                org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver
+                                        .class);
+        verify(mSheets).addObserver(observer.capture());
+        // Opening and closing a sheet without home up is harmless.
+        observer.getValue().onSheetOpened(0);
+        observer.getValue().onSheetClosed(0);
+        shell.destroy();
+        verify(mSheets).removeObserver(observer.getValue());
+    }
+
+    // A home made while a sheet is already open (or the address typed in) starts out of the way:
+    // the sheet's listener only tells a home that exists when the sheet opens.
+    @Test
+    public void aHomeMadeOverAnOpenSheetStaysAside() {
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        org.mockito.ArgumentCaptor<
+                        org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver>
+                observer =
+                        org.mockito.ArgumentCaptor.forClass(
+                                org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver
+                                        .class);
+        verify(mSheets).addObserver(observer.capture());
+        doReturn(true).when(mSheets).isSheetOpen();
+        assertTrue(LbPhoneShell.showAllTabs(mActivity));
+        AllTabsView home = shell.homeForTesting();
+        assertNotNull(home);
+        assertEquals(View.GONE, home.viewForTesting().getVisibility());
+        observer.getValue().onSheetClosed(0);
+        assertEquals(View.VISIBLE, home.viewForTesting().getVisibility());
+        shell.destroy();
+    }
+
+    // Home's pages are the spaces in order: a reorder (the sheet, Settings) shows there at once.
+    @Test
+    public void homeFollowsTheSpacesOrder() {
+        doReturn(new String[] {"a", "b"}).when(mStore).ids();
+        doReturn(new String[] {"Personal", "Work"}).when(mStore).names();
+        doReturn(new String[] {"🏠", "💼"}).when(mStore).spaceIcons();
+        doReturn(new int[] {220, 30}).when(mStore).hues();
+        doReturn(new String[] {"Default", "Default"}).when(mStore).profiles();
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        assertTrue(LbPhoneShell.showAllTabs(mActivity));
+        AllTabsView home = shell.homeForTesting();
+        assertEquals(Arrays.asList("a", "b"), home.spaceIdsForTesting());
+        doReturn(new String[] {"b", "a"}).when(mStore).ids();
+        doReturn(new String[] {"Work", "Personal"}).when(mStore).names();
+        doReturn(new String[] {"💼", "🏠"}).when(mStore).spaceIcons();
+        doReturn(new int[] {30, 220}).when(mStore).hues();
+        LbPhoneShell.changedEverywhere();
+        assertEquals(Arrays.asList("b", "a"), home.spaceIdsForTesting());
+        shell.destroy();
+    }
+
+    // Settings act through their profile's window, or another one open; none when none is.
+    @Test
+    public void settingsFindTheirProfilesWindow() {
+        assertEquals(null, LbPhoneShell.forProfile("Default"));
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        assertEquals(shell, LbPhoneShell.forProfile(shell.windowProfile()));
+        assertEquals(shell, LbPhoneShell.forProfile("Profile 9"));
+        shell.destroy();
+        assertEquals(null, LbPhoneShell.forProfile("Default"));
     }
 
     @Test
@@ -342,6 +460,33 @@ public class LbPhoneShellTest {
         public void remove(String id) {
             spaces.removeIf(s -> s.id.equals(id));
             tabs.remove(id);
+        }
+
+        @Override
+        public void removeOfProfile(String dir) {
+            for (SpaceStore.Space space : new ArrayList<>(spaces)) {
+                if (space.profile.equals(dir)) remove(space.id);
+            }
+        }
+
+        @Override
+        public void move(String id, int index) {
+            for (int i = 0; i < spaces.size(); i++) {
+                if (spaces.get(i).id.equals(id)) {
+                    SpaceStore.Space space = spaces.remove(i);
+                    spaces.add(Math.min(index, spaces.size()), space);
+                    return;
+                }
+            }
+        }
+
+        @Override
+        public int dropIndex(int[] centres, int from, int pointer) {
+            int index = 0;
+            for (int i = 0; i < centres.length; i++) {
+                if (i != from && centres[i] < pointer) index++;
+            }
+            return index;
         }
 
         @Override public String[] tabUrls(String id) { return tabStrings(id, t -> t.url); }

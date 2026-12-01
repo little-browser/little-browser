@@ -57,6 +57,14 @@ public class HomeTest {
     }
 
     @Test
+    public void homeShowsOnlyWithNeitherTypingNorASheet() {
+        assertTrue(Home.visible(/* typing= */ false, /* sheetOpen= */ false));
+        assertFalse(Home.visible(true, false));
+        assertFalse(Home.visible(false, true));
+        assertFalse(Home.visible(true, true));
+    }
+
+    @Test
     public void backLeavesHomeOnlyOverAPage() {
         assertTrue(Home.backDismisses(/* forNewTab= */ false));
         assertFalse(Home.backDismisses(true));

@@ -1,0 +1,54 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "lb/browser/spaces/spaces_menu.h"
+
+#include "base/strings/utf_string_conversions.h"
+#include "chrome/common/chrome_constants.h"
+#include "url/gurl.h"
+
+namespace lb {
+
+std::vector<SpacesMenuEntry> SpacesMenuEntries(const std::vector<Space>& spaces,
+                                               size_t active,
+                                               bool is_private) {
+  using Kind = SpacesMenuEntry::Kind;
+  std::vector<SpacesMenuEntry> entries;
+  for (size_t i = 0; i < spaces.size(); ++i) {
+    SpacesMenuEntry entry;
+    entry.space = spaces[i].id;
+    entry.label = base::UTF8ToUTF16(spaces[i].icon + "  " + spaces[i].name);
+    if (spaces[i].profile != chrome::kInitialProfile && !spaces[i].profile_name.empty()) {
+      entry.label += u" (" + spaces[i].profile_name + u")";
+    }
+    entry.checked = i == active;
+    entry.number = i < 9 ? static_cast<int>(i) + 1 : 0;
+    entries.push_back(std::move(entry));
+  }
+  if (is_private) {
+    return entries;
+  }
+  entries.push_back({.kind = Kind::kSeparator});
+  entries.push_back({.kind = Kind::kNewSpace, .label = kNewSpaceMenuItem});
+  entries.push_back({.kind = Kind::kManageSpaces, .label = kManageSpacesMenuItem});
+  return entries;
+}
+
+std::vector<SavedTab> NewSpaceTabs() {
+  SavedTab welcome;
+  welcome.url = GURL(kWelcomePageUrl);
+  welcome.active = true;
+  return {welcome};
+}
+
+std::optional<size_t> SpaceIndex(const std::vector<Space>& spaces, std::string_view id) {
+  for (size_t i = 0; i < spaces.size(); ++i) {
+    if (spaces[i].id == id) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace lb

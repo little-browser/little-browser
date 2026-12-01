@@ -25,6 +25,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
+#include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
@@ -35,7 +36,11 @@
 #include "chrome/common/chrome_constants.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
 #include "lb/android/jni_headers/Profiles_jni.h"
+#include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/spaces/space_model.h"
+#include "lb/browser/spaces/space_store.h"
 
 namespace lb {
 
@@ -222,6 +227,91 @@ static void JNI_Profiles_SetLastUsed(JNIEnv* env, const std::string& dir) {
   }
   g_browser_process->local_state()->SetFilePath(prefs::kProfileLastUsed,
                                                 base::FilePath::FromASCII(dir));
+}
+
+// The window's profile, for Settings: the directory of `profile` (a Java Profile), or empty.
+static std::string JNI_Profiles_DirOf(JNIEnv* env, const JavaRef<jobject>& profile) {
+  Profile* native = profile ? Profile::FromJavaObject(profile) : nullptr;
+  return native ? native->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe() : std::string();
+}
+
+// Renames the profile in `dir` (Settings › Profiles).
+static void JNI_Profiles_Rename(JNIEnv* env, const std::string& dir, const std::u16string& name) {
+  ProfileManager* manager = Manager();
+  if (!manager || !IsValidDir(dir) || name.empty()) {
+    return;
+  }
+  if (ProfileAttributesEntry* entry =
+          manager->GetProfileAttributesStorage().GetProfileAttributesWithPath(
+              manager->user_data_dir().AppendASCII(dir))) {
+    entry->SetLocalProfileName(name, /*is_default_name=*/false);
+  }
+}
+
+// Whether the profile in `dir` can be deleted: lb-core's rule (another profile, and a space of
+// another profile left), and never the initial profile, which Chromium on Android loads at every
+// start (last-used-profile-loaded.patch).
+static bool JNI_Profiles_CanDelete(JNIEnv* env, const std::string& dir) {
+  if (!IsValidDir(dir) || dir == chrome::kInitialProfile || !g_browser_process->local_state()) {
+    return false;
+  }
+  return CanDeleteProfile(dir, JNI_Profiles_Dirs(env),
+                          ReadSpaces(*g_browser_process->local_state(), chrome::kInitialProfile));
+}
+
+// Deletes the profile in `dir`, whose windows and spaces Java has closed and removed: it leaves
+// the list of profiles and stops being the last used one, and its directory is wiped now if it
+// isn't loaded, else at the next start (CleanUpDeleted), as a loaded profile may still write.
+static void JNI_Profiles_Delete(JNIEnv* env, const std::string& dir) {
+  ProfileManager* manager = Manager();
+  PrefService* local_state = g_browser_process ? g_browser_process->local_state() : nullptr;
+  if (!manager || !local_state || !IsValidDir(dir) || dir == chrome::kInitialProfile) {
+    return;
+  }
+  const base::FilePath path = manager->user_data_dir().AppendASCII(dir);
+  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
+  if (storage.GetProfileAttributesWithPath(path)) {
+    storage.RemoveProfile(path);
+  }
+  if (local_state->GetFilePath(prefs::kProfileLastUsed) == base::FilePath::FromASCII(dir)) {
+    local_state->SetFilePath(prefs::kProfileLastUsed,
+                             base::FilePath::FromASCII(chrome::kInitialProfile));
+  }
+  if (manager->GetProfileByPath(path)) {
+    ScopedListPrefUpdate(local_state, kDeletedProfilesPref)->Append(dir);
+    return;
+  }
+  base::ThreadPool::PostTask(FROM_HERE,
+                             {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+                              base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+                             base::BindOnce(&NukeProfileFromDisk, path, base::OnceClosure()));
+}
+
+// Wipes the directories of profiles deleted while loaded in an earlier run (Delete). Called when
+// the first window opens; a profile that is loaded again (it can't be, being off the list) waits.
+static void JNI_Profiles_CleanUpDeleted(JNIEnv* env) {
+  ProfileManager* manager = Manager();
+  PrefService* local_state = g_browser_process ? g_browser_process->local_state() : nullptr;
+  if (!manager || !local_state) {
+    return;
+  }
+  base::ListValue left;
+  for (const base::Value& value : local_state->GetList(kDeletedProfilesPref)) {
+    const std::string* dir = value.GetIfString();
+    if (!dir || !IsValidDir(*dir) || *dir == chrome::kInitialProfile) {
+      continue;
+    }
+    const base::FilePath path = manager->user_data_dir().AppendASCII(*dir);
+    if (manager->GetProfileByPath(path)) {
+      left.Append(*dir);
+      continue;
+    }
+    base::ThreadPool::PostTask(FROM_HERE,
+                               {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+                                base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+                               base::BindOnce(&NukeProfileFromDisk, path, base::OnceClosure()));
+  }
+  local_state->SetList(kDeletedProfilesPref, std::move(left));
 }
 
 }  // namespace lb

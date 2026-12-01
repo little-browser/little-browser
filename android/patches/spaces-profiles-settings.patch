@@ -1,0 +1,40 @@
+# Little Browser: Settings has Profiles and Spaces, first among the basics (docs/ux.md §5,
+# docs/android-ui.md): every profile, renamed or deleted with its spaces there, and every space in
+# order, with its options. The pages are app.littlebrowser.lb.shell.ProfilesSettings and
+# SpacesSettings.
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -20,7 +20,7 @@
+         android:order="2"/>
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="google_services"
+-        android:order="4"
++        android:order="3"
+         android:layout="@layout/account_management_account_row"
+         android:title="@string/prefs_google_services"
+         android:icon="@drawable/ic_google_services_48dp_with_bg"
+@@ -28,9 +28,23 @@
+ 
+     <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+         android:key="basics_section"
+-        android:order="5"
++        android:order="4"
+         android:title="@string/prefs_section_basics"/>
++    <!-- Little Browser: profiles and spaces (app.littlebrowser.lb.shell), first among the
++         basics, Profiles then Spaces as on the desktop. The rows above move up one so that the
++         Basics header sorts strictly before them: the same order sorts by title, and its title is
++         translated. -->
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="app.littlebrowser.lb.shell.ProfilesSettings"
++        android:key="lb_profiles"
++        android:order="5"
++        android:title="@string/lb_profiles"/>
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="app.littlebrowser.lb.shell.SpacesSettings"
++        android:key="lb_spaces"
++        android:order="5"
++        android:title="@string/lb_spaces"/>
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:fragment="org.chromium.chrome.browser.search_engines.settings.SearchEngineSettings"
+         android:key="search_engine"
+         android:order="6"

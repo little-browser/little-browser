@@ -1,0 +1,1366 @@
+# Little Browser: Settings › Spaces, and Settings › Profiles with a page per profile (docs/ux.md
+# §5). Spaces is a page of its own next to Profiles in Settings' menu, as the Spaces menus'
+# "Manage Spaces…" opens it: every space in order under a header row, dragged by its handle (or
+# moved with up and down on it), its icon, name and colour (real swatches) changed in place, its
+# profile, and Delete after asking; and a new space. Profiles lists every profile with its spaces,
+# and New profile; each opens its own page (Settings › Profiles › ‹name›: name, spaces, import into
+# it, all of its settings, Delete with its spaces after asking), so profiles are managed without
+# switching to them, and import, which is each profile's, moves there. The pages are new elements
+# in lb_spaces/; lb::SpacesSettingsHandler (chromium/lb/browser/ui/webui) does the work. Settings
+# opened at its top shows Profiles, and its menu selects Profiles too.
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -346,6 +346,15 @@
+     "people_page/people_page.ts",
+     "people_page/people_page_index.html.ts",
+     "people_page/people_page_index.ts",
++    "lb_spaces/lb_profile_page.html.ts",
++    "lb_spaces/lb_profile_page.ts",
++    "lb_spaces/lb_profiles_list.html.ts",
++    "lb_spaces/lb_profiles_list.ts",
++    "lb_spaces/lb_spaces_browser_proxy.ts",
++    "lb_spaces/lb_spaces_page.html.ts",
++    "lb_spaces/lb_spaces_page.ts",
++    "lb_spaces/lb_spaces_page_index.html.ts",
++    "lb_spaces/lb_spaces_page_index.ts",
+     "people_page/signout_dialog.html.ts",
+     "people_page/signout_dialog.ts",
+     "people_page/sync_account_control.html.ts",
+@@ -648,6 +657,10 @@
+     "people_page/manage_profile.css",
+     "people_page/people_page.css",
+     "people_page/people_page_index.css",
++    "lb_spaces/lb_profile_page.css",
++    "lb_spaces/lb_profiles_list.css",
++    "lb_spaces/lb_spaces_page.css",
++    "lb_spaces/lb_spaces_page_index.css",
+     "people_page/signout_dialog.css",
+     "people_page/sync_account_control.css",
+     "people_page/sync_controls.css",
+--- a/chrome/browser/resources/settings/people_page/people_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
+@@ -12,6 +12,8 @@
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="$i18n{peoplePageTitle}">
+       <div>
++        <!-- Little Browser: every profile, each managed from here. -->
++        <settings-lb-profiles-list></settings-lb-profiles-list>
+ 
+ <if expr="not is_chromeos">
+         ${false && this.shouldShowSyncAccountControl_() ? html`
+@@ -27,7 +29,7 @@
+           </settings-sync-account-control>
+         ` : ''}
+ 
+-        ${this.shouldLinkToProfileRow_() ? html`
++        ${false && this.shouldLinkToProfileRow_() ? html`
+           <div id="profile-row" class="cr-row first two-line"
+               ?actionable="${this.isProfileActionable_}"
+               @click="${this.onProfileClick_}">
+@@ -119,7 +121,8 @@
+           </cr-link-row>
+         ` : ''}
+ 
+-        <cr-link-row id="importDataDialogTrigger"
++        <!-- Little Browser: import is each profile's (lb_spaces/lb_profile_page.ts). -->
++        <cr-link-row id="importDataDialogTrigger" hidden
+             label="$i18n{importTitle}"
+             @click="${this.onImportDataClick_}">
+         </cr-link-row>
+--- a/chrome/browser/resources/settings/people_page/people_page.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.ts
+@@ -11,6 +11,7 @@
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+ import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
+ import 'chrome://resources/cr_elements/cr_toast/cr_toast.js';
++import '../lb_spaces/lb_profiles_list.js';
+ import 'chrome://resources/cr_elements/icons.html.js';
+ import 'chrome://resources/cr_elements/policy/cr_policy_indicator.js';
+ import '../controls/settings_toggle_button.js';
+--- a/chrome/browser/resources/settings/people_page/people_page_index.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page_index.html.ts
+@@ -29,6 +29,10 @@
+        data-parent-view-id="parent"
+        route-path="${this.routes_.MANAGE_PROFILE.path}">
+    </settings-manage-profile>
++   <settings-lb-profile-page slot="view" id="lbProfile"
++       data-parent-view-id="parent"
++       route-path="${this.routes_.LB_PROFILE.path}">
++   </settings-lb-profile-page>
+ </if>
+ 
+   ${this.replaceSyncPromosWithSignInPromos_ ? html`
+--- a/chrome/browser/resources/settings/people_page/people_page_index.ts
++++ b/chrome/browser/resources/settings/people_page/people_page_index.ts
+@@ -4,6 +4,7 @@
+ 
+ import 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
+ import './people_page.js';
++import '../lb_spaces/lb_profile_page.js';
+ 
+ import type {CrViewManagerElement} from 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
+ import {assert} from 'chrome://resources/js/assert.js';
+@@ -100,6 +101,11 @@
+           this.$.viewManager.switchView(
+               'manageProfile', 'no-animation', 'no-animation');
+           break;
++        // Little Browser: one profile's page.
++        case routes.LB_PROFILE:
++          this.$.viewManager.switchView(
++              'lbProfile', 'no-animation', 'no-animation');
++          break;
+         // </if>
+         default:
+           // Nothing to do. Other parent elements are responsible for updating
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -154,6 +154,10 @@
+   }
+ 
+   const visibility = pageVisibility || {};
++
++  // Little Browser: Settings › Spaces (lb_spaces/lb_spaces_page.ts), next to
++  // Profiles.
++  r.LB_SPACES = r.BASIC.createSection('/spaces', 'lbSpaces', 'Spaces');
+ 
+   if (visibility.people !== false) {
+     r.PEOPLE = r.BASIC.createSection(
+@@ -168,6 +172,8 @@
+     r.IMPORT_DATA = r.PEOPLE.createChild('/importData');
+     r.IMPORT_DATA.isNavigableDialog = true;
+     r.MANAGE_PROFILE = r.PEOPLE.createChild('/manageProfile');
++    // Little Browser: one profile's page (lb_spaces/lb_profile_page.ts).
++    r.LB_PROFILE = r.PEOPLE.createChild('/profile');
+     // </if>
+ 
+     r.SYNC = r.PEOPLE.createChild('/syncSetup');
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -48,6 +48,8 @@
+   PASSKEYS: Route;
+   PAYMENTS: Route;
+   PEOPLE: Route;
++  LB_SPACES: Route;  // Little Browser: Settings › Spaces
++  LB_PROFILE: Route;  // Little Browser: Settings › Profiles › ‹name›
+   PERFORMANCE: Route;
+   PRELOADING: Route;
+   PRIVACY: Route;
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -21,6 +21,13 @@
+     </div>
+   ` : ''}
+ 
++  <div slot="view" id="lbSpaces">
++    ${this.renderPlugin_(this.routes_.LB_SPACES) ? html`
++      <settings-lb-spaces-page-index ?in-search-mode="${this.inSearchMode_}">
++      </settings-lb-spaces-page-index>
++    ` : ''}
++  </div>
++
+   ${this.showPage_(this.pageVisibility_?.privacy) ? html`
+     <div slot="view" id="privacy">
+       ${this.renderPlugin_(this.routes_.PRIVACY) ? html`
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -15,6 +15,7 @@
+ import '../autofill_page/autofill_page_index.js';
+ import '../on_startup_page/on_startup_page.js';
+ import '../people_page/people_page_index.js';
++import '../lb_spaces/lb_spaces_page_index.js';
+ import '../performance_page/performance_page_index.js';
+ import '../privacy_page/privacy_page_index.js';
+ import '../reset_page/reset_profile_banner.js';
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+@@ -15,6 +15,11 @@
+           <span class="menu-label">$i18n{peoplePageTitle}</span>
+           <cr-ripple></cr-ripple>
+         </a>
++        <a role="menuitem" id="lbSpaces" href="/spaces" class="cr-nav-menu-item">
++          <cr-icon icon="cr:devices"></cr-icon>
++          <span class="menu-label">Spaces</span>
++          <cr-ripple></cr-ripple>
++        </a>
+         <a role="menuitem" id="autofill" href="/autofill"
+             @click="${this.onAutofillClick_}"
+             class="cr-nav-menu-item"
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+@@ -25,6 +25,7 @@
+ import {AutofillSettingsReferrer, MetricsBrowserProxyImpl} from '../metrics_browser_proxy.js';
+ import {pageVisibility} from '../page_visibility.js';
+ import type {PageVisibility} from '../page_visibility.js';
++import {getTopLevelRoute, routes} from '../route.js';
+ import type {Route} from '../router.js';
+ import {RouteObserverMixinLit, Router} from '../router.js';
+ 
+@@ -105,6 +106,11 @@
+   }
+ 
+   override currentRouteChanged(newRoute: Route) {
++    // Little Browser: Settings opened at its top shows the first section (Profiles), so the menu
++    // selects it too.
++    if (newRoute === routes.BASIC) {
++      newRoute = getTopLevelRoute();
++    }
+     // Focus the initially selected path.
+     const anchors = this.shadowRoot.querySelectorAll('a');
+     for (let i = 0; i < anchors.length; ++i) {
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/webui/settings/settings_ui.h"
++
++#include "lb/browser/ui/webui/spaces_settings_handler.h"
+ 
+ #include <stddef.h>
+ 
+@@ -336,6 +338,8 @@
+       std::make_unique<CaptionsHandler>(profile->GetPrefs()));
+   AddSettingsPageUIHandler(std::make_unique<DefaultBrowserHandler>());
+   AddSettingsPageUIHandler(std::make_unique<ManageProfileHandler>(profile));
++  // Little Browser: Settings › Spaces and the list of profiles.
++  AddSettingsPageUIHandler(std::make_unique<lb::SpacesSettingsHandler>());
+   AddSettingsPageUIHandler(std::make_unique<SystemHandler>());
+ 
+ #endif
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profile_page.css
+@@ -0,0 +1,42 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++.field {
++  gap: 12px;
++}
++
++.label {
++  color: var(--cr-secondary-text-color);
++  width: 120px;
++}
++
++.name {
++  background: transparent;
++  border: none;
++  border-bottom: 1px solid transparent;
++  color: var(--cr-primary-text-color);
++  flex: 1;
++  font: inherit;
++  padding: 4px 2px;
++}
++
++.name:hover {
++  border-bottom-color: var(--cr-secondary-text-color);
++}
++
++.name:focus {
++  border-bottom-color: var(--cr-focus-outline-color);
++  outline: none;
++}
++
++#delete {
++  --cr-button-text-color: var(--cr-fallback-color-error);
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profile_page.html.ts
+@@ -0,0 +1,57 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsLbProfilePageElement} from './lb_profile_page.js';
++
++export function getHtml(this: SettingsLbProfilePageElement) {
++  return html`<!--_html_template_start_-->
++<settings-subpage page-title="${this.pageTitle_()}" route-path="${this.routePath}">
++  <div class="cr-row first field">
++    <div class="label">Name</div>
++    <input id="name" class="name" .value="${this.profile_?.name ?? ''}"
++        aria-label="Name" @change="${this.onNameChange_}">
++  </div>
++  <div class="cr-row field">
++    <div class="label">Spaces</div>
++    <div id="spaces" class="flex">${this.spacesText_()}</div>
++    <cr-button id="manageSpaces" class="tertiary"
++        @click="${this.onManageSpacesClick_}">Manage spaces</cr-button>
++  </div>
++  <cr-link-row id="import" label="Import bookmarks and settings"
++      sub-label="Into this profile" @click="${this.onImportClick_}">
++  </cr-link-row>
++  ${!this.isCurrent_() ? html`
++    <cr-link-row id="allSettings" external
++        label="All of this profile’s settings"
++        sub-label="Search engine, passwords, extensions and more, in a window of this profile"
++        @click="${this.onAllSettingsClick_}">
++    </cr-link-row>
++  ` : ''}
++  ${this.canDelete_() ? html`
++    <div class="cr-row">
++      <div class="flex cr-padded-text">
++        <div>Delete profile</div>
++        <div class="secondary">Its spaces, their tabs, and its logins and history on this device</div>
++      </div>
++      <cr-button id="delete" class="danger" @click="${this.onDeleteClick_}">Delete</cr-button>
++    </div>
++  ` : ''}
++</settings-subpage>
++<cr-dialog id="confirm">
++    <div slot="title">Delete “${this.pageTitle_()}”?</div>
++    <div slot="body">
++      Its spaces (${this.spacesText_()}) and their tabs, and its logins, history and other data
++      on this device are deleted. Its windows close. This can’t be undone.
++    </div>
++    <div slot="button-container">
++      <cr-button class="cancel-button" @click="${this.onCancelClick_}">Cancel</cr-button>
++      <cr-button class="action-button" id="confirmDelete" @click="${this.onConfirmClick_}">
++        Delete
++      </cr-button>
++    </div>
++</cr-dialog>
++<!--_html_template_end_-->`;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profile_page.ts
+@@ -0,0 +1,170 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: one profile's page, Settings › Profiles › ‹name› (docs/ux.md §5): its name,
++// its spaces (Manage spaces opens Settings › Spaces), Import bookmarks and settings into it, all
++// of its other settings (another profile's open in a window of it), and Delete, which asks first.
++// The profile is the page's ?dir= (its directory, "Default" or "Profile <n>").
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
++import '../settings_page/settings_subpage.js';
++
++import type {CrDialogElement} from 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import type {WebUiListener} from 'chrome://resources/js/cr.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {routes} from '../route.js';
++import {RouteObserverMixinLit, Router} from '../router.js';
++import type {Route} from '../router.js';
++
++import {getCss} from './lb_profile_page.css.js';
++import {getHtml} from './lb_profile_page.html.js';
++import {LbSpacesBrowserProxy} from './lb_spaces_browser_proxy.js';
++import type {LbProfile} from './lb_spaces_browser_proxy.js';
++
++export interface SettingsLbProfilePageElement {
++  $: {
++    confirm: CrDialogElement,
++  };
++}
++
++const SettingsLbProfilePageElementBase = RouteObserverMixinLit(CrLitElement);
++
++export class SettingsLbProfilePageElement extends SettingsLbProfilePageElementBase {
++  static get is() {
++    return 'settings-lb-profile-page';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      routePath: {type: String},
++      profile_: {type: Object},
++    };
++  }
++
++  accessor routePath: string = '';
++  protected accessor profile_: LbProfile|null = null;
++  private dir_: string = '';
++  private proxy_ = LbSpacesBrowserProxy.getInstance();
++  private listener_: WebUiListener|null = null;
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.listener_ = this.proxy_.onChanged(() => this.load_());
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    if (this.listener_) {
++      this.proxy_.stopListening(this.listener_);
++      this.listener_ = null;
++    }
++  }
++
++  override currentRouteChanged(newRoute: Route, _oldRoute?: Route) {
++    if (newRoute !== routes.LB_PROFILE) {
++      return;
++    }
++    this.dir_ = Router.getInstance().getQueryParameters().get('dir') || '';
++    this.load_();
++  }
++
++  private async load_() {
++    if (!this.dir_) {
++      return;
++    }
++    const profiles = await this.proxy_.getProfiles();
++    this.profile_ = profiles.find(profile => profile.dir === this.dir_) || null;
++    if (!this.profile_ &&
++        Router.getInstance().getCurrentRoute() === routes.LB_PROFILE) {
++      // Gone (deleted, here or elsewhere): back to the list.
++      Router.getInstance().navigateTo(routes.PEOPLE);
++    }
++  }
++
++  protected pageTitle_(): string {
++    return this.profile_ ? this.profile_.name : 'Profile';
++  }
++
++  protected spacesText_(): string {
++    if (!this.profile_ || !this.profile_.spaces.length) {
++      return 'No spaces';
++    }
++    return this.profile_.spaces.join(', ');
++  }
++
++  protected isCurrent_(): boolean {
++    return !!this.profile_ && this.profile_.isCurrent;
++  }
++
++  protected canDelete_(): boolean {
++    return !!this.profile_ && this.profile_.canDelete;
++  }
++
++  protected onNameChange_(e: Event) {
++    const input = e.target as HTMLInputElement;
++    const name = input.value.trim();
++    if (this.profile_ && name && name !== this.profile_.name) {
++      this.proxy_.renameProfile(this.profile_.dir, name);
++    } else if (this.profile_) {
++      // A profile keeps a name; Lit wouldn't set the field again, its bound value unchanged.
++      input.value = this.profile_.name;
++    }
++  }
++
++  protected onManageSpacesClick_() {
++    Router.getInstance().navigateTo(routes.LB_SPACES);
++  }
++
++  protected onImportClick_() {
++    if (!this.profile_) {
++      return;
++    }
++    if (this.profile_.isCurrent) {
++      Router.getInstance().navigateTo(routes.IMPORT_DATA);
++    } else {
++      this.proxy_.importIntoProfile(this.profile_.dir);
++    }
++  }
++
++  protected onAllSettingsClick_() {
++    if (this.profile_) {
++      this.proxy_.openProfileSettings(this.profile_.dir);
++    }
++  }
++
++  protected onDeleteClick_() {
++    this.$.confirm.showModal();
++  }
++
++  protected onCancelClick_() {
++    this.$.confirm.close();
++  }
++
++  protected onConfirmClick_() {
++    if (this.profile_) {
++      this.proxy_.deleteProfile(this.profile_.dir);
++    }
++    this.$.confirm.close();
++  }
++
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-lb-profile-page': SettingsLbProfilePageElement;
++  }
++}
++
++customElements.define(SettingsLbProfilePageElement.is, SettingsLbProfilePageElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profiles_list.css
+@@ -0,0 +1,29 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit cr-icons-lit
++ * #css_wrapper_metadata_end */
++
++.profile {
++  cursor: pointer;
++  gap: 12px;
++}
++
++.profile:first-child {
++  border-top: none;
++}
++
++.chip {
++  background: var(--cr-hover-background-color);
++  border-radius: 10px;
++  color: var(--cr-secondary-text-color);
++  font-size: 12px;
++  padding: 2px 8px;
++  white-space: nowrap;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profiles_list.html.ts
+@@ -0,0 +1,49 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsLbProfilesListElement} from './lb_profiles_list.js';
++
++export function getHtml(this: SettingsLbProfilesListElement) {
++  return html`<!--_html_template_start_-->
++<div id="list">
++  ${this.profiles_.map(profile => html`
++    <div class="cr-row profile" actionable role="link" tabindex="0"
++        data-dir="${profile.dir}" @click="${this.onProfileClick_}"
++        @keydown="${this.onProfileKeydown_}"
++        aria-label="${profile.name}, ${this.summaryOf_(profile)}">
++      <cr-icon icon="cr:person" aria-hidden="true"></cr-icon>
++      <div class="flex cr-padded-text">
++        <div class="name">${profile.name}</div>
++        <div class="secondary spaces">${this.summaryOf_(profile)}</div>
++      </div>
++      ${profile.isCurrent ? html`<span class="chip">This window</span>` : ''}
++      <cr-icon-button class="subpage-arrow" aria-hidden="true"></cr-icon-button>
++    </div>
++  `)}
++  <div class="cr-row profile new" actionable role="button" tabindex="0"
++      @click="${this.onNewProfileClick_}" @keydown="${this.onNewProfileKeydown_}">
++    <cr-icon icon="cr:add" aria-hidden="true"></cr-icon>
++    <div class="flex cr-padded-text">New profile</div>
++  </div>
++</div>
++<cr-dialog id="newProfile">
++    <div slot="title">New profile</div>
++    <div slot="body">
++      <cr-input id="newProfileName" label="Name" autofocus
++          error-message="Enter a name"></cr-input>
++      <div class="secondary">It gets a first space of the same name.</div>
++    </div>
++    <div slot="button-container">
++      <cr-button class="cancel-button" @click="${this.onNewProfileCancelClick_}">
++        Cancel
++      </cr-button>
++      <cr-button class="action-button" @click="${this.onNewProfileCreateClick_}">
++        Create
++      </cr-button>
++    </div>
++</cr-dialog>
++<!--_html_template_end_-->`;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_profiles_list.ts
+@@ -0,0 +1,135 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: the list of every profile on Settings › Profiles (docs/ux.md §5): each row
++// names the profile and its spaces and opens its own page (lb_profile_page.ts), where it is
++// managed without switching to it. New profile makes one, with a first space of its name.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_input/cr_input.js';
++
++import type {CrDialogElement} from 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import type {CrInputElement} from 'chrome://resources/cr_elements/cr_input/cr_input.js';
++import type {WebUiListener} from 'chrome://resources/js/cr.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {routes} from '../route.js';
++import {Router} from '../router.js';
++
++import {getCss} from './lb_profiles_list.css.js';
++import {getHtml} from './lb_profiles_list.html.js';
++import {LbSpacesBrowserProxy} from './lb_spaces_browser_proxy.js';
++import type {LbProfile} from './lb_spaces_browser_proxy.js';
++
++export interface SettingsLbProfilesListElement {
++  $: {
++    newProfile: CrDialogElement,
++    newProfileName: CrInputElement,
++  };
++}
++
++// The text of a profile's spaces: how many, then their names.
++export function spacesSummary(spaces: string[]): string {
++  if (!spaces.length) {
++    return 'No spaces';
++  }
++  return `${spaces.length} ${spaces.length === 1 ? 'space' : 'spaces'}: ${
++      spaces.join(', ')}`;
++}
++
++export class SettingsLbProfilesListElement extends CrLitElement {
++  static get is() {
++    return 'settings-lb-profiles-list';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      profiles_: {type: Array},
++    };
++  }
++
++  protected accessor profiles_: LbProfile[] = [];
++  private proxy_ = LbSpacesBrowserProxy.getInstance();
++  private listener_: WebUiListener|null = null;
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.listener_ = this.proxy_.onChanged(() => this.load_());
++    this.load_();
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    if (this.listener_) {
++      this.proxy_.stopListening(this.listener_);
++      this.listener_ = null;
++    }
++  }
++
++  private async load_() {
++    this.profiles_ = await this.proxy_.getProfiles();
++  }
++
++  protected summaryOf_(profile: LbProfile): string {
++    return spacesSummary(profile.spaces);
++  }
++
++  protected onProfileClick_(e: Event) {
++    const dir = (e.currentTarget as HTMLElement).dataset['dir'] || '';
++    Router.getInstance().navigateTo(routes.LB_PROFILE, new URLSearchParams({dir}));
++  }
++
++  // Enter or Space on a focused row opens it, as a click does.
++  protected onProfileKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter' || e.key === ' ') {
++      e.preventDefault();
++      this.onProfileClick_(e);
++    }
++  }
++
++  protected onNewProfileKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter' || e.key === ' ') {
++      e.preventDefault();
++      this.onNewProfileClick_();
++    }
++  }
++
++  protected onNewProfileClick_() {
++    this.$.newProfileName.value = '';
++    this.$.newProfile.showModal();
++  }
++
++  protected onNewProfileCancelClick_() {
++    this.$.newProfile.close();
++  }
++
++  protected onNewProfileCreateClick_() {
++    const name = this.$.newProfileName.value.trim();
++    if (!name) {
++      this.$.newProfileName.invalid = true;
++      return;
++    }
++    this.proxy_.newProfile(name);
++    this.$.newProfile.close();
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-lb-profiles-list': SettingsLbProfilesListElement;
++  }
++}
++
++customElements.define(SettingsLbProfilesListElement.is, SettingsLbProfilesListElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_browser_proxy.ts
+@@ -0,0 +1,98 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: Settings › Spaces and the profiles on Settings › Profiles talk to
++// lb::SpacesSettingsHandler (chromium/lb/browser/ui/webui/spaces_settings_handler.h).
++
++import {addWebUiListener, removeWebUiListener, sendWithPromise} from 'chrome://resources/js/cr.js';
++import type {WebUiListener} from 'chrome://resources/js/cr.js';
++
++export interface LbSpace {
++  id: string;
++  name: string;
++  icon: string;
++  hue: number;
++  // Its place in the colours: the nearest one to its hue.
++  colour: number;
++  tint: string;
++  profileName: string;
++  canDelete: boolean;
++}
++
++export interface LbSpaceColour {
++  name: string;
++  hue: number;
++  tint: string;
++}
++
++export interface LbSpacesInfo {
++  spaces: LbSpace[];
++  icons: string[];
++  colours: LbSpaceColour[];
++}
++
++export interface LbProfile {
++  dir: string;
++  name: string;
++  spaces: string[];
++  isCurrent: boolean;
++  canDelete: boolean;
++}
++
++export class LbSpacesBrowserProxy {
++  getSpaces(): Promise<LbSpacesInfo> {
++    return sendWithPromise('lbGetSpaces');
++  }
++  renameSpace(id: string, name: string) {
++    chrome.send('lbRenameSpace', [id, name]);
++  }
++  setSpaceIcon(id: string, icon: string) {
++    chrome.send('lbSetSpaceIcon', [id, icon]);
++  }
++  setSpaceHue(id: string, hue: number) {
++    chrome.send('lbSetSpaceHue', [id, hue]);
++  }
++  moveSpace(id: string, index: number) {
++    chrome.send('lbMoveSpace', [id, index]);
++  }
++  dropSpace(id: string, centres: number[], pointer: number) {
++    chrome.send('lbDropSpace', [id, centres, pointer]);
++  }
++  deleteSpace(id: string) {
++    chrome.send('lbDeleteSpace', [id]);
++  }
++  newSpace() {
++    chrome.send('lbNewSpace');
++  }
++  getProfiles(): Promise<LbProfile[]> {
++    return sendWithPromise('lbGetProfiles');
++  }
++  renameProfile(dir: string, name: string) {
++    chrome.send('lbRenameProfile', [dir, name]);
++  }
++  deleteProfile(dir: string) {
++    chrome.send('lbDeleteProfile', [dir]);
++  }
++  openProfileSettings(dir: string) {
++    chrome.send('lbOpenProfileSettings', [dir]);
++  }
++  importIntoProfile(dir: string) {
++    chrome.send('lbImportIntoProfile', [dir]);
++  }
++  newProfile(name: string) {
++    chrome.send('lbNewProfile', [name]);
++  }
++  onChanged(callback: () => void): WebUiListener {
++    return addWebUiListener('lb-spaces-changed', callback);
++  }
++  stopListening(listener: WebUiListener) {
++    removeWebUiListener(listener);
++  }
++
++  static getInstance(): LbSpacesBrowserProxy {
++    return instance || (instance = new LbSpacesBrowserProxy());
++  }
++}
++
++let instance: LbSpacesBrowserProxy|null = null;
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.css
+@@ -0,0 +1,104 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit md-select-lit cr-icons-lit
++ * #css_wrapper_metadata_end */
++
++.grid {
++  align-items: center;
++  column-gap: 12px;
++  display: grid;
++  grid-template-columns: 20px 72px minmax(0, 1fr) auto 120px 36px;
++  padding: 0 var(--cr-section-padding);
++}
++
++.header {
++  color: var(--cr-secondary-text-color);
++  font-size: 12px;
++  padding-bottom: 6px;
++  padding-top: 6px;
++}
++
++.space {
++  border-top: var(--cr-separator-line);
++  min-height: var(--cr-section-min-height);
++}
++
++.space.dragging {
++  opacity: 0.4;
++}
++
++.handle {
++  border-radius: 4px;
++  color: var(--cr-secondary-text-color);
++  cursor: grab;
++  text-align: center;
++  user-select: none;
++}
++
++.handle:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++}
++
++.name {
++  background: transparent;
++  border: none;
++  border-bottom: 1px solid transparent;
++  color: var(--cr-primary-text-color);
++  font: inherit;
++  padding: 4px 2px;
++}
++
++.name:hover {
++  border-bottom-color: var(--cr-secondary-text-color);
++}
++
++.name:focus {
++  border-bottom-color: var(--cr-focus-outline-color);
++  outline: none;
++}
++
++.swatches {
++  display: flex;
++  gap: 6px;
++}
++
++.swatch {
++  border: 2px solid transparent;
++  border-radius: 50%;
++  box-shadow: inset 0 0 0 2px var(--cr-card-background-color);
++  cursor: pointer;
++  height: 22px;
++  padding: 0;
++  width: 22px;
++}
++
++.swatch.selected {
++  border-color: var(--cr-primary-text-color);
++}
++
++.swatch:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++}
++
++.profile {
++  background: var(--cr-hover-background-color);
++  border-radius: 10px;
++  color: var(--cr-secondary-text-color);
++  justify-self: start;
++  overflow: hidden;
++  padding: 2px 8px;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.icon-select {
++  width: 72px;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.html.ts
+@@ -0,0 +1,68 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsLbSpacesPageElement} from './lb_spaces_page.js';
++
++export function getHtml(this: SettingsLbSpacesPageElement) {
++  return html`<!--_html_template_start_-->
++<settings-section page-title="Spaces">
++  <div class="grid header" aria-hidden="true">
++    <span></span><span>Icon</span><span>Name</span><span>Colour</span>
++    <span>Profile</span><span></span>
++  </div>
++  <div id="list" @dragover="${this.onListDragover_}" @drop="${this.onListDrop_}">
++    ${this.spaces_.map(space => html`
++      <div class="${this.rowClass_(space)}" draggable="true" data-id="${space.id}"
++          @dragstart="${this.onRowDragstart_}" @dragend="${this.onRowDragend_}">
++        <span class="handle" tabindex="0" role="button" data-id="${space.id}"
++            aria-label="${this.moveLabel_(space)}" title="Drag to move, or press up or down"
++            @keydown="${this.onHandleKeydown_}">☰</span>
++        <select class="md-select icon-select" aria-label="Icon of ${space.name}"
++            data-id="${space.id}" @change="${this.onIconChange_}">
++          ${this.icons_.map(icon => html`
++            <option value="${icon}" ?selected="${icon === space.icon}">${icon}</option>
++          `)}
++          ${!this.isOfferedIcon_(space.icon) ? html`
++            <option value="${space.icon}" selected>${space.icon}</option>
++          ` : ''}
++        </select>
++        <input class="name" .value="${space.name}" aria-label="Name of ${space.name}"
++            data-id="${space.id}" @change="${this.onNameChange_}">
++        <div class="swatches" role="radiogroup" aria-label="Colour of ${space.name}">
++          ${this.colours_.map((colour, c) => html`
++            <button class="${this.swatchClass_(space, c)}" style="background:${colour.tint}"
++                role="radio" aria-checked="${this.isColour_(space, c)}"
++                aria-label="${colour.name}" title="${colour.name}" data-id="${space.id}"
++                data-colour="${c}" @click="${this.onSwatchClick_}"></button>
++          `)}
++        </div>
++        <span class="profile" title="Profile">${space.profileName}</span>
++        ${space.canDelete ? html`
++          <cr-icon-button class="icon-delete-gray delete" title="Delete"
++              aria-label="Delete ${space.name}" data-id="${space.id}"
++              @click="${this.onDeleteClick_}">
++          </cr-icon-button>
++        ` : html`<span></span>`}
++      </div>
++    `)}
++  </div>
++  <div class="cr-row">
++    <cr-button id="new" @click="${this.onNewSpaceClick_}">New space</cr-button>
++  </div>
++</settings-section>
++<cr-dialog id="confirmDelete">
++  <div slot="title">Delete “${this.deletingName_()}”?</div>
++  <div slot="body">
++    Its tabs close, pinned ones included, in every window. This can’t be undone.
++  </div>
++  <div slot="button-container">
++    <cr-button class="cancel-button" @click="${this.onCancelDeleteClick_}">Cancel</cr-button>
++    <cr-button class="action-button" id="confirmDeleteButton"
++        @click="${this.onConfirmDeleteClick_}">Delete</cr-button>
++  </div>
++</cr-dialog>
++<!--_html_template_end_-->`;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.ts
+@@ -0,0 +1,246 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: Settings › Spaces (docs/ux.md §5). Every space in order, under a header row:
++// drag a row by its handle to move it (or focus the handle and press up or down); its icon, name
++// and colour (real swatches) change in place; its profile is shown; Delete, in its own column, when
++// every window showing it has another space to go to. New space opens the new-space dialog.
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_input/cr_input.js';
++import '../settings_page/settings_section.js';
++
++import type {WebUiListener} from 'chrome://resources/js/cr.js';
++import type {CrDialogElement} from 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {LbSpacesBrowserProxy} from './lb_spaces_browser_proxy.js';
++import type {LbSpace, LbSpaceColour} from './lb_spaces_browser_proxy.js';
++import {getCss} from './lb_spaces_page.css.js';
++import {getHtml} from './lb_spaces_page.html.js';
++
++// The space a row, or a control in it, stands for: its data-id.
++function spaceIdOf(e: Event): string {
++  return (e.currentTarget as HTMLElement).dataset['id'] || '';
++}
++
++export interface SettingsLbSpacesPageElement {
++  $: {
++    confirmDelete: CrDialogElement,
++  };
++}
++
++export class SettingsLbSpacesPageElement extends CrLitElement {
++  static get is() {
++    return 'settings-lb-spaces-page';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      spaces_: {type: Array},
++      icons_: {type: Array},
++      colours_: {type: Array},
++      dragging_: {type: String},
++      deleting_: {type: Object},
++    };
++  }
++
++  protected accessor spaces_: LbSpace[] = [];
++  protected accessor icons_: string[] = [];
++  protected accessor colours_: LbSpaceColour[] = [];
++  protected accessor dragging_: string = '';
++  protected accessor deleting_: LbSpace|null = null;
++  private proxy_ = LbSpacesBrowserProxy.getInstance();
++  private listener_: WebUiListener|null = null;
++  // The space whose handle had the keyboard when it moved, to focus again once the list follows.
++  private refocus_: string = '';
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.listener_ = this.proxy_.onChanged(() => this.load_());
++    this.load_();
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    if (this.listener_) {
++      this.proxy_.stopListening(this.listener_);
++      this.listener_ = null;
++    }
++  }
++
++  private async load_() {
++    const info = await this.proxy_.getSpaces();
++    this.spaces_ = info.spaces;
++    this.icons_ = info.icons;
++    this.colours_ = info.colours;
++  }
++
++  protected rowClass_(space: LbSpace): string {
++    return this.dragging_ === space.id ? 'grid space dragging' : 'grid space';
++  }
++
++  protected moveLabel_(space: LbSpace): string {
++    return `Move ${space.name}: drag, or press up or down`;
++  }
++
++  protected isColour_(space: LbSpace, colour: number): boolean {
++    return colour === space.colour;
++  }
++
++  protected swatchClass_(space: LbSpace, colour: number): string {
++    return this.isColour_(space, colour) ? 'swatch selected' : 'swatch';
++  }
++
++  protected isOfferedIcon_(icon: string): boolean {
++    return this.icons_.includes(icon);
++  }
++
++  private find_(id: string): LbSpace|undefined {
++    return this.spaces_.find(space => space.id === id);
++  }
++
++  protected onNameChange_(e: Event) {
++    const space = this.find_(spaceIdOf(e));
++    const input = e.target as HTMLInputElement;
++    const name = input.value.trim();
++    if (space && name && name !== space.name) {
++      this.proxy_.renameSpace(space.id, name);
++    } else if (space) {
++      input.value = space.name;  // a space keeps a name
++    }
++  }
++
++  protected onIconChange_(e: Event) {
++    this.proxy_.setSpaceIcon(spaceIdOf(e), (e.target as HTMLSelectElement).value);
++  }
++
++  protected onSwatchClick_(e: Event) {
++    const index = Number((e.currentTarget as HTMLElement).dataset['colour']);
++    const colour = this.colours_[index];
++    if (colour) {
++      this.proxy_.setSpaceHue(spaceIdOf(e), colour.hue);
++    }
++  }
++
++  // Up and down on a focused handle move its space, for those not using a mouse.
++  protected onHandleKeydown_(e: KeyboardEvent) {
++    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
++      return;
++    }
++    e.preventDefault();
++    const id = spaceIdOf(e);
++    const index = this.spaces_.findIndex(space => space.id === id);
++    const to = index + (e.key === 'ArrowUp' ? -1 : 1);
++    if (index < 0 || to < 0 || to >= this.spaces_.length) {
++      return;
++    }
++    this.proxy_.moveSpace(id, to);
++    // Keep the keyboard on the moved space's handle once the list follows.
++    this.refocus_ = id;
++  }
++
++  override updated(changedProperties: PropertyValues<this>) {
++    super.updated(changedProperties);
++    // Lit sets a control only when its bound value changes, but people change the controls too:
++    // each shows its space's value again (the name unless it is being edited).
++    for (const space of this.spaces_) {
++      const id = CSS.escape(space.id);
++      const select =
++          this.shadowRoot.querySelector<HTMLSelectElement>(`select[data-id="${id}"]`);
++      if (select && select.value !== space.icon) {
++        select.value = space.icon;
++      }
++      const input = this.shadowRoot.querySelector<HTMLInputElement>(`input[data-id="${id}"]`);
++      if (input && input !== this.shadowRoot.activeElement && input.value !== space.name) {
++        input.value = space.name;
++      }
++    }
++    if (this.refocus_) {
++      const handle = this.shadowRoot.querySelector<HTMLElement>(
++          `.handle[data-id="${CSS.escape(this.refocus_)}"]`);
++      if (handle) {
++        handle.focus();
++        this.refocus_ = '';
++      }
++    }
++  }
++
++  // Delete asks first.
++  protected onDeleteClick_(e: Event) {
++    this.deleting_ = this.find_(spaceIdOf(e)) || null;
++    this.$.confirmDelete.showModal();
++  }
++
++  protected deletingName_(): string {
++    return this.deleting_ ? this.deleting_.name : '';
++  }
++
++  protected onCancelDeleteClick_() {
++    this.$.confirmDelete.close();
++  }
++
++  protected onConfirmDeleteClick_() {
++    if (this.deleting_) {
++      this.proxy_.deleteSpace(this.deleting_.id);
++    }
++    this.$.confirmDelete.close();
++  }
++
++  protected onNewSpaceClick_() {
++    this.proxy_.newSpace();
++  }
++
++  protected onRowDragstart_(e: DragEvent) {
++    this.dragging_ = spaceIdOf(e);
++    if (e.dataTransfer) {
++      e.dataTransfer.setData('text/plain', this.dragging_);
++      e.dataTransfer.effectAllowed = 'move';
++    }
++  }
++
++  protected onRowDragend_() {
++    this.dragging_ = '';
++  }
++
++  protected onListDragover_(e: DragEvent) {
++    if (this.dragging_) {
++      e.preventDefault();
++    }
++  }
++
++  // Where the row lands is lb-core's rule, as in the footer: the handler gets the rows' centres.
++  protected onListDrop_(e: DragEvent) {
++    if (!this.dragging_) {
++      return;
++    }
++    e.preventDefault();
++    const rows = Array.from(this.shadowRoot.querySelectorAll<HTMLElement>('.space'));
++    const centres = rows.map(row => {
++      const bounds = row.getBoundingClientRect();
++      return bounds.top + bounds.height / 2;
++    });
++    this.proxy_.dropSpace(this.dragging_, centres, e.clientY);
++    this.dragging_ = '';
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-lb-spaces-page': SettingsLbSpacesPageElement;
++  }
++}
++
++customElements.define(SettingsLbSpacesPageElement.is, SettingsLbSpacesPageElement);
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page_index.css
+@@ -0,0 +1,16 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit md-select-lit
++ * #css_wrapper_metadata_end */
++
++cr-view-manager [hidden-by-search],
++cr-view-manager[show-all] [slot=view][data-parent-view-id] {
++  display: none;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page_index.html.ts
+@@ -0,0 +1,20 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import {routes} from '../route.js';
++
++import type {SettingsLbSpacesPageIndexElement} from './lb_spaces_page_index.js';
++
++export function getHtml(this: SettingsLbSpacesPageIndexElement) {
++  return html`<!--_html_template_start_-->
++<cr-view-manager id="viewManager" class="cr-centered-card-container"
++    ?show-all="${this.shouldShowAll}">
++  <settings-lb-spaces-page slot="view" id="parent"
++      route-path="${routes.LB_SPACES.path}">
++  </settings-lb-spaces-page>
++</cr-view-manager>
++<!--_html_template_end_-->`;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page_index.ts
+@@ -0,0 +1,64 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: the Spaces entry of Settings' menu (a Settings plugin), holding
++// <settings-lb-spaces-page>.
++
++import 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
++import './lb_spaces_page.js';
++
++import type {CrViewManagerElement} from 'chrome://resources/cr_elements/cr_view_manager/cr_view_manager.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {routes} from '../route.js';
++import {RouteObserverMixinLit} from '../router.js';
++import type {Route} from '../router.js';
++import type {SettingsPlugin} from '../settings_main/settings_plugin.js';
++import {SearchableViewContainerMixinLit} from '../settings_page/searchable_view_container_mixin_lit.js';
++
++import {getCss} from './lb_spaces_page_index.css.js';
++import {getHtml} from './lb_spaces_page_index.html.js';
++
++export interface SettingsLbSpacesPageIndexElement {
++  $: {
++    viewManager: CrViewManagerElement,
++  };
++}
++
++const SettingsLbSpacesPageIndexElementBase =
++    SearchableViewContainerMixinLit(RouteObserverMixinLit(CrLitElement));
++
++export class SettingsLbSpacesPageIndexElement extends
++    SettingsLbSpacesPageIndexElementBase implements SettingsPlugin {
++  static get is() {
++    return 'settings-lb-spaces-page-index';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++
++  override currentRouteChanged(newRoute: Route, oldRoute?: Route) {
++    super.currentRouteChanged(newRoute, oldRoute);
++    queueMicrotask(() => {
++      if (newRoute === routes.LB_SPACES || newRoute === routes.BASIC) {
++        this.$.viewManager.switchView('parent', 'no-animation', 'no-animation');
++      }
++    });
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-lb-spaces-page-index': SettingsLbSpacesPageIndexElement;
++  }
++}
++
++customElements.define(
++    SettingsLbSpacesPageIndexElement.is, SettingsLbSpacesPageIndexElement);

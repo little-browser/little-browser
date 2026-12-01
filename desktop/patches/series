@@ -49,11 +49,13 @@ lb/web-store-no-referrer-chain.patch # the Chrome Web Store page gets no referre
 lb/ad-blocking-page-info-ui.patch     # an Ads switch in the site-info panel's "Cookies and site data", under third-party cookies (UI)
 lb/no-cookie-controls-icon.patch     # no third-party cookies eye icon; its switch is in the site-info panel
 lb/peek-hooks.patch                  # Shift+click opens a link in Peek, a card over the page
+lb/peek-shift-click-from-page.patch  # a page that passes on the user's Shift+click or Cmd+click (Gmail) opens Peek or the notice too
 lb/little-window-toolbar.patch       # a little window's toolbar row has Copy URL and Open in <space>
 lb/little-window-shortcut.patch       # [mac] Cmd+Option+N opens the command bar for a new little window
 lb/little-window-shortcut-linux.patch # [linux] Ctrl+Alt+N opens the command bar for a new little window
 lb/little-window-link-menu.patch     # a link's context menu has Open Link in Little Window
 lb/little-window-menu.patch           # [mac] the File menu has New little window (Cmd+Option+N)
+lb/spaces-menu.patch                 # the ⋮ menu has Spaces (switch, new, manage) in place of Profile
 lb/little-window-app-menu-linux.patch # [linux] the ⋮ menu has New little window (Ctrl+Alt+N)
 lb/little-window-other-apps.patch    # links on a second launch's command line open in little windows
 lb/little-window-other-apps-mac.patch # [mac] links other apps open through macOS (mail, `open`) open in little windows
@@ -88,3 +90,5 @@ lb/tab-drop-split-ui.patch            # a tab dragged onto another tab and held 
 lb/sidebar-one-scroll-ui.patch        # the sidebar scrolls as a whole: pinned tabs, "+ New Tab" and today's tabs together
 lb/quit-warning-linux.patch           # [linux] Settings may change the quit warning's pref
 lb/quit-warning-linux-ui.patch        # [linux] Settings › Appearance has Show warning before quitting (UI)
+lb/spaces-menu-mac.patch             # [mac] the menu bar has Spaces (switch, new, manage) in place of Profiles
+lb/spaces-settings-ui.patch          # Settings › Spaces, and every profile listed on Settings › Profiles (UI)

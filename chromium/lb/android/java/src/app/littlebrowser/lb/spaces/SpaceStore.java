@@ -183,9 +183,31 @@ public final class SpaceStore {
         SpaceStoreJni.get().setHue(id, hue);
     }
 
+    /**
+     * Moves the space with {@code id} to {@code index} in the spaces' order, the order of the
+     * spaces sheet, home's pages and every platform's (docs/ux.md §5); past the end is last.
+     */
+    public static void move(String id, int index) {
+        SpaceStoreJni.get().move(id, Math.max(0, index));
+    }
+
+    /**
+     * Where a space dragged from {@code from} goes when dropped with the finger at {@code
+     * pointer}, given the centres of the spaces' rows in their order (lb-core's
+     * space_drop_index, as the desktop footer's).
+     */
+    public static int dropIndex(int[] centres, int from, int pointer) {
+        return SpaceStoreJni.get().dropIndex(centres, from, pointer);
+    }
+
     /** Removes the space with {@code id} and its saved tabs. */
     public static void remove(String id) {
         SpaceStoreJni.get().remove(id);
+    }
+
+    /** Removes every space of profile {@code dir} and their saved tabs, as it is deleted. */
+    public static void removeOfProfile(String dir) {
+        SpaceStoreJni.get().removeOfProfile(dir);
     }
 
     /** The saved tabs of the space with {@code id}, in order. */
@@ -349,7 +371,13 @@ public final class SpaceStore {
 
         void setProfile(@JniType("std::string") String id, @JniType("std::string") String profile);
 
+        void move(@JniType("std::string") String id, int index);
+
+        int dropIndex(@JniType("std::vector<int32_t>") int[] centres, int from, int pointer);
+
         void remove(@JniType("std::string") String id);
+
+        void removeOfProfile(@JniType("std::string") String dir);
 
         @JniType("std::vector<std::string>")
         String[] tabUrls(@JniType("std::string") String spaceId);

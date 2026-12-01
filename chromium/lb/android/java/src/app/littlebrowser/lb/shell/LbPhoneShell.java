@@ -32,6 +32,7 @@ import org.chromium.chrome.browser.tabmodel.TabModelObserver;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.chrome.browser.tabmodel.TabModelSelectorObserver;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+import org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver;
 import org.chromium.components.prefs.PrefService;
 import org.chromium.components.user_prefs.UserPrefs;
 import org.chromium.content_public.browser.LoadUrlParams;
@@ -154,6 +155,19 @@ public class LbPhoneShell {
                     home.dismiss();
                 } else {
                     home.setTyping(typing);
+                }
+            };
+    // A bottom sheet open (the spaces sheet, a Peek): home steps aside, or it would cover it.
+    private final BottomSheetObserver mSheetObserver =
+            new BottomSheetObserver() {
+                @Override
+                public void onSheetOpened(int reason) {
+                    if (mAllTabs != null) mAllTabs.setSheetOpen(true);
+                }
+
+                @Override
+                public void onSheetClosed(int reason) {
+                    if (mAllTabs != null) mAllTabs.setSheetOpen(false);
                 }
             };
     private boolean mFirstRunAsked;
@@ -384,6 +398,8 @@ public class LbPhoneShell {
                 new LbPhoneShell(
                         activity, selector, sheets, dialogs, spaceButton, previews, recreated);
         sShells.put(activity, shell);
+        // What profiles deleted while loaded left behind, before anything else.
+        Profiles.cleanUpDeleted();
         shell.start();
         return shell;
     }
@@ -414,6 +430,7 @@ public class LbPhoneShell {
         View decor = mActivity.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnWindowFocusChangeListener(mFocusListener);
         decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
+        mSheets.addObserver(mSheetObserver);
         if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
     }
 
@@ -474,6 +491,7 @@ public class LbPhoneShell {
                 .getDecorView()
                 .getViewTreeObserver()
                 .removeOnGlobalFocusChangeListener(mTypingListener);
+        mSheets.removeObserver(mSheetObserver);
         regularModel().removeObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).removeObserver(mIncognitoObserver);
         mSelector.removeObserver(mSelectorObserver);
@@ -1026,12 +1044,56 @@ public class LbPhoneShell {
         }
         SpaceStore.remove(id);
         spacesChanged();
-        if (mAllTabs != null) mAllTabs.refresh();
     }
 
     /** The spaces changed (a name, icon or colour, or one gone): every window shows them again. */
     void spacesChanged() {
-        for (LbPhoneShell shell : new ArrayList<>(sShells.values())) shell.updateSpaceButton();
+        changedEverywhere();
+    }
+
+    /** {@link #spacesChanged}, from Settings, which has no window of its own. */
+    static void changedEverywhere() {
+        for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
+            shell.updateSpaceButton();
+            // Home's pages are the spaces in order: a reorder or rename shows there too.
+            if (shell.mAllTabs != null) shell.mAllTabs.refresh();
+        }
+    }
+
+    /** A window that is open, for Settings, which acts on the spaces through one; null if none. */
+    static @Nullable LbPhoneShell anyShell() {
+        for (LbPhoneShell shell : sShells.values()) return shell;
+        return null;
+    }
+
+    /**
+     * The window of the profile in {@code dir}, for its Settings (each window has its profile's
+     * Settings); another open window if it has none; null if none is open.
+     */
+    static @Nullable LbPhoneShell forProfile(String dir) {
+        for (LbPhoneShell shell : sShells.values()) {
+            if (dir.equals(shell.windowProfile())) return shell;
+        }
+        return anyShell();
+    }
+
+    /**
+     * Deletes the profile in {@code dir} with its spaces and their tabs (Settings › Profiles): its
+     * windows close, its spaces go, then Chromium's profile; the other windows show the spaces
+     * left. Nothing if it can't be deleted (Profiles.canDelete).
+     */
+    static boolean deleteProfile(String dir) {
+        if (!Profiles.canDelete(dir)) return false;
+        for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
+            if (dir.equals(shell.windowProfile())) {
+                sShells.remove(shell.mActivity);
+                shell.mActivity.finishAndRemoveTask();
+            }
+        }
+        SpaceStore.removeOfProfile(dir);
+        Profiles.delete(dir);
+        changedEverywhere();
+        return true;
     }
 
     void updateSpaceButton() {
@@ -1199,7 +1261,7 @@ public class LbPhoneShell {
      * tab's own if that is the tab shown.
      */
     private void openAllTabs() {
-        if (mAllTabs == null) mAllTabs = new AllTabsView(mActivity, this);
+        if (mAllTabs == null) mAllTabs = newHome();
         mAllTabs.show(
                 Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage()));
         // The page just left is the one whose preview is most likely out of date.
@@ -1232,6 +1294,21 @@ public class LbPhoneShell {
         mAllTabs = null;
     }
 
+    @Nullable AllTabsView homeForTesting() {
+        return mAllTabs;
+    }
+
+    /**
+     * A new home, out of the way if a bottom sheet is already open or the address is being typed
+     * in: the listeners above only tell a home that exists when it changes.
+     */
+    private AllTabsView newHome() {
+        AllTabsView home = new AllTabsView(mActivity, this);
+        home.setSheetOpen(mSheets.isSheetOpen());
+        home.setTyping(isAddress(mActivity.getCurrentFocus()));
+        return home;
+    }
+
     /**
      * Home for what is shown (Home): a new tab's own, in place of Chromium's new tab page; a new
      * tab's home goes once its page loads something; and any home goes when another tab is shown
@@ -1242,7 +1319,7 @@ public class LbPhoneShell {
         boolean forShown =
                 Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage());
         if (forShown) {
-            if (mAllTabs == null) mAllTabs = new AllTabsView(mActivity, this);
+            if (mAllTabs == null) mAllTabs = newHome();
             if (!mAllTabs.isForNewTab()) mAllTabs.show(/* forNewTab= */ true);
         } else if (mAllTabs != null
                 && (mAllTabs.isForNewTab()
@@ -1291,10 +1368,6 @@ public class LbPhoneShell {
                                 .allowUndo(false)
                                 .saveToTabRestoreService(false)
                                 .build());
-    }
-
-    @Nullable AllTabsView homeForTesting() {
-        return mAllTabs;
     }
 
     /**

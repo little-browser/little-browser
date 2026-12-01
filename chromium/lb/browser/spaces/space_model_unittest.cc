@@ -226,6 +226,35 @@ TEST(SpaceModelTest, NearestSpaceColourWrapsAndNormalises) {
   EXPECT_EQ(name(200), u"Teal");
 }
 
+TEST(SpaceModelTest, CanDeleteProfileWhileAnotherHasASpace) {
+  Space personal;
+  personal.id = "a";
+  personal.profile = "Default";
+  Space work = personal;
+  work.id = "b";
+  work.profile = "Profile 1";
+  const std::vector<std::string> profiles = {"Default", "Profile 1"};
+  EXPECT_TRUE(CanDeleteProfile("Profile 1", profiles, {personal, work}));
+  EXPECT_FALSE(CanDeleteProfile("Default", profiles, {personal}));
+  EXPECT_FALSE(CanDeleteProfile("Default", {"Default"}, {personal}));
+}
+
+// A new space left on its welcome page, or one with nothing saved, is still free to reuse or to
+// fill from an import; a page somebody opened isn't.
+TEST(SpaceModelTest, UntouchedSavedTabs) {
+  EXPECT_TRUE(AreUntouchedTabs({}));
+  EXPECT_TRUE(AreUntouchedTabs({{GURL(kWelcomePageUrl), u"Welcome"}}));
+  EXPECT_TRUE(AreUntouchedTabs({{GURL("chrome://newtab/"), u""}, {GURL(), u""}}));
+  EXPECT_FALSE(AreUntouchedTabs({{GURL(kWelcomePageUrl), u""}, {GURL("https://a.example/"), u""}}));
+}
+
+TEST(SpaceModelTest, SpaceDropIndexFollowsThePointer) {
+  const std::vector<int> centres = {15, 49, 83, 117};
+  EXPECT_EQ(SpaceDropIndex(centres, 1, 60), 1u);
+  EXPECT_EQ(SpaceDropIndex(centres, 1, 90), 2u);
+  EXPECT_EQ(SpaceDropIndex(centres, 3, 0), 0u);
+}
+
 TEST(SpaceModelTest, BlankTabUrls) {
   EXPECT_TRUE(IsBlankTabUrl(GURL()));
   EXPECT_TRUE(IsBlankTabUrl(GURL("about:blank")));
@@ -426,6 +455,8 @@ TEST(SpaceModelTest, UntouchedTabsForImport) {
   EXPECT_TRUE(IsUntouchedTabUrl(GURL()));
   EXPECT_FALSE(IsUntouchedTabUrl(GURL("https://example.com/")));
   EXPECT_FALSE(IsUntouchedTabUrl(GURL("chrome://settings/")));
+  EXPECT_TRUE(IsUntouchedTabUrl(GURL("chrome://welcome")));
+  EXPECT_FALSE(IsUntouchedTabUrl(GURL("https://welcome/")));
 }
 
 }  // namespace

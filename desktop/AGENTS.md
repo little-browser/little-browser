@@ -37,7 +37,8 @@ is before substitution, not against what you see in `build/src`.
 
 Follow the minimal-patch rule in `CONTRIBUTING.md`, in this order: build flag (`args/`), default
 pref or feature flag, hiding in the UI, and only then a patch. Our features live in `../chromium/lb/`. Patches
-only hook them in.
+only hook them in, except a WebUI page inside one of Chromium's WebUIs, which its build takes only from
+its own folder (`patches/README.md`).
 
 Workflow for a patch:
 

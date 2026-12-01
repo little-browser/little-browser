@@ -11,8 +11,10 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
@@ -202,5 +204,48 @@ public class ProfilesTest {
         assertTrue(called[0]);
         assertNull(got[0]);
         verify(mNatives, never()).load(anyString(), any());
+    }
+
+    @Test
+    public void renameReachesTheNativeSideForAValidDirectoryAndName() {
+        Profiles.rename("Profile 1", "Clients");
+        Profiles.rename("../x", "Clients");
+        Profiles.rename("Profile 2", "");
+        verify(mNatives).rename("Profile 1", "Clients");
+        verify(mNatives, never()).rename(eq("../x"), anyString());
+        verify(mNatives, never()).rename("Profile 2", "");
+    }
+
+    @Test
+    public void canDeleteAsksTheNativeRule() {
+        doReturn(true).when(mNatives).canDelete("Profile 1");
+        assertTrue(Profiles.canDelete("Profile 1"));
+        assertFalse(Profiles.canDelete("Profile 2"));
+        assertFalse(Profiles.canDelete("../Profile 1"));
+        verify(mNatives, never()).canDelete("../Profile 1");
+    }
+
+    @Test
+    public void deleteReachesTheNativeSideOnlyForAValidDirectory() {
+        Profiles.delete("Profile 1");
+        Profiles.delete("../x");
+        verify(mNatives).delete("Profile 1");
+        verify(mNatives, never()).delete("../x");
+    }
+
+    @Test
+    public void cleanUpRunsOncePerStart() {
+        Profiles.resetCleanUpForTesting();
+        Profiles.cleanUpDeleted();
+        Profiles.cleanUpDeleted();
+        verify(mNatives, times(1)).cleanUpDeleted();
+    }
+
+    @Test
+    public void dirOfAProfileComesFromTheNativeSide() {
+        Profile work = org.mockito.Mockito.mock(Profile.class);
+        doReturn("Profile 1").when(mNatives).dirOf(work);
+        assertEquals("Profile 1", Profiles.dirOf(work));
+        assertEquals("", Profiles.dirOf(null));
     }
 }

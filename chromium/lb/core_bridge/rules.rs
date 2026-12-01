@@ -146,6 +146,12 @@ mod ffi {
         /// The index of the closest of `hues`, the first of equally close ones; -1 if none.
         fn nearest_hue(hues: &[i32], hue: i32) -> i64;
         fn nearest_space_colour(hue: i32) -> usize;
+        fn space_drop_index(centres: &[i32], from: usize, pointer: i32) -> usize;
+        fn can_delete_profile(
+            profile: &str,
+            profiles: &Vec<String>,
+            space_profiles: &Vec<String>,
+        ) -> bool;
         /// The space's id, or empty for "create a new space".
         fn choose_space_for_window(
             spaces: &Vec<WindowSpace>,
@@ -293,6 +299,14 @@ fn nearest_hue(hues: &[i32], hue: i32) -> i64 {
 
 fn nearest_space_colour(hue: i32) -> usize {
     spaces::nearest_space_colour(hue)
+}
+
+fn can_delete_profile(profile: &str, profiles: &Vec<String>, space_profiles: &Vec<String>) -> bool {
+    spaces::can_delete_profile(profile, profiles, space_profiles)
+}
+
+fn space_drop_index(centres: &[i32], from: usize, pointer: i32) -> usize {
+    spaces::space_drop_index(centres, from, pointer)
 }
 
 fn choose_space_for_window(

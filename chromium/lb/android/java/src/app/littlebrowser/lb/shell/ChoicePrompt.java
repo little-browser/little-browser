@@ -31,7 +31,7 @@ final class ChoicePrompt {
             Context context,
             ModalDialogManager dialogs,
             String title,
-            List<String> choices,
+            List<? extends CharSequence> choices,
             Callback<Integer> pick) {
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);

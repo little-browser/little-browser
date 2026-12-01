@@ -14,6 +14,7 @@
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
+#include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
 
 #include <algorithm>
 #include <memory>
@@ -489,7 +490,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
          base::BindRepeating(
              [](base::WeakPtr<SidebarController> c) {
                if (c) {
-                 c->DeleteSpace(c->GetActiveIndex());
+                 ConfirmDeleteSpace(c.get(), c->GetActiveIndex());
                }
              },
              c)},

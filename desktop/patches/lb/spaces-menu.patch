@@ -1,0 +1,53 @@
+# Little Browser: the ⋮ menu has a Spaces submenu (every space, New Space…, Manage Spaces…) in
+# place of Chromium's Profile submenu: people switch spaces far more often than profiles, which
+# are managed in Settings (docs/ux.md §5). The submenu is lb::SpacesMenuModel.
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "chrome/browser/ui/toolbar/app_menu_model.h"
+ 
++#include "lb/browser/ui/lb_command_ids.h"
++#include "lb/browser/ui/views/sidebar/sidebar_controller.h"
++#include "lb/browser/ui/views/sidebar/spaces_menu_model.h"
++
+ #include <algorithm>
+ #include <cmath>
+ #include <memory>
+@@ -2061,6 +2065,10 @@
+   }
+ 
+   switch (command_id) {
++    // Little Browser: the Spaces submenu's row; Chromium's command table
++    // doesn't list it, and a disabled row wouldn't open its submenu.
++    case IDC_LB_SPACES_MENU_LAST + 1:
++      return true;
+     case IDC_NEW_INCOGNITO_WINDOW:
+       return IncognitoModePrefs::IsIncognitoTypeAllowed(
+           browser_->GetProfile(),
+@@ -2191,7 +2199,17 @@
+ 
+   AddSeparator(ui::NORMAL_SEPARATOR);
+ 
++  // Little Browser: a Spaces submenu in place of the Profile one; profiles
++  // are managed in Settings (lb/browser/ui/views/sidebar/spaces_menu_model.h).
++  if (lb::SidebarController::FromBrowser(browser())) {
++    sub_menus_.push_back(std::make_unique<lb::SpacesMenuModel>(browser()));
++    AddSubMenu(IDC_LB_SPACES_MENU_LAST + 1, lb::kSpacesMenuTitle,
++               sub_menus_.back().get());
++    AddSeparator(ui::SPACING_SEPARATOR);
++  }
++
+ #if !BUILDFLAG(IS_CHROMEOS)
++  if (false) {  // Little Browser: no Profile submenu (above).
+   sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
+       this, browser()->GetProfile(),
+       BrowserWindow::FromBrowser(browser())->GetColorProvider()));
+@@ -2206,6 +2224,7 @@
+   SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
+                       profile_submenu_model->accessible_name());
+   AddSeparator(ui::SPACING_SEPARATOR);
++  }
+ #endif
+ 
+   if (!browser_->GetProfile()->IsGuestSession()) {

@@ -49,6 +49,7 @@ address-domain-only.patch           # the bar's address shows the domain only
 suggestions-grow-upward.patch       # with the bar at the bottom, results grow upward from it
 search-tabs-deps.patch              # the omnibox builds the tab rows and depends on ours (native half of the next)
 search-tabs.patch                   # the search screen shows recent and matching tabs nearest the input
+spaces-profiles-settings.patch      # Settings has Profiles and Spaces, each managed there as on the desktop
 #
 # No promos (docs/ux.md §1, Calm):
 no-home-modules.patch               # the new tab page has no home modules (tips, Safety Hub, price tracking, ...)

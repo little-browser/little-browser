@@ -108,6 +108,18 @@ constexpr char kPageB[] =
     "addEventListener('keydown', (e) => { if (e.key == 'Escape') e.preventDefault(); }, true);"
     "</script><a href='c.html' style='position:fixed;inset:0'>c</a>";
 constexpr char kPageC[] = "<!doctype html><title>Peek C</title><p>c";
+// e.html handles clicks itself, as Gmail does: its top half is a row whose script passes the
+// user's click, modifiers and all, on to a link to b.html (a mail's link), and its bottom half a
+// row that opens c.html with a sized window.open (a mail in the list).
+constexpr char kPageE[] =
+    "<!doctype html><title>Peek E</title><style>div{position:fixed;left:0;width:100vw;"
+    "height:50vh}</style><a id=relayed href='b.html' hidden>b</a>"
+    "<div id=link style='top:0'></div><div id=row style='top:50vh'></div><script>"
+    "link.onclick = (e) => { e.preventDefault(); relayed.dispatchEvent(new MouseEvent('click', "
+    "{bubbles: true, cancelable: true, shiftKey: e.shiftKey, metaKey: e.metaKey, "
+    "ctrlKey: e.ctrlKey, altKey: e.altKey})); };"
+    "row.onclick = () => window.open('c.html', 'lbmail', 'width=600,height=400');"
+    "</script>";
 constexpr char kPageD[] =
     "<!doctype html><title>Peek D</title><p style='height:100vh'>d<script>"
     "onbeforeunload = (e) => { e.preventDefault(); e.returnValue = ''; };</script>";
@@ -128,6 +140,7 @@ base::FilePath WritePages() {
   base::WriteFile(dir.AppendASCII("b.html"), kPageB);
   base::WriteFile(dir.AppendASCII("c.html"), kPageC);
   base::WriteFile(dir.AppendASCII("d.html"), kPageD);
+  base::WriteFile(dir.AppendASCII("e.html"), kPageE);
   return dir;
 }
 
@@ -366,6 +379,7 @@ class PeekDemo {
     url_b_ = net::FilePathToFileURL(dir.AppendASCII("b.html"));
     url_c_ = net::FilePathToFileURL(dir.AppendASCII("c.html"));
     url_d_ = net::FilePathToFileURL(dir.AppendASCII("d.html"));
+    url_e_ = net::FilePathToFileURL(dir.AppendASCII("e.html"));
     chrome::AddTabAt(browser_.get(), url_a_, -1, /*foreground=*/true);
     page_ = model()->GetActiveWebContents()->GetWeakPtr();
     WaitFor("the page", Is(&PeekDemo::PageLoaded), &PeekDemo::CmdClickOnPage);
@@ -427,7 +441,75 @@ class PeekDemo {
         model()->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
       }
     }
-    WaitFor("the notice to go", Is(&PeekDemo::NoNotice), &PeekDemo::ShiftClickLink);
+    WaitFor("the notice to go", Is(&PeekDemo::NoNotice), &PeekDemo::OpenRelayPage);
+  }
+
+  // 0b. A page that handles clicks itself (Gmail): the user's Cmd+click that its script passes on
+  // to a link opens a tab behind with the notice, and the user's Shift+click a Peek; its sized
+  // window.open during the user's Shift+click opens a Peek too, not a little window.
+  void OpenRelayPage() {
+    chrome::AddTabAt(browser_.get(), url_e_, -1, /*foreground=*/true);
+    relay_ = model()->GetActiveWebContents()->GetWeakPtr();
+    tabs_ = model()->count();
+    windows_ = WindowCount();
+    clicks_ = 0;
+    WaitFor("a tab behind the relaying page", Is(&PeekDemo::RelayedCmdClickedTab),
+            &PeekDemo::CheckRelayedCmdClick);
+  }
+  bool RelayedCmdClickedTab() {
+    if (OneMoreTab()) {
+      return true;
+    }
+    if (RelayLoaded() && clicks_++ % 60 == 0) {  // about a second, as CmdClickedTab
+      Click(relay_.get(), 0.5f, 0.25f, blink::WebInputEvent::kMetaKey);
+    }
+    return false;
+  }
+  bool RelayLoaded() { return relay_ && !relay_->IsLoading() && relay_->GetRenderWidgetHostView(); }
+  void CheckRelayedCmdClick() {
+    Check("relayed_cmd_click_notice", BackgroundTabNoticeForTesting(browser_.get()).has_value() &&
+                                          model()->GetActiveWebContents() == relay_.get());
+    content::WebContents* noticed = BackgroundTabNoticeTabForTesting(browser_.get());
+    if (noticed) {
+      model()->CloseWebContentsAt(model()->GetIndexOfWebContents(noticed),
+                                  TabCloseTypes::CLOSE_NONE);
+    }
+    tabs_ = model()->count();
+    ShiftClick(relay_.get(), 0.5f, 0.25f);
+    WaitFor("a Peek of the relayed link", Is(&PeekDemo::PeekShowsB),
+            &PeekDemo::CheckRelayedShiftClick);
+  }
+  void CheckRelayedShiftClick() {
+    Check("relayed_shift_click_opens_in_peek",
+          model()->count() == tabs_ && WindowCount() == windows_);
+    ClickPeekControlForTesting(browser_.get(), PeekControl::kClose);
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::ShiftClickRow);
+  }
+  void ShiftClickRow() {
+    ShiftClick(relay_.get(), 0.5f, 0.75f);
+    WaitFor("a Peek of the row's window", Is(&PeekDemo::PeekShowsC), &PeekDemo::CheckRowPeek);
+  }
+  void CheckRowPeek() {
+    Check("sized_window_open_opens_in_peek",
+          model()->count() == tabs_ && WindowCount() == windows_ && !LittleWindowAt(url_c_));
+    ClickPeekControlForTesting(browser_.get(), PeekControl::kClose);
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::CloseRelayPage);
+  }
+  void CloseRelayPage() {
+    if (relay_) {
+      model()->CloseWebContentsAt(model()->GetIndexOfWebContents(relay_.get()),
+                                  TabCloseTypes::CLOSE_NONE);
+    }
+    ShowPageA();
+    ShiftClickLink();
+  }
+  int WindowCount() {
+    int count = 0;
+    ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface*) {
+      ++count;
+      return true;
+    });
+    return count;
   }
   bool NoNotice() { return !BackgroundTabNoticeForTesting(browser_.get()); }
   bool PageLoaded() {
@@ -1220,11 +1302,13 @@ class PeekDemo {
   base::WeakPtr<BrowserWindowInterface> browser_;
   base::WeakPtr<BrowserWindowInterface> little_;
   base::WeakPtr<content::WebContents> page_;
+  base::WeakPtr<content::WebContents> relay_;
+  int windows_ = 0;
   base::WeakPtr<content::WebContents> replaced_;
   base::WeakPtr<content::WebContents> moved_;
   base::WeakPtr<content::WebContents> opener_;
   base::FilePath dir_;
-  GURL url_a_, url_b_, url_c_, url_d_;
+  GURL url_a_, url_b_, url_c_, url_d_, url_e_;
   int tabs_ = 0;
   gfx::Rect smallest_card_;
   // The window before a drag on the backdrop, and the drag.

@@ -19,6 +19,7 @@ TEST(LbPrefsTest, LocalStateStartsEmpty) {
   RegisterLocalStatePrefs(prefs.registry());
   EXPECT_TRUE(prefs.GetList(kSpacesPref).empty());
   EXPECT_TRUE(prefs.GetDict(kSpaceTabsPref).empty());
+  EXPECT_TRUE(prefs.GetList(kDeletedProfilesPref).empty());
   EXPECT_EQ(prefs.GetTime(kFilterListsUpdatedPref), base::Time());
 }
 
@@ -35,6 +36,7 @@ TEST(LbPrefsTest, ProfileStartsUnasked) {
 TEST(LbPrefsTest, NamesAreStable) {
   EXPECT_STREQ(kSpacesPref, "lb.spaces");
   EXPECT_STREQ(kSpaceTabsPref, "lb.space_tabs");
+  EXPECT_STREQ(kDeletedProfilesPref, "lb.deleted_profiles");
   EXPECT_STREQ(kFilterListsUpdatedPref, "lb.filter_lists_updated");
   EXPECT_STREQ(kActiveSpacePref, "lb.active_space");
   EXPECT_STREQ(kSearchChoiceShownPref, "lb.search_choice_shown");

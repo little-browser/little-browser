@@ -14,6 +14,7 @@
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -1623,6 +1624,10 @@ content::WebContents* MaybeOpenLinkInPeek(
       params.disposition, params.is_renderer_initiated, params.user_gesture,
       browser ? WindowKindOf(browser) : WindowKind::kOther,
       params.triggering_event_info == blink::mojom::TriggeringEventInfo::kFromUntrustedEvent};
+  VLOG(1) << "lb peek: link opens with disposition " << static_cast<int>(open.disposition)
+          << (open.renderer_initiated ? ", from the page" : ", from the browser")
+          << (open.user_gesture ? ", with" : ", without") << " a gesture"
+          << (open.untrusted_event ? ", a script's event" : "");
   if (!OpensInPeekFrom(browser, source, open)) {
     MaybeNoticeBackgroundTab(browser, open);
     return nullptr;
@@ -1643,6 +1648,8 @@ bool ShouldShowNewContentsInPeek(BrowserWindowInterface* browser,
                                  bool user_gesture) {
   // Only the user's input makes this disposition here: a script can't (Blink reads it from the
   // event being handled), unlike OpenURLFromTab's links, which carry the event's trust.
+  VLOG(1) << "lb peek: page opens a window with disposition " << static_cast<int>(disposition)
+          << (user_gesture ? ", with" : ", without") << " a gesture";
   return browser && OpensInPeekFrom(browser, source,
                                     {disposition, /*renderer_initiated=*/true, user_gesture,
                                      WindowKindOf(browser)});

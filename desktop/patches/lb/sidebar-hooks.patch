@@ -8,7 +8,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -526,7 +526,120 @@
+@@ -526,7 +526,126 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -78,6 +78,10 @@
 +    "//lb/browser/ui/views/sidebar/sidebar_edits_demo.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_footer_view.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_footer_view.h",
++    "//lb/browser/ui/views/sidebar/spaces_menu_model.cc",
++    "//lb/browser/ui/views/sidebar/spaces_menu_model.h",
++    "//lb/browser/ui/webui/spaces_settings_handler.cc",
++    "//lb/browser/ui/webui/spaces_settings_handler.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_shared_space.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_header_view.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_header_view.h",
@@ -110,6 +114,8 @@
 +      "//lb/browser/importer/import_keychain.mm",
 +      "//lb/browser/importer/import_sources_mac.cc",
 +      "//lb/browser/ui/views/little_window/little_window_menu.mm",
++      "//lb/browser/ui/views/sidebar/spaces_menu_mac.h",
++      "//lb/browser/ui/views/sidebar/spaces_menu_mac.mm",
 +      "//lb/browser/ui/views/sidebar/sidebar_edge_watcher_mac.mm",
 +      "//lb/browser/ui/views/sidebar/sidebar_toolbar_mac.mm",
 +    ]
@@ -130,7 +136,7 @@
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -546,6 +659,20 @@
+@@ -546,6 +665,20 @@
      "//ui/views",
    ]
    deps = [
@@ -151,7 +157,7 @@
      ":browser_view_header",
      ":custom_corners_background",
      ":frame",
-@@ -570,6 +697,15 @@
+@@ -570,6 +703,15 @@
      "//ui/compositor",
      "//ui/display",
    ]

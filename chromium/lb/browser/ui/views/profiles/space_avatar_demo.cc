@@ -64,7 +64,7 @@ std::string Flag(bool value) {
 }
 
 // After the icon change: the button's image has the new emoji, and the button stays hidden (the
-// toolbar has no profile button; the profile menu is the ⋮ menu's Profile submenu).
+// toolbar has no profile button; profiles are managed in Settings).
 void CheckNewIcon(base::WeakPtr<BrowserWindowInterface> browser, std::string detail, bool pass) {
   if (!browser) {
     ReportDemo(kMode, false, "the window went away");
@@ -73,7 +73,7 @@ void CheckNewIcon(base::WeakPtr<BrowserWindowInterface> browser, std::string det
   const bool new_icon = ShowsEmoji(browser.get(), SpaceIcons()[2]);
   views::LabelButton* button = AvatarButton(browser.get());
   const bool hidden = !button || !button->GetVisible();
-  // Cmd+Shift+M (the profile menu's shortcut) opens the ⋮ menu, which has the Profile submenu.
+  // Cmd+Shift+M (the profile menu's shortcut) opens the ⋮ menu, which has the Spaces submenu.
   chrome::ExecuteCommand(browser.get(), IDC_SHOW_AVATAR_MENU);
   views::MenuController* menu = views::MenuController::GetActiveInstance();
   const bool menu_opens = menu != nullptr;

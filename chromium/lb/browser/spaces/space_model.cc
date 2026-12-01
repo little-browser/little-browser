@@ -158,6 +158,29 @@ int HueDistance(int a, int b) {
   return core::hue_distance(a, b);
 }
 
+bool CanDeleteProfile(const std::string& profile,
+                      const std::vector<std::string>& profiles,
+                      const std::vector<Space>& spaces) {
+  rust::Vec<rust::String> all;
+  for (const std::string& p : profiles) {
+    all.push_back(rust::String(p));
+  }
+  rust::Vec<rust::String> of_spaces;
+  for (const Space& space : spaces) {
+    of_spaces.push_back(rust::String(space.profile));
+  }
+  return core::can_delete_profile(profile, all, of_spaces);
+}
+
+bool AreUntouchedTabs(const std::vector<SavedTab>& tabs) {
+  return std::ranges::all_of(tabs, [](const SavedTab& tab) { return IsUntouchedTabUrl(tab.url); });
+}
+
+size_t SpaceDropIndex(const std::vector<int>& centres, size_t from, int pointer) {
+  return core::space_drop_index(rust::Slice<const int32_t>(centres.data(), centres.size()), from,
+                                pointer);
+}
+
 size_t NearestSpaceColour(int hue) {
   return core::nearest_space_colour(hue);
 }
@@ -217,7 +240,9 @@ bool IsBlankTabUrl(const GURL& url) {
 }
 
 bool IsUntouchedTabUrl(const GURL& url) {
-  return IsBlankTabUrl(url) || url.possibly_invalid_spec().starts_with("chrome://welcome");
+  const GURL welcome(kWelcomePageUrl);
+  return IsBlankTabUrl(url) ||
+         (url.scheme() == welcome.scheme() && url.host() == welcome.host());
 }
 
 base::DictValue SavedTabToDict(const SavedTab& tab) {

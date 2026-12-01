@@ -359,7 +359,7 @@ void PlaceToolbar(BrowserView* browser_view) {
   }
   const ToolbarPlace place = WantedPlace(browser_view);
   // No profile button: the space's icon is in the footer and beside its name, and profiles are
-  // in the ⋮ menu's Profile submenu.
+  // managed in Settings.
   if (views::View* avatar = toolbar->avatar_toolbar_button()) {
     avatar->SetVisible(false);
   }

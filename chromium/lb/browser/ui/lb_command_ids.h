@@ -12,6 +12,11 @@
 // window commands (34000...).
 #define IDC_NEW_LITTLE_WINDOW 34090
 
+// The Spaces menu (lb/browser/ui/views/sidebar/spaces_menu_model.h): one id per entry, from here,
+// in a gap of the window commands no Chromium id uses. Room for 100 entries.
+#define IDC_LB_SPACES_MENU_FIRST 34200
+#define IDC_LB_SPACES_MENU_LAST 34299
+
 // A link's context menu: "Open Link in Little Window". Among the link items (50100...).
 #define IDC_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW 50114
 

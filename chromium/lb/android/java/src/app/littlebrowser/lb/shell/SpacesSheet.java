@@ -5,9 +5,15 @@
 package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
+import android.content.Context;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.graphics.Typeface;
 import android.util.TypedValue;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup.LayoutParams;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
@@ -23,12 +29,13 @@ import app.littlebrowser.lb.profiles.Profiles;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.Space;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The spaces sheet (docs/ux.md §10: tap the space icon): switch space, incognito, new space, and
- * each space's options (hold it: rename, icon, colour, delete). A space's profile comes with
- * multi-profile (docs/android-ui.md, order of work).
+ * The spaces sheet (docs/ux.md §10: tap the space icon): switch space, incognito, new space,
+ * each space's options (hold it: rename, icon, colour, profile, delete), and the spaces' order
+ * (drag a space by its handle, ☰, as the desktop's footer drags its buttons).
  */
 @NullMarked
 final class SpacesSheet implements BottomSheetContent {
@@ -37,6 +44,14 @@ final class SpacesSheet implements BottomSheetContent {
     private final BottomSheetController mSheets;
     private final ModalDialogManager mDialogs;
     private final ScrollView mView;
+    private final LinearLayout mList;
+    private final int mSpaceCount;
+    // The row being dragged by its handle, where it started, and where the finger went down, in
+    // the list's coordinates and the screen's.
+    private @Nullable View mDragged;
+    private int mDragFrom = -1;
+    private float mDownListY;
+    private float mDownRawY;
 
     SpacesSheet(
             Activity activity,
@@ -50,11 +65,24 @@ final class SpacesSheet implements BottomSheetContent {
         mView = new ScrollView(activity);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
+        mList = list;
         mView.addView(list);
         List<Space> spaces = shell.spaces();
+        mSpaceCount = spaces.size();
         for (Space space : spaces) {
-            TextView row = row(space.icon + "  " + space.name);
-            if (space.id.equals(shell.currentSpaceId())) row.setTypeface(null, Typeface.BOLD);
+            TextView label = row(space.icon + "  " + space.name);
+            if (space.id.equals(shell.currentSpaceId())) label.setTypeface(null, Typeface.BOLD);
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setTag(space.id);
+            row.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            if (spaces.size() > 1) {
+                TextView handle = row("☰");
+                handle.setContentDescription(
+                        activity.getString(R.string.lb_reorder_space, space.name));
+                handle.setOnTouchListener((v, event) -> onHandleTouch(row, v, event));
+                row.addView(handle);
+            }
             row.setOnClickListener(
                     v -> {
                         hide();
@@ -85,12 +113,109 @@ final class SpacesSheet implements BottomSheetContent {
         list.addView(add);
     }
 
+    /** The space rows' ids, in the order the sheet shows them. */
+    List<String> shownOrder() {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < mSpaceCount; i++) ids.add((String) mList.getChildAt(i).getTag());
+        return ids;
+    }
+
+    /**
+     * A finger on a space's handle drags its row up and down the spaces; the others make room
+     * (lb-core's drop rule), and lifting it saves the order. A cancelled drag puts it back.
+     */
+    private boolean onHandleTouch(View row, View handle, MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mDragged = row;
+                mDragFrom = mList.indexOfChild(row);
+                mDownListY = row.getTop() + handle.getTop() + event.getY();
+                mDownRawY = event.getRawY();
+                handle.getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (mDragged != row) return false;
+                float y = mDownListY + event.getRawY() - mDownRawY;
+                int[] centres = new int[mSpaceCount];
+                for (int i = 0; i < mSpaceCount; i++) {
+                    View child = mList.getChildAt(i);
+                    centres[i] = child.getTop() + child.getHeight() / 2;
+                }
+                int at = mList.indexOfChild(row);
+                int to = SpaceStore.dropIndex(centres, at, Math.round(y));
+                if (to != at && to >= 0 && to < mSpaceCount) moveRowTo(row, to);
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (mDragged != row) return false;
+                int dropped = mList.indexOfChild(row);
+                mDragged = null;
+                if (dropped != mDragFrom) {
+                    SpaceStore.move((String) row.getTag(), dropped);
+                    mShell.spacesChanged();
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (mDragged != row) return false;
+                mDragged = null;
+                moveRowTo(row, mDragFrom);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Moves the dragged row to {@code to} by moving the rows it passes, never the row itself: it
+     * holds the finger, and taking it out of the list would cancel the drag.
+     */
+    private void moveRowTo(View row, int to) {
+        int at = mList.indexOfChild(row);
+        while (at > to) {
+            View above = mList.getChildAt(at - 1);
+            mList.removeViewAt(at - 1);
+            mList.addView(above, at);
+            at--;
+        }
+        while (at < to) {
+            View below = mList.getChildAt(at + 1);
+            mList.removeViewAt(at + 1);
+            mList.addView(below, at);
+            at++;
+        }
+    }
+
+    /** Asks before a space is deleted: its tabs close in every window. */
+    static void confirmDelete(
+            Context context,
+            ModalDialogManager dialogs,
+            Space space,
+            org.chromium.base.Callback<String> delete) {
+        ConfirmPrompt.show(
+                context,
+                dialogs,
+                context.getString(R.string.lb_delete_space_title, space.name),
+                context.getString(R.string.lb_delete_space_confirm),
+                context.getString(R.string.lb_delete),
+                () -> delete.onResult(space.id));
+    }
+
     void show() {
         mSheets.requestShowContent(this, /* animate= */ true);
     }
 
     private void hide() {
         mSheets.hideContent(this, /* animate= */ true);
+    }
+
+    /** A colour's name led by a swatch of it (a disc of its tint), for the colour menus. */
+    static CharSequence colourLabel(String name, int hue) {
+        SpannableString label = new SpannableString("●  " + name);
+        label.setSpan(
+                new ForegroundColorSpan(SpaceStore.tint(hue)),
+                0,
+                1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
     }
 
     /** The names of {@code profiles}, in order. */
@@ -149,7 +274,7 @@ final class SpacesSheet implements BottomSheetContent {
         int[] hues = SpaceStore.colourHues();
         for (int i = 0; i < names.length && i < hues.length; i++) {
             final int hue = hues[i];
-            colours.add(names[i])
+            colours.add(colourLabel(names[i], hue))
                     .setOnMenuItemClickListener(
                             m -> {
                                 SpaceStore.setHue(space.id, hue);
@@ -218,7 +343,7 @@ final class SpacesSheet implements BottomSheetContent {
                     .setOnMenuItemClickListener(
                             m -> {
                                 hide();
-                                mShell.deleteSpace(space.id);
+                                confirmDelete(mActivity, mDialogs, space, mShell::deleteSpace);
                                 return true;
                             });
         }

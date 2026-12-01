@@ -1,0 +1,60 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package app.littlebrowser.lb.shell;
+
+import android.content.Context;
+
+import org.chromium.build.annotations.NullMarked;
+import org.chromium.ui.modaldialog.DialogDismissalCause;
+import org.chromium.ui.modaldialog.ModalDialogManager;
+import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogType;
+import org.chromium.ui.modaldialog.ModalDialogProperties;
+import org.chromium.ui.modelutil.PropertyModel;
+
+/**
+ * A question before something that can't be undone (deleting a space or a profile), in Chromium's
+ * modal dialog: its title, what happens, then Cancel and the action itself, a button of its own.
+ */
+@NullMarked
+final class ConfirmPrompt {
+    private ConfirmPrompt() {}
+
+    static PropertyModel show(
+            Context context,
+            ModalDialogManager dialogs,
+            String title,
+            String message,
+            String action,
+            Runnable confirmed) {
+        ModalDialogProperties.Controller controller =
+                new ModalDialogProperties.Controller() {
+                    @Override
+                    public void onClick(PropertyModel m, int buttonType) {
+                        boolean yes = buttonType == ModalDialogProperties.ButtonType.POSITIVE;
+                        dialogs.dismissDialog(
+                                m,
+                                yes
+                                        ? DialogDismissalCause.POSITIVE_BUTTON_CLICKED
+                                        : DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+                        if (yes) confirmed.run();
+                    }
+
+                    @Override
+                    public void onDismiss(PropertyModel m, int dismissalCause) {}
+                };
+        PropertyModel model =
+                new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
+                        .with(ModalDialogProperties.CONTROLLER, controller)
+                        .with(ModalDialogProperties.TITLE, title)
+                        .with(ModalDialogProperties.MESSAGE_PARAGRAPH_1, message)
+                        .with(ModalDialogProperties.POSITIVE_BUTTON_TEXT, action)
+                        .with(
+                                ModalDialogProperties.NEGATIVE_BUTTON_TEXT,
+                                context.getString(R.string.lb_cancel))
+                        .build();
+        dialogs.showDialog(model, ModalDialogType.APP);
+        return model;
+    }
+}

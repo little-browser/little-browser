@@ -15,6 +15,7 @@ namespace lb {
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
   registry->RegisterDictionaryPref(kSpaceTabsPref);
+  registry->RegisterListPref(kDeletedProfilesPref);
   registry->RegisterTimePref(kFilterListsUpdatedPref, base::Time());
 }
 

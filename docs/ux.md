@@ -185,9 +185,42 @@ The centre of the browser. A floating palette in the middle of the window.
   profile; several spaces can share one. Everyone starts with just the **default profile**, named
   **Personal** like its first space, so the concept stays out of sight until it's needed.
 - The toolbar has no profile button: the space's icon is in the footer and beside its name
-  already. Profiles (switch, add, manage) are in the ⋮ menu's **Profile** submenu, and
-  Cmd+Shift+M, Chromium's shortcut for its profile menu, opens the ⋮ menu.
-- Space menu (right-click its icon in the footer): **Rename…**, **Icon ▸**, **Colour ▸** and, when
+  already. Cmd+Shift+M, Chromium's shortcut for its profile menu, opens the ⋮ menu.
+- **Spaces menu**: the macOS menu bar's **Spaces** menu and the ⋮ menu's **Spaces** submenu (on
+  macOS and Linux) list every space in order, its icon and name (and its profile's, outside the
+  default profile), the shown one ticked and Ctrl+1…9 beside the first nine; choosing one switches
+  the window to it. Then **New Space…** and **Manage Spaces…** (Settings › Spaces). There is no
+  Profiles menu: people switch spaces far more often than profiles, which are set up in Settings.
+  A private window's menu has its one space.
+- **Settings › Spaces**, next to Profiles in Settings' menu: every space in order under a header
+  row (Icon, Name, Colour, Profile): a handle to drag it (focused, ↑ and ↓ move it), its icon, its
+  name in place (underlined on hover and while typing), its colour as a row of swatches of the
+  colours themselves, its profile, and Delete, in a column of its own, when its windows have
+  another space to go to; **New space** opens the new-space dialog. On Android each space is a row
+  with "Profile: ‹name›" below; tapping it offers rename, icon, colour, Move Up, Move Down and
+  Delete, and **New Space** ends the list.
+- **Deleting a space asks first** (the footer's menu, the command bar, Settings, Android's sheet
+  and Settings): "Delete ‹name›?", as its tabs close in every window, pinned ones included.
+- **A new space opens on the welcome page**, as the browser's first window does. ❌ Android: it
+  has no welcome page (its first run is Chromium's own screens), so a new space opens empty.
+- **Settings › Profiles** lists every profile, each with how many spaces it has and their names
+  ("2 spaces: 🏠 Personal, 💼 Work"), this window's marked, and **New profile**, which makes one
+  with a first space of its name (a profile is reached through its spaces). A profile opens its
+  own page, **Settings › Profiles › ‹name›**, where it is managed without switching to it: its
+  name, its spaces (**Manage spaces** opens Settings › Spaces), **Import bookmarks and settings**
+  into it, **All of this profile's settings** (search engine, passwords, extensions…, for another
+  profile in a window of it) and **Delete**, which asks first, then deletes it with its spaces and
+  their tabs and closes its windows. The last profile, or one whose spaces are all the spaces there
+  are, can't be deleted (lb-core's `can_delete_profile`). On Android each profile is a row with its
+  spaces below; tapping it offers Rename and Delete; its Settings are those of its own window, so
+  there is no settings or import entry per profile, and neither the first profile (Personal),
+  which Android starts with, nor the profile of the Settings page itself can be deleted.
+- **Order.** The spaces keep one order everywhere: the footer, the menus, Ctrl+1…9 and the
+  swipe follow it. Drag a space's icon along the footer to move it; the others make room as it
+  passes their middle, and it stays where it is let go (a drag isn't a click, so the window
+  stays on its space). On Android, drag a space by its handle (☰) in the spaces sheet.
+- Space menu (right-click its icon in the footer): **Rename…**, **Icon ▸**, **Colour ▸** (each
+  colour shown as a swatch of itself, as Android's colour menus show it) and, when
   its profile has another space for the windows showing it to go to, **Delete “‹name›”**. A space outside the
   default profile shows a small 🔒 badge with the profile's name in its header, so it's clear its
   logins are separate. On the desktop a
@@ -242,7 +275,8 @@ The centre of the browser. A floating palette in the middle of the window.
   while the pointer is on it. A link in a Peek opened that way, a target=_blank one included,
   shows it too, above the Peek. A little window's links open their tabs in the window with tabs:
   a click on the notice brings that window up on the tab. Tabs the browser opens itself (a
-  restore, a menu) don't.
+  restore, a menu) don't, nor do a page's scripts, unless the script passes on the user's own
+  Cmd+click (as Gmail's links do).
 - **Pinned** tabs are the space's permanent set. Closing a pinned tab (Cmd+W, its ✕, the tab menu,
   a middle click) puts it to sleep instead of deleting it, without asking: it keeps its place, its
   page unloads, it is drawn faded, and clicking it loads the page again. The sidebar shows the tab
@@ -361,8 +395,10 @@ groups, Teal makes cyan); the group menu changes it.
 - **Shift+click** a link, also one that opens a new page (`target=_blank`), in a normal or a little
   window. It replaces Chromium's Shift+click "open in new window", which we hardly need; the link
   menu's "Open Link in New Window" stays, and Alt+click stays "download link".
-- Only the user's own Shift+click opens a Peek: a page can't open one with a script, even during a
-  click.
+- Only the user's own Shift+click opens a Peek: a page can't open one with a script, even during
+  a plain click. A page that handles the click itself (Gmail does) still opens a Peek: one whose
+  script passes the user's Shift+click on to a link, or opens a window during it, popup sizes
+  and all.
 - The card grows from the click point while the whole window dims. Open, it runs from a margin at
   the top of the window all the way down to the window's bottom edge, and is a
   little narrower than the page area (about 8% off each side), with no toolbar of its own: just the
@@ -465,7 +501,8 @@ colour) · address (domain only) · tab count · ⋯ menu.
 - **Swipe the bar sideways** → previous / next tab in the space, pinned first, then today.
 - **Drag the bar up** (or tap the tab count) → **home**, over the page.
 - Tap the space button → **spaces sheet**: switch space, incognito tabs, new space; hold a space
-  for its options (rename, icon, colour, **profile**, delete).
+  for its options (rename, icon, colour, **profile**, delete); drag its handle (☰) up or down to
+  reorder the spaces.
 - ⋯ → Chromium's menu (forward, reload, new tab, new incognito tab, history, settings, …) with
   **Pin** / **Unpin**, **Move to Space** (when there is another space) and **Import bookmarks…**.
   No "new window" anywhere: a link's menu opens it in a tab (new, in a group, or incognito), and
@@ -475,7 +512,8 @@ colour) · address (domain only) · tab count · ⋯ menu.
 **Home** — the space's tabs, above the bar, whose address is its input: a new tab shows it in
 place of Chromium's new tab page (no search box, no shortcuts), and doesn't list that new tab
 itself. Typing in the address searches as above: home steps aside while the search is up, and over
-a page it goes. Showing another tab (picking one, or the incognito tabs) takes it away unless that
+a page it goes. It steps aside too while a sheet is open over it (the spaces sheet, a Peek), and
+comes back when it closes. Showing another tab (picking one, or the incognito tabs) takes it away unless that
 tab is a new tab too; picking a tab from a new tab's home closes that new tab. Over a page, Back
 takes home away. One page per space; drag sideways to
 move between spaces (the space names on top also jump). Each page: pinned tabs (rows), today's

@@ -12,6 +12,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,7 +20,9 @@ import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.SubMenu;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.PopupMenu;
@@ -99,13 +102,115 @@ public class SpacesSheetTest {
     @Test
     public void aRowPerSpaceThenIncognitoAndNewSpace() {
         assertEquals(4, rows().getChildCount());
-        assertTrue(((TextView) rows().getChildAt(0)).getText().toString().contains("Personal"));
-        assertTrue(((TextView) rows().getChildAt(1)).getText().toString().contains("Work"));
+        assertTrue(label(0).getText().toString().contains("Personal"));
+        assertTrue(label(1).getText().toString().contains("Work"));
         assertTrue(
                 ((TextView) rows().getChildAt(3))
                         .getText()
                         .toString()
                         .contains(mActivity.getString(R.string.lb_new_space)));
+    }
+
+    // A space's row: its label, then its drag handle.
+    private TextView label(int row) {
+        return (TextView) ((ViewGroup) rows().getChildAt(row)).getChildAt(0);
+    }
+
+    private View handle(int row) {
+        return ((ViewGroup) rows().getChildAt(row)).getChildAt(1);
+    }
+
+    // Lays the rows out 100 px tall, one under the other, as the sheet would.
+    private void layOutRows() {
+        for (int i = 0; i < rows().getChildCount(); i++) {
+            View row = rows().getChildAt(i);
+            row.layout(0, i * 100, 500, i * 100 + 100);
+            if (i < 2) handle(i).layout(450, 0, 500, 100);  // the two spaces' handles
+        }
+    }
+
+    private void touch(View view, int action, float y) {
+        MotionEvent event = MotionEvent.obtain(0, 0, action, 470, y, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    private void useLbCoreDropRule() {
+        doAnswer(
+                        call -> {
+                            int[] centres = call.getArgument(0);
+                            int from = call.getArgument(1);
+                            int pointer = call.getArgument(2);
+                            int index = 0;
+                            for (int i = 0; i < centres.length; i++) {
+                                if (i != from && centres[i] < pointer) index++;
+                            }
+                            return index;
+                        })
+                .when(mStore)
+                .dropIndex(any(), anyInt(), anyInt());
+    }
+
+    // Dragging a space's handle past the next row's middle moves it there and saves the order.
+    @Test
+    public void draggingAHandleReordersTheSpaces() {
+        useLbCoreDropRule();
+        layOutRows();
+        View handle = handle(0);
+        touch(handle, MotionEvent.ACTION_DOWN, 50);
+        touch(handle, MotionEvent.ACTION_MOVE, 120);  // not past Work's middle (150)
+        assertEquals(Arrays.asList("a", "b"), mSheet.shownOrder());
+        touch(handle, MotionEvent.ACTION_MOVE, 160);
+        assertEquals(Arrays.asList("b", "a"), mSheet.shownOrder());
+        touch(handle, MotionEvent.ACTION_UP, 160);
+        verify(mStore).move("a", 1);
+        verify(mShell).spacesChanged();
+    }
+
+    // The finger reaches the handle through the list, as on a device: moving the dragged row must
+    // not cancel the drag (taking a touched view out of its parent does), so lifting it saves.
+    @Test
+    public void aDragThroughTheListSavesTheOrder() {
+        useLbCoreDropRule();
+        layOutRows();
+        touch(rows(), MotionEvent.ACTION_DOWN, 50);
+        touch(rows(), MotionEvent.ACTION_MOVE, 160);
+        assertEquals(Arrays.asList("b", "a"), mSheet.shownOrder());
+        layOutRows();
+        touch(rows(), MotionEvent.ACTION_MOVE, 170);
+        touch(rows(), MotionEvent.ACTION_UP, 170);
+        assertEquals(Arrays.asList("b", "a"), mSheet.shownOrder());
+        verify(mStore).move("a", 1);
+        verify(mShell).spacesChanged();
+    }
+
+    // A drag that ends where it began, or is cancelled, saves nothing and keeps the order.
+    @Test
+    public void aDragBackOrCancelledSavesNothing() {
+        useLbCoreDropRule();
+        layOutRows();
+        View handle = handle(0);
+        touch(handle, MotionEvent.ACTION_DOWN, 50);
+        touch(handle, MotionEvent.ACTION_MOVE, 160);
+        touch(handle, MotionEvent.ACTION_CANCEL, 160);
+        assertEquals(Arrays.asList("a", "b"), mSheet.shownOrder());
+        touch(handle, MotionEvent.ACTION_DOWN, 50);
+        touch(handle, MotionEvent.ACTION_MOVE, 160);
+        touch(handle, MotionEvent.ACTION_MOVE, 40);
+        touch(handle, MotionEvent.ACTION_UP, 40);
+        assertEquals(Arrays.asList("a", "b"), mSheet.shownOrder());
+        verify(mStore, never()).move(any(), anyInt());
+        verify(mShell, never()).spacesChanged();
+    }
+
+    // One space has no handle: there is nothing to reorder.
+    @Test
+    public void oneSpaceHasNoHandle() {
+        doReturn(new ArrayList<>(Arrays.asList(new Space("a", "Personal", "🏠", 220, "Default"))))
+                .when(mShell)
+                .spaces();
+        mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
+        assertEquals(1, ((ViewGroup) rows().getChildAt(0)).getChildCount());
     }
 
     @Test
@@ -160,6 +265,19 @@ public class SpacesSheetTest {
         return null;
     }
 
+    // A colour's name is led by a swatch of the colour itself.
+    @Test
+    public void aColourIsShownAsItself() {
+        doReturn(0xFF3366CC).when(mStore).tint(220);
+        CharSequence label = SpacesSheet.colourLabel("Blue", 220);
+        assertEquals("●  Blue", label.toString());
+        android.text.style.ForegroundColorSpan[] spans =
+                ((android.text.Spanned) label)
+                        .getSpans(0, 1, android.text.style.ForegroundColorSpan.class);
+        assertEquals(1, spans.length);
+        assertEquals(0xFF3366CC, spans[0].getForegroundColor());
+    }
+
     // A new colour redraws the space button and the sidebar in every window, as a rename does.
     @Test
     public void aNewColourRedrawsEveryWindow() {
@@ -185,6 +303,19 @@ public class SpacesSheetTest {
         MenuItem delete = option(ShadowPopupMenu.getLatestPopupMenu(), R.string.lb_delete_space);
         assertNotNull(delete);
         ShadowPopupMenu.getLatestPopupMenu().getMenu().performIdentifierAction(delete.getItemId(), 0);
+        // It asks first: nothing is deleted until the question's Delete is tapped.
+        verify(mShell, never()).deleteSpace(any());
+        ArgumentCaptor<PropertyModel> asked = ArgumentCaptor.forClass(PropertyModel.class);
+        verify(mDialogs).showDialog(asked.capture(), anyInt());
+        assertEquals(
+                mActivity.getString(R.string.lb_delete_space_title, "Work"),
+                asked.getValue().get(ModalDialogProperties.TITLE));
+        assertEquals(
+                mActivity.getString(R.string.lb_delete),
+                asked.getValue().get(ModalDialogProperties.POSITIVE_BUTTON_TEXT));
+        asked.getValue()
+                .get(ModalDialogProperties.CONTROLLER)
+                .onClick(asked.getValue(), ModalDialogProperties.ButtonType.POSITIVE);
         verify(mShell).deleteSpace("b");
     }
 

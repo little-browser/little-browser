@@ -36,7 +36,8 @@ struct LinkOpen {
   bool user_gesture = false;
   WindowKind window = WindowKind::kNormal;
   // The click was dispatched by a script (`a.dispatchEvent(new MouseEvent(..., {shiftKey}))`),
-  // not made by the user.
+  // not made by the user. Blink counts a script's click that passes on the user's own click (the
+  // same new window or tab) as the user's (desktop/patches/lb/peek-shift-click-from-page.patch).
   bool untrusted_event = false;
 };
 

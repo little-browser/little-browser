@@ -14,7 +14,9 @@ custom window frame, so the 4-weekly Chromium rebase touches as little as possib
 | Vertical tabs on by default | `patches/lb/vertical-tabs-default.patch` |
 | Tab Search always in the strip: no Pin/Unpin in its button's menu or the window menu, no Settings switch, the toggle command does nothing, and a stored "unpinned" (an older profile) cleared when a window opens | `patches/lb/tab-search-always.patch`, `lb::SidebarController` |
 | Sidebar header (the space name, under the toolbar) in the vertical tab strip | `lb/browser/ui/views/sidebar/sidebar_header_view.*`, hooked by `patches/lb/sidebar-hooks.patch` |
-| Footer: space switcher and the "+" menu (new space; new tab, split view, tab group), below the strip | `lb/browser/ui/views/sidebar/sidebar_footer_view.*` |
+| Settings › Spaces, and every profile on Settings › Profiles | `chrome/browser/resources/settings/lb_spaces/*` (`spaces-settings-ui.patch`), `lb/browser/ui/webui/spaces_settings_handler.*` |
+| Spaces menu: the macOS menu bar's (in place of Profiles) and the ⋮ menu's submenu (in place of Profile); its entries are `lb/browser/spaces/spaces_menu.*` | `lb/browser/ui/views/sidebar/spaces_menu_model.*`, `spaces_menu_mac.*`; `spaces-menu.patch`, `spaces-menu-mac.patch` |
+| Footer: space switcher (drag an icon to reorder the spaces) and the "+" menu (new space; new tab, split view, tab group), below the strip | `lb/browser/ui/views/sidebar/sidebar_footer_view.*` |
 | "+ New Tab" between pinned and today's tabs, replacing Chromium's new-tab button | `lb/browser/ui/views/sidebar/new_tab_row_view.*`, in a slot added by `patches/lb/new-tab-row.patch` |
 | Pinned tabs as list rows | `patches/lb/pinned-list.patch` (`tab_view.cc`, `tab_view_vertical_layout.cc`, `pinned_tab_container_view.cc`, `pinned_tab_container_view_vertical_layout.cc`) |
 | Pinned groups: header rows, indents, colour lines, session data, Add to New Group, Pin Group | `lb/browser/ui/tabs/pinned_group_tracker.*`, `lb/browser/ui/views/sidebar/pinned_group_layout.*`, `patches/lb/pinned-groups.patch` |
@@ -296,7 +298,7 @@ the whole toolbar, so the window buttons sit centred on it (`BrowserView::GetFra
 and a press on the row that isn't on a button drags the window (`lb::IsSidebarToolbarCaption`,
 asked by the strip's hit test). The sidebar opens at, and narrows to, 312 px
 (`sidebar-max-width.patch`), just room for the row. Chromium's profile button is hidden in every
-window (`lb::PlaceToolbar`): profiles are in the ⋮ menu's Profile submenu, and Cmd+Shift+M
+window (`lb::PlaceToolbar`): spaces are in the ⋮ menu's Spaces submenu, profiles in Settings, and Cmd+Shift+M
 (`IDC_SHOW_AVATAR_MENU`) opens the ⋮ menu (`lb::HandleCommand`). The tabbed layout leaves the toolbar out of the
 page's minimum width, insets the card on top too (`lb::ContentsCardBounds`) and still gives the
 strip the window buttons' size. A click on the address (`lb::AddressClick`, a pre-target handler on
@@ -548,8 +550,8 @@ Behaviour is in [ux.md](ux.md) §13, and the split between lb-core and the shell
   the source profiles through lb-core's `map_profiles` (making missing ones with
   `ProfileManager::CreateMultiProfileAsync`), places the spaces through lb-core (Arc's spaces, or
   one space per Chrome-family profile, named after it) with `SidebarController::AddImportedSpace`,
-  or `AddImportedTabs` for an empty space it fills (first run's welcome page counts as empty,
-  `IsUntouchedTabUrl`), and then imports each source profile into its profile as above, one after
+  or `AddImportedTabs` for an empty space it fills (a welcome page, first run's or a new space's,
+  counts as empty, shown or saved: `IsUntouchedTabUrl`, `AreUntouchedTabs`), and then imports each source profile into its profile as above, one after
   another (two may go into one profile), a Chrome-family profile's open tabs into its space. The
   browser's keychain item is read once for all of them, and with several profiles each problem
   line names the one it came from. Without "Spaces, profiles and tabs" it makes no profile or

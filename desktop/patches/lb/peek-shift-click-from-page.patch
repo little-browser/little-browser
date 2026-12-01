@@ -1,0 +1,252 @@
+# Little Browser: the user's Shift+click opens Peek and Cmd+click announces the tab it opens behind
+# the page (lb/browser/peek/peek_rules.h), both only for the user's own click, not a script's.
+# Gmail handles clicks itself: it passes a click on a link in a mail on to the link with a script's
+# event, which the browser can't tell from a script's own, and opens a mail from its list with a
+# sized window.open, which Chromium makes a popup (our little window).
+# Blink knows the user's input while it handles the click: a script's new window or tab that the
+# user's own mouse click asks for too counts as the user's, once per click, and the user's
+# Shift+click wins over the page's popup. Keys and taps keep Chromium's rules.
+--- a/third_party/blink/renderer/core/html/html_anchor_element.cc
++++ b/third_party/blink/renderer/core/html/html_anchor_element.cc
+@@ -536,9 +536,12 @@
+     return;
+   }
+ 
++  // Little Browser: a page that passes the user's Shift+click or Cmd+click on
++  // to a link opens it as the user's (IsUserPolicyFromScript).
+   base::OnceClosure navigate_closure = blink::BindOnce(
+       &HTMLAnchorElementBase::NavigateToHyperlink, WrapWeakPersistent(this),
+-      std::move(request), navigation_policy, event.isTrusted(),
++      std::move(request), navigation_policy,
++      event.isTrusted() || IsUserPolicyFromScript(navigation_policy),
+       event.PlatformTimeStamp(), std::move(completed_url));
+ 
+   if (navigation_policy == kNavigationPolicyDownload) {
+--- a/third_party/blink/renderer/core/loader/navigation_policy.cc
++++ b/third_party/blink/renderer/core/loader/navigation_policy.cc
+@@ -131,6 +131,13 @@
+       event->GetModifiers() & WebInputEvent::kMetaKey);
+ }
+ 
++// Little Browser: whether Blink is handling the user's mouse click (not a key
++// or a tap, which NavigationPolicyFromCurrentEvent reads as clicks too).
++bool IsCurrentEventMouseClick() {
++  const WebInputEvent* event = CurrentInputEvent::Get();
++  return event && event->GetType() == WebInputEvent::Type::kMouseUp;
++}
++
+ }  // namespace
+ 
+ NavigationPolicy NavigationPolicyFromEvent(const Event* event) {
+@@ -174,10 +181,13 @@
+       as_popup ? kNavigationPolicyNewPopup : kNavigationPolicyNewForegroundTab;
+   NavigationPolicy user_policy = NavigationPolicyFromCurrentEvent();
+ 
++  // Little Browser: the user's Shift+click asks for a new window, which opens
++  // it in Peek (lb/browser/peek/peek_rules.h); a page that opens a popup while
++  // handling it (Gmail's list of mail) doesn't make it a popup window instead.
++  // Keys keep Chromium's rule: Shift+Enter is a chat's new line, not a request
++  // for a window, so the page's popup stays a popup.
+   if (user_policy == kNavigationPolicyNewWindow &&
+-      app_policy == kNavigationPolicyNewPopup) {
+-    // User and app agree that we want a new window; let the app override the
+-    // decorations.
++      app_policy == kNavigationPolicyNewPopup && !IsCurrentEventMouseClick()) {
+     return app_policy;
+   }
+ 
+@@ -195,6 +205,30 @@
+   return user_policy;
+ }
+ 
++bool IsUserPolicyFromScript(NavigationPolicy policy) {
++  switch (policy) {
++    case kNavigationPolicyNewWindow:
++    case kNavigationPolicyNewBackgroundTab:
++    case kNavigationPolicyNewForegroundTab:
++      break;
++    default:
++      return false;
++  }
++  if (!IsCurrentEventMouseClick() ||
++      policy != NavigationPolicyFromCurrentEvent()) {
++    return false;
++  }
++  // One link per click: a page can't turn the user's click into a burst of
++  // tabs it opens as the user's.
++  static base::TimeTicks last_click;
++  const base::TimeTicks click = CurrentInputEvent::Get()->TimeStamp();
++  if (click == last_click) {
++    return false;
++  }
++  last_click = click;
++  return true;
++}
++
+ bool UserRequestedNavigationPolicyForCreateWindow() {
+   // NavigationPolicyForCreateWindow() uses the app policy if the current event
+   // doesn't request a policy, or requests a download.
+--- a/third_party/blink/renderer/core/loader/navigation_policy.h
++++ b/third_party/blink/renderer/core/loader/navigation_policy.h
+@@ -67,6 +67,15 @@
+ // request over the window features.
+ CORE_EXPORT bool UserRequestedNavigationPolicyForCreateWindow();
+ 
++// Little Browser: whether `policy`, a new window or tab that a script's event
++// asks for, is what the user's own click asks for too: the user's Shift+click
++// or Cmd+click, which the page handles itself and passes on to a link (Gmail's
++// links in mail). The browser then takes it as the user's: Shift+click opens
++// Peek, Cmd+click announces its tab (lb/browser/peek/peek_rules.h). A script
++// alone, during another click or a key, still can't, nor a second time during
++// the same click. Downloads stay the script's.
++CORE_EXPORT bool IsUserPolicyFromScript(NavigationPolicy policy);
++
+ }  // namespace blink
+ 
+ #endif  // THIRD_PARTY_BLINK_RENDERER_CORE_LOADER_NAVIGATION_POLICY_H_
+--- a/third_party/blink/renderer/core/loader/navigation_policy_test.cc
++++ b/third_party/blink/renderer/core/loader/navigation_policy_test.cc
+@@ -34,6 +34,7 @@
+ #include "build/build_config.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/blink/public/common/input/web_input_event.h"
++#include "third_party/blink/public/common/input/web_keyboard_event.h"
+ #include "third_party/blink/public/common/input/web_mouse_event.h"
+ #include "third_party/blink/public/platform/web_runtime_features.h"
+ #include "third_party/blink/public/web/web_window_features.h"
+@@ -41,6 +42,7 @@
+ #include "third_party/blink/renderer/core/events/current_input_event.h"
+ #include "third_party/blink/renderer/core/events/mouse_event.h"
+ #include "third_party/blink/renderer/core/page/create_window.h"
++#include "third_party/blink/renderer/platform/keyboard_codes.h"
+ #include "third_party/blink/renderer/platform/testing/runtime_enabled_features_test_helpers.h"
+ 
+ namespace blink {
+@@ -71,8 +73,46 @@
+     base::AutoReset<const WebInputEvent*> current_event_change(
+         &CurrentInputEvent::current_input_event_, &event);
+     return UserRequestedNavigationPolicyForCreateWindow();
++  }
++
++  // Little Browser: IsUserPolicyFromScript during the user's click (each call
++  // a click of its own, as it counts once per click), or a key.
++  bool IsUserPolicyFromScriptDuring(
++      NavigationPolicy policy,
++      int user_modifiers,
++      WebMouseEvent::Button user_button,
++      WebInputEvent::Type type = WebInputEvent::Type::kMouseUp) {
++    clicks_ += base::Milliseconds(1);
++    WebMouseEvent event(type, user_modifiers, clicks_);
++    event.button = user_button;
++    base::AutoReset<const WebInputEvent*> current_event_change(
++        &CurrentInputEvent::current_input_event_, &event);
++    return IsUserPolicyFromScript(policy);
++  }
++
++  // Little Browser: IsUserPolicyFromScript asked twice during one click.
++  bool IsUserPolicyFromScriptTwice(NavigationPolicy policy, int user_modifiers) {
++    clicks_ += base::Milliseconds(1);
++    WebMouseEvent event(WebInputEvent::Type::kMouseUp, user_modifiers, clicks_);
++    event.button = WebMouseEvent::Button::kLeft;
++    base::AutoReset<const WebInputEvent*> current_event_change(
++        &CurrentInputEvent::current_input_event_, &event);
++    return IsUserPolicyFromScript(policy) && IsUserPolicyFromScript(policy);
+   }
+ 
++  // Little Browser: a window.open during the user's Return key.
++  NavigationPolicy GetPolicyForCreateWindowFromReturn(int modifiers,
++                                                      bool as_popup) {
++    WebKeyboardEvent event(WebInputEvent::Type::kRawKeyDown, modifiers,
++                           WebInputEvent::GetStaticTimeStampForTests());
++    event.windows_key_code = VKEY_RETURN;
++    if (as_popup)
++      features.is_popup = true;
++    base::AutoReset<const WebInputEvent*> current_event_change(
++        &CurrentInputEvent::current_input_event_, &event);
++    return NavigationPolicyForCreateWindow(features);
++  }
++
+   Event* GetEvent(int modifiers, WebMouseEvent::Button button) {
+     MouseEventInit* mouse_initializer = MouseEventInit::Create();
+     if (button == WebMouseEvent::Button::kLeft)
+@@ -106,6 +146,7 @@
+   }
+ 
+   WebWindowFeatures features;
++  base::TimeTicks clicks_ = WebInputEvent::GetStaticTimeStampForTests();
+ };
+ 
+ TEST_F(NavigationPolicyTest, LeftClick) {
+@@ -133,10 +174,11 @@
+ }
+ 
+ TEST_F(NavigationPolicyTest, ShiftLeftClickPopup) {
++  // Little Browser: the user's Shift+click wins over the page's popup.
+   int modifiers = WebInputEvent::kShiftKey;
+   WebMouseEvent::Button button = WebMouseEvent::Button::kLeft;
+   bool as_popup = true;
+-  EXPECT_EQ(kNavigationPolicyNewPopup,
++  EXPECT_EQ(kNavigationPolicyNewWindow,
+             GetPolicyForCreateWindow(modifiers, button, as_popup));
+ }
+ 
+@@ -428,6 +470,59 @@
+       new_tab_modifier | WebInputEvent::kAltKey, left));
+ }
+ 
++TEST_F(NavigationPolicyTest, UserPolicyFromScript) {
++  const WebMouseEvent::Button left = WebMouseEvent::Button::kLeft;
++  // The user's Shift+click, passed on by the page.
++  EXPECT_TRUE(IsUserPolicyFromScriptDuring(kNavigationPolicyNewWindow,
++                                           WebInputEvent::kShiftKey, left));
++  // A script's Shift+click with no input, or during a plain click.
++  EXPECT_FALSE(IsUserPolicyFromScript(kNavigationPolicyNewWindow));
++  EXPECT_FALSE(
++      IsUserPolicyFromScriptDuring(kNavigationPolicyNewWindow, 0, left));
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(kNavigationPolicyNewWindow,
++                                            WebInputEvent::kShiftKey,
++                                            WebMouseEvent::Button::kRight));
++  // During the user's Shift+click, a script asking for something else.
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(kNavigationPolicyCurrentTab,
++                                            WebInputEvent::kShiftKey, left));
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(kNavigationPolicyNewForegroundTab,
++                                            WebInputEvent::kShiftKey, left));
++#if BUILDFLAG(IS_MAC)
++  const int new_tab_modifier = WebInputEvent::kMetaKey;
++#else
++  const int new_tab_modifier = WebInputEvent::kControlKey;
++#endif
++  // The user's Cmd+click (Cmd+Shift+click), passed on by the page.
++  EXPECT_TRUE(IsUserPolicyFromScriptDuring(kNavigationPolicyNewBackgroundTab,
++                                           new_tab_modifier, left));
++  EXPECT_TRUE(IsUserPolicyFromScriptDuring(
++      kNavigationPolicyNewForegroundTab,
++      new_tab_modifier | WebInputEvent::kShiftKey, left));
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(kNavigationPolicyNewBackgroundTab,
++                                            WebInputEvent::kShiftKey, left));
++  // A download stays the script's, even during the user's Option+click.
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(kNavigationPolicyDownload,
++                                            WebInputEvent::kAltKey, left));
++  // Only a mouse click: not the user's Cmd+Return or a tap.
++  EXPECT_FALSE(IsUserPolicyFromScriptDuring(
++      kNavigationPolicyNewBackgroundTab, new_tab_modifier, left,
++      WebInputEvent::Type::kRawKeyDown));
++  // Once per click: a page can't open a burst of tabs as the user's.
++  EXPECT_FALSE(IsUserPolicyFromScriptTwice(kNavigationPolicyNewBackgroundTab,
++                                           new_tab_modifier));
++}
++
++// Little Browser: Shift+Enter keeps the page's popup a popup; only the user's
++// Shift+click wins over it (ShiftLeftClickPopup).
++TEST_F(NavigationPolicyTest, ShiftReturnPopup) {
++  EXPECT_EQ(kNavigationPolicyNewPopup,
++            GetPolicyForCreateWindowFromReturn(WebInputEvent::kShiftKey,
++                                               /*as_popup=*/true));
++  EXPECT_EQ(kNavigationPolicyNewWindow,
++            GetPolicyForCreateWindowFromReturn(WebInputEvent::kShiftKey,
++                                               /*as_popup=*/false));
++}
++
+ TEST_F(NavigationPolicyTest, EventLeftClick) {
+   int modifiers = 0;
+   WebMouseEvent::Button button = WebMouseEvent::Button::kLeft;

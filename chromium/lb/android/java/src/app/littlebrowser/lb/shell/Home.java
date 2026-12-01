@@ -55,6 +55,15 @@ final class Home {
     }
 
     /**
+     * Whether home shows: not while the bar's address is typed in (the search screen is up), and
+     * not while a bottom sheet is open (the spaces sheet, a Peek), which home, laid over the
+     * window's content, would otherwise cover and take the taps of. It comes back after both.
+     */
+    static boolean visible(boolean typing, boolean sheetOpen) {
+        return !typing && !sheetOpen;
+    }
+
+    /**
      * Whether Back takes home away: when it is over a page, yes; when it is a new tab's own, no,
      * Back is the tab's, as on Chromium's new tab page.
      */

@@ -120,11 +120,24 @@ public class SpaceStoreTest {
         SpaceStore.setHue("a", 90);
         SpaceStore.setProfile("a", "Profile 2");
         SpaceStore.remove("b");
+        SpaceStore.removeOfProfile("Profile 1");
+        SpaceStore.move("c", 2);
+        SpaceStore.move("d", -1);
         verify(mNatives).setName("a", "Home");
         verify(mNatives).setIcon("a", "🌱");
         verify(mNatives).setHue("a", 90);
         verify(mNatives).setProfile("a", "Profile 2");
         verify(mNatives).remove("b");
+        verify(mNatives).removeOfProfile("Profile 1");
+        verify(mNatives).move("c", 2);
+        verify(mNatives).move("d", 0);
+    }
+
+    @Test
+    public void dropIndexIsTheNativeRule() {
+        int[] centres = {10, 30, 50};
+        doReturn(2).when(mNatives).dropIndex(centres, 0, 55);
+        assertEquals(2, SpaceStore.dropIndex(centres, 0, 55));
     }
 
     // Every field of every tab crosses the bridge and comes back in its place.

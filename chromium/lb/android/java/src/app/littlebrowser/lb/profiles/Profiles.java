@@ -188,6 +188,47 @@ public final class Profiles {
         if (!isValidDir(named)) window.putExtra(WINDOW_EXTRA, dir);
     }
 
+    /** Renames the profile in {@code dir} (Settings › Profiles). */
+    public static void rename(String dir, String name) {
+        if (isValidDir(dir) && !name.isEmpty()) ProfilesJni.get().rename(dir, name);
+    }
+
+    /**
+     * Whether the profile in {@code dir} can be deleted: another profile has a space left (lb-core's
+     * rule, as on the desktop), and it isn't the first profile, which Chromium on Android loads at
+     * every start.
+     */
+    public static boolean canDelete(String dir) {
+        return isValidDir(dir) && ProfilesJni.get().canDelete(dir);
+    }
+
+    /**
+     * Deletes the profile in {@code dir}, once its windows are closed and its spaces removed: it
+     * leaves the list, and its data is wiped now, or at the next start if it is still loaded.
+     */
+    public static void delete(String dir) {
+        if (isValidDir(dir)) ProfilesJni.get().delete(dir);
+    }
+
+    /** Wipes what profiles deleted in an earlier run left (once, when the first window opens). */
+    public static void cleanUpDeleted() {
+        if (!sCleanedUp) {
+            sCleanedUp = true;
+            ProfilesJni.get().cleanUpDeleted();
+        }
+    }
+
+    private static boolean sCleanedUp;
+
+    public static void resetCleanUpForTesting() {
+        sCleanedUp = false;
+    }
+
+    /** The directory of {@code profile}'s profile ("Default", "Profile 1", ...), or "". */
+    public static String dirOf(@Nullable Profile profile) {
+        return profile == null ? "" : ProfilesJni.get().dirOf(profile);
+    }
+
     @NativeMethods
     public interface Natives {
         @JniType("std::vector<std::string>")
@@ -204,6 +245,17 @@ public final class Profiles {
         void setLastUsed(@JniType("std::string") String dir);
 
         @Nullable Profile loaded(@JniType("std::string") String dir);
+
+        void rename(@JniType("std::string") String dir, @JniType("std::u16string") String name);
+
+        boolean canDelete(@JniType("std::string") String dir);
+
+        void delete(@JniType("std::string") String dir);
+
+        void cleanUpDeleted();
+
+        @JniType("std::string")
+        String dirOf(Profile profile);
     }
 
     public static void setNativesForTesting(Natives natives) {

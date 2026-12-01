@@ -22,6 +22,9 @@ namespace lb {
 // apart from lb.spaces so saving tabs doesn't notify every window that observes the spaces).
 inline constexpr char kSpacesPref[] = "lb.spaces";
 inline constexpr char kSpaceTabsPref[] = "lb.space_tabs";
+// Local State: the directories (base names) of profiles deleted while loaded, wiped at the next
+// start before anything loads them (Android: Chromium's deletion helper is the desktop's only).
+inline constexpr char kDeletedProfilesPref[] = "lb.deleted_profiles";
 // Local State: when the ad blocker's filter lists were last downloaded.
 inline constexpr char kFilterListsUpdatedPref[] = "lb.filter_lists_updated";
 

@@ -52,6 +52,55 @@ TEST_F(SpaceStoreTest, AppendedSpacesReadBackInOrder) {
   EXPECT_EQ(spaces[1].name, "Work");
 }
 
+TEST_F(SpaceStoreTest, MoveSpaceReorders) {
+  for (const char* id : {"a", "b", "c", "d"}) {
+    AppendSpace(prefs_, MakeSpace(id, id));
+  }
+  MoveSpace(prefs_, "a", 2);  // down
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"b", "c", "a", "d"}));
+  MoveSpace(prefs_, "d", 0);  // up, to the front
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"d", "b", "c", "a"}));
+  MoveSpace(prefs_, "b", 99);  // past the end: last
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"d", "c", "a", "b"}));
+  MoveSpace(prefs_, "c", 1);  // where it is
+  MoveSpace(prefs_, "none", 0);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"d", "c", "a", "b"}));
+}
+
+// Entries ReadSpaces skips stay, and don't count in the index.
+TEST_F(SpaceStoreTest, MoveSpaceCountsOnlySpaces) {
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  ScopedListPrefUpdate(prefs_, kSpacesPref)->Append(base::Value("not a space"));
+  AppendSpace(prefs_, MakeSpace("b", "b"));
+  AppendSpace(prefs_, MakeSpace("c", "c"));
+  MoveSpace(prefs_, "c", 1);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "c", "b"}));
+  MoveSpace(prefs_, "a", 2);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"c", "b", "a"}));
+  EXPECT_EQ(prefs_.GetList(kSpacesPref).size(), 4u);
+}
+
+// A removed space's closing window saves its tabs too late: they aren't kept.
+TEST_F(SpaceStoreTest, TabsOfAMissingSpaceAreNotWritten) {
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  RemoveSpace(prefs_, "a");
+  EXPECT_FALSE(WriteSpaceTabs(prefs_, "a", {{GURL("https://example.org/"), u"Example"}}));
+  AddSpaceTabs(prefs_, "a", {{GURL("https://example.org/"), u"Example"}});
+  EXPECT_FALSE(WriteSpaceTabs(prefs_, "", {{GURL("https://example.org/"), u"Example"}}));
+  EXPECT_TRUE(prefs_.GetDict(kSpaceTabsPref).empty());
+}
+
+// An entry with an empty id isn't a space for ReadSpaces, so it doesn't count for MoveSpace either.
+TEST_F(SpaceStoreTest, MoveSpaceSkipsEntriesWithAnEmptyId) {
+  ScopedListPrefUpdate(prefs_, kSpacesPref)->Append(base::DictValue().Set("id", ""));
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  AppendSpace(prefs_, MakeSpace("b", "b"));
+  MoveSpace(prefs_, "a", 1);
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"b", "a"}));
+  MoveSpace(prefs_, "", 1);
+  EXPECT_EQ(prefs_.GetList(kSpacesPref)[0].GetDict().FindString("id")->size(), 0u);
+}
+
 // Malformed entries (not a dict, no id) are skipped; a space without a profile gets the fallback.
 TEST_F(SpaceStoreTest, ReadSkipsMalformedEntriesAndFillsTheProfile) {
   {
@@ -88,10 +137,27 @@ TEST_F(SpaceStoreTest, RemoveTakesTheSpaceAndItsTabs) {
   EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
 }
 
+TEST_F(SpaceStoreTest, RemoveSpacesOfProfileTakesOnlyItsSpaces) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  Space work = MakeSpace("b", "Work");
+  work.profile = "Profile 1";
+  AppendSpace(prefs_, work);
+  work.id = "c";
+  AppendSpace(prefs_, work);
+  WriteSpaceTabs(prefs_, "c", {{GURL("https://example.org/"), u"Example"}});
+  RemoveSpacesOfProfile(prefs_, "Profile 1");
+  EXPECT_EQ(Ids(), std::vector<std::string>{"a"});
+  EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("c"));
+  RemoveSpacesOfProfile(prefs_, "Default");
+  EXPECT_TRUE(Ids().empty());
+}
+
 TEST_F(SpaceStoreTest, TabsRoundTripPerSpace) {
   SavedTab pinned{GURL("https://mail.example/"), u"Mail", /*pinned=*/true};
   SavedTab today{GURL("https://news.example/"), u"News"};
   today.active = true;
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  AppendSpace(prefs_, MakeSpace("b", "b"));
   WriteSpaceTabs(prefs_, "a", {pinned, today});
   WriteSpaceTabs(prefs_, "b", {today});
   const std::vector<SavedTab> a = ReadSpaceTabs(prefs_, "a");
@@ -109,6 +175,7 @@ TEST_F(SpaceStoreTest, AnUnchangedListIsNotWrittenAgain) {
   int changes = 0;
   PrefChangeRegistrar registrar;
   registrar.Init(&prefs_);
+  AppendSpace(prefs_, MakeSpace("a", "a"));
   registrar.Add(kSpaceTabsPref, base::BindRepeating([](int* n) { ++*n; }, &changes));
   EXPECT_TRUE(WriteSpaceTabs(prefs_, "a", tabs));
   EXPECT_FALSE(WriteSpaceTabs(prefs_, "a", tabs));
@@ -119,6 +186,8 @@ TEST_F(SpaceStoreTest, AnUnchangedListIsNotWrittenAgain) {
 
 // Added tabs go where MergeSavedTabs puts them: pinned after the pinned, the rest at the end.
 TEST_F(SpaceStoreTest, AddedTabsMergeIntoTheSavedOnes) {
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  AppendSpace(prefs_, MakeSpace("empty", "empty"));
   WriteSpaceTabs(prefs_, "a", {{GURL("https://pinned.example/"), u"P", true},
                                {GURL("https://today.example/"), u"T"}});
   AddSpaceTabs(prefs_, "a", {{GURL("https://new-pinned.example/"), u"NP", true},

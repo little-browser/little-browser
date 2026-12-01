@@ -168,6 +168,27 @@ pub fn nearest_hue(hues: &[i32], hue: i32) -> Option<usize> {
     best.map(|(i, _)| i)
 }
 
+/// Whether `profile` can be deleted (Settings › Profiles, docs/ux.md §5), which deletes its spaces
+/// with it: not the only profile, and only while a space of another profile is left to show
+/// (`space_profiles` holds each space's profile).
+pub fn can_delete_profile(profile: &str, profiles: &[String], space_profiles: &[String]) -> bool {
+    profiles.iter().any(|p| p == profile)
+        && profiles.len() > 1
+        && space_profiles.iter().any(|p| p != profile)
+}
+
+/// Where a space dragged from `from` goes when it is dropped with the pointer at `pointer`
+/// (dragging spaces reorders them, docs/ux.md §5): its index among the spaces, given the centres
+/// of their buttons or rows along the line they are laid out on, in the spaces' order (the
+/// dragged one's included). It goes past every other one whose centre the pointer has passed.
+pub fn space_drop_index(centres: &[i32], from: usize, pointer: i32) -> usize {
+    centres
+        .iter()
+        .enumerate()
+        .filter(|&(i, &c)| i != from && c < pointer)
+        .count()
+}
+
 /// The index into [`SPACE_COLOURS`] of the colour closest to `hue` (the new-space dialog's
 /// preset).
 pub fn nearest_space_colour(hue: i32) -> usize {
@@ -298,6 +319,63 @@ mod tests {
             profile: profile.into(),
             shown,
         }
+    }
+
+    #[test]
+    fn a_profile_can_be_deleted_while_another_has_a_space() {
+        let v = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let profiles = v(&["Default", "Profile 1"]);
+        // Both have spaces: either can go.
+        assert!(can_delete_profile(
+            "Profile 1",
+            &profiles,
+            &v(&["Default", "Profile 1"])
+        ));
+        assert!(can_delete_profile(
+            "Default",
+            &profiles,
+            &v(&["Default", "Profile 1"])
+        ));
+        // Every space is this profile's: deleting it would leave none.
+        assert!(!can_delete_profile(
+            "Default",
+            &profiles,
+            &v(&["Default", "Default"])
+        ));
+        // A profile without spaces can go while another has one.
+        assert!(can_delete_profile("Profile 1", &profiles, &v(&["Default"])));
+        // Never the only profile, nor one that isn't there.
+        assert!(!can_delete_profile(
+            "Default",
+            &v(&["Default"]),
+            &v(&["Default"])
+        ));
+        assert!(!can_delete_profile(
+            "Profile 9",
+            &profiles,
+            &v(&["Default"])
+        ));
+    }
+
+    #[test]
+    fn a_dragged_space_goes_past_the_centres_the_pointer_passed() {
+        // Four buttons 30 wide, 4 apart.
+        let centres = [15, 49, 83, 117];
+        // It stays until the pointer passes a neighbour's centre.
+        assert_eq!(space_drop_index(&centres, 1, 49), 1);
+        assert_eq!(space_drop_index(&centres, 1, 20), 1);
+        assert_eq!(space_drop_index(&centres, 1, 80), 1);
+        // Then past each one it crossed, either way.
+        assert_eq!(space_drop_index(&centres, 1, 84), 2);
+        assert_eq!(space_drop_index(&centres, 1, 118), 3);
+        assert_eq!(space_drop_index(&centres, 1, 14), 0);
+        assert_eq!(space_drop_index(&centres, 3, 50), 2);
+        assert_eq!(space_drop_index(&centres, 0, 116), 2);
+        // Beyond the ends: first or last.
+        assert_eq!(space_drop_index(&centres, 2, -500), 0);
+        assert_eq!(space_drop_index(&centres, 0, 9000), 3);
+        // One space has nowhere to go.
+        assert_eq!(space_drop_index(&[15], 0, 400), 0);
     }
 
     #[test]

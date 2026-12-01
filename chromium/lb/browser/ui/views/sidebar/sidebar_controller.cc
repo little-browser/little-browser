@@ -98,6 +98,7 @@
 #include "lb/browser/privacy/tracking_params_demo.h"
 #include "lb/browser/settings/settings_demo.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/spaces/spaces_menu.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
@@ -117,6 +118,10 @@
 #include "lb/browser/ui/views/sidebar/new_space_dialog.h"
 #include "lb/browser/ui/views/sidebar/pinned_groups_demo.h"
 #include "lb/browser/ui/views/sidebar/sidebar_edits_demo.h"
+#include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
+#if BUILDFLAG(IS_MAC)
+#include "lb/browser/ui/views/sidebar/spaces_menu_mac.h"
+#endif
 #include "lb/browser/ui/views/sidebar/sidebar_header_view.h"
 #include "lb/browser/ui/views/sidebar/tab_search_demo.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -543,6 +548,9 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
   local_registrar_.Init(local_state());
   local_registrar_.Add(
       kSpacesPref, base::BindRepeating(&SidebarController::NotifyChanged, base::Unretained(this)));
+  if (ProfileManager* manager = g_browser_process->profile_manager()) {
+    profile_names_.Observe(&manager->GetProfileAttributesStorage());
+  }
 
   static bool demo_done = false;  // first window only: windows it opens don't repeat it
   if (!demo_done && base::CommandLine::ForCurrentProcess()->HasSwitch(kDemoSwitch)) {
@@ -654,6 +662,11 @@ PrefService* SidebarController::local_state() const {
 
 std::string SidebarController::GetProfileBaseName() const {
   return browser_->GetProfile()->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();
+}
+
+void SidebarController::OnProfileNameChanged(const base::FilePath& profile_path,
+                                             const std::u16string& old_profile_name) {
+  NotifyChanged();  // the spaces' profile names (GetSpaces) follow
 }
 
 void SidebarController::NotifyChanged() {
@@ -1225,9 +1238,9 @@ void SidebarController::CloseTabs(const std::vector<tabs::TabInterface*>& tabs) 
 
 std::string SidebarController::FreeEmptySpace() {
   for (const Space& s : GetSpaces()) {
-    const base::ListValue* saved = SavedTabs(s.id);
+    // A new space left on its welcome page counts as empty too.
     if (s.profile == GetProfileBaseName() && s.id != active_id_ && !IsSpaceInUse(s.id) &&
-        (!saved || saved->empty())) {
+        AreUntouchedTabs(ReadSpaceTabs(*local_state(), s.id))) {
       return s.id;
     }
   }
@@ -1740,6 +1753,16 @@ void SidebarController::RenameSpace(size_t index, const std::string& name) {
   }
 }
 
+void SidebarController::MoveSpace(size_t from, size_t to) {
+  if (is_private_) {
+    return;
+  }
+  const auto spaces = GetSpaces();
+  if (from < spaces.size()) {
+    lb::MoveSpace(*local_state(), spaces[from].id, to);
+  }
+}
+
 void SidebarController::SetSpaceIcon(size_t index, const std::string& icon) {
   UpdateSpace(index, "icon", base::Value(icon));
 }
@@ -1947,7 +1970,7 @@ std::vector<std::pair<Space, bool>> SidebarController::GetSpacesForImport() {
       }
     }
     if (!shown) {
-      empty = empty && ReadSpaceTabs(*local_state, space.id).empty();
+      empty = empty && AreUntouchedTabs(ReadSpaceTabs(*local_state, space.id));
     }
     result.emplace_back(std::move(space), empty);
   }
@@ -1957,8 +1980,8 @@ std::vector<std::pair<Space, bool>> SidebarController::GetSpacesForImport() {
 // static
 void SidebarController::AddImportedSpace(const Space& space, const std::vector<SavedTab>& tabs) {
   PrefService* local_state = g_browser_process->local_state();
-  WriteSpaceTabs(*local_state, space.id, tabs);
   lb::AppendSpace(*local_state, space);
+  WriteSpaceTabs(*local_state, space.id, tabs);
 }
 
 // static
@@ -2113,6 +2136,8 @@ void SidebarController::CreateSpace(const std::string& name,
       return;
     }
     self->AppendSpace(space);
+    // It opens on the welcome page, as the first window does (docs/ux.md §5).
+    WriteSpaceTabs(*g_browser_process->local_state(), space.id, NewSpaceTabs());
     const auto spaces = self->GetSpaces();
     for (size_t i = 0; i < spaces.size(); ++i) {
       if (spaces[i].id == space.id) {
@@ -2286,6 +2311,16 @@ void SidebarController::SeedDemoData() {
             }
             if (demo == "tab-search") {
               RunTabSearchDemo(self->browser());
+              return;
+            }
+#if BUILDFLAG(IS_MAC)
+            if (demo == "spaces-menu") {
+              RunSpacesMenuDemo(self->browser());
+              return;
+            }
+#endif
+            if (demo == "space-order") {
+              RunSpaceOrderDemo(self->browser());
               return;
             }
             if (demo == "sidebar-header") {
@@ -2842,8 +2877,8 @@ bool HandleCommand(BrowserWindowInterface* browser, int command_id) {
     case IDC_FOCUS_LOCATION:
       return controller->ShowCommandBar(CommandBarMode::kEditAddress);
     case IDC_SHOW_AVATAR_MENU:
-      // Cmd+Shift+M: the toolbar has no profile button; profiles are in the ⋮ menu's Profile
-      // submenu, so the ⋮ menu opens.
+      // Cmd+Shift+M: the toolbar has no profile button (profiles are managed in Settings), so the
+      // ⋮ menu opens, with its Spaces submenu.
       chrome::ShowAppMenu(browser);
       return true;
     case IDC_CLOSE_TAB: {
