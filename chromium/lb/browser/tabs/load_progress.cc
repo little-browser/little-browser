@@ -4,43 +4,49 @@
 
 #include "lb/browser/tabs/load_progress.h"
 
-#include <algorithm>
+#include "lb/core_bridge/tabs.rs.h"
 
 namespace lb {
 
 namespace {
 
-double Clamped(double progress) {
-  return std::clamp(progress, 0.0, 1.0);
+core::PageLoad ToCore(const PageLoad& load) {
+  return core::PageLoad{.loading = load.loading, .progress = load.progress};
+}
+
+core::LoadProgressLine ToCore(const LoadProgressLine& line) {
+  return core::LoadProgressLine{
+      .visible = line.visible, .fraction = line.fraction, .finishing = line.finishing};
+}
+
+LoadProgressLine FromCore(const core::LoadProgressLine& line) {
+  return {.visible = line.visible, .fraction = line.fraction, .finishing = line.finishing};
 }
 
 }  // namespace
 
+int LoadProgressHeight() {
+  return core::load_progress_height();
+}
+
+base::TimeDelta LoadProgressGrowDuration() {
+  return base::Milliseconds(core::load_progress_grow_ms());
+}
+
+base::TimeDelta LoadProgressFadeDuration() {
+  return base::Milliseconds(core::load_progress_fade_ms());
+}
+
 void LoadProgress::Reset(const PageLoad& load) {
-  line_ = load.loading ? LoadProgressLine{.visible = true, .fraction = Clamped(load.progress)}
-                       : LoadProgressLine();
+  line_ = FromCore(core::load_progress_reset(ToCore(load)));
 }
 
 void LoadProgress::Update(const PageLoad& load) {
-  if (load.loading) {
-    if (!line_.visible || line_.finishing) {
-      // A new load: from its own progress, not from where the last one ended.
-      line_ = {.visible = true, .fraction = Clamped(load.progress)};
-    } else {
-      line_.fraction = std::max(line_.fraction, Clamped(load.progress));
-    }
-    return;
-  }
-  if (line_.visible && !line_.finishing) {
-    line_.fraction = 1;
-    line_.finishing = true;
-  }
+  line_ = FromCore(core::load_progress_update(ToCore(line_), ToCore(load)));
 }
 
 void LoadProgress::FadedOut() {
-  if (line_.finishing) {
-    line_ = LoadProgressLine();
-  }
+  line_ = FromCore(core::load_progress_faded_out(ToCore(line_)));
 }
 
 }  // namespace lb

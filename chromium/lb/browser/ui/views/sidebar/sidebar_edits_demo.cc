@@ -760,10 +760,10 @@ void ExpectLineOnThePage(ProgressRun& run, const std::string& when) {
   const gfx::Rect window = view->GetBoundsInScreen();
   const bool above_card =
       shown->bounds.bottom() < card.y() && shown->bounds.bottom() >= card.y() - kContentsCardInset;
-  const bool card_top = card.y() - window.y() < kLoadProgressHeight + kContentsCardInset / 2 &&
+  const bool card_top = card.y() - window.y() < LoadProgressHeight() + kContentsCardInset / 2 &&
                         shown->bounds.y() == card.y();
   run.Expect(
-      shown->bounds.height() == kLoadProgressHeight && window.Contains(shown->bounds) &&
+      shown->bounds.height() == LoadProgressHeight() && window.Contains(shown->bounds) &&
           (in_sidebar ? above_card || card_top : shown->bounds.bottom() == toolbar.bottom()) &&
           shown->bounds.x() == card.x() && shown->bounds.width() == card.width(),
       "line_on_page_" + when + (in_sidebar ? "_sidebar_toolbar" : ""));

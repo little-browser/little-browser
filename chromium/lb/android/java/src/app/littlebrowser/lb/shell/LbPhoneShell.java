@@ -36,6 +36,7 @@ import org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver;
 import org.chromium.components.prefs.PrefService;
 import org.chromium.components.user_prefs.UserPrefs;
 import org.chromium.content_public.browser.LoadUrlParams;
+import org.chromium.content_public.browser.NavigationHandle;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
@@ -279,6 +280,7 @@ public class LbPhoneShell {
                     extra.custom = TabNames.shown(extra.custom);
                     scheduleSave();
                     updateHome(/* shownTabChanged= */ true);
+                    watchShownTab();
                 }
 
                 @Override
@@ -339,11 +341,78 @@ public class LbPhoneShell {
                 @Override
                 public void didSelectTab(Tab tab, @TabSelectionType int type, int lastId) {
                     updateHome(/* shownTabChanged= */ true);
+                    watchShownTab();
                 }
             };
 
+    /**
+     * The shown tab, regular or incognito, as it loads and navigates: the load progress line and
+     * the tablet sidebar's toolbar follow it (watchShownTab).
+     */
+    private final TabObserver mShownTabObserver =
+            new TabObserver() {
+                @Override
+                public void onUrlUpdated(Tab tab) {
+                    updateSidebarToolbar();
+                }
+
+                @Override
+                public void onLoadStarted(Tab tab, boolean toDifferentDocument) {
+                    updateSidebarToolbar();
+                    updateLoadProgress(/* shownTabChanged= */ false);
+                }
+
+                @Override
+                public void onLoadStopped(Tab tab, boolean toDifferentDocument) {
+                    updateSidebarToolbar();
+                    updateLoadProgress(/* shownTabChanged= */ false);
+                }
+
+                @Override
+                public void onLoadProgressChanged(Tab tab, float progress) {
+                    updateLoadProgress(/* shownTabChanged= */ false);
+                }
+
+                @Override
+                public void onDidFinishNavigationInPrimaryMainFrame(
+                        Tab tab, NavigationHandle navigation) {
+                    updateSidebarToolbar();
+                }
+
+                @Override
+                public void onDestroyed(Tab tab) {
+                    if (tab != mShownTab) return;
+                    tab.removeObserver(this);
+                    mShownTab = null;
+                    // The tab shown now, or none: the line and the toolbar follow.
+                    watchShownTab();
+                }
+            };
+
+    private @Nullable Tab mShownTab;
+
+    /**
+     * Another tab is shown (a tab switch, a space switch, incognito or back): the line and the
+     * sidebar's toolbar show it straight away, then follow it.
+     */
+    void watchShownTab() {
+        Tab tab = mSelector.getCurrentTab();
+        if (tab != mShownTab) {
+            if (mShownTab != null) mShownTab.removeObserver(mShownTabObserver);
+            mShownTab = tab;
+            if (tab != null) tab.addObserver(mShownTabObserver);
+        }
+        updateSidebarToolbar();
+        updateLoadProgress(/* shownTabChanged= */ true);
+    }
+
     // The incognito tabs shown, or the regular ones again: home follows.
-    private final Callback<TabModel> mModelSelected = model -> updateHome(true);
+    private final Callback<TabModel> mModelSelected =
+            model -> {
+                updateHome(true);
+                updateSpaceButton();
+                watchShownTab();
+            };
 
     private final TabModelSelectorObserver mSelectorObserver =
             new TabModelSelectorObserver() {
@@ -416,6 +485,7 @@ public class LbPhoneShell {
     }
 
     private void start() {
+        mLoadProgressLine = LoadProgressLine.attach(mActivity);
         TabModel model = regularModel();
         model.addObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).addObserver(mIncognitoObserver);
@@ -432,6 +502,8 @@ public class LbPhoneShell {
         decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
         mSheets.addObserver(mSheetObserver);
         if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
+        // The tab shown already, if any: its load and the sidebar's toolbar follow it.
+        watchShownTab();
     }
 
     /**
@@ -498,9 +570,14 @@ public class LbPhoneShell {
         var models = mSelector.getCurrentTabModelSupplier();
         if (models != null) models.removeObserver(mModelSelected);
         for (Tab tab : new ArrayList<>(mObservedTabs)) unobserve(tab);
+        if (mShownTab != null) {
+            mShownTab.removeObserver(mShownTabObserver);
+            mShownTab = null;
+        }
         if (mAllTabs != null) mAllTabs.dismiss();
         if (mSearchEngineScreen != null) mSearchEngineScreen.abandon();
         mImportBookmarks.destroy();
+        if (mLoadProgressLine != null) mLoadProgressLine.destroy();
         TabSuggestions.setProvider(mActivity, null);
         sShells.remove(mActivity);
     }
@@ -712,6 +789,8 @@ public class LbPhoneShell {
         saveNow();
         // A new tab shown at startup gets its home.
         updateHome(/* shownTabChanged= */ true);
+        // The tab Chromium restored as shown, selected before the shell watched the models.
+        watchShownTab();
     }
 
     /** Gives restored tabs their records' names, links and pinned groups ({@code match}). */
@@ -1098,10 +1177,164 @@ public class LbPhoneShell {
 
     void updateSpaceButton() {
         Space space = SpaceStore.find(mSpaceId);
+        // The load progress line takes the shown space's colour.
+        if (mLoadProgressLine != null && space != null) {
+            mLoadProgressLine.setColor(SpaceStore.tint(space.hue));
+        }
         if (mSpaceButton != null && space != null) SpaceButton.show(mSpaceButton, space);
         // On a tablet, the sidebar's spaces too.
         SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
-        if (sidebar != null) sidebar.show(spaces(), mSpaceId);
+        if (sidebar != null) {
+            // Incognito tabs take Chromium's colours, with no space tint.
+            sidebar.setIncognito(mSelector.isIncognitoSelected());
+            sidebar.show(spaces(), mSpaceId);
+        }
+    }
+
+    /**
+     * What the tablet sidebar's toolbar asks of Chromium's (docs/ux.md §10, Tablets), which the
+     * window gives the shell (sidebar-toolbar.patch): Chromium's toolbar is folded away above the
+     * page, and comes back while the address is typed in.
+     */
+    public interface SidebarToolbar {
+        /** The shown page's security, as the address bar sees it: nothing to warn about. */
+        int SECURITY_OK = 0;
+
+        /** A page the address bar calls "Not secure" (plain http, for one). */
+        int NOT_SECURE = 1;
+
+        /** A page the address bar calls "Dangerous" (Safe Browsing's warnings). */
+        int DANGEROUS = 2;
+
+        /** Shows Chromium's toolbar with the address focused and selected, as Ctrl+L does. */
+        void focusAddress();
+
+        /** Opens Chromium's menu at {@code anchor}. */
+        void showMenu(View anchor);
+
+        /** Opens the shown page's site information. */
+        void showPageInfo();
+
+        /** The shown page's address as Chromium's bar shows it: the domain alone for a web page. */
+        CharSequence address();
+
+        /**
+         * The shown page's security as Chromium's bar sees it: {@link #SECURITY_OK}, {@link
+         * #NOT_SECURE} or {@link #DANGEROUS}.
+         */
+        int security();
+    }
+
+    private @Nullable SidebarToolbar mSidebarToolbar;
+
+    /** Gives the shell the window's toolbar actions, for the tablet sidebar's toolbar. */
+    public void setSidebarToolbar(SidebarToolbar toolbar) {
+        mSidebarToolbar = toolbar;
+        updateSidebarToolbar();
+    }
+
+    private @Nullable LoadProgressLine mLoadProgressLine;
+
+    /**
+     * Shows the shown tab's load in the load progress line: as it is when {@code shownTabChanged},
+     * otherwise as it goes on. A load is the page loading a new document, not a change within it,
+     * and its progress the engine's estimate, which starts at 0.1.
+     */
+    void updateLoadProgress(boolean shownTabChanged) {
+        if (mLoadProgressLine == null) return;
+        Tab tab = mSelector.getCurrentTab();
+        WebContents contents = tab != null ? tab.getWebContents() : null;
+        boolean loading = contents != null && contents.shouldShowLoadingUI();
+        // The engine's estimate, as on the desktop (WebContents::GetLoadProgress).
+        double progress = contents != null ? contents.getLoadProgress() : 0;
+        if (shownTabChanged) {
+            mLoadProgressLine.show(loading, progress);
+        } else {
+            mLoadProgressLine.update(loading, progress);
+        }
+    }
+
+    /**
+     * Shows the shown tab's state in the tablet sidebar's toolbar, if the window has one: its
+     * address and security as Chromium's bar has them, which the window gives (SidebarToolbar).
+     */
+    public void updateSidebarToolbar() {
+        SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
+        if (sidebar == null) return;
+        Tab tab = mSelector.getCurrentTab();
+        CharSequence address = mSidebarToolbar != null ? mSidebarToolbar.address() : "";
+        int security =
+                mSidebarToolbar != null
+                        ? mSidebarToolbar.security()
+                        : SidebarToolbar.SECURITY_OK;
+        if (tab == null) {
+            sidebar.showToolbar(false, false, false, address, security);
+            return;
+        }
+        sidebar.showToolbar(
+                tab.canGoBack(), tab.canGoForward(), tab.isLoading(), address, security);
+    }
+
+    void goBack() {
+        Tab tab = mSelector.getCurrentTab();
+        if (tab != null && tab.canGoBack()) tab.goBack();
+    }
+
+    void goForward() {
+        Tab tab = mSelector.getCurrentTab();
+        if (tab != null && tab.canGoForward()) tab.goForward();
+    }
+
+    /** The title row's reload, which is Stop while the page loads. */
+    void reloadOrStop() {
+        Tab tab = mSelector.getCurrentTab();
+        if (tab == null) return;
+        if (tab.isLoading()) {
+            tab.stopLoading();
+        } else {
+            tab.reload();
+        }
+        updateSidebarToolbar();
+    }
+
+    /**
+     * Brings the address up to type above the page; a slid-in sidebar slides out first, so it
+     * doesn't cover the address and its suggestions.
+     */
+    void focusAddress() {
+        SidebarEdge.slideOut(mActivity);
+        if (mSidebarToolbar != null) mSidebarToolbar.focusAddress();
+    }
+
+    void showMenu(View anchor) {
+        SidebarEdge.slideOut(mActivity);
+        if (mSidebarToolbar != null) mSidebarToolbar.showMenu(anchor);
+    }
+
+    void showPageInfo() {
+        SidebarEdge.slideOut(mActivity);
+        if (mSidebarToolbar != null) mSidebarToolbar.showPageInfo();
+    }
+
+    /** "+ New Tab" and ＋'s New tab: a new tab with the address up to type, among the tabs shown. */
+    void openNewTabToType() {
+        openNewTab(mSelector.isIncognitoSelected());
+        focusAddress();
+    }
+
+    /** ＋'s New tab group: a new tab in a group of its own, among the tabs shown. */
+    void openNewTabGroup() {
+        openNewTab(mSelector.isIncognitoSelected());
+        Tab tab = mSelector.getCurrentTab();
+        if (tab != null) mSelector.getModel(tab.isIncognito()).createSingleTabGroup(tab);
+        focusAddress();
+    }
+
+    /** ＋'s New space: the new-space dialog, as the spaces sheet's New Space. */
+    void showNewSpaceDialog() {
+        SidebarEdge.slideOut(mActivity);
+        NewSpaceDialog.show(
+                mActivity, mDialogs, Profiles.list(), windowProfile(), this::createSpace);
     }
 
     /** The shell of {@code activity}'s window, if it has one. */
@@ -1111,6 +1344,8 @@ public class LbPhoneShell {
 
     /** Opens the spaces sheet (the tablet sidebar's header does). */
     void showSpacesSheet() {
+        // A slid-in sidebar slides out first, so it doesn't cover the sheet.
+        SidebarEdge.slideOut(mActivity);
         showSpaces();
     }
 

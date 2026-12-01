@@ -65,6 +65,7 @@ rust_static_library("lb_core") {
     "//lb_core/src/import/sources.rs",
     "//lb_core/src/import/tabs.rs",
     "//lb_core/src/lib.rs",
+    "//lb_core/src/load_progress.rs",
     "//lb_core/src/model.rs",
     "//lb_core/src/password_manager.rs",
     "//lb_core/src/pinned_groups.rs",
@@ -81,7 +82,7 @@ rust_static_library("lb_core") {
 # The C++ binding of lb-core (namespace lb::core): include "lb/core_bridge/lib.rs.h" for import,
 # "lb/core_bridge/rules.rs.h" for the browser rules (spaces, command bar, filter lists, search
 # choice), "lb/core_bridge/tabs.rs.h" for the tab rules (pinned close, tab names and links, pinned
-# groups) and the password manager list.
+# groups, the load progress line) and the password manager list.
 rust_static_library("core_bridge") {
   crate_name = "lb_core_bridge"
   crate_root = "core_bridge/lib.rs"
@@ -181,7 +182,8 @@ buildflag_header("release_buildflags") {
 # blocker's filter lists and per-site rule, merging imported bookmarks into the bookmark model
 # (the desktop's importers and Android's bookmarks file), tracking parameters, the text helpers
 # element hiding uses, spaces and their saved tabs (Local State lb.spaces, lb.space_tabs), tab names and pinned
-# links, command matching, the search engine choice on Chromium's engines, and the release
+# links, the load progress line's state, command matching, the search engine choice on Chromium's
+# engines, and the release
 # version the About page and chrome://version show (desktop/patches/lb/release-version-ui.patch,
 # android/patches/release-version.patch). Unit tested by lb_unittests.
 source_set("engine") {
@@ -207,6 +209,8 @@ source_set("engine") {
     "browser/spaces/space_model.h",
     "browser/spaces/space_store.cc",
     "browser/spaces/space_store.h",
+    "browser/tabs/load_progress.cc",
+    "browser/tabs/load_progress.h",
     "browser/tabs/pinned_groups.cc",
     "browser/tabs/pinned_groups.h",
     "browser/tabs/tab_names.cc",
@@ -286,6 +290,7 @@ source_set("browser") {
       "android/search/matching_android.cc",
       "android/search/search_engines_android.cc",
       "android/spaces/space_store_android.cc",
+      "android/tabs/load_progress_android.cc",
       "android/tabs/pinned_groups_android.cc",
       "android/tabs/tab_names_android.cc",
       "android/tabs/tab_rules_android.cc",
@@ -346,8 +351,6 @@ if (!is_android) {
       "browser/tabs/pinned_close.h",
       "browser/tabs/restore_order.cc",
       "browser/tabs/restore_order.h",
-      "browser/tabs/load_progress.cc",
-      "browser/tabs/load_progress.h",
       "browser/tabs/sidebar_width.cc",
       "browser/tabs/sidebar_width.h",
       "browser/tabs/tab_mirror.cc",

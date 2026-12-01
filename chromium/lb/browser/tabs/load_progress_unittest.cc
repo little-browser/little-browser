@@ -66,6 +66,19 @@ TEST(LoadProgressTest, AnotherPageShownTakesItsLoadAsItIs) {
   EXPECT_EQ(progress.line(), LoadProgressLine());
 }
 
+TEST(LoadProgressTest, ARestoredLineGoesOnFromWhereItWas) {
+  LoadProgress progress;
+  progress.Restore({.visible = true, .fraction = 0.8});
+  progress.Update({.loading = true, .progress = 0.5});
+  EXPECT_EQ(progress.line(), (LoadProgressLine{.visible = true, .fraction = 0.8}));
+}
+
+TEST(LoadProgressTest, ItsSizeAndTimesAreLbCores) {
+  EXPECT_EQ(LoadProgressHeight(), 2);
+  EXPECT_EQ(LoadProgressGrowDuration(), base::Milliseconds(200));
+  EXPECT_EQ(LoadProgressFadeDuration(), base::Milliseconds(250));
+}
+
 TEST(LoadProgressTest, ProgressOutOfRangeIsClamped) {
   LoadProgress progress;
   progress.Update({.loading = true, .progress = -1});

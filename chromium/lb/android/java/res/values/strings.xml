@@ -78,4 +78,19 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     </plurals>
     <string name="lb_import_not_bookmarks">That file isn\'t a bookmarks file</string>
     <string name="lb_import_unreadable">Couldn\'t read that file</string>
+    <!-- The tablet sidebar (docs/ux.md §2 and §10, Tablets). -->
+    <string name="lb_back">Back</string>
+    <string name="lb_forward">Forward</string>
+    <string name="lb_reload">Reload</string>
+    <string name="lb_stop">Stop loading</string>
+    <string name="lb_menu">More options</string>
+    <string name="lb_site_info">Site information</string>
+    <string name="lb_address_hint">Search or type URL</string>
+    <string name="lb_sidebar_new_tab">New Tab</string>
+    <string name="lb_sidebar_add">New space, tab or group</string>
+    <string name="lb_new_tab_group">New Tab Group</string>
+    <string name="lb_show_sidebar">Show sidebar</string>
+    <string name="lb_hide_sidebar">Hide sidebar</string>
+    <string name="lb_not_secure">Not secure</string>
+    <string name="lb_dangerous">Dangerous</string>
 </resources>

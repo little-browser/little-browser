@@ -6,16 +6,25 @@ package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
+
+import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.core.graphics.ColorUtils;
 
 import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
@@ -28,77 +37,169 @@ import app.littlebrowser.lb.spaces.SpaceStore.Space;
 import java.util.List;
 
 /**
- * The tablet sidebar's spaces (docs/ux.md §10, Tablets; §2: the space header and the footer's
- * spaces), on Chromium's vertical tabs: the shown space's icon and name above the tabs, which
- * opens the spaces sheet, and a row with every space's icon below them, the shown one on its
- * colour, each switching to its space. Chromium's rail calls {@link #decorate} when it is made
- * and {@link #fit} after each of its own layouts (android/patches/vertical-tabs-sidebar.patch); the
- * shell shows the spaces in it.
+ * The tablet sidebar (docs/ux.md §2 and §10, Tablets), laid out as the desktop's on Chromium's
+ * vertical tab rail, top to bottom: the title row and the address row (SidebarRows), the shown
+ * space's icon and name, which opens the spaces sheet; the pinned tabs, then "+ New Tab" and
+ * today's tabs, which scroll; and the footer at the bottom, every space's icon, the shown one on
+ * its colour, each switching to its space, and ＋ in the corner, whose menu has New space, then New
+ * tab and New tab group. Chromium's rail calls {@link #decorate} when it is made, {@link #fit}
+ * after each of its own layouts and {@link #railRepainted} when it paints itself, for the sidebar
+ * to tint Chromium's colour with the shown space's, but for incognito tabs
+ * (android/patches/vertical-tabs-sidebar.patch); the shell shows the spaces and the shown tab in
+ * it.
  */
 @NullMarked
 public final class SidebarSpaces {
     private final Activity mActivity;
+    private final ViewGroup mRail;
+    // Chromium's colour for the rail, which the shown space tints, and that tint.
+    private int mRailColor;
+    private int mTint;
+    private boolean mTinted;
+    private boolean mIncognito;
+    // The colour the rail has: Chromium's, tinted.
+    private int mColor;
+    private boolean mPainting;
+    private final View mCollapseButton;
+    private final SidebarRows mRows;
+    private final LinearLayout mHeaderRows;
     private final TextView mHeader;
     private final LinearLayout mDots;
     private final HorizontalScrollView mScroller;
-    // What fit() changed in the rail's own layout, to put back in a column.
-    private boolean mHidSpacer;
-    private boolean mNarrowedNewTab;
+    private final TextView mNewTabRow;
+    private final View mHeaderSpacer;
+    private final View mSearchButton;
+    private final View mNewTabButton;
+    private final LinearLayout mFooter;
+    private final ImageButton mAdd;
+    private final ColorStateList mHeaderColor;
+    private final ColorStateList mNewTabColor;
+    private final @Nullable ColorStateList mAddColor;
 
-    /** Adds the spaces to a vertical tab rail's header and footer. */
-    public static void decorate(View rail, ViewGroup header, ViewGroup footer) {
+    /**
+     * Lays the desktop's sidebar out in a vertical tab rail: {@code header} and {@code footer} are
+     * its rows of buttons, {@code collapseButton} the sidebar toggle the title row starts with;
+     * {@code headerSpacer}, {@code searchButton} and {@code newTabButton} are Chromium's, which the
+     * sidebar has no use for ("+ New Tab" and ＋ take the new tab button's place); "+ New Tab"
+     * goes between {@code pinnedSeparator} and {@code tabList}, which runs down to the footer.
+     */
+    public static void decorate(
+            ViewGroup rail,
+            LinearLayout header,
+            LinearLayout footer,
+            View collapseButton,
+            View headerSpacer,
+            View searchButton,
+            View newTabButton,
+            View pinnedSeparator,
+            View tabList) {
         Activity activity = ContextUtils.activityFromContext(rail.getContext());
         if (activity == null) return;
-        SidebarSpaces sidebar = new SidebarSpaces(activity, header, footer);
+        SidebarSpaces sidebar =
+                new SidebarSpaces(
+                        activity,
+                        rail,
+                        header,
+                        footer,
+                        collapseButton,
+                        headerSpacer,
+                        searchButton,
+                        newTabButton,
+                        pinnedSeparator,
+                        tabList);
         // Kept on the window itself, so it goes when the window does.
         activity.getWindow().getDecorView().setTag(R.id.lb_sidebar_spaces, sidebar);
+        sidebar.fit();
         LbPhoneShell shell = LbPhoneShell.forActivity(activity);
-        if (shell != null) shell.updateSpaceButton();
+        if (shell != null) {
+            shell.updateSpaceButton();
+            shell.updateSidebarToolbar();
+        }
     }
 
     /**
-     * Lays the spaces out with the rail's own buttons, after the rail has laid those out. On a
-     * row, the shown space's name takes the room of the header's spacer, and the spaces share the
-     * footer with the new tab button, which otherwise fills it. In a column (the rail collapsed, or
-     * expanded only while hovered) the rail is too narrow for them, and they hide.
+     * Puts the sidebar's layout back after the rail has laid out its own buttons (it does, as it
+     * collapses, expands or slides in): the header a column of the sidebar's rows, the footer a
+     * row, and Chromium's buttons that the sidebar replaces hidden.
      */
-    public static void fit(View rail, View headerSpacer, View newTabButton) {
+    public static void fit(View rail) {
         Activity activity = ContextUtils.activityFromContext(rail.getContext());
         SidebarSpaces sidebar = activity == null ? null : of(activity);
-        if (sidebar != null) sidebar.fit(headerSpacer, newTabButton);
+        if (sidebar != null) sidebar.fit();
     }
 
-    private void fit(View headerSpacer, View newTabButton) {
-        boolean headerInARow = inARow(mHeader);
-        mHeader.setVisibility(headerInARow ? View.VISIBLE : View.GONE);
-        if (headerInARow) {
-            headerSpacer.setVisibility(View.GONE);
-            mHidSpacer = true;
-        } else if (mHidSpacer) {
-            headerSpacer.setVisibility(View.VISIBLE);
-            mHidSpacer = false;
+    private void fit() {
+        // The footer at the bottom, below today's tabs, however few.
+        if (mFooter.getLayoutParams() instanceof ConstraintLayout.LayoutParams footer
+                && (footer.topToBottom != ConstraintLayout.LayoutParams.UNSET
+                        || footer.bottomToBottom != ConstraintLayout.LayoutParams.PARENT_ID)) {
+            footer.topToBottom = ConstraintLayout.LayoutParams.UNSET;
+            footer.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID;
+            mFooter.setLayoutParams(footer);
         }
-
-        boolean footerInARow = inARow(mScroller);
-        mScroller.setVisibility(footerInARow ? View.VISIBLE : View.GONE);
-        if (!(newTabButton.getLayoutParams() instanceof LinearLayout.LayoutParams params)) return;
-        if (footerInARow && params.width == ViewGroup.LayoutParams.MATCH_PARENT) {
-            params.width = 0;
-            params.weight = 1;
-            newTabButton.setLayoutParams(params);
-            mNarrowedNewTab = true;
-        } else if (!footerInARow && mNarrowedNewTab) {
-            // In a column the button fills it again, as the rail made it.
-            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            params.weight = 0;
-            newTabButton.setLayoutParams(params);
-            mNarrowedNewTab = false;
+        mHeaderRows.setOrientation(LinearLayout.VERTICAL);
+        // Chromium sizes its collapse button for its own header each time; in the title row it is
+        // a square like its neighbours.
+        if (!(mCollapseButton.getLayoutParams() instanceof LinearLayout.LayoutParams toggle)
+                || toggle.width != dp(40)
+                || toggle.height != dp(40)
+                || toggle.getMarginStart() != 0
+                || toggle.getMarginEnd() != 0
+                || toggle.topMargin != 0
+                || toggle.bottomMargin != 0) {
+            mCollapseButton.setLayoutParams(toggleParams());
         }
+        mHeaderSpacer.setVisibility(View.GONE);
+        mSearchButton.setVisibility(View.GONE);
+        mNewTabButton.setVisibility(View.GONE);
+        mFooter.setOrientation(LinearLayout.HORIZONTAL);
+        mFooter.setGravity(Gravity.CENTER_VERTICAL);
     }
 
-    private static boolean inARow(View child) {
-        return child.getParent() instanceof LinearLayout row
-                && row.getOrientation() == LinearLayout.HORIZONTAL;
+    private LinearLayout.LayoutParams toggleParams() {
+        return new LinearLayout.LayoutParams(dp(40), dp(40));
+    }
+
+    /**
+     * Chromium painted {@code rail} {@code color} (its own colour for regular or incognito tabs):
+     * the sidebar tints it again with the shown space's.
+     */
+    public static void railRepainted(View rail, int color) {
+        Activity activity = ContextUtils.activityFromContext(rail.getContext());
+        SidebarSpaces sidebar = activity == null ? null : of(activity);
+        if (sidebar != null && sidebar.mRail == rail) sidebar.onRailColor(color);
+    }
+
+    private void onRailColor(int color) {
+        if (mPainting) return;
+        mRailColor = color;
+        paint();
+    }
+
+    /** Whether incognito tabs are shown, which take Chromium's colours with no space tint. */
+    void setIncognito(boolean incognito) {
+        if (mIncognito == incognito) return;
+        mIncognito = incognito;
+        paint();
+        // On Chromium's dark incognito rail, the sidebar's own text and icons are light.
+        mRows.setIncognito(incognito);
+        ColorStateList light = ColorStateList.valueOf(SidebarRows.INCOGNITO_FOREGROUND);
+        mHeader.setTextColor(incognito ? light : mHeaderColor);
+        mNewTabRow.setTextColor(incognito ? light : mNewTabColor);
+        mNewTabRow.setCompoundDrawableTintList(incognito ? light : null);
+        mAdd.setImageTintList(incognito ? light : mAddColor);
+    }
+
+    /** Paints the rail: Chromium's colour, tinted with the shown space's but for incognito tabs. */
+    private void paint() {
+        int color = mTinted && !mIncognito ? washed(mRailColor, mTint) : mRailColor;
+        boolean changed = color != mColor;
+        mColor = color;
+        mPainting = true;
+        mRail.setBackgroundColor(color);
+        mPainting = false;
+        // The window around the page takes it too.
+        if (changed) PageFrame.colorChanged(mActivity);
     }
 
     /** The sidebar of {@code activity}'s window, if it has vertical tabs. */
@@ -108,9 +209,49 @@ public final class SidebarSpaces {
         return sidebar instanceof SidebarSpaces ? (SidebarSpaces) sidebar : null;
     }
 
-    private SidebarSpaces(Activity activity, ViewGroup header, ViewGroup footer) {
+    private SidebarSpaces(
+            Activity activity,
+            ViewGroup rail,
+            LinearLayout header,
+            LinearLayout footer,
+            View collapseButton,
+            View headerSpacer,
+            View searchButton,
+            View newTabButton,
+            View pinnedSeparator,
+            View tabList) {
         mActivity = activity;
+        mRail = rail;
+        mRailColor =
+                rail.getBackground() instanceof ColorDrawable color
+                        ? color.getColor()
+                        : Color.WHITE;
+        mColor = mRailColor;
+        mCollapseButton = collapseButton;
+        mHeaderRows = header;
+        mHeaderSpacer = headerSpacer;
+        mSearchButton = searchButton;
+        mNewTabButton = newTabButton;
+        mFooter = footer;
         Context context = activity;
+
+        // The title row, with Chromium's sidebar toggle first; the address row under it.
+        mRows = new SidebarRows(activity);
+        if (collapseButton.getParent() instanceof ViewGroup parent) {
+            parent.removeView(collapseButton);
+        }
+        mRows.titleRow().addView(collapseButton, 0, toggleParams());
+        header.addView(
+                mRows.titleRow(),
+                0,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams address =
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        address.topMargin = dp(4);
+        header.addView(mRows.addressRow(), 1, address);
+
+        // The shown space.
         mHeader = new TextView(context);
         mHeader.setSingleLine(true);
         mHeader.setEllipsize(TextUtils.TruncateAt.END);
@@ -118,7 +259,7 @@ public final class SidebarSpaces {
         mHeader.setTypeface(null, Typeface.BOLD);
         mHeader.setGravity(Gravity.CENTER_VERTICAL);
         int pad = dp(8);
-        mHeader.setPadding(pad, pad, pad, pad);
+        mHeader.setPadding(pad, dp(12), pad, pad);
         mHeader.setOnClickListener(
                 v -> {
                     LbPhoneShell shell = LbPhoneShell.forActivity(mActivity);
@@ -126,10 +267,46 @@ public final class SidebarSpaces {
                 });
         header.addView(
                 mHeader,
-                0,
+                2,
                 new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, /* weight= */ 1));
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // "+ New Tab", between the pinned tabs and today's, which run down to the footer.
+        mNewTabRow = new TextView(context);
+        mNewTabRow.setId(View.generateViewId());
+        mNewTabRow.setText(R.string.lb_sidebar_new_tab);
+        mNewTabRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        mNewTabRow.setGravity(Gravity.CENTER_VERTICAL);
+        mNewTabRow.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.lb_add, 0, 0, 0);
+        mNewTabRow.setCompoundDrawablePadding(dp(12));
+        mNewTabRow.setPadding(dp(12), 0, dp(12), 0);
+        TypedValue ripple = new TypedValue();
+        activity.getTheme()
+                .resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        mNewTabRow.setBackgroundResource(ripple.resourceId);
+        mNewTabRow.setOnClickListener(
+                v -> {
+                    LbPhoneShell shell = LbPhoneShell.forActivity(mActivity);
+                    if (shell != null) shell.openNewTabToType();
+                });
+        if (rail instanceof ConstraintLayout) {
+            ConstraintLayout.LayoutParams row = new ConstraintLayout.LayoutParams(0, dp(40));
+            row.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
+            row.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
+            row.topToBottom = pinnedSeparator.getId();
+            row.topMargin = dp(4);
+            rail.addView(mNewTabRow, row);
+            if (tabList.getLayoutParams() instanceof ConstraintLayout.LayoutParams list) {
+                list.topToBottom = mNewTabRow.getId();
+                // Today's tabs fill the room down to the footer, which stays at the bottom.
+                list.height = 0;
+                list.constrainedHeight = false;
+                list.bottomToTop = footer.getId();
+                tabList.setLayoutParams(list);
+            }
+        }
+
+        // The footer: the spaces, then ＋ in the corner.
         mDots = new LinearLayout(context);
         mDots.setGravity(Gravity.CENTER_VERTICAL);
         mScroller = new HorizontalScrollView(context);
@@ -140,6 +317,68 @@ public final class SidebarSpaces {
                 0,
                 new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, /* weight= */ 1));
+        ImageButton add = new ImageButton(context);
+        mAdd = add;
+        add.setImageResource(R.drawable.lb_add);
+        TypedValue borderless = new TypedValue();
+        activity.getTheme()
+                .resolveAttribute(
+                        android.R.attr.selectableItemBackgroundBorderless, borderless, true);
+        add.setBackgroundResource(borderless.resourceId);
+        add.setContentDescription(activity.getString(R.string.lb_sidebar_add));
+        add.setTooltipText(activity.getString(R.string.lb_sidebar_add));
+        add.setOnClickListener(this::showAddMenu);
+        footer.addView(add, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        mHeaderColor = mHeader.getTextColors();
+        mNewTabColor = mNewTabRow.getTextColors();
+        mAddColor = add.getImageTintList();
+    }
+
+    /** What ＋'s menu offers, in order: New space, then, set apart, New tab and New tab group. */
+    enum AddAction {
+        NEW_SPACE,
+        NEW_TAB,
+        NEW_TAB_GROUP
+    }
+
+    private void showAddMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(mActivity, anchor);
+        menu.getMenu().add(0, AddAction.NEW_SPACE.ordinal(), 0, R.string.lb_new_space);
+        menu.getMenu().add(1, AddAction.NEW_TAB.ordinal(), 1, R.string.lb_new_tab);
+        menu.getMenu().add(1, AddAction.NEW_TAB_GROUP.ordinal(), 2, R.string.lb_new_tab_group);
+        menu.getMenu().setGroupDividerEnabled(true);
+        menu.setOnMenuItemClickListener(
+                item -> {
+                    add(AddAction.values()[item.getItemId()]);
+                    return true;
+                });
+        menu.show();
+    }
+
+    /** Carries out ＋'s choice {@code action}. */
+    void add(AddAction action) {
+        LbPhoneShell shell = LbPhoneShell.forActivity(mActivity);
+        if (shell == null) return;
+        switch (action) {
+            case NEW_SPACE -> shell.showNewSpaceDialog();
+            case NEW_TAB -> shell.openNewTabToType();
+            case NEW_TAB_GROUP -> shell.openNewTabGroup();
+        }
+    }
+
+    /** The sidebar's colour as painted, which the window around the page takes (PageFrame). */
+    int color() {
+        return mColor;
+    }
+
+    /** Shows the shown tab in the title and address rows (SidebarRows#show). */
+    void showToolbar(
+            boolean canGoBack,
+            boolean canGoForward,
+            boolean loading,
+            CharSequence address,
+            int security) {
+        mRows.show(canGoBack, canGoForward, loading, address, security);
     }
 
     /** Shows {@code spaces}, {@code currentId} the shown one. */
@@ -148,6 +387,9 @@ public final class SidebarSpaces {
         for (Space space : spaces) {
             boolean current = space.id.equals(currentId);
             if (current) {
+                mTint = SpaceStore.tint(space.hue);
+                mTinted = true;
+                paint();
                 mHeader.setText(headerText(space));
                 mHeader.setContentDescription(
                         mActivity.getString(R.string.lb_space_button, space.name));
@@ -175,6 +417,14 @@ public final class SidebarSpaces {
     }
 
     /**
+     * The sidebar's colour in a space whose colour is {@code tint}: the rail's own, washed with a
+     * little of the space's, a subtle tint as on the desktop (docs/ux.md §2).
+     */
+    static int washed(int base, int tint) {
+        return ColorUtils.compositeColors(SpaceButton.withAlpha(tint, 0x22), base | 0xff000000);
+    }
+
+    /**
      * The header: the space's icon, then its name, and for a space outside the default profile
      * the profile badge, 🔒 and the profile's name (docs/ux.md §2), as on the desktop.
      */
@@ -192,6 +442,14 @@ public final class SidebarSpaces {
 
     LinearLayout dotsForTesting() {
         return mDots;
+    }
+
+    TextView newTabRowForTesting() {
+        return mNewTabRow;
+    }
+
+    SidebarRows rowsForTesting() {
+        return mRows;
     }
 
     private int dp(int value) {

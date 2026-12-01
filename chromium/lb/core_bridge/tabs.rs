@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The C++ binding of lb-core's tab rules (pinned close, the tab to show, restore order, tab
-//! names and pinned links, pinned groups) and the password manager list, in `namespace lb::core`:
-//! include `lb/core_bridge/tabs.rs.h`. The rules live in lb-core and are tested there; this module
-//! only converts types. An absent optional value is -1; a missing link or group is empty.
+//! names and pinned links, pinned groups, the load progress line) and the password manager list,
+//! in `namespace lb::core`: include `lb/core_bridge/tabs.rs.h`. The rules live in lb-core and are
+//! tested there; this module only converts types. An absent optional value is -1; a missing link
+//! or group is empty.
 
-use lb_core::{password_manager, pinned_groups, tabs};
+use lb_core::{load_progress, password_manager, pinned_groups, tabs};
 
 #[cxx::bridge(namespace = "lb::core")]
 mod ffi {
@@ -100,6 +101,18 @@ mod ffi {
         Remove,
     }
 
+    // The load progress line (lb_core::load_progress).
+    struct PageLoad {
+        loading: bool,
+        progress: f64,
+    }
+
+    struct LoadProgressLine {
+        visible: bool,
+        fraction: f64,
+        finishing: bool,
+    }
+
     // Password managers (lb_core::password_manager).
     struct PasswordManagerInfo {
         name: String,
@@ -183,6 +196,13 @@ mod ffi {
         fn new_pinned_group_position(groups: &Vec<String>, selected: &[bool]) -> usize;
         fn pinned_rows(items: &Vec<PinnedItem>, groups: &Vec<PinnedGroupInfo>) -> Vec<PinnedRow>;
         fn pinned_group_menu(all_tabs_asleep: bool) -> Vec<PinnedGroupCommand>;
+
+        fn load_progress_height() -> i32;
+        fn load_progress_grow_ms() -> i64;
+        fn load_progress_fade_ms() -> i64;
+        fn load_progress_reset(load: &PageLoad) -> LoadProgressLine;
+        fn load_progress_update(line: &LoadProgressLine, load: &PageLoad) -> LoadProgressLine;
+        fn load_progress_faded_out(line: &LoadProgressLine) -> LoadProgressLine;
 
         fn password_managers() -> Vec<PasswordManagerInfo>;
         fn password_manager_choice_step(
@@ -458,4 +478,54 @@ fn password_manager_choice_step(
         password_manager::Step::Skip => ffi::PasswordManagerChoiceStep::Skip,
         password_manager::Step::Settled => ffi::PasswordManagerChoiceStep::Settled,
     }
+}
+
+fn page_load(load: &ffi::PageLoad) -> load_progress::PageLoad {
+    load_progress::PageLoad {
+        loading: load.loading,
+        progress: load.progress,
+    }
+}
+
+fn from_line(line: &ffi::LoadProgressLine) -> load_progress::Line {
+    load_progress::Line {
+        visible: line.visible,
+        fraction: line.fraction,
+        finishing: line.finishing,
+    }
+}
+
+fn to_line(line: load_progress::Line) -> ffi::LoadProgressLine {
+    ffi::LoadProgressLine {
+        visible: line.visible,
+        fraction: line.fraction,
+        finishing: line.finishing,
+    }
+}
+
+fn load_progress_height() -> i32 {
+    load_progress::HEIGHT
+}
+
+fn load_progress_grow_ms() -> i64 {
+    load_progress::GROW_MS
+}
+
+fn load_progress_fade_ms() -> i64 {
+    load_progress::FADE_MS
+}
+
+fn load_progress_reset(load: &ffi::PageLoad) -> ffi::LoadProgressLine {
+    to_line(load_progress::reset(page_load(load)))
+}
+
+fn load_progress_update(
+    line: &ffi::LoadProgressLine,
+    load: &ffi::PageLoad,
+) -> ffi::LoadProgressLine {
+    to_line(load_progress::update(from_line(line), page_load(load)))
+}
+
+fn load_progress_faded_out(line: &ffi::LoadProgressLine) -> ffi::LoadProgressLine {
+    to_line(load_progress::faded_out(from_line(line)))
 }

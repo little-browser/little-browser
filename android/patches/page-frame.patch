@@ -1,0 +1,318 @@
+# Little Browser (Android): on tablets the page is framed as on the desktop (docs/ux.md §10,
+# Tablets), by app.littlebrowser.lb.shell.PageFrame: above and below the page its margins are
+# controls of a type of their own, left and right the compositor insets the page (a native page's
+# view too, rounded), and the scene rounds its corners and draws its shadow on the sidebar's colour
+# (page-frame-native.patch), which the status and navigation bars take too, but in the tab
+# switcher. The window makes the frame (sidebar-toolbar.patch).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
+@@ -1211,6 +1211,10 @@ public class CompositorViewHolder extends FrameLayout
+             horizontalViewportInsets =
+                     sideUiLeftMargin + sideUiSpecs.getReservedWidth(AnchorSide.RIGHT);
+         }
++        // Little Browser: the page's frame on a tablet, a margin left and right of it.
++        int lbFrameMargin = app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
++        sideUiLeftMargin += lbFrameMargin;
++        horizontalViewportInsets += 2 * lbFrameMargin;
+         ContentView cv = getContentView();
+         if (cv != null) cv.setContentOffsetXPix(sideUiLeftMargin);
+ 
+@@ -1690,7 +1694,9 @@ public class CompositorViewHolder extends FrameLayout
+         // TODO(b/496307238): verify if need to explicitly trigger repositionTabViewForSideUi again
+         // after layout params are set.
+         if (layoutParams == null) return;
+-        @Px int leftReservedWidth = sideUiSpecs.getReservedWidth(AnchorSide.LEFT);
++        // Little Browser: and the page's frame, a margin left and right of it (PageFrame).
++        @Px int lbFrameMargin = app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
++        @Px int leftReservedWidth = sideUiSpecs.getReservedWidth(AnchorSide.LEFT) + lbFrameMargin;
+         if (isLiveResize) {
+             mView.setTranslationX(leftReservedWidth - layoutParams.leftMargin);
+             return;
+@@ -1698,8 +1704,24 @@ public class CompositorViewHolder extends FrameLayout
+         // Drop any translation left over from a live resize drag.
+         mView.setTranslationX(0);
+         layoutParams.leftMargin = leftReservedWidth;
+-        layoutParams.rightMargin = sideUiSpecs.getReservedWidth(AnchorSide.RIGHT);
++        layoutParams.rightMargin = sideUiSpecs.getReservedWidth(AnchorSide.RIGHT) + lbFrameMargin;
+         mView.setLayoutParams(layoutParams);
++        // Little Browser: and the frame's rounded corners, as the composited page has.
++        float lbCorner = app.littlebrowser.lb.shell.PageFrame.cornerRadiusPx(mActivity);
++        if (lbCorner > 0) {
++            mView.setOutlineProvider(
++                    new android.view.ViewOutlineProvider() {
++                        @Override
++                        public void getOutline(View view, android.graphics.Outline outline) {
++                            outline.setRoundRect(
++                                    0, 0, view.getWidth(), view.getHeight(), lbCorner);
++                        }
++                    });
++            mView.setClipToOutline(true);
++        } else if (mView.getClipToOutline()) {
++            mView.setClipToOutline(false);
++            mView.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
++        }
+     }
+ 
+     /** Calls {@code #setClipToPadding(false)} for the current tab's View subtree. */
+@@ -1743,7 +1765,11 @@ public class CompositorViewHolder extends FrameLayout
+      * on the left, without resizing the web contents.
+      */
+     private void applySideUiContentOffsetX(SideUiSpecs sideUiSpecs) {
+-        @Px int leftSideUiWidth = sideUiSpecs.getReservedWidth(AnchorSide.LEFT);
++        // Little Browser: and the page's frame, a margin left of it (PageFrame).
++        @Px
++        int leftSideUiWidth =
++                sideUiSpecs.getReservedWidth(AnchorSide.LEFT)
++                        + app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
+         mLayoutManager.setContentOffsetX(leftSideUiWidth);
+         ContentView contentView = getContentView();
+         if (contentView != null) contentView.setContentOffsetXPix(leftSideUiWidth);
+@@ -1868,6 +1894,28 @@ public class CompositorViewHolder extends FrameLayout
+             outRect.left += sideUiSpecs.getReservedWidth(AnchorSide.LEFT);
+             outRect.right -= sideUiSpecs.getReservedWidth(AnchorSide.RIGHT);
+         }
++        // Little Browser: and the page's frame (PageFrame).
++        int lbFrameMargin = app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
++        outRect.left += lbFrameMargin;
++        outRect.right -= lbFrameMargin;
++    }
++
++    /**
++     * Little Browser: the page's frame came or went (PageFrame): places the page and sizes it
++     * again.
++     */
++    public void onLbPageFrameChanged() {
++        @Px int left = app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
++        if (mSideUiStateProvider != null) {
++            left += mSideUiStateProvider.getCurrentSideUiSpecs().getReservedWidth(AnchorSide.LEFT);
++        }
++        mLayoutManager.setContentOffsetX(left);
++        ContentView contentView = getContentView();
++        if (contentView != null) contentView.setContentOffsetXPix(left);
++        updateWebContentsSize();
++        // A native page, which is a view, moves too.
++        repositionTabViewForSideUi();
++        requestRender();
+     }
+ 
+     @Override
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
+@@ -493,8 +493,28 @@ public class StaticLayout extends Layout {
+         super.updateSceneLayer(
+                 viewport, contentViewport, tabContentManager, resourceManager, browserControls);
+         assert mSceneLayer != null;
++        // Little Browser: the page's frame on a tablet (PageFrame): rounded corners and a shadow
++        // on the window's colour, drawn again when the sidebar shows or hides or its space's
++        // colour changes.
++        android.app.Activity lbActivity =
++                org.chromium.base.ContextUtils.activityFromContext(getContext());
++        float lbCorner = app.littlebrowser.lb.shell.PageFrame.cornerRadiusPx(lbActivity);
++        int lbColor = app.littlebrowser.lb.shell.PageFrame.colorOf(lbActivity);
++        if (lbCorner != mLbCorner || lbColor != mLbColor) {
++            mLbCorner = lbCorner;
++            mLbColor = lbColor;
++            mSceneLayer.setFrame(
++                    lbCorner,
++                    lbColor,
++                    app.littlebrowser.lb.shell.PageFrame.shadowPx(lbActivity));
++            mSceneLayer.update(mModel);
++        }
+     }
+ 
++    // Little Browser: the page's frame last drawn.
++    private float mLbCorner;
++    private int mLbColor;
++
+     @Override
+     public int getLayoutType() {
+         return LayoutType.BROWSING;
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
+@@ -56,6 +56,9 @@ public class StaticTabSceneLayer extends SceneLayer {
+                 model.get(LayoutTab.CONTENT_OFFSET_Y)
+                         + model.get(LayoutTab.RENDER_Y) * LayoutTab.sDpToPx;
+ 
++        // Little Browser: the page's frame first, which the tab layer is drawn in.
++        StaticTabSceneLayerJni.get()
++                .setFrame(mNativePtr, mLbFrameCorner, mLbFrameColor, mLbFrameShadow);
+         // Check isActiveLayout to prevent pushing a TAB_ID for a static layer that may already be
+         // invalidated by the next layout.
+         StaticTabSceneLayerJni.get()
+@@ -71,6 +74,21 @@ public class StaticTabSceneLayer extends SceneLayer {
+                         model.get(LayoutTab.CONTENT_OFFSET_TAG));
+     }
+ 
++    /**
++     * Little Browser: the page's frame on a tablet (PageFrame): its corner radius in pixels, or 0
++     * for none, the window's colour around it and the depth of the page's shadow in pixels. The
++     * next {@link #update} draws it.
++     */
++    public void setFrame(float cornerRadius, int color, int shadow) {
++        mLbFrameCorner = cornerRadius;
++        mLbFrameColor = color;
++        mLbFrameShadow = shadow;
++    }
++
++    private float mLbFrameCorner;
++    private int mLbFrameColor;
++    private int mLbFrameShadow;
++
+     /**
+      * Set {@link TabContentManager}.
+      *
+@@ -110,5 +128,8 @@ public class StaticTabSceneLayer extends SceneLayer {
+ 
+         void setTabContentManager(
+                 long nativeStaticTabSceneLayer, TabContentManager tabContentManager);
++
++        void setFrame(
++                long nativeStaticTabSceneLayer, float cornerRadius, int color, int shadow);
+     }
+ }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -866,7 +866,16 @@ public class NewTabPage
+         final int topControlsDistanceToRest =
+                 mBrowserControlsStateProvider.getContentOffset()
+                         - mBrowserControlsStateProvider.getTopControlsHeight();
+-        final int topMargin = getToolbarExtraYOffset() + topControlsDistanceToRest;
++        // Little Browser: with Chromium's toolbar folded into the tablet sidebar, the top controls
++        // are the page's frame alone, not the toolbar this assumes: the page keeps the frame's
++        // margin above it (PageFrame).
++        int topMargin = getToolbarExtraYOffset() + topControlsDistanceToRest;
++        if (app.littlebrowser.lb.shell.PageFrame.isFramed(mActivity)) {
++            topMargin =
++                    Math.max(
++                            topMargin,
++                            app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity));
++        }
+ 
+         final int bottomMargin =
+                 mBrowserControlsStateProvider.getBottomControlsHeight()
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
+@@ -470,6 +470,19 @@ class TabbedNavigationBarColorController
+         updateNavigationBarColor(/* forceShowDivider= */ false, /* disableAnimation= */ false);
+     }
+ 
++    /** Little Browser: the page's frame came or went, or its colour changed (PageFrame). */
++    public void onLbPageFrameChanged() {
++        updateNavigationBarColor();
++    }
++
++    private android.app.@Nullable Activity lbActivity() {
++        return org.chromium.base.ContextUtils.activityFromContext(mContext);
++    }
++
++    private boolean lbIsFramed() {
++        return app.littlebrowser.lb.shell.PageFrame.isFramed(lbActivity());
++    }
++
+     /**
+      * Update the scrim color on the navigation bar.
+      *
+@@ -483,6 +496,10 @@ class TabbedNavigationBarColorController
+     private @ColorInt int getNavigationBarColor(boolean forceDarkNavigationBar) {
+         if (mOverviewMode && mOverviewColorSupplier.get() != null) {
+             return mOverviewColorSupplier.get();
++        } else if (lbIsFramed()) {
++            // Little Browser: with the page framed on a tablet, the navigation bar is the
++            // window's colour around the page (PageFrame), not the page's bottom.
++            return app.littlebrowser.lb.shell.PageFrame.colorOf(lbActivity());
+         } else if (useBottomAttachedUiColor()) {
+             return mBottomAttachedUiColor;
+         } else if (useActiveTabColor()) {
+@@ -499,6 +516,9 @@ class TabbedNavigationBarColorController
+     int getNavigationBarDividerColor(boolean forceDarkNavigationBar, boolean forceShowDivider) {
+         if (mOverviewMode && mOverviewColorSupplier.get() != null) {
+             return mOverviewColorSupplier.get();
++        } else if (!forceShowDivider && lbIsFramed()) {
++            // Little Browser: and no divider.
++            return app.littlebrowser.lb.shell.PageFrame.colorOf(lbActivity());
+         } else if (!forceShowDivider && useBottomAttachedUiColor()) {
+             return mBottomAttachedUiColor;
+         } else if (!forceShowDivider && useActiveTabColor()) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
+@@ -589,6 +589,14 @@ public class StatusBarColorController
+             return baseStatusBarColor;
+         }
+ 
++        // Little Browser: on a tablet whose page is framed, the status bar is the window's colour
++        // around the page (PageFrame).
++        android.app.Activity lbActivity =
++                org.chromium.base.ContextUtils.activityFromContext(mWindow.getContext());
++        if (mIsTablet && app.littlebrowser.lb.shell.PageFrame.isFramed(lbActivity)) {
++            return app.littlebrowser.lb.shell.PageFrame.colorOf(lbActivity);
++        }
++
+         if (mIsTablet) {
+             return mTabStripHiddenOnTablet
+                     ? mToolbarColor
+--- a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
++++ b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
+@@ -54,6 +54,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+         LayerType.BOTTOM_CHIN,
+         LayerType.BOTTOM_SHEET,
+         LayerType.BOTTOM_APP_BAR,
++        LayerType.LB_PAGE_FRAME,
+         LayerType.TEST_BOTTOM_LAYER
+     })
+     public @interface LayerType {
+@@ -69,6 +70,9 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+         // content up in PEEK state.
+         int BOTTOM_SHEET = 6;
+         int BOTTOM_APP_BAR = 7;
++        // Little Browser: the page's margin below it on a tablet (app.littlebrowser.lb.shell
++        // .PageFrame).
++        int LB_PAGE_FRAME = 8;
+ 
+         // Layer that's used for testing.
+         int TEST_BOTTOM_LAYER = 100;
+@@ -126,6 +130,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+     // The pre-defined stack order for different bottom controls.
+     private static final @LayerType int[] STACK_ORDER =
+             new int[] {
++                LayerType.LB_PAGE_FRAME,
+                 LayerType.BOTTOM_SHEET,
+                 LayerType.PROGRESS_BAR,
+                 LayerType.READ_ALOUD_PLAYER,
+--- a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java
++++ b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java
+@@ -54,6 +54,7 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+         TopControlType.PROGRESS_BAR,
+         TopControlType.TAB_SHARING_TOOLBAR,
+         TopControlType.TOP_SCALP,
++        TopControlType.LB_PAGE_FRAME,
+     })
+     public @interface TopControlType {
+         int STATUS_INDICATOR = 0;
+@@ -64,6 +65,9 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+         int PROGRESS_BAR = 5;
+         int TAB_SHARING_TOOLBAR = 6;
+         int TOP_SCALP = 7;
++        // Little Browser: the page's margin above it on a tablet (app.littlebrowser.lb.shell
++        // .PageFrame).
++        int LB_PAGE_FRAME = 8;
+     }
+ 
+     // LINT.ThenChange(:TopControlTypeName)
+@@ -136,6 +140,7 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+                 TopControlType.HAIRLINE,
+                 TopControlType.TAB_SHARING_TOOLBAR,
+                 TopControlType.PROGRESS_BAR,
++                TopControlType.LB_PAGE_FRAME,
+             };
+ 
+     /** Helper class used to mark state for {@link #requestLayerUpdatePost(boolean).} */
+@@ -875,6 +880,8 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+                 return "TAB_SHARING_TOOLBAR";
+             case TopControlType.TOP_SCALP:
+                 return "TOP_SCALP";
++            case TopControlType.LB_PAGE_FRAME:
++                return "LB_PAGE_FRAME";
+         }
+         assert false : "Unknown TopControlType: " + type;
+         return "";

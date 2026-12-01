@@ -1,0 +1,14 @@
+# Little Browser (Android): the toolbar's build depends on our Java (chromium/lb/android :java)
+# for when the toolbar folds into the tablet sidebar (ToolbarFold). The native half of
+# sidebar-toolbar.patch.
+
+--- a/chrome/browser/ui/android/toolbar/BUILD.gn
++++ b/chrome/browser/ui/android/toolbar/BUILD.gn
+@@ -236,6 +236,7 @@ android_library("core_java") {
+   ]
+ 
+   deps = [
++    "//lb/android:java",  # Little Browser: when the toolbar folds (ToolbarFold)
+     ":adaptive_features_java",
+     ":java_resources",
+     ":optional_button_java",

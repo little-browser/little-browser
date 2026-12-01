@@ -9,13 +9,16 @@
 
 namespace lb {
 
-// The load progress line (docs/ux.md §2): a thin line along the top edge of the page, under the
-// toolbar, in every window, that grows as the shown page loads and fades out once it has.
+// The load progress line (docs/ux.md §2): a thin line along the page's edge, in every window,
+// that grows as the shown page loads and fades out once it has. Its rules are lb-core's
+// (lb_core::load_progress), which every platform shares; Android reaches this class through
+// JNI (lb/android/tabs/load_progress_android.cc).
 
-// Its height, and how long it takes to catch up with the page's progress and to fade out.
-inline constexpr int kLoadProgressHeight = 2;
-inline constexpr base::TimeDelta kLoadProgressGrowDuration = base::Milliseconds(200);
-inline constexpr base::TimeDelta kLoadProgressFadeDuration = base::Milliseconds(250);
+// Its height (px on the desktop, dp on Android), and how long it takes to catch up with the
+// page's progress and to fade out.
+int LoadProgressHeight();
+base::TimeDelta LoadProgressGrowDuration();
+base::TimeDelta LoadProgressFadeDuration();
 
 // The shown page's load, as Chromium reports it: whether it is loading a new document (not a
 // change within the page, such as a "#" link) and how far it has got, 0 to 1
@@ -46,6 +49,8 @@ class LoadProgress {
   void Update(const PageLoad& load);
   // The fade is over: the line is gone.
   void FadedOut();
+  // Takes up a line kept elsewhere (Android keeps it in Java between calls).
+  void Restore(const LoadProgressLine& line) { line_ = line; }
 
   const LoadProgressLine& line() const { return line_; }
 

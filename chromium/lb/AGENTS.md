@@ -73,8 +73,9 @@ build is in `../../desktop/AGENTS.md`.
   (`browser/privacy/`), the text helpers element hiding uses (`browser/importer/import_text.*`),
   spaces and their saved tabs (`browser/spaces/space_model.*`, and `space_store.*`, which reads and
   writes them in Local State for the desktop's sidebar and Android's `SpaceStore` alike), tab names
-  and pinned links (`browser/tabs/tab_names.*`) and command matching
-  (`browser/command_bar/command_matching.*`).
+  and pinned links (`browser/tabs/tab_names.*`), the load progress line's state
+  (`browser/tabs/load_progress.*`, which the desktop's line and Android's `LoadProgress` share) and
+  command matching (`browser/command_bar/command_matching.*`).
 - **`//lb:prefs`**, the prefs every platform keeps and their registration
   (`browser/prefs/lb_prefs.*`), and our defaults for Chromium's profile prefs: third-party
   cookies, search suggestions, pings, autofill, password saving, payment-method queries
@@ -86,8 +87,10 @@ build is in `../../desktop/AGENTS.md`.
   `//chrome/browser` itself. On Android it also holds the native side of the shell's Java
   (`android/*/*_android.cc`).
 - **`//lb/android`**, the Android shell's Java (`android/java/src/app/littlebrowser/lb/`): `:java`,
-  the bridges to C++ and lb-core, which Chrome's Java includes and the Chromium Java our patches
-  call depends on (`android/patches/lb-java.patch`, `ads-switch-page-info-deps.patch`);
+  the bridges to C++ and lb-core and the rules patched Chromium Java calls (`ToolbarFold`), which
+  Chrome's Java includes and the Chromium Java our patches call depends on
+  (`android/patches/lb-java.patch`, `ads-switch-page-info-deps.patch`,
+  `sidebar-toolbar-deps.patch`);
   `:shell_java`, the phone shell (`shell/`: `LbPhoneShell` and its views, over Chromium's tab
   model; its rules in plain classes such as `SpaceTabs`, `AllTabsPage`, `HoldMenu` and
   `PinnedClose`), with its strings (`android/java/res`); its JNI headers, and
@@ -115,7 +118,8 @@ build is in `../../desktop/AGENTS.md`.
   `core_bridge/lib.rs` for import, include `lb/core_bridge/lib.rs.h`; `core_bridge/rules.rs` for
   spaces, the command bar, filter lists and the search choice, include
   `lb/core_bridge/rules.rs.h`; `core_bridge/tabs.rs` for pinned close, the tab to show, tab names
-  and pinned links, pinned groups and the password managers, include `lb/core_bridge/tabs.rs.h`).
+  and pinned links, pinned groups, the load progress line and the password managers, include
+  `lb/core_bridge/tabs.rs.h`).
   lb-core's own tests also run here as `lb_core_unittests`. A new
   `.rs` file in lb-core goes in `lb_core`'s sources.
 

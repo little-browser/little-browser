@@ -508,6 +508,8 @@ colour) · address (domain only) · tab count · ⋯ menu.
   No "new window" anywhere: a link's menu opens it in a tab (new, in a group, or incognito), and
   incognito is tabs, never a window.
 - While reading, scrolling down **hides the bar completely**; scrolling up brings it back.
+- **Load progress**: the line (section 2) runs along the page's edge by the bar, in the shown
+  space's colour.
 
 **Home** — the space's tabs, above the bar, whose address is its input: a new tab shows it in
 place of Chromium's new tab page (no search box, no shortcuts), and doesn't list that new tab
@@ -548,14 +550,30 @@ on desktop (section 5). Switching to a space in another profile shows that profi
 of tabs; on a phone the switch looks the same as any space switch.
 
 **Tablets** — at 600 dp and wider (Chromium's tablet width: Android tablets, open foldables) the
-**desktop sidebar layout**
-is used (section 2), over Chromium's own vertical tabs, with the shown space in the rail's header
-(tap: the spaces sheet) and every space in its footer; the toolbar stays above the page. Narrower
-windows use the phone layout. There is no split view: no second window of a profile is offered.
+**desktop sidebar layout** is used (section 2), over Chromium's own vertical tabs. The sidebar has
+the desktop's zones: the title row (the sidebar toggle, back, forward, reload, and the menu at its
+end), the address row (the site's info, a warning, "Not secure" or "Dangerous", for a page the
+address bar would warn about, then the page's domain), the shown space (tap: the spaces sheet), the
+pinned tabs as rows, "+ New Tab", today's tabs, and the footer at the bottom with every space and ＋
+(New space, then New tab and New tab group). Nothing is above the page: it is inset 8 dp on every
+side with rounded corners and a soft shadow, on the sidebar's colour, which the shown space tints
+(incognito tabs keep Chromium's colours); in fullscreen the page has the whole screen. A tap on
+the address, "+ New Tab" or ＋'s New tab brings Chromium's address bar up above the page with the
+address selected, as the desktop's command bar; it folds away again once the page opens, and so
+does Find. Folded, its bookmark star, forward, page info and reload are in the ⋮ menu's icon row. A
+space with no tabs, a window with no room for the sidebar at all, or a desktop window (whose
+toolbar holds the window's own controls), has Chromium's toolbar above the page instead. The sidebar is 312 dp wide and can be dragged up to 600 dp; a drag never hides it.
+**Hidden** (the toggle), nothing of it stays on screen but the page's margin: a swipe from the
+middle of the window's left edge, or a mouse resting on that edge, slides it in *over* the page,
+at its full width, and a tap on the page slides it out (the mouse moving onto the page does). For
+screen readers the edge is a "Show sidebar" control. A window narrower than 780 dp has no room for
+the sidebar beside the page: it stays hidden and slides in over the page. The load progress line
+runs just above the page, as on the desktop. Windows narrower than 600 dp use the phone layout.
+There is no split view: no second window of a profile is offered.
 
 **Little window** — Custom Tabs for links from other apps (design.md §7.4): its one row above the
 page has the address, Copy URL and "Open in ‹space›", which moves the page into the browser's
-window on that space without reloading it.
+window on that space without reloading it. Chromium's own progress bar runs under that row.
 
 ## 11. Motion & responsiveness budget
 

@@ -1,8 +1,11 @@
 # Little Browser (Android): tablets get the desktop's sidebar layout (docs/ux.md §10, Tablets),
 # on Chromium's vertical tabs, which are on by default (vertical-tabs-on.patch is the native
-# half). The rail's header shows the shown space and its footer every space
-# (app.littlebrowser.lb.shell.SidebarSpaces), laid out with the rail's own buttons each time the
-# rail lays those out.
+# half). The rail is laid out as the desktop's sidebar (app.littlebrowser.lb.shell.SidebarSpaces):
+# its toolbar and the shown space in the header, "+ New Tab" above today's tabs, every space and ＋
+# in the footer, in place of the rail's own buttons, each time the rail lays those out; tinted
+# with the shown space's colour whenever the rail paints itself; pinned tabs as rows. Its widths
+# are the desktop's: 312 dp, dragged up to 600 dp, and 1 dp hidden, so that nothing of it stays on
+# screen (sidebar-slide-in.patch slides it in).
 
 --- a/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java
 +++ b/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java
@@ -18,7 +21,45 @@
              newCachedFlag(
 --- a/chrome/browser/ui/vertical_tabs/android/java/src/org/chromium/chrome/browser/ui/vertical_tabs/VerticalTabUtils.java
 +++ b/chrome/browser/ui/vertical_tabs/android/java/src/org/chromium/chrome/browser/ui/vertical_tabs/VerticalTabUtils.java
-@@ -158,7 +158,8 @@
+@@ -40,23 +40,30 @@ public class VerticalTabUtils {
+     private static @Nullable Boolean sIsVerticalTabsEligibleForTesting;
+     private static boolean sIsTabLayoutSwitchingInProgress;
+ 
+-    /** The width of the vertical tabs SideUiContainer in dp. */
+-    public static final int SIDE_UI_CONTAINER_WIDTH_DP = 240;
++    /**
++     * The width of the vertical tabs SideUiContainer in dp. Little Browser: the desktop sidebar's,
++     * just room for its title row (docs/ux.md §2).
++     */
++    public static final int SIDE_UI_CONTAINER_WIDTH_DP = 312;
+ 
+-    /** The width of the collapsed vertical tabs SideUiContainer in dp. */
+-    public static final int SIDE_UI_CONTAINER_COLLAPSED_WIDTH_DP = 76;
++    /**
++     * The width of the collapsed vertical tabs SideUiContainer in dp. Little Browser: a hidden
++     * sidebar leaves nothing on screen but the page's margin, and slides in over the page
++     * (SidebarEdge). It keeps 1 dp, as Side UI renders no overlay for a container of no width.
++     */
++    public static final int SIDE_UI_CONTAINER_COLLAPSED_WIDTH_DP = 1;
+ 
+     /**
+      * Minimum width in dp required for the expanded vertical tabs rail before snapping to collapsed
+      * state.
+      */
+-    public static final int MIN_EXPANDED_WIDTH_DP = 92;
++    public static final int MIN_EXPANDED_WIDTH_DP = 312;
+ 
+     /** Maximum width in dp that the expanded vertical tabs rail can be manually resized to. */
+-    public static final int MAX_EXPANDED_WIDTH_DP = 500;
++    public static final int MAX_EXPANDED_WIDTH_DP = 600;
+ 
+     /** The ratio of window width that the vertical tabs rail can consume when expanded. */
+-    public static final float EXPANDED_WINDOW_WIDTH_RATIO = 0.33f;
++    public static final float EXPANDED_WINDOW_WIDTH_RATIO = 0.4f;
+ 
+     @IntDef({
+         LayoutSwitchEntryPoint.APP_MENU,
+@@ -158,7 +165,8 @@ public class VerticalTabUtils {
       * explicitly set their preference.
       */
      public static boolean isVerticalTabsEnabledByDefault() {
@@ -30,23 +71,60 @@
      /**
 --- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
 +++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
-@@ -191,6 +191,10 @@
+@@ -191,6 +191,19 @@ public class VerticalTabRailLayout extends ConstraintLayout {
                      }
                  });
          updateHeaderLayout();
-+        // Little Browser: the spaces, in the header and the footer.
++        // Little Browser: the desktop sidebar's layout: its toolbar and the spaces in the header,
++        // "+ New Tab" above today's tabs, the spaces and its ＋ in the footer.
 +        app.littlebrowser.lb.shell.SidebarSpaces.decorate(
-+                this, mHeaderContainer, mFooterContainer);
++                this,
++                mHeaderContainer,
++                mFooterContainer,
++                mCollapseButton,
++                mHeaderSpacer,
++                mSearchButton,
++                mNewTabButton,
++                mPinnedTabsSeparatorView,
++                mRecyclerView);
 +        updateFooterLayout();
      }
  
      /** Returns the main tab list recycler view. */
-@@ -584,6 +588,8 @@
+@@ -584,6 +597,8 @@ public class VerticalTabRailLayout extends ConstraintLayout {
          incognitoParams.setMarginStart(
                  (!isCollapsed && isIncognitoVisible) ? mFooterButtonGapPx : 0);
          mIncognitoButton.setLayoutParams(incognitoParams);
-+        // Little Browser: the spaces share the header and footer rows with the rail's buttons.
-+        app.littlebrowser.lb.shell.SidebarSpaces.fit(this, mHeaderSpacer, mNewTabButton);
++        // Little Browser: the desktop sidebar's layout, after the rail's own.
++        app.littlebrowser.lb.shell.SidebarSpaces.fit(this);
      }
  
      @Px
+@@ -600,4 +615,12 @@ public class VerticalTabRailLayout extends ConstraintLayout {
+     int getIncognitoChipSizePxForTesting() {
+         return mIncognitoChipSizePx;
+     }
++
++    @Override
++    public void setBackgroundColor(int color) {
++        super.setBackgroundColor(color);
++        // Little Browser: the sidebar tints Chromium's colour with the shown space's, but for
++        // incognito tabs (SidebarSpaces).
++        app.littlebrowser.lb.shell.SidebarSpaces.railRepainted(this, color);
++    }
+ }
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalPinnedTabListRecyclerView.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalPinnedTabListRecyclerView.java
+@@ -140,7 +140,11 @@ public class VerticalPinnedTabListRecyclerView extends TabListRecyclerView {
+      */
+     @VisibleForTesting
+     int calculateSpanCount(@RailCollapseState int collapseState) {
+-        if (VerticalTabRailCollapseController.shouldUseCollapsedPositioning(collapseState)) {
++        // Little Browser: pinned tabs that show their titles are list rows, one a row, as on the
++        // desktop (docs/ux.md §2).
++        if (VerticalTabRailCollapseController.shouldUseCollapsedPositioning(collapseState)
++                || !VerticalTabRailCollapseController.shouldShowIconOnly(
++                        collapseState, /* isPinned= */ true)) {
+             return COLLAPSED_GRID_SPAN_COUNT;
+         }
+ 

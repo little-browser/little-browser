@@ -1,0 +1,451 @@
+# Little Browser (Android): on tablets the toolbar folds into the sidebar while it shows vertical
+# tabs (docs/ux.md §10, Tablets), in a window with the shell: the sidebar's own rows
+# (app.littlebrowser.lb.shell.SidebarRows) go back, forward and reload, and show the address and
+# its security as the location bar has them; Chromium's toolbar shows only to type an address or
+# find in the page (app.littlebrowser.lb.toolbar.ToolbarFold), and folded it lets touches through
+# to the page, while the menu shows its icon row (bookmark, forward, page info, reload). It folds
+# only while the sidebar is there: a tab shown and room for the rail. The window also makes the
+# page's frame (app.littlebrowser.lb.shell.PageFrame, which page-frame.patch draws) and has it on
+# then, but in fullscreen.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -1524,6 +1524,10 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                             && mToolbarManager.areAnyToolbarComponentsMissingForWidth(
+                                     ToolbarUtils.APP_MENU_ICON_ROW_COMPONENTS);
+             shouldShowIconRow = widthOnTabletBelowMinimum || appMenuIconsHiddenForWidth;
++            // Little Browser: with the toolbar folded into the tablet sidebar, its bookmark star,
++            // forward, page info and reload are nowhere else, so the menu's icon row has them.
++            var lbTop = mToolbarManager != null ? mToolbarManager.getTopToolbarCoordinator() : null;
++            if (lbTop != null && lbTop.isFoldedAway()) shouldShowIconRow = true;
+         }
+ 
+         final boolean isMenuButtonOnTop = mToolbarManager != null;
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -343,6 +343,20 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+ 
+     // Little Browser: the phone shell (app.littlebrowser.lb.shell); null in an incognito window.
+     private @Nullable LbPhoneShell mLbShell;
++    private app.littlebrowser.lb.shell.@Nullable PageFrame mLbPageFrame;
++    // Little Browser: what folds the toolbar and frames the page on a tablet, and what keeps the
++    // sidebar's address row up to date; removed with the window.
++    private @Nullable Callback<Boolean> mLbVerticalTabsObserver;
++    private @Nullable Runnable mLbFoldUpdate;
++    private @Nullable Callback<@Nullable Tab> mLbShownTabObserver;
++    private @Nullable Callback<Boolean> mLbAutoHiddenObserver;
++    private org.chromium.components.browser_ui.desktop_windowing.DesktopWindowStateManager
++                    .@Nullable AppHeaderObserver
++            mLbAppHeaderObserver;
++    private FullscreenManager.@Nullable Observer mLbFullscreenObserver;
++    private org.chromium.chrome.browser.omnibox.@Nullable LocationBarDataProvider mLbLocationBar;
++    private org.chromium.chrome.browser.omnibox.LocationBarDataProvider.@Nullable Observer
++            mLbLocationBarObserver;
+     private final RootUiTabObserver mRootUiTabObserver;
+     private final SettableNonNullObservableSupplier<Boolean> mIsVerticalTabsActiveSupplier =
+             ObservableSuppliers.createNonNull(false);
+@@ -891,6 +905,38 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+             mLbShell.destroy();
+             mLbShell = null;
+         }
++        if (mLbVerticalTabsObserver != null) {
++            mIsVerticalTabsActiveSupplier.removeObserver(mLbVerticalTabsObserver);
++            mLbVerticalTabsObserver = null;
++        }
++        if (mLbShownTabObserver != null) {
++            mActivityTabProvider.asObservable().removeObserver(mLbShownTabObserver);
++            mLbShownTabObserver = null;
++        }
++        if (mLbAutoHiddenObserver != null && mVerticalTabsSideUiCoordinator != null) {
++            mVerticalTabsSideUiCoordinator
++                    .getIsAutoHiddenSupplier()
++                    .removeObserver(mLbAutoHiddenObserver);
++        }
++        mLbAutoHiddenObserver = null;
++        var lbDesktopWindow = getDesktopWindowStateManager();
++        if (mLbAppHeaderObserver != null && lbDesktopWindow != null) {
++            lbDesktopWindow.removeObserver(mLbAppHeaderObserver);
++        }
++        mLbAppHeaderObserver = null;
++        mLbFoldUpdate = null;
++        if (mLbFullscreenObserver != null) {
++            mFullscreenManager.removeObserver(mLbFullscreenObserver);
++            mLbFullscreenObserver = null;
++        }
++        if (mLbLocationBar != null && mLbLocationBarObserver != null) {
++            mLbLocationBar.removeObserver(mLbLocationBarObserver);
++            mLbLocationBarObserver = null;
++        }
++        if (mLbPageFrame != null) {
++            mLbPageFrame.destroy();
++            mLbPageFrame = null;
++        }
+         if (mVerticalTabsPreferenceListener != null) {
+             ContextUtils.getAppSharedPreferences()
+                     .unregisterOnSharedPreferenceChangeListener(mVerticalTabsPreferenceListener);
+@@ -1340,6 +1386,158 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+                             mTabContentManagerSupplier,
+                             lbRecreated);
+         }
++        // Little Browser: on tablets the toolbar folds into the sidebar while it shows vertical
++        // tabs (docs/ux.md §10, Tablets); the sidebar's own toolbar asks Chromium's for the rest.
++        // The page is framed by a margin while the sidebar shows, but in fullscreen (PageFrame).
++        // Only a window with the shell has the sidebar's rows to fold the toolbar into.
++        if (mLbShell != null
++                && mToolbarManager != null
++                && mActivity instanceof org.chromium.chrome.browser.app.ChromeActivity lbChrome) {
++            LbPhoneShell lbShell = mLbShell;
++            ToolbarManager lbToolbar = mToolbarManager;
++            app.littlebrowser.lb.shell.PageFrame lbFrame =
++                    app.littlebrowser.lb.shell.PageFrame.attach(
++                            mActivity, mTopControlsStacker, mBottomControlsStacker);
++            mLbPageFrame = lbFrame;
++            // The page, the status bar and the navigation bar follow the frame and its colour.
++            lbFrame.setOnChange(
++                    () -> {
++                        var lbCompositor = mCompositorViewHolderSupplier.get();
++                        if (lbCompositor != null) lbCompositor.onLbPageFrameChanged();
++                        mStatusBarColorController.updateStatusBarColor();
++                        var lbNavigationBar =
++                                mSystemUiCoordinator != null
++                                        ? mSystemUiCoordinator.getNavigationBarColorController()
++                                        : null;
++                        if (lbNavigationBar != null) lbNavigationBar.onLbPageFrameChanged();
++                    });
++            // Only while the sidebar is there to fold into: vertical tabs on, a tab to show (an
++            // empty space has no rail) and room for the rail beside the page; not in a desktop
++            // window, where the toolbar is the app header with the window's own controls.
++            Runnable lbUpdate =
++                    () -> {
++                        var lbVerticalTabs = mVerticalTabsSideUiCoordinator;
++                        boolean sidebar =
++                                mIsVerticalTabsActiveSupplier.get()
++                                        && mActivityTabProvider.get() != null
++                                        && (lbVerticalTabs == null
++                                                || !lbVerticalTabs.getIsAutoHiddenSupplier().get())
++                                        && !org.chromium.chrome.browser.ui.desktop_windowing
++                                                .AppHeaderUtils.isAppInDesktopWindow(
++                                                        getDesktopWindowStateManager());
++                        var top = lbToolbar.getTopToolbarCoordinator();
++                        if (top != null) top.setFoldedIntoSidebar(sidebar);
++                        lbFrame.setActive(
++                                sidebar && !mFullscreenManager.getPersistentFullscreenMode());
++                    };
++            mLbFoldUpdate = lbUpdate;
++            mLbVerticalTabsObserver = active -> lbUpdate.run();
++            mIsVerticalTabsActiveSupplier.addSyncObserverAndCallIfNonNull(mLbVerticalTabsObserver);
++            mLbShownTabObserver = tab -> lbUpdate.run();
++            mActivityTabProvider.asObservable().addSyncObserver(mLbShownTabObserver);
++            var lbDesktopWindow = getDesktopWindowStateManager();
++            if (lbDesktopWindow != null) {
++                mLbAppHeaderObserver =
++                        new org.chromium.components.browser_ui.desktop_windowing
++                                .DesktopWindowStateManager.AppHeaderObserver() {
++                            @Override
++                            public void onDesktopWindowingModeChanged(boolean isInDesktopWindow) {
++                                lbUpdate.run();
++                            }
++                        };
++                lbDesktopWindow.addObserver(mLbAppHeaderObserver);
++            }
++            lbObserveAutoHidden();
++            mLbFullscreenObserver =
++                    new FullscreenManager.Observer() {
++                        @Override
++                        public void onEnterFullscreen(
++                                Tab tab,
++                                org.chromium.chrome.browser.fullscreen.FullscreenOptions options) {
++                            lbUpdate.run();
++                        }
++
++                        @Override
++                        public void onExitFullscreen(Tab tab) {
++                            lbUpdate.run();
++                        }
++                    };
++            mFullscreenManager.addObserver(mLbFullscreenObserver);
++            // The sidebar's address row shows what the folded location bar would.
++            var lbLocationBar = lbToolbar.getLbLocationBarDataProvider();
++            mLbLocationBar = lbLocationBar;
++            mLbLocationBarObserver =
++                    new org.chromium.chrome.browser.omnibox.LocationBarDataProvider.Observer() {
++                        @Override
++                        public void onSecurityStateChanged() {
++                            lbShell.updateSidebarToolbar();
++                        }
++
++                        @Override
++                        public void onUrlChanged(boolean isTabChanging) {
++                            lbShell.updateSidebarToolbar();
++                        }
++                    };
++            lbLocationBar.addObserver(mLbLocationBarObserver);
++            lbShell.setSidebarToolbar(
++                    new LbPhoneShell.SidebarToolbar() {
++                        @Override
++                        public void focusAddress() {
++                            // The folded toolbar shows first: a hidden view takes no focus. It
++                            // folds again if the address doesn't take it (no page to show).
++                            Runnable focus =
++                                    () ->
++                                            lbChrome.onMenuOrKeyboardAction(
++                                                    R.id.focus_url_bar, false);
++                            var top = lbToolbar.getTopToolbarCoordinator();
++                            if (top != null) {
++                                top.showForTyping(focus);
++                            } else {
++                                focus.run();
++                            }
++                        }
++
++                        @Override
++                        public void showMenu(android.view.View anchor) {
++                            if (mAppMenuCoordinator != null) {
++                                mAppMenuCoordinator.getAppMenuHandler().showAppMenu(anchor, false);
++                            }
++                        }
++
++                        @Override
++                        public void showPageInfo() {
++                            lbChrome.onMenuOrKeyboardAction(R.id.info_menu_id, false);
++                        }
++
++                        @Override
++                        public CharSequence address() {
++                            // The domain alone for a web page, as the phone's bar shows it
++                            // (address-domain-only.patch).
++                            var data = lbLocationBar.getUrlBarData();
++                            if (data.originStartIndex == data.originEndIndex) {
++                                return data.displayText;
++                            }
++                            return data.displayText.subSequence(
++                                    data.originStartIndex, data.originEndIndex);
++                        }
++
++                        @Override
++                        public int security() {
++                            int level = lbLocationBar.getSecurityLevel();
++                            if (level
++                                    == org.chromium.components.security_state
++                                            .ConnectionSecurityLevel.DANGEROUS) {
++                                return LbPhoneShell.SidebarToolbar.DANGEROUS;
++                            }
++                            if (level
++                                    == org.chromium.components.security_state
++                                            .ConnectionSecurityLevel.WARNING) {
++                                return LbPhoneShell.SidebarToolbar.NOT_SECURE;
++                            }
++                            return LbPhoneShell.SidebarToolbar.SECURITY_OK;
++                        }
++                    });
++        }
+ 
+         mAdvancedProtectionCoordinator =
+                 new AdvancedProtectionCoordinator(mWindowAndroid, PrivacySettings.class);
+@@ -2572,6 +2770,8 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+                 mToolbarManager.setVerticalTabsAutoHiddenSupplier(
+                         mVerticalTabsSideUiCoordinator.getIsAutoHiddenSupplier());
+             }
++            // Little Browser: the toolbar folds only while the rail has room (lbUpdate).
++            lbObserveAutoHidden();
+         }
+ 
+         mSideUiStateProviderSupplier.onAvailable(
+@@ -3516,4 +3716,19 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+     public @Nullable TabSearchOverlayCoordinator getTabSearchOverlayCoordinatorForTesting() {
+         return mTabSearchOverlayCoordinator;
+     }
++
++    /**
++     * Little Browser: folds the toolbar and frames the page again when the rail loses or gets room
++     * beside the page, once both the rail and the fold exist.
++     */
++    private void lbObserveAutoHidden() {
++        Runnable update = mLbFoldUpdate;
++        if (update == null || mVerticalTabsSideUiCoordinator == null) return;
++        if (mLbAutoHiddenObserver != null) return;
++        mLbAutoHiddenObserver = hidden -> update.run();
++        mVerticalTabsSideUiCoordinator
++                .getIsAutoHiddenSupplier()
++                .addSyncObserver(mLbAutoHiddenObserver);
++        update.run();
++    }
+ }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -3993,6 +3993,14 @@ public class ToolbarManager
+         return mBackPressStateSupplier;
+     }
+ 
++    /**
++     * Little Browser: what the location bar shows for the shown page (its address and security),
++     * for the tablet sidebar's address row, which takes the folded toolbar's place.
++     */
++    public LocationBarDataProvider getLbLocationBarDataProvider() {
++        return mLocationBarModel;
++    }
++
+     /** Returns {@link LocationBar}. */
+     public LocationBar getLocationBar() {
+         return mLocationBar;
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
+@@ -1227,6 +1227,22 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+         }
+     }
+ 
++    @Override
++    public boolean dispatchTouchEvent(MotionEvent event) {
++        // Little Browser: folded into the tablet sidebar, the toolbar is hidden and the page under
++        // it takes the touches.
++        if (mLbPassesTouchesThrough) return false;
++        return super.dispatchTouchEvent(event);
++    }
++
++    // Little Browser: the toolbar is folded away into the tablet sidebar.
++    private boolean mLbPassesTouchesThrough;
++
++    /** Little Browser: lets touches through to the page under the folded-away toolbar. */
++    public void setPassesTouchesThrough(boolean passesThrough) {
++        mLbPassesTouchesThrough = passesThrough;
++    }
++
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
+         // Don't eat the event if we don't have a handler.
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+@@ -162,6 +162,11 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+     /** Token used to block the tab strip transition when find in page toolbar is showing. */
+     private int mFindToolbarToken = TokenHolder.INVALID_TOKEN;
+ 
++    // Little Browser: on tablets the toolbar folds into the sidebar (docs/ux.md §10, Tablets),
++    // and shows above the page only while the address is typed in or Find is open.
++    private final app.littlebrowser.lb.toolbar.ToolbarFold mLbFold =
++            new app.littlebrowser.lb.toolbar.ToolbarFold();
++
+     private final int mIndexOfLocationBarInToolbar;
+     private int mLayerYOffset = UNSPECIFIED_TOOLBAR_OFFSET;
+     private boolean mIsHairlineVisible = true;
+@@ -518,6 +523,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+                             mToolbarLayout.getProgressBar());
+             layoutManager.addSceneOverlay(mOverlayCoordinator);
+             mToolbarLayout.setOverlayCoordinator(mOverlayCoordinator);
++            mOverlayCoordinator.setFoldedIntoSidebar(isFoldedAway());
+             if (mToolbarLayout.isToolbarHairlineSuppressed()) {
+                 mOverlayCoordinator.onToolbarHairlineSuppressedChanged(true);
+             }
+@@ -732,6 +738,8 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+      */
+     public void handleFindLocationBarStateChange(boolean showing) {
+         mToolbarLayout.handleFindLocationBarStateChange(showing);
++        mLbFold.setFinding(showing);
++        lbUpdateFolded();
+         if (mTabStripTransitionCoordinator != null) {
+             if (showing) {
+                 mFindToolbarToken =
+@@ -950,6 +958,9 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+      */
+     public void onUrlFocusChange(boolean hasFocus) {
+         mToolbarLayout.onUrlFocusChange(hasFocus);
++        mLbFocusChanged = true;
++        mLbFold.typing(hasFocus);
++        lbUpdateFolded();
+         if (mTabStripTransitionCoordinator != null) {
+             mTabStripTransitionCoordinator.onUrlFocusChange(hasFocus);
+         }
+@@ -1080,11 +1091,57 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+         return mControlContainer.getToolbarHeight();
+     }
+ 
++    /**
++     * Little Browser: folds the toolbar into the tablet sidebar, which has its own title and
++     * address rows, or puts it back above the page.
++     */
++    public void setFoldedIntoSidebar(boolean folded) {
++        mLbFold.setIntoSidebar(folded);
++        lbUpdateFolded();
++    }
++
++    /** Little Browser: whether the toolbar is folded away now, not shown for typing or Find. */
++    public boolean isFoldedAway() {
++        return mLbFold.isFoldedAway();
++    }
++
++    /**
++     * Little Browser: shows the folded toolbar for the address to be typed in, which {@code focus}
++     * then focuses; it folds again once the address loses focus, or at once if it didn't get it.
++     */
++    public void showForTyping(Runnable focus) {
++        mLbFold.startTyping();
++        lbUpdateFolded();
++        mLbFocusChanged = false;
++        focus.run();
++        // The address took focus (onUrlFocusChange), or it didn't: no page to show.
++        if (!mLbFocusChanged) {
++            mLbFold.typing(false);
++            lbUpdateFolded();
++        }
++    }
++
++    // Little Browser: whether the address's focus changed while showForTyping asked for it.
++    private boolean mLbFocusChanged;
++
++    private void lbUpdateFolded() {
++        // Hidden, not only no height: the page's frame (PageFrame) keeps the controls on screen,
++        // so the window's colour shows above the page, where the toolbar was. Hidden, it lets
++        // touches through to the page under it.
++        boolean folded = isFoldedAway();
++        mToolbarLayout.setVisibility(folded ? View.INVISIBLE : View.VISIBLE);
++        mControlContainer.getView().setAlpha(folded ? 0f : 1f);
++        mControlContainer.setPassesTouchesThrough(folded);
++        if (mOverlayCoordinator != null) mOverlayCoordinator.setFoldedIntoSidebar(folded);
++        mTopControlsStacker.requestLayerUpdatePost(false);
++    }
++
+     @Override
+     public int getTopControlVisibility() {
+         if (mBrowserControls.getControlsPosition() != ControlsPosition.TOP) {
+             return TopControlVisibility.HIDDEN;
+         }
++        if (isFoldedAway()) return TopControlVisibility.HIDDEN;
+         return TopControlVisibility.VISIBLE;
+     }
+ 
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
+@@ -118,6 +118,11 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
+         mMediator.setManualVisibility(visible);
+     }
+ 
++    /** Little Browser: the toolbar folded into the tablet sidebar draws nothing over the page. */
++    public void setFoldedIntoSidebar(boolean folded) {
++        mMediator.setFoldedIntoSidebar(folded);
++    }
++
+     /** @param xOffset The x offset of the toolbar. */
+     public void setXOffset(float xOffset) {
+         mMediator.setXOffset(xOffset);
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
+@@ -590,10 +590,19 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+         mCaptureResourceIdSupplier.removeObserver(mOnCaptureResourceIdSupplierChange);
+     }
+ 
++    // Little Browser: the toolbar is folded into the tablet sidebar.
++    private boolean mLbFolded;
++
++    void setFoldedIntoSidebar(boolean folded) {
++        mLbFolded = folded;
++        updateVisibility();
++    }
++
+     /** Update the visibility of the overlay. */
+     private void updateVisibility() {
+         Tab tab = mTabSupplier.get();
+-        if (mSuppressToolbarSceneLayerSupplier.get()
++        if (mLbFolded
++                || mSuppressToolbarSceneLayerSupplier.get()
+                 || (tab != null && tab.isNativePage() && tab.isDisplayingBackForwardAnimation())
+                 || (tab != null
+                         && tab.isTrustedWebActivity()

@@ -13,4 +13,10 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <item name="lb_menu_delete_space" type="id" />
     <!-- On a window's decor view: its SidebarSpaces, which go with the window. -->
     <item name="lb_sidebar_spaces" type="id" />
+    <!-- On a window's decor view: its PageFrame, the page's margins on a tablet. -->
+    <item name="lb_page_frame" type="id" />
+    <!-- On a window's decor view: its SidebarEdge, the hidden tablet sidebar's edge. -->
+    <item name="lb_sidebar_edge" type="id" />
+    <!-- On a window's decor view: its LoadProgressLine. -->
+    <item name="lb_load_progress_line" type="id" />
 </resources>

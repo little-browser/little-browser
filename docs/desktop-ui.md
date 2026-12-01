@@ -72,7 +72,8 @@ the BrowserView, in the card's top margin right above the card, or along the car
 fullscreen, where the card has no margin. The toolbar starts right of the window's buttons while the sidebar is
 hidden, so the line can't live in it, and it isn't drawn over the page, which on macOS could cover
 it; the slid-in sidebar covers it. It follows the active tab's `ShouldShowLoadingUI()` and
-`GetLoadProgress()` through `lb::LoadProgress` (`lb/browser/tabs/load_progress.h`, unit tested):
+`GetLoadProgress()` through `lb::LoadProgress` (`lb/browser/tabs/load_progress.h` in `//lb:engine`,
+over lb-core's `load_progress.rs`, which Android shares; unit tested in both):
 it never shrinks during a load, a new load starts over, and a finished one fills and fades. Its
 colour is the theme's primary colour, which the window's space tint sets.
 

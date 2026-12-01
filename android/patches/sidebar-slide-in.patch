@@ -1,0 +1,174 @@
+# Little Browser (Android): the hidden tablet sidebar slides in over the page as on the desktop
+# (docs/ux.md §10, Tablets). Hidden, the rail is 1 dp wide (vertical-tabs-sidebar.patch); a swipe
+# from the window's left edge or a mouse there slides it in, at the width it has when shown, also
+# in a window too narrow to show it, and a tap beside it or the mouse leaving it slides it out
+# (app.littlebrowser.lb.shell.SidebarEdge, whose rule gives the rail's state). The edge is there
+# only while the rail can show. Slid in or shown, the rail is laid out alike, pinned tabs with
+# their titles; dragging its edge never hides it.
+
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailCollapseController.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailCollapseController.java
+@@ -69,8 +69,8 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+      * rail is expanded for hovering. See {@link #shouldShowIconOnly} for what each item shows.
+      */
+     static boolean shouldUseCollapsedPositioning(@RailCollapseState int state) {
+-        return state == RailCollapseState.COLLAPSED
+-                || state == RailCollapseState.EXPANDED_FOR_HOVERING;
++        // Little Browser: slid in, the sidebar is laid out as when shown (docs/ux.md §2).
++        return state == RailCollapseState.COLLAPSED;
+     }
+ 
+     /**
+@@ -80,8 +80,8 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+      * #shouldUseCollapsedPositioning} for where items sit.
+      */
+     static boolean shouldShowIconOnly(@RailCollapseState int state, boolean isPinned) {
+-        return state == RailCollapseState.COLLAPSED
+-                || (isPinned && state != RailCollapseState.EXPANDED_FOR_HOVERING);
++        // Little Browser: pinned tabs are list rows, icon and title, as on the desktop.
++        return state == RailCollapseState.COLLAPSED;
+     }
+ 
+     private final Callback<@RailCollapseState Integer> mSetRailCollapseStateCallback;
+@@ -207,7 +207,8 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+      * @param proposedWidthDp The unclamped rail width proposed by the drag, in dp.
+      */
+     void onResizeLive(int proposedWidthDp) {
+-        setCollapsedByUserFromResize(shouldCollapseForResizeWidth(proposedWidthDp));
++        // Little Browser: dragging the sidebar's edge stops at its narrowest width, 312 dp; it
++        // never hides or shows the sidebar, which its toggle does (docs/ux.md §2).
+     }
+ 
+     /**
+@@ -219,17 +220,9 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+      * @return Whether the rail is collapsed by the resize.
+      */
+     boolean onResizeCommitted(int finalWidthDp) {
+-        boolean isCollapsed = shouldCollapseForResizeWidth(finalWidthDp);
+-        setCollapsedByUserFromResize(isCollapsed);
+-        VerticalTabUtils.setRailCollapsedInSharedPref(isCollapsed);
+-        return isCollapsed;
+-    }
+-
+-    private void setCollapsedByUserFromResize(boolean isCollapsed) {
+-        if (mIsCollapsedByUser == isCollapsed) return;
+-        mIsCollapsedByUser = isCollapsed;
+-        // A resize is an explicit request, so like a toggle it overrides the current hover.
+-        mIsHoverExpanded = false;
++        // Little Browser: a resize leaves the sidebar shown or hidden as it was (onResizeLive),
++        // and its width is the sidebar's, slid in too, when it is shown again (docs/ux.md §2).
++        return false;
+     }
+ 
+     /**
+@@ -254,9 +247,15 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+     /** Returns the final effective rail collapse state derived from all inputs. */
+     @RailCollapseState
+     int getEffectiveRailCollapseState() {
+-        if (mIsForcedCollapsed) return RailCollapseState.COLLAPSED;
+-        if (!mIsCollapsedByUser) return RailCollapseState.EXPANDED;
+-        return mIsHoverExpanded
++        // Little Browser: the sidebar's rule (SidebarEdge.railState), in which a window too narrow
++        // to show the sidebar still slides it in.
++        int state =
++                app.littlebrowser.lb.shell.SidebarEdge.railState(
++                        mIsForcedCollapsed, mIsCollapsedByUser, mIsHoverExpanded);
++        if (state == app.littlebrowser.lb.shell.SidebarEdge.SHOWN) {
++            return RailCollapseState.EXPANDED;
++        }
++        return state == app.littlebrowser.lb.shell.SidebarEdge.SLID_IN
+                 ? RailCollapseState.EXPANDED_FOR_HOVERING
+                 : RailCollapseState.COLLAPSED;
+     }
+@@ -351,13 +350,7 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb
+         }
+     }
+ 
+-    /**
+-     * Returns whether a manual resize to {@code widthDp} should collapse the rail, i.e. whether the
+-     * width is below the minimum expanded width.
+-     */
+-    private static boolean shouldCollapseForResizeWidth(int widthDp) {
+-        return widthDp < VerticalTabUtils.MIN_EXPANDED_WIDTH_DP;
+-    }
++
+ 
+     /**
+      * Returns whether the user asked for the rail to be collapsed.
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabsSideUiCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabsSideUiCoordinator.java
+@@ -138,6 +138,35 @@ public class VerticalTabsSideUiCoordinator
+                                 new UiUpdateRequest(
+                                         getSideUiId(), /* suppressAnimations= */ false)));
+         mTabListCoordinator.setExternalDragObserver(mExternalDragObserver);
++
++        // Little Browser: hidden, the sidebar slides in from the window's edge (docs/ux.md §10).
++        mLbEdge =
++                app.littlebrowser.lb.shell.SidebarEdge.attach(
++                        mRootView, mCollapseController::setHovering);
++        if (mLbEdge != null) {
++            app.littlebrowser.lb.shell.SidebarEdge edge = mLbEdge;
++            // Not there until vertical tabs are shown (setVisible).
++            lbUpdateEdge();
++            mCollapseController
++                    .getRailCollapseStateSupplier()
++                    .addSyncObserverAndCallIfNonNull(
++                            state ->
++                                    edge.setState(
++                                            app.littlebrowser.lb.shell.SidebarEdge.stateFor(
++                                                    state == RailCollapseState.COLLAPSED,
++                                                    state
++                                                            == RailCollapseState
++                                                                    .EXPANDED_FOR_HOVERING)));
++        }
++    }
++
++    private final app.littlebrowser.lb.shell.@Nullable SidebarEdge mLbEdge;
++    // Little Browser: Side UI gives the rail no room (fullscreen, a window too narrow for it).
++    private boolean mLbNoRoom;
++
++    /** Little Browser: the hidden sidebar's edge is there only while the rail can show. */
++    private void lbUpdateEdge() {
++        if (mLbEdge != null) mLbEdge.setRailShown(mManualVisible && !mLbNoRoom);
+     }
+ 
+     public NonNullObservableSupplier<Boolean> getIsAutoHiddenSupplier() {
+@@ -146,6 +175,7 @@ public class VerticalTabsSideUiCoordinator
+ 
+     public void setVisible(boolean show, boolean suppressAnimations) {
+         mManualVisible = show;
++        lbUpdateEdge();
+         if (!show) {
+             updateAutoHiddenState(false);
+         }
+@@ -161,6 +191,7 @@ public class VerticalTabsSideUiCoordinator
+ 
+     public void destroy() {
+         mIsDestroyed = true;
++        if (mLbEdge != null) mLbEdge.destroy();
+         updateAutoHiddenState(false);
+         mSideUiCoordinator.removeObserver(this);
+         // Unregistering also resumes the rail's Side UI updates if a drag is in progress.
+@@ -301,6 +332,8 @@ public class VerticalTabsSideUiCoordinator
+         boolean shouldHide = boundary == WindowWidthBoundary.NOT_SHOWABLE;
+ 
+         updateAutoHiddenState(mManualVisible && shouldHide);
++        mLbNoRoom = isFullscreen || shouldHide;
++        lbUpdateEdge();
+         if (isFullscreen || shouldHide) {
+             return new SideUiSize(0, HeightType.NOT_APPLICABLE);
+         }
+@@ -462,11 +495,8 @@ public class VerticalTabsSideUiCoordinator
+         if (effectiveState == RailCollapseState.COLLAPSED) {
+             return mCollapsedViewWidth;
+         }
+-        // Expanding on hover is a transient overlay, so it always renders at the fixed container
+-        // width, independent of the user-resized width and the window-ratio width.
+-        if (effectiveState == RailCollapseState.EXPANDED_FOR_HOVERING) {
+-            return mExpandedViewWidth;
+-        }
++        // Little Browser: the hidden sidebar slides in over the page at the width it has when
++        // shown, the user-resized one included (docs/ux.md §10, Tablets), as on the desktop.
+         if (VerticalTabUtils.isManualResizeEnabled()) {
+             @Px
+             int committedResizeWidth =

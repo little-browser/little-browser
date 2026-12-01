@@ -60,8 +60,8 @@ class LoadProgressLineView : public views::View,
       : browser_(browser), toolbar_(toolbar) {
     SetProperty(views::kViewIgnoredByLayoutKey, true);  // placed by Position()
     SetCanProcessEventsWithinSubtree(false);            // clicks go to the toolbar
-    grow_.SetDuration(kLoadProgressGrowDuration);
-    fade_.SetDuration(kLoadProgressFadeDuration);
+    grow_.SetDuration(LoadProgressGrowDuration());
+    fade_.SetDuration(LoadProgressFadeDuration());
     observations_.AddObservation(toolbar_);
     if (toolbar_->parent()) {
       observations_.AddObservation(toolbar_->parent());
@@ -191,15 +191,15 @@ class LoadProgressLineView : public views::View,
     if (views::View* page = Page(); toolbar_in_sidebar_ && page) {
       gfx::Rect card = page->bounds();
       card = views::View::ConvertRectToTarget(page->parent(), host, card);
-      const int above = card.y() - kLoadProgressHeight - kLoadProgressGap;
+      const int above = card.y() - LoadProgressHeight() - kLoadProgressGap;
       SetBoundsRect(
-          gfx::Rect(card.x(), above >= 0 ? above : card.y(), card.width(), kLoadProgressHeight));
+          gfx::Rect(card.x(), above >= 0 ? above : card.y(), card.width(), LoadProgressHeight()));
       return;
     }
     const gfx::Rect toolbar =
         views::View::ConvertRectToTarget(toolbar_->parent(), host, toolbar_->bounds());
-    gfx::Rect bounds(toolbar.x(), toolbar.bottom() - kLoadProgressHeight, toolbar.width(),
-                     kLoadProgressHeight);
+    gfx::Rect bounds(toolbar.x(), toolbar.bottom() - LoadProgressHeight(), toolbar.width(),
+                     LoadProgressHeight());
     if (views::View* page = Page(); page && page->GetWidget() && host->GetWidget()) {
       const gfx::Rect card = page->GetBoundsInScreen();
       if (!card.IsEmpty()) {

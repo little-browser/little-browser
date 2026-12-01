@@ -44,7 +44,14 @@ little-window.patch                 # links from other apps open in a little win
 peek-open-as-tab-native.patch       # the tab doesn't type the page again, which Peek's sheet typed (native half of the next)
 peek-open-as-tab.patch              # Peek's open as tab keeps the page: the sheet hands its WebContents to the tab
 vertical-tabs-on.patch              # tablets: Chromium's vertical tabs are on (native half of the next)
-vertical-tabs-sidebar.patch         # tablets: vertical tabs by default, with the spaces in the sidebar's header and footer
+vertical-tabs-sidebar.patch         # tablets: vertical tabs by default, laid out as the desktop's sidebar at its widths
+sidebar-slide-in.patch              # tablets: the hidden sidebar slides in over the page from the window's edge
+page-frame-native.patch             # tablets: the page drawn with rounded corners on the window's colour (native half of the next)
+page-frame.patch                    # tablets: the page framed by a margin while the sidebar shows, as on the desktop
+sidebar-toolbar-deps.patch          # the toolbar depends on ours, for when it folds (native half of the next)
+sidebar-toolbar.patch               # tablets: the toolbar folds into the sidebar's rows but to type; the window frames the page
+load-progress-line-native.patch     # the load progress line drawn with the page (native half of the next)
+load-progress-line.patch            # the load progress line along the page's edge replaces Chromium's progress bar
 address-domain-only.patch           # the bar's address shows the domain only
 suggestions-grow-upward.patch       # with the bar at the bottom, results grow upward from it
 search-tabs-deps.patch              # the omnibox builds the tab rows and depends on ours (native half of the next)

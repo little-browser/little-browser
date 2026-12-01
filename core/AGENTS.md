@@ -20,8 +20,8 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
 - **Model.** `model.rs` mirrors `docs/ux.md` §5 and §6: profiles, browser-wide spaces,
   pinned and today tabs, and auto-archive. Change the spec and the model
   together.
-- **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `command_bar.rs`, `adblock.rs`,
-  `search_choice.rs` and `password_manager.rs` hold the rules every shell needs (docs/ux.md §4–§6,
+- **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `load_progress.rs`, `command_bar.rs`,
+  `adblock.rs`, `search_choice.rs` and `password_manager.rs` hold the rules every shell needs (docs/ux.md §4–§6,
   §12; docs/design.md §5), as plain functions over plain data: ids, flags, hues, text, URL specs.
   A shell keeps its saved form and its own types around them (the Chromium builds' are in
   `chromium/lb`, through `core_bridge/rules.rs` and `core_bridge/tabs.rs`). A rule that only one shell has

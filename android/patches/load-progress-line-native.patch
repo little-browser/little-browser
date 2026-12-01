@@ -1,0 +1,158 @@
+# Little Browser (Android): the load progress line (docs/ux.md §2): the static tab scene draws it
+# with the page, along the bar's edge of it on a phone or just above the framed page on a tablet,
+# as its Java side says (load-progress-line.patch is the Java half).
+
+--- a/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.cc
++++ b/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <vector>
+ 
+ #include "cc/input/android/offset_tag_android.h"
+@@ -108,16 +109,16 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+   // Little Browser: the page's rounded corners, which clip it to its size: its
+   // web contents', which leave out the frame's margins, where its layers can
+   // be wider.
+-  if (corner_radius_ > 0.f) {
+-    gfx::Size page = content_layer_->ComputeSize(id);
+-    TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
+-    if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
+-      const gfx::Size contents =
+-          tab->web_contents()->GetNativeView()->GetSizeDevicePx();
+-      if (!contents.IsEmpty()) {
+-        page.SetToMin(contents);
+-      }
++  gfx::Size page = content_layer_->ComputeSize(id);
++  gfx::Size contents;
++  TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
++  if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
++    contents = tab->web_contents()->GetNativeView()->GetSizeDevicePx();
++    if (!contents.IsEmpty()) {
++      page.SetToMin(contents);
+     }
++  }
++  if (corner_radius_ > 0.f) {
+     content_layer_->layer()->SetBounds(page);
+   }
+   content_layer_->layer()->SetRoundedCorner(
+@@ -129,7 +130,6 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+   // Little Browser: the page's shadow on the window, as on the desktop: rings
+   // beneath it, each a pixel wider and a little lower, faint enough that
+   // together they fade out from its edge.
+-  const gfx::Size page = content_layer_->layer()->bounds();
+   for (size_t i = 0; i < shadow_layers_.size(); ++i) {
+     const float out = i + 1;
+     auto& ring = shadow_layers_[i];
+@@ -138,6 +138,60 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+     ring->SetRoundedCorner(gfx::RoundedCornersF(corner_radius_ + out));
+     ring->SetOffsetTag(tag);
+   }
++
++  // Little Browser: the load progress line, from the page's left edge as far as
++  // the page has loaded, along the edge its Java side says. As wide as the web
++  // contents, which a page that doesn't draw yet (a native page's view, a new
++  // renderer before its first frame) has too.
++  if (!progress_layer_) {
++    progress_layer_ = cc::slim::SolidColorLayer::Create();
++    progress_layer_->SetIsDrawable(true);
++    layer_->AddChild(progress_layer_);
++  }
++  const int page_width = contents.IsEmpty() ? page.width() : contents.width();
++  const int line_width = std::round(page_width * progress_fraction_);
++  if (progress_alpha_ <= 0.f || line_width <= 0 || progress_height_ <= 0) {
++    progress_layer_->SetHideLayerAndSubtree(true);
++    return;
++  }
++  // LoadProgressLine.EDGE_*: above the page, its top edge, or its bottom edge,
++  // on the bar's top, which moves with the bar's offset tag.
++  float line_y = y - progress_gap_ - progress_height_;
++  viz::OffsetTag line_tag = tag;
++  if (progress_edge_ == 1) {
++    line_y = y;
++  } else if (progress_edge_ == 2) {
++    line_y = progress_bar_top_ - progress_height_;
++    line_tag = progress_bar_offset_tag_;
++  }
++  SkColor4f line_color = SkColor4f::FromColor(progress_color_);
++  line_color.fA *= progress_alpha_;
++  progress_layer_->SetHideLayerAndSubtree(false);
++  progress_layer_->SetPosition(gfx::PointF(x, line_y));
++  progress_layer_->SetBounds(gfx::Size(line_width, progress_height_));
++  progress_layer_->SetBackgroundColor(line_color);
++  progress_layer_->SetOffsetTag(line_tag);
++}
++
++void StaticTabSceneLayer::SetProgressLine(
++    JNIEnv* env,
++    float fraction,
++    float alpha,
++    int32_t color,
++    int32_t edge,
++    int32_t height,
++    int32_t gap,
++    float bar_top,
++    const JavaRef<jobject>& jbar_offset_tag) {
++  progress_fraction_ = std::clamp(fraction, 0.f, 1.f);
++  progress_alpha_ = std::clamp(alpha, 0.f, 1.f);
++  progress_color_ = color;
++  progress_edge_ = edge;
++  progress_height_ = height;
++  progress_gap_ = gap;
++  progress_bar_top_ = bar_top;
++  progress_bar_offset_tag_ =
++      cc::android::FromJavaOffsetTag(env, jbar_offset_tag);
+ }
+ 
+ void StaticTabSceneLayer::SetFrame(JNIEnv* env,
+--- a/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h
++++ b/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h
+@@ -15,6 +15,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "cc/slim/solid_color_layer.h"
+ #include "chrome/browser/ui/android/layouts/scene_layer.h"
++#include "components/viz/common/quads/offset_tag.h"
+ 
+ namespace android {
+ 
+@@ -51,6 +52,21 @@ class StaticTabSceneLayer : public SceneLayer {
+                 int32_t color,
+                 int32_t shadow);
+ 
++  // Little Browser: the load progress line (LoadProgressLine): how much of the
++  // page's width it fills, its opacity and colour, the page's edge it runs
++  // along (LoadProgressLine.EDGE_*), its height and its gap from a framed page,
++  // in pixels; along the bottom edge, the bar's top and the offset tag that
++  // moves the bar.
++  void SetProgressLine(JNIEnv* env,
++                       float fraction,
++                       float alpha,
++                       int32_t color,
++                       int32_t edge,
++                       int32_t height,
++                       int32_t gap,
++                       float bar_top,
++                       const base::android::JavaRef<jobject>& jbar_offset_tag);
++
+   void SetTabContentManager(
+       JNIEnv* env,
+       const base::android::JavaRef<jobject>& jtab_content_manager);
+@@ -64,6 +80,16 @@ class StaticTabSceneLayer : public SceneLayer {
+   int32_t frame_color_ = 0;
+   // Little Browser: the page's shadow, a ring a pixel wider each, beneath it.
+   std::vector<scoped_refptr<cc::slim::SolidColorLayer>> shadow_layers_;
++  // Little Browser: the load progress line, over the page.
++  scoped_refptr<cc::slim::SolidColorLayer> progress_layer_;
++  float progress_fraction_ = 0.f;
++  float progress_alpha_ = 0.f;
++  int32_t progress_color_ = 0;
++  int32_t progress_edge_ = 0;
++  int32_t progress_height_ = 0;
++  int32_t progress_gap_ = 0;
++  float progress_bar_top_ = 0.f;
++  viz::OffsetTag progress_bar_offset_tag_;
+ };
+ 
+ }  // namespace android

@@ -42,6 +42,7 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabLaunchType;
+import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.chrome.browser.tab.TabSelectionType;
 import org.chromium.chrome.browser.tab_ui.TabContentManager;
 import org.chromium.chrome.browser.tabmodel.TabClosureParams;
@@ -112,6 +113,38 @@ public class LbPhoneShellTest {
         doReturn(new String[0]).when(mStore).profiles();
         mProfileNatives = org.mockito.Mockito.mock(Profiles.Natives.class);
         Profiles.setNativesForTesting(mProfileNatives);
+        app.littlebrowser.lb.tabs.LoadProgressJni.setInstanceForTesting(
+                new LoadProgressLineTest.Rules());
+    }
+
+    // The load progress line shows the shown tab's load: a new document's, as far as it has got,
+    // and a tab switch shows the new tab's straight away.
+    @Test
+    public void theLoadProgressLineFollowsTheShownTab() {
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        Tab tab = mock(Tab.class);
+        org.chromium.content_public.browser.WebContents contents =
+                mock(org.chromium.content_public.browser.WebContents.class);
+        doReturn(contents).when(tab).getWebContents();
+        doReturn(true).when(contents).shouldShowLoadingUI();
+        doReturn(0.4f).when(contents).getLoadProgress();
+        doReturn(tab).when(mSelector).getCurrentTab();
+        shell.updateLoadProgress(/* shownTabChanged= */ true);
+        assertEquals(0.4f, LoadProgressLine.fractionOf(mActivity), 0.001f);
+
+        // A change within the page shows no load.
+        doReturn(false).when(contents).shouldShowLoadingUI();
+        shell.updateLoadProgress(/* shownTabChanged= */ true);
+        assertEquals(0, LoadProgressLine.fractionOf(mActivity), 0);
+
+        // No tab shown: nothing.
+        doReturn(null).when(mSelector).getCurrentTab();
+        shell.updateLoadProgress(/* shownTabChanged= */ true);
+        assertEquals(0, LoadProgressLine.fractionOf(mActivity), 0);
+
+        shell.destroy();
+        assertEquals(null, LoadProgressLine.of(mActivity));
     }
 
     private Profiles.Natives mProfileNatives;
@@ -878,6 +911,181 @@ public class LbPhoneShellTest {
         }
     }
 
+    /** Lets {@code ms} go by, a frame at a time, for the load progress line's animations. */
+    private static void waitFrames(int ms) {
+        for (int t = 0; t < ms; t += 16) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                    16, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static WebContents loading(Tab tab, float progress) {
+        WebContents contents = tab.getWebContents();
+        doReturn(true).when(contents).shouldShowLoadingUI();
+        doReturn(progress).when(contents).getLoadProgress();
+        return contents;
+    }
+
+    // The load progress line follows the shown tab: a switch shows the new tab's load at once, and
+    // the old tab's load no longer moves it.
+    @Test
+    public void theLineFollowsTheShownTabAcrossSwitches() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a = w.tab("https://a1/", false);
+        Tab b = w.tab("https://a2/", false);
+        loading(a, 0.4f);
+        w.restored(a, b).start();
+        w.select(0);
+        assertEquals(0.4f, LoadProgressLine.fractionOf(w.activity), 0.001f);
+        // b has loaded: nothing to show, straight away.
+        w.select(1);
+        assertEquals(0, LoadProgressLine.fractionOf(w.activity), 0);
+        // a's load going on doesn't reach the line: the shown tab's watch moved from a to b.
+        ArgumentCaptor<TabObserver> watched = ArgumentCaptor.forClass(TabObserver.class);
+        verify(a).removeObserver(watched.capture());
+        verify(b).addObserver(watched.getValue());
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The tab Chromium restored as shown is watched from the start: its load reaches the line
+    // without a tab switch.
+    @Test
+    public void theRestoredShownTabIsWatchedFromTheStart() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a = w.tab("https://a1/", false);
+        WebContents contents = loading(a, 0.3f);
+        w.restored(a).start();
+        assertEquals(0.3f, LoadProgressLine.fractionOf(w.activity), 0.001f);
+        ArgumentCaptor<TabObserver> watched = ArgumentCaptor.forClass(TabObserver.class);
+        verify(a, org.mockito.Mockito.atLeastOnce()).addObserver(watched.capture());
+        // Its load ends: whichever observer is the shown tab's hears it.
+        doReturn(false).when(contents).shouldShowLoadingUI();
+        for (TabObserver o : watched.getAllValues()) o.onLoadStopped(a, true);
+        waitFrames(700);
+        assertEquals(0, LoadProgressLine.alphaOf(w.activity), 0);
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The shown tab destroyed with no other tab selected: the line no longer shows its load.
+    @Test
+    public void aDestroyedShownTabLeavesNoLine() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a = w.tab("https://a1/", false);
+        loading(a, 0.5f);
+        w.restored(a).start();
+        assertEquals(0.5f, LoadProgressLine.fractionOf(w.activity), 0.001f);
+        ArgumentCaptor<TabObserver> watched = ArgumentCaptor.forClass(TabObserver.class);
+        verify(a, org.mockito.Mockito.atLeastOnce()).addObserver(watched.capture());
+        // Gone, and nothing shown in its place.
+        w.tabs.clear();
+        w.index = -1;
+        for (TabObserver o : watched.getAllValues()) o.onDestroyed(a);
+        assertEquals(0, LoadProgressLine.fractionOf(w.activity), 0);
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // An incognito tab shown feeds the line and the sidebar's toolbar as a regular one does.
+    @Test
+    public void theLineFollowsAnIncognitoTabsLoad() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        Tab secret = w.tab("https://secret/", false);
+        WebContents contents = loading(secret, 0.2f);
+        doReturn(secret).when(w.selector).getCurrentTab();
+        doReturn(true).when(w.selector).isIncognitoSelected();
+        for (TabModelObserver o : w.incognitoObservers) {
+            o.didSelectTab(secret, TabSelectionType.FROM_USER, -1);
+        }
+        assertEquals(0.2f, LoadProgressLine.fractionOf(w.activity), 0.001f);
+        ArgumentCaptor<TabObserver> watched = ArgumentCaptor.forClass(TabObserver.class);
+        verify(secret).addObserver(watched.capture());
+        // Its load ends: the line fills and fades out.
+        doReturn(false).when(contents).shouldShowLoadingUI();
+        watched.getValue().onLoadStopped(secret, true);
+        waitFrames(700);
+        assertEquals(0, LoadProgressLine.alphaOf(w.activity), 0);
+        w.shell.destroy();
+        verify(secret).removeObserver(watched.getValue());
+        w.shell = null;
+    }
+
+    // "+ New Tab", ＋'s New tab and New tab group open among the tabs shown, incognito too.
+    @Test
+    public void newTabsOpenAmongTheTabsShown() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        TabCreator secretCreator = mock(TabCreator.class);
+        doReturn(secretCreator).when(w.incognito).getTabCreator();
+        doReturn(true).when(w.selector).isIncognitoSelected();
+        w.shell.openNewTabToType();
+        verify(secretCreator)
+                .createNewTab(any(LoadUrlParams.class), eq(TabLaunchType.FROM_CHROME_UI), isNull());
+        doReturn(false).when(w.selector).isIncognitoSelected();
+        w.shell.openNewTabToType();
+        verify(w.creator)
+                .createNewTab(any(LoadUrlParams.class), eq(TabLaunchType.FROM_CHROME_UI), isNull());
+        // A new tab group: the new tab, in a group of its own, among the regular tabs.
+        Tab shown = w.shown();
+        w.shell.openNewTabGroup();
+        verify(w.model).createSingleTabGroup(shown);
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The sidebar's title row: back and forward when the tab can, reload, or stop while loading.
+    @Test
+    public void theSidebarsButtonsActOnTheShownTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a1/", false);
+        w.restored(tab).start();
+        doReturn(true).when(tab).canGoBack();
+        w.shell.goBack();
+        verify(tab).goBack();
+        doReturn(false).when(tab).canGoForward();
+        w.shell.goForward();
+        verify(tab, never()).goForward();
+        doReturn(true).when(tab).isLoading();
+        w.shell.reloadOrStop();
+        verify(tab).stopLoading();
+        verify(tab, never()).reload();
+        doReturn(false).when(tab).isLoading();
+        w.shell.reloadOrStop();
+        verify(tab).reload();
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The sidebar's address, menu and site info go to Chromium's toolbar; New space opens its
+    // dialog.
+    @Test
+    public void theSidebarAsksChromiumsToolbarForTheRest() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        LbPhoneShell.SidebarToolbar toolbar = mock(LbPhoneShell.SidebarToolbar.class);
+        w.shell.setSidebarToolbar(toolbar);
+        w.shell.focusAddress();
+        verify(toolbar).focusAddress();
+        View anchor = new View(w.activity);
+        w.shell.showMenu(anchor);
+        verify(toolbar).showMenu(anchor);
+        w.shell.showPageInfo();
+        verify(toolbar).showPageInfo();
+        w.shell.showNewSpaceDialog();
+        verify(mDialogs).showDialog(any(), anyInt());
+        w.shell.destroy();
+        w.shell = null;
+    }
+
     private static Intent intent(String profile, @Nullable String space) {
         Intent intent = new Intent();
         intent.putExtra(Profiles.WINDOW_EXTRA, profile);
@@ -1026,7 +1234,8 @@ public class LbPhoneShellTest {
         Window w = new Window("Default");
         Tab tab = w.tab("https://a1/", false);
         w.restored(tab, w.tab("https://a2/", false)).start();
-        verify(tab).addObserver(any());
+        // Its own observer, and, shown, the shown tab's watch.
+        verify(tab, org.mockito.Mockito.times(2)).addObserver(any());
         w.close(List.of(tab));
         verify(tab).removeObserver(any());
     }

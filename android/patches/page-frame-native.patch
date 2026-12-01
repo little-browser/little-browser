@@ -1,0 +1,133 @@
+# Little Browser (Android): on tablets the page is framed as on the desktop (docs/ux.md §10,
+# Tablets): the static tab scene draws it with rounded corners and a soft shadow on the window's
+# colour, which its Java side passes in (page-frame.patch is the Java half).
+
+--- a/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.cc
++++ b/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h"
+ 
++#include <algorithm>
+ #include <vector>
+ 
+ #include "cc/input/android/offset_tag_android.h"
+@@ -71,7 +72,9 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+   DCHECK(tab_content_manager_)
+       << "TabContentManager must be set before updating the layer";
+ 
+-  background_color_ = default_background_color;
++  // Little Browser: a framed page sits on the window's colour.
++  background_color_ =
++      corner_radius_ > 0.f ? frame_color_ : default_background_color;
+   if (!content_layer_.get()) {
+     content_layer_ = android::ContentLayer::Create(tab_content_manager_);
+     layer_->AddChild(content_layer_->layer());
+@@ -102,9 +105,65 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+ 
+   content_layer_->layer()->SetPosition(gfx::PointF(x, y));
+   content_layer_->layer()->SetIsDrawable(true);
++  // Little Browser: the page's rounded corners, which clip it to its size: its
++  // web contents', which leave out the frame's margins, where its layers can
++  // be wider.
++  if (corner_radius_ > 0.f) {
++    gfx::Size page = content_layer_->ComputeSize(id);
++    TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
++    if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
++      const gfx::Size contents =
++          tab->web_contents()->GetNativeView()->GetSizeDevicePx();
++      if (!contents.IsEmpty()) {
++        page.SetToMin(contents);
++      }
++    }
++    content_layer_->layer()->SetBounds(page);
++  }
++  content_layer_->layer()->SetRoundedCorner(
++      gfx::RoundedCornersF(corner_radius_));
+ 
+   viz::OffsetTag tag = cc::android::FromJavaOffsetTag(env, joffset_tag);
+   content_layer_->layer()->SetOffsetTag(tag);
++
++  // Little Browser: the page's shadow on the window, as on the desktop: rings
++  // beneath it, each a pixel wider and a little lower, faint enough that
++  // together they fade out from its edge.
++  const gfx::Size page = content_layer_->layer()->bounds();
++  for (size_t i = 0; i < shadow_layers_.size(); ++i) {
++    const float out = i + 1;
++    auto& ring = shadow_layers_[i];
++    ring->SetPosition(gfx::PointF(x - out, y - out + out / 2));
++    ring->SetBounds(gfx::Size(page.width() + 2 * out, page.height() + 2 * out));
++    ring->SetRoundedCorner(gfx::RoundedCornersF(corner_radius_ + out));
++    ring->SetOffsetTag(tag);
++  }
++}
++
++void StaticTabSceneLayer::SetFrame(JNIEnv* env,
++                                   float corner_radius,
++                                   int32_t color,
++                                   int32_t shadow) {
++  corner_radius_ = corner_radius;
++  frame_color_ = color;
++  const size_t rings = corner_radius > 0.f ? std::clamp(shadow, 0, 16) : 0;
++  if (shadow_layers_.size() == rings) {
++    return;
++  }
++  for (auto& ring : shadow_layers_) {
++    ring->RemoveFromParent();
++  }
++  shadow_layers_.clear();
++  // Each ring adds as much: about 12% black at the page's edge, none beyond.
++  const float alpha = rings ? 0.12f / rings : 0.f;
++  for (size_t i = 0; i < rings; ++i) {
++    auto ring = cc::slim::SolidColorLayer::Create();
++    ring->SetBackgroundColor(SkColor4f{0.f, 0.f, 0.f, alpha});
++    ring->SetIsDrawable(true);
++    // Beneath the page and every ring nearer it.
++    layer_->InsertChild(ring, 0);
++    shadow_layers_.push_back(std::move(ring));
++  }
+ }
+ 
+ void StaticTabSceneLayer::SetTabContentManager(
+--- a/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h
++++ b/chrome/browser/android/compositor/scene_layer/static_tab_scene_layer.h
+@@ -7,10 +7,13 @@
+ 
+ #include <jni.h>
+ 
++#include <vector>
++
+ #include "base/android/jni_weak_ref.h"
+ #include "base/android/scoped_java_ref.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/scoped_refptr.h"
++#include "cc/slim/solid_color_layer.h"
+ #include "chrome/browser/ui/android/layouts/scene_layer.h"
+ 
+ namespace android {
+@@ -40,6 +43,14 @@ class StaticTabSceneLayer : public SceneLayer {
+                       float y,
+                       const base::android::JavaRef<jobject>& joffset_tag);
+ 
++  // Little Browser: the page's frame on a tablet (PageFrame): its rounded
++  // corners, or 0 for none, the window's colour around it and the depth of
++  // the page's shadow on it, in pixels.
++  void SetFrame(JNIEnv* env,
++                float corner_radius,
++                int32_t color,
++                int32_t shadow);
++
+   void SetTabContentManager(
+       JNIEnv* env,
+       const base::android::JavaRef<jobject>& jtab_content_manager);
+@@ -49,6 +60,10 @@ class StaticTabSceneLayer : public SceneLayer {
+ 
+   raw_ptr<TabContentManager> tab_content_manager_;
+   int background_color_;
++  float corner_radius_ = 0.f;
++  int32_t frame_color_ = 0;
++  // Little Browser: the page's shadow, a ring a pixel wider each, beneath it.
++  std::vector<scoped_refptr<cc::slim::SolidColorLayer>> shadow_layers_;
+ };
+ 
+ }  // namespace android

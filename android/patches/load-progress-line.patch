@@ -1,0 +1,274 @@
+# Little Browser (Android): the load progress line (docs/ux.md §2,
+# app.littlebrowser.lb.shell.LoadProgressLine) replaces Chromium's toolbar progress bar, as a view
+# and as the composited bar: the static tab scene draws it with the page
+# (load-progress-line-native.patch), and the window draws it again as it changes.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
+@@ -439,6 +439,8 @@ public class StaticLayout extends Layout {
+     }
+ 
+     private void updateOffsetTag() {
++        // Little Browser: the load progress line takes the bar's new offset tag on the next frame.
++        mLbLineEdge = -1;
+         // LINT.IfChange(updateOffsetTag)
+         var offsetTag =
+                 mNeedsOffsetTag.get() && mOffsetTagsInfo != null
+@@ -509,12 +511,66 @@ public class StaticLayout extends Layout {
+                     app.littlebrowser.lb.shell.PageFrame.shadowPx(lbActivity));
+             mSceneLayer.update(mModel);
+         }
++        lbUpdateProgressLine(lbActivity, browserControls, viewport);
+     }
+ 
+     // Little Browser: the page's frame last drawn.
+     private float mLbCorner;
+     private int mLbColor;
+ 
++    /**
++     * Little Browser: the load progress line (LoadProgressLine), drawn with the page: above a
++     * framed page, otherwise along its edge by the bar; drawn again as it changes.
++     */
++    private void lbUpdateProgressLine(
++            android.app.@Nullable Activity activity,
++            BrowserControlsStateProvider controls,
++            RectF viewport) {
++        if (activity == null) return;
++        float fraction = app.littlebrowser.lb.shell.LoadProgressLine.fractionOf(activity);
++        float alpha = app.littlebrowser.lb.shell.LoadProgressLine.alphaOf(activity);
++        int color = app.littlebrowser.lb.shell.LoadProgressLine.colorOf(activity);
++        int edge =
++                app.littlebrowser.lb.shell.LoadProgressLine.edge(
++                        app.littlebrowser.lb.shell.PageFrame.isFramed(activity),
++                        controls.getControlsPosition() == ControlsPosition.BOTTOM);
++        // Along the bottom edge, the line sits on the bar, which scrolls away by its offset, and
++        // moves with it by the bottom controls' offset tag.
++        float barTop =
++                viewport.bottom
++                        - controls.getBottomControlsHeight()
++                        + controls.getBottomControlOffset();
++        if (fraction == mLbLineFraction
++                && alpha == mLbLineAlpha
++                && color == mLbLineColor
++                && edge == mLbLineEdge
++                && barTop == mLbLineBarTop) {
++            return;
++        }
++        mLbLineFraction = fraction;
++        mLbLineAlpha = alpha;
++        mLbLineColor = color;
++        mLbLineEdge = edge;
++        mLbLineBarTop = barTop;
++        mSceneLayer.setProgressLine(
++                fraction,
++                alpha,
++                color,
++                edge,
++                app.littlebrowser.lb.shell.LoadProgressLine.heightPx(activity),
++                app.littlebrowser.lb.shell.LoadProgressLine.gapPx(activity),
++                barTop,
++                mOffsetTagsInfo != null ? mOffsetTagsInfo.getBottomControlsOffsetTag() : null);
++        mSceneLayer.update(mModel);
++    }
++
++    // Little Browser: the load progress line last drawn.
++    private float mLbLineFraction;
++    private float mLbLineAlpha;
++    private int mLbLineColor;
++    private int mLbLineEdge = -1;
++    private float mLbLineBarTop;
++
+     @Override
+     public int getLayoutType() {
+         return LayoutType.BROWSING;
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
+@@ -59,6 +59,18 @@ public class StaticTabSceneLayer extends SceneLayer {
+         // Little Browser: the page's frame first, which the tab layer is drawn in.
+         StaticTabSceneLayerJni.get()
+                 .setFrame(mNativePtr, mLbFrameCorner, mLbFrameColor, mLbFrameShadow);
++        // Little Browser: and the load progress line, which runs along the page.
++        StaticTabSceneLayerJni.get()
++                .setProgressLine(
++                        mNativePtr,
++                        mLbLineFraction,
++                        mLbLineAlpha,
++                        mLbLineColor,
++                        mLbLineEdge,
++                        mLbLineHeight,
++                        mLbLineGap,
++                        mLbLineBarTop,
++                        mLbLineBarOffsetTag);
+         // Check isActiveLayout to prevent pushing a TAB_ID for a static layer that may already be
+         // invalidated by the next layout.
+         StaticTabSceneLayerJni.get()
+@@ -85,6 +97,40 @@ public class StaticTabSceneLayer extends SceneLayer {
+         mLbFrameShadow = shadow;
+     }
+ 
++    /**
++     * Little Browser: the load progress line (LoadProgressLine): how much of the page's width it
++     * fills, its opacity and colour, the page's edge it runs along (LoadProgressLine.EDGE_*), and
++     * its height and gap from a framed page in pixels; along the bottom edge, the top of the bar
++     * below the page, and the offset tag that moves the bar. The next {@link #update} draws it.
++     */
++    public void setProgressLine(
++            float fraction,
++            float alpha,
++            int color,
++            int edge,
++            int height,
++            int gap,
++            float barTop,
++            @Nullable OffsetTag barOffsetTag) {
++        mLbLineFraction = fraction;
++        mLbLineAlpha = alpha;
++        mLbLineColor = color;
++        mLbLineEdge = edge;
++        mLbLineHeight = height;
++        mLbLineGap = gap;
++        mLbLineBarTop = barTop;
++        mLbLineBarOffsetTag = barOffsetTag;
++    }
++
++    private float mLbLineFraction;
++    private float mLbLineAlpha;
++    private int mLbLineColor;
++    private int mLbLineEdge;
++    private int mLbLineHeight;
++    private int mLbLineGap;
++    private float mLbLineBarTop;
++    private @Nullable OffsetTag mLbLineBarOffsetTag;
++
+     private float mLbFrameCorner;
+     private int mLbFrameColor;
+     private int mLbFrameShadow;
+@@ -131,5 +177,16 @@ public class StaticTabSceneLayer extends SceneLayer {
+ 
+         void setFrame(
+                 long nativeStaticTabSceneLayer, float cornerRadius, int color, int shadow);
++
++        void setProgressLine(
++                long nativeStaticTabSceneLayer,
++                float fraction,
++                float alpha,
++                int color,
++                int edge,
++                int height,
++                int gap,
++                float barTop,
++                @Nullable OffsetTag barOffsetTag);
+     }
+ }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1386,6 +1386,17 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+                             mTabContentManagerSupplier,
+                             lbRecreated);
+         }
++        // Little Browser: the load progress line (LoadProgressLine), in a window with the shell, in
++        // place of Chromium's progress bar; drawn with the page, again as it changes.
++        var lbLine = app.littlebrowser.lb.shell.LoadProgressLine.of(mActivity);
++        if (lbLine != null && mToolbarManager != null) {
++            mToolbarManager.replaceProgressBar();
++            lbLine.setOnChange(
++                    () -> {
++                        var lbCompositor = mCompositorViewHolderSupplier.get();
++                        if (lbCompositor != null) lbCompositor.requestRender();
++                    });
++        }
+         // Little Browser: on tablets the toolbar folds into the sidebar while it shows vertical
+         // tabs (docs/ux.md §10, Tablets); the sidebar's own toolbar asks Chromium's for the rest.
+         // The page is framed by a margin while the sidebar shows, but in fullscreen (PageFrame).
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -3993,6 +3993,15 @@ public class ToolbarManager
+         return mBackPressStateSupplier;
+     }
+ 
++    /**
++     * Little Browser: the load progress line (LoadProgressLine) replaces the toolbar's progress bar
++     * and its composited copy, in a window that has the line.
++     */
++    public void replaceProgressBar() {
++        mProgressBarContainer.setAlpha(0f);
++        mToolbar.setProgressBarReplaced();
++    }
++
+     /**
+      * Little Browser: what the location bar shows for the shown page (its address and security),
+      * for the tablet sidebar's address row, which takes the folded toolbar's place.
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+@@ -524,6 +524,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+             layoutManager.addSceneOverlay(mOverlayCoordinator);
+             mToolbarLayout.setOverlayCoordinator(mOverlayCoordinator);
+             mOverlayCoordinator.setFoldedIntoSidebar(isFoldedAway());
++            if (mLbProgressBarReplaced) mOverlayCoordinator.setProgressBarReplaced();
+             if (mToolbarLayout.isToolbarHairlineSuppressed()) {
+                 mOverlayCoordinator.onToolbarHairlineSuppressedChanged(true);
+             }
+@@ -1100,6 +1101,18 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+         lbUpdateFolded();
+     }
+ 
++    // Little Browser: the load progress line replaces the toolbar's progress bar.
++    private boolean mLbProgressBarReplaced;
++
++    /**
++     * Little Browser: the load progress line (LoadProgressLine) replaces the toolbar's progress
++     * bar, so its composited copy is drawn no more either.
++     */
++    public void setProgressBarReplaced() {
++        mLbProgressBarReplaced = true;
++        if (mOverlayCoordinator != null) mOverlayCoordinator.setProgressBarReplaced();
++    }
++
+     /** Little Browser: whether the toolbar is folded away now, not shown for typing or Find. */
+     public boolean isFoldedAway() {
+         return mLbFold.isFoldedAway();
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
+@@ -123,6 +123,11 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
+         mMediator.setFoldedIntoSidebar(folded);
+     }
+ 
++    /** Little Browser: the load progress line replaces the progress bar, so it draws none. */
++    public void setProgressBarReplaced() {
++        mMediator.setProgressBarReplaced();
++    }
++
+     /** @param xOffset The x offset of the toolbar. */
+     public void setXOffset(float xOffset) {
+         mMediator.setXOffset(xOffset);
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
+@@ -522,6 +522,7 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+ 
+     /** Update the state of the composited progress bar. */
+     private void updateProgress() {
++        if (mLbProgressBarReplaced) return;
+         // Tablets have their own version of a progress "spinner".
+         if (!ChromeFeatureList.sAndroidAnimatedProgressBarInBrowser.isEnabled() && isTablet()) {
+             return;
+@@ -598,6 +599,20 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+         updateVisibility();
+     }
+ 
++    // Little Browser: the load progress line replaces the progress bar.
++    private boolean mLbProgressBarReplaced;
++
++    void setProgressBarReplaced() {
++        mLbProgressBarReplaced = true;
++        // A bar drawn before it was replaced goes too.
++        mProgressBarAnimation.cancel();
++        DrawingInfo drawingInfo = mModel.get(TopToolbarOverlayProperties.PROGRESS_BAR_INFO);
++        if (drawingInfo != null && drawingInfo.visible) {
++            drawingInfo.visible = false;
++            mModel.set(TopToolbarOverlayProperties.PROGRESS_BAR_INFO, drawingInfo);
++        }
++    }
++
+     /** Update the visibility of the overlay. */
+     private void updateVisibility() {
+         Tab tab = mTabSupplier.get();

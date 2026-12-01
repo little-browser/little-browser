@@ -191,7 +191,8 @@ Safari Web Inspector.
   space a window opens on and how saved tabs are ordered (`spaces.rs`), the command bar's ranking
   (`command_bar.rs`), the search engine choice (`search_choice.rs`), what closing a pinned tab
   does, which tab to show, tab names and pinned links (`tabs.rs`), pinned groups
-  (`pinned_groups.rs`) and the password managers first run offers (`password_manager.rs`). Shells
+  (`pinned_groups.rs`), the load progress line (`load_progress.rs`) and the password managers first
+  run offers (`password_manager.rs`). Shells
   keep their saved forms and their own types around them; the Chromium platforms reach them
   through `chromium/lb/core_bridge/rules.rs` and `tabs.rs`, and Android's Java through JNI on top
   (`chromium/lb/android`).
