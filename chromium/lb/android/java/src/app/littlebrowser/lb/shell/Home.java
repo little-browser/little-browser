@@ -72,19 +72,34 @@ final class Home {
     }
 
     /**
+     * Whether home docks to a bar whose top and bottom edge in a content area {@code contentHeight}
+     * high are {@code barTop} and {@code barBottom}: not without a bar laid out (both edges 0, one
+     * off the content, or a "bar" taller than a third of the content, which is no bar).
+     */
+    static boolean docks(int contentHeight, int barTop, int barBottom) {
+        return barBottom > barTop
+                && barTop >= 0
+                && barBottom <= contentHeight
+                && (barBottom - barTop) * 3 <= contentHeight;
+    }
+
+    /**
      * Home's margins, {top, bottom}, in a content area {@code contentHeight} high, given the bar's
      * top and bottom edge in it: above a bar at the bottom, under a bar at the top. Without a bar
-     * laid out (both edges 0, one off the content, or a "bar" taller than a third of the content,
-     * which is no bar), home takes the whole area.
+     * (see {@link #docks}), home takes the whole area.
      */
     static int[] margins(int contentHeight, int barTop, int barBottom) {
-        if (barBottom <= barTop
-                || barTop < 0
-                || barBottom > contentHeight
-                || (barBottom - barTop) * 3 > contentHeight) {
-            return new int[] {0, 0};
-        }
+        if (!docks(contentHeight, barTop, barBottom)) return new int[] {0, 0};
         boolean atBottom = barTop > contentHeight - barBottom;
         return atBottom ? new int[] {0, contentHeight - barTop} : new int[] {barBottom, 0};
+    }
+
+    /**
+     * The padding at home's top. The content runs under the status bar, edge to edge, so home whose
+     * top margin {@code topMargin} leaves it under a status bar {@code statusBarHeight} high draws
+     * its background there and starts its names and tabs below it.
+     */
+    static int topPadding(int topMargin, int statusBarHeight) {
+        return Math.max(0, statusBarHeight - topMargin);
     }
 }

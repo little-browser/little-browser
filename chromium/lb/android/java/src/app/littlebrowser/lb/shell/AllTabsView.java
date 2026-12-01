@@ -27,6 +27,8 @@ import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.PagerSnapHelper;
@@ -216,22 +218,35 @@ final class AllTabsView {
         }
     }
 
-    /** Fits home to the bar: above it at the bottom, under it at the top (Home.margins). */
+    /**
+     * Fits home to the bar: above it at the bottom, under it at the top (Home.margins); its names
+     * and tabs below the status bar (Home.topPadding).
+     */
     private void dock() {
         ViewGroup content = mActivity.findViewById(android.R.id.content);
         if (content == null || mRoot.getParent() != content) return;
         int[] bar = mShell.barEdgesIn(content);
-        int[] margins =
-                bar == null || bar.length < 2
-                        ? new int[] {0, 0}
-                        : Home.margins(content.getHeight(), bar[0], bar[1]);
+        int barTop = bar != null && bar.length >= 2 ? bar[0] : 0;
+        int barBottom = bar != null && bar.length >= 2 ? bar[1] : 0;
+        boolean docked = Home.docks(content.getHeight(), barTop, barBottom);
+        int[] margins = Home.margins(content.getHeight(), barTop, barBottom);
+        mRoot.setPadding(0, Home.topPadding(margins[0], statusBarHeight(content)), 0, 0);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mRoot.getLayoutParams();
-        boolean docked = margins[0] != 0 || margins[1] != 0;
         mDone.setVisibility(docked ? View.GONE : View.VISIBLE);
         if (params.topMargin == margins[0] && params.bottomMargin == margins[1]) return;
         params.topMargin = margins[0];
         params.bottomMargin = margins[1];
         mRoot.setLayoutParams(params);
+    }
+
+    /** The height of the status bar (and any cutout) that {@code content} runs under. */
+    private static int statusBarHeight(View content) {
+        @Nullable WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(content);
+        if (insets == null) return 0;
+        return insets.getInsets(
+                        WindowInsetsCompat.Type.statusBars()
+                                | WindowInsetsCompat.Type.displayCutout())
+                .top;
     }
 
     void dismiss() {

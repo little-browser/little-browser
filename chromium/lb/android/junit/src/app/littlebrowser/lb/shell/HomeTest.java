@@ -5,6 +5,7 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -82,5 +83,30 @@ public class HomeTest {
         // A view as tall as the content is no bar: the whole area, not none of it.
         assertArrayEquals(new int[] {0, 0}, Home.margins(800, 0, 800));
         assertArrayEquals(new int[] {0, 0}, Home.margins(800, 400, 800));
+    }
+
+    @Test
+    public void homeStartsBelowTheStatusBar() {
+        // Edge to edge, home from the top runs under a 44-high status bar: its content starts
+        // below it.
+        assertEquals(44, Home.topPadding(/* topMargin= */ 0, 44));
+        // Under a bar at the top that is already below the status bar: no padding.
+        assertEquals(0, Home.topPadding(100, 44));
+        assertEquals(0, Home.topPadding(44, 44));
+        // Under a bar at the top that the status bar covers in part: the rest of it.
+        assertEquals(14, Home.topPadding(30, 44));
+        // No status bar (full screen): none.
+        assertEquals(0, Home.topPadding(0, 0));
+    }
+
+    @Test
+    public void docksOnlyToABar() {
+        assertTrue(Home.docks(800, 744, 800));
+        assertTrue(Home.docks(800, 0, 56));
+        assertFalse(Home.docks(800, 0, 0));
+        assertFalse(Home.docks(800, 790, 846));
+        assertFalse(Home.docks(800, -10, 46));
+        assertFalse(Home.docks(800, 0, 800));
+        assertFalse(Home.docks(800, 400, 800));
     }
 }
