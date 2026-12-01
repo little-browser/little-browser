@@ -121,22 +121,24 @@
     const STATS = 'https://downloads.littlebrowser.app/stats.json';
     const DOWNLOAD_ORIGIN = 'https://downloads.littlebrowser.app';
     const PLATFORMS = {
-      macos: 'macOS', windows: 'Windows', linux: 'Linux', ios: t('iPhone and iPad'), android: 'Android',
+      macos: 'macOS', windows: 'Windows', linux: 'Linux', ios: t('iPhone and iPad'), android: 'Android', chromeos: 'ChromeOS',
     };
     // Chip names as people on each platform know them.
     const ARCHES = { macos: { arm64: t('Apple silicon'), x64: 'Intel' }, other: { arm64: 'ARM64', x64: 'x64' } };
     // The chip to offer when the browser doesn't say: Safari and Firefox on a Mac don't, and most
     // Macs sold since 2021 are Apple silicon.
-    const USUAL_ARCH = { macos: 'arm64', windows: 'x64', linux: 'x64', android: 'arm64' };
+    const USUAL_ARCH = { macos: 'arm64', windows: 'x64', linux: 'x64', android: 'arm64', chromeos: 'arm64' };
     // Store pages for the platforms that ship through a store. An entry here takes over the
-    // button on that platform; none is listed yet.
-    const STORES = {
+    // button on that platform, and on a system that runs its builds (a Chromebook, Android's);
+    // none is listed yet.
+    const STORE_PAGES = {
       // ios: { url: 'https://apps.apple.com/app/...', label: 'Download on the App Store' },
       // android: { url: 'https://play.google.com/store/apps/details?id=...', label: 'Get it on Google Play' },
     };
+    const store = (os) => STORE_PAGES[D.buildPlatform(os)];
 
     // Best guess at the OS and, on a computer, the chip (downloads.js' archFromBrowser). iPadOS
-    // reports itself as a Mac with touch.
+    // reports itself as a Mac with touch; a Chromebook's browser, as Linux on X11 with CrOS.
     const detect = async () => {
       const ua = navigator.userAgent;
       const uad = navigator.userAgentData;
@@ -146,9 +148,10 @@
       else if (/Android/i.test(ua)) os = 'android';
       else if (/Mac/i.test(p)) os = 'macos';
       else if (/Win/i.test(p)) os = 'windows';
-      else if (/Linux|X11|CrOS/i.test(p)) os = 'linux';
+      else if (/CrOS/.test(ua) || /Chrome ?OS/i.test(p)) os = 'chromeos';
+      else if (/Linux|X11/i.test(p)) os = 'linux';
       let hints = null;
-      if (['macos', 'windows', 'linux'].includes(os) && uad && uad.getHighEntropyValues) {
+      if (['macos', 'windows', 'linux', 'chromeos'].includes(os) && uad && uad.getHighEntropyValues) {
         try { hints = await uad.getHighEntropyValues(['architecture', 'bitness']); } catch {}
       }
       return { os, arch: D.archFromBrowser(os, hints, Boolean(uad), ua) };
@@ -266,7 +269,7 @@
         const id = card.dataset.platform;
         const status = card.querySelector('[data-platform-status]');
         const mine = D.platformBuilds(builds, id, USUAL_ARCH[id]);
-        if (STORES[id]) status.replaceChildren(el('a', { href: STORES[id].url }, STORES[id].label));
+        if (STORE_PAGES[id]) status.replaceChildren(el('a', { href: STORE_PAGES[id].url }, STORE_PAGES[id].label));
         else if (mine.length) {
           status.textContent = channel(mine[0].release);
           const ul = el('ul', { className: 'builds' });
@@ -277,7 +280,8 @@
           }
           card.insertBefore(ul, status);
         }
-        if (id === os) card.classList.add('yours');
+        // A Chromebook's card is Android's: it runs the Android app.
+        if (id === D.buildPlatform(os)) card.classList.add('yours');
       }
 
       // Releases table.
@@ -343,9 +347,9 @@
         else meta.hidden = true;
       };
       const o = D.offer(rows, builds, os, arch, USUAL_ARCH[os]);
-      if (STORES[os]) {
-        primary.href = STORES[os].url;
-        primary.textContent = STORES[os].label;
+      if (store(os)) {
+        primary.href = store(os).url;
+        primary.textContent = store(os).label;
       } else if (o.build) {
         const f = o.build.file;
         const r = o.build.release;

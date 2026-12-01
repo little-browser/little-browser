@@ -57,18 +57,23 @@
   // The builds that a release doesn't have yet: their current file is in an older release.
   const missingBuilds = (builds, release) => builds.filter((b) => compareReleases(release, b.release) < 0);
 
+  // Systems that run another platform's builds: a Chromebook runs the Android app.
+  const BUILDS_OF = { chromeos: 'android' };
+  // The platform whose builds a system runs.
+  const buildPlatform = (os) => (Object.prototype.hasOwnProperty.call(BUILDS_OF, os) ? BUILDS_OF[os] : os);
+
   // A platform's builds, its usual chip (`preferred`) first.
   const platformBuilds = (builds, platform, preferred) => {
     const mine = builds.filter((b) => b.file.platform === platform);
     return [...mine.filter((b) => b.file.arch === preferred), ...mine.filter((b) => b.file.arch !== preferred)];
   };
 
-  // The build to offer a visitor on `os`, as { build, others }. `arch` is the chip the browser
+  // The build to offer a visitor on `os` (from the builds of the platform it runs), as { build, others }. `arch` is the chip the browser
   // reported, or null. Reported: the build for that chip, or none (another chip's build may not
   // run). Not reported: the platform's usual chip, else its first build, with the newest build for
   // each other chip in `others`, so the visitor can pick theirs.
   const pickBuild = (builds, os, arch, preferred) => {
-    const mine = platformBuilds(builds, os, preferred);
+    const mine = platformBuilds(builds, buildPlatform(os), preferred);
     if (arch) return { build: mine.find((b) => !b.file.arch || b.file.arch === arch) || null, others: [] };
     const build = mine[0] || null;
     const others = [];
@@ -87,18 +92,18 @@
     const { build, others } = pickBuild(builds, os, arch, preferred);
     if (build) return { build, others, newer: compareReleases(rows[0], build.release) < 0 ? rows[0] : null };
     if (!rows.length) return { why: 'first' };
-    if (arch && builds.some((b) => b.file.platform === os)) return { why: 'chip' };
+    if (arch && builds.some((b) => b.file.platform === buildPlatform(os))) return { why: 'chip' };
     return { why: os ? 'platform' : null };
   };
 
   // The chip a computer's browser runs on, or null. hints: Chromium's high-entropy client hints
   // ({ architecture, bitness }), null when it has none or they failed; hasHints: whether the
   // browser has client hints at all; ua: its user agent. Only 64-bit chips have builds. Without
-  // hints, a Linux browser names its chip in the user agent; a Chromium browser's user agent is
+  // hints (a Chromebook's browser always has them), a Linux browser names its chip in the user agent; a Chromium browser's user agent is
   // frozen to x86_64 whatever the chip, a Mac's says Intel on every chip and Windows' isn't
   // reliable, so none of those count.
   const archFromBrowser = (os, hints, hasHints, ua) => {
-    if (!['macos', 'windows', 'linux'].includes(os)) return null;
+    if (!['macos', 'windows', 'linux', 'chromeos'].includes(os)) return null;
     if (hints) {
       if (hints.bitness === '32') return null;
       return hints.architecture === 'arm' ? 'arm64' : hints.architecture === 'x86' ? 'x64' : null;
@@ -108,5 +113,5 @@
   };
 
   Object.assign(exports, { versionParts, compareReleases, releaseRows, buildKey, currentBuilds,
-    missingBuilds, platformBuilds, pickBuild, offer, archFromBrowser });
+    missingBuilds, buildPlatform, platformBuilds, pickBuild, offer, archFromBrowser });
 })(typeof module === 'object' && module.exports ? module.exports : (window.LBDownloads = {}));

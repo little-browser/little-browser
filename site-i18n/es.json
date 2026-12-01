@@ -524,7 +524,9 @@
   "No. Today’s tabs stay until you close them, and closing a pinned tab only puts it to sleep.": "No. Las pestañas de hoy se quedan hasta que las cierras, y cerrar una pestaña fijada solo la duerme.",
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Las pestañas fijadas se duermen en lugar de cerrarse y recuerdan la página a la que pertenecen. Renombra cualquier pestaña y pon dos una junto a otra en vista dividida.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Pestañas y espacios en un solo lugar, basados en las pestañas verticales de Chromium. Ocúltala cuando quieras más página, y aparecerá deslizándose sobre la página desde el borde de la ventana.",
-  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "En un Mac con Homebrew, se instala con <code>brew install --cask little-browser/tap/little-browser</code>. Después se actualiza solo, igual que una copia descargada."
+  "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "En un Mac con Homebrew, se instala con <code>brew install --cask little-browser/tap/little-browser</code>. Después se actualiza solo, igual que una copia descargada.",
+  "On a Chromebook, install the Android app. For extensions, turn on Linux in ChromeOS's settings and install the Linux build there.": "En un Chromebook, instala la app de Android. Para usar extensiones, activa Linux en la configuración de ChromeOS e instala allí la versión para Linux.",
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
  },
  "js": {
   "iPhone and iPad": "iPhone y iPad",

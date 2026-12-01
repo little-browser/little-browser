@@ -219,3 +219,39 @@ test('offer: why there is nothing to offer', () => {
   assert.deepEqual(D.offer(rows, builds, 'windows', null, 'x64'), { why: 'platform' });
   assert.deepEqual(D.offer(rows, builds, null, null, undefined), { why: null });
 });
+
+// A Chromebook runs the Android app: it is offered Android's builds, never Linux's.
+test('a Chromebook runs the Android builds; other systems their own', () => {
+  assert.equal(D.buildPlatform('chromeos'), 'android');
+  assert.equal(D.buildPlatform('linux'), 'linux');
+  assert.equal(D.buildPlatform('android'), 'android');
+  assert.equal(D.buildPlatform(null), null);
+  assert.equal(D.buildPlatform('constructor'), 'constructor');
+});
+
+test('a Chromebook names its chip through the hints only', () => {
+  assert.equal(D.archFromBrowser('chromeos', { architecture: 'x86', bitness: '64' }, true, ''), 'x64');
+  assert.equal(D.archFromBrowser('chromeos', { architecture: 'arm', bitness: '64' }, true, ''), 'arm64');
+  assert.equal(D.archFromBrowser('chromeos', null, true, 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)'), null);
+});
+
+test('offer: a Chromebook gets the Android build for its chip', () => {
+  const rows = D.releaseRows([
+    release('157.0.8103.78-2', file('android', 'arm64'), file('linux', 'x64')),
+    release('157.0.8103.78-1', file('android', 'arm64'), file('android', 'x64'), file('linux', 'x64')),
+  ], all);
+  const builds = D.currentBuilds(rows);
+  const intel = D.offer(rows, builds, 'chromeos', 'x64', 'arm64');
+  assert.equal(intel.build.key, 'android/x64/');
+  assert.equal(intel.newer.version, '157.0.8103.78-2');
+  const guess = D.offer(rows, builds, 'chromeos', null, 'arm64');
+  assert.equal(guess.build.key, 'android/arm64/');
+  assert.deepEqual(keys(guess.others), ['android/x64/@157.0.8103.78-1']);
+});
+
+test('offer: a Chromebook waits for Android, whatever Linux has', () => {
+  const linuxOnly = D.releaseRows([release('157.0.8103.78-1', file('linux', 'x64'))], all);
+  assert.deepEqual(D.offer(linuxOnly, D.currentBuilds(linuxOnly), 'chromeos', 'x64', 'arm64'), { why: 'platform' });
+  const armOnly = D.releaseRows([release('157.0.8103.78-1', file('android', 'arm64'))], all);
+  assert.deepEqual(D.offer(armOnly, D.currentBuilds(armOnly), 'chromeos', 'x64', 'arm64'), { why: 'chip' });
+});

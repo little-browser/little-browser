@@ -27,6 +27,10 @@ step, no cookies, no analytics.
 - **Adding a platform:** a column in the hub's matrix, a row in each feature's table, and a card on
   `/downloads`. Its release files appear in `releases.json` with a `platform` and show on
   `/downloads` and `/releases` without a page change (`site.js` knows the names in `PLATFORMS`).
+- **ChromeOS runs the Android app**, so it shares Android's card on `/downloads` ("Android &
+  ChromeOS") and has no column or row of its own. A Chromebook is still detected on its own: its
+  download button offers Android's build or store page (`BUILDS_OF` in `downloads.js`), never
+  the Linux build.
 - **Titles and descriptions** are written for the search someone would make ("vertical tabs",
   "link preview", "import from Arc"), unique per page, and the page's one `<h1>` matches its title.
 - Pages state what is true now and what is built; a feature that isn't built yet is listed as
