@@ -53,6 +53,26 @@ class AndroidCiTest(unittest.TestCase):
         # build.sh writes the APK to out/<cpu>/apks/.
         self.assertIn("android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.apk", block)
 
+    def test_merge_requests_that_touch_the_browser_build_arm64(self):
+        block = self.jobs["android-arm64"]
+        rules = block[block.index("  rules:\n"):block.index("  variables:\n")]
+        match = re.fullmatch(
+            r'  rules:\n'
+            r'    - if: \$CI_PIPELINE_SOURCE == "merge_request_event"\n'
+            r'      changes: \[([^\]]*)\]\n'
+            r'    - !reference \[\.android, rules\]\n', rules)   # automatic first, manual otherwise
+        self.assertTrue(match, rules)
+        patterns = [p.strip() for p in match.group(1).split(",")]
+        for path in ("chromium/**/*", "android/args/**/*", "android/patches/**/*",
+                     "android/scripts/**/*", "branding/exports/android/**/*", "core/lb-core/**/*",
+                     "desktop/scripts/linux-build-host.sh", ".gitlab-ci.yml"):
+            self.assertIn(path, patterns)
+
+    def test_x64_is_manual(self):
+        self.assertNotIn("rules:", self.jobs["android-x64"])
+        self.assertRegex(self.jobs[".android"],
+                         r"(?m)^  rules:\n    - when: manual\n      allow_failure: true\n  script:")
+
     # The classpath is the same for every CPU, so one job makes it.
     def test_only_the_arm64_job_makes_the_java_classpath(self):
         line = re.search(r"(?m)^    - (if .*java_classpath\.py.*)$", self.jobs[".android"]).group(1)

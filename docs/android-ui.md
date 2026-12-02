@@ -248,7 +248,8 @@ Each step ends with its tests and docs, and is usable on a device.
    sliding in over the page from the window's edge (`SidebarEdge`); spaces working as on phones.
 7. **Import.** In place: a bookmarks HTML file through lb-core, from the ⋯ menu.
 8. **Release.** Our signing key (Play App Signing), the Play listing, the APK on
-   downloads.littlebrowser.app, and the `android-arm64` and `android-x64` CI jobs on every merge request.
+   downloads.littlebrowser.app, and the `android-x64` CI job on merge requests, where `android-arm64`
+   already runs.
 
 Chromium builds Android only on Linux x64, so every Android build, local or CI, runs on a
 Linux host (android/README.md).

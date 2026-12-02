@@ -308,7 +308,9 @@ macos-x64:
 # Android: Chromium's own app (ChromePublic.apk, app ID app.littlebrowser.browser) with our privacy
 # patches, on a Linux x64 build host, the only one Chromium builds Android on. One job per CPU:
 # arm64 for phones, tablets and Arm Chromebooks, x64 for Intel and AMD Chromebooks (docs/design.md
-# §7). Manual for now: nothing ships the APK yet.
+# §7). Every merge request that touches the browser builds arm64 and runs our Java's tests; x64, the
+# same Java and nearly the same C++, is manual, as both are on other pipelines: nothing ships the
+# APK yet.
 .android:
   extends: .linux-chromium
   rules:
@@ -340,6 +342,11 @@ macos-x64:
 
 android-arm64:
   extends: .android
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [chromium/**/*, android/args/**/*, android/patches/**/*, android/scripts/**/*,
+                desktop/scripts/linux-build-host.sh, branding/exports/android/**/*, core/lb-core/**/*, .gitlab-ci.yml]
+    - !reference [.android, rules]
   variables:
     LB_ANDROID_CPU: arm64
 

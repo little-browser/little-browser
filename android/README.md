@@ -222,8 +222,8 @@ exactly: no fuzz.
 
 - `android-patch-check` runs `fetch.sh --patches-only` on merge requests that change
   `chromium/VERSIONS` or the patches.
-- `android-arm64` and `android-x64` (manual) run the full build for their CPU on the
-  `lb-linux-build` runner and keep the APK for 30 days, with what reads its crash stacks: R8's
+- `android-arm64` (every merge request that touches the browser, otherwise manual) and `android-x64`
+  (manual) run the full build for their CPU, and our Java's tests, on the `lb-linux-build` runner and keep the APK for 30 days, with what reads its crash stacks: R8's
   map of the renamed Java classes (`ChromePublic.apk.mapping`) and `libchrome-symbols.txt.gz`,
   libchrome.so's function addresses, which the APK's stripped copy lacks; a failed job keeps them too. `android-arm64` also
   keeps `java-classpath.tar.gz`. Google Play serves the x64 APK to Intel and AMD Chromebooks and the
