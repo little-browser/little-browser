@@ -25,7 +25,7 @@
          /*initiator_rfh=*/nullptr,
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -165,6 +165,7 @@
+@@ -166,6 +166,7 @@
  #include "net/base/is_potentially_trustworthy.h"
  #include "net/base/load_flags.h"
  #include "net/base/net_errors.h"
@@ -33,7 +33,7 @@
  #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
  #include "net/base/schemeful_site.h"
  #include "net/base/url_util.h"
-@@ -321,7 +322,13 @@
+@@ -323,7 +324,13 @@
        *load_flags |= net::LOAD_BYPASS_CACHE;
        break;
      case blink::mojom::NavigationType::RESTORE:
