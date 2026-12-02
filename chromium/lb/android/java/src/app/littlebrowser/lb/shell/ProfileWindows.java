@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,9 @@ public final class ProfileWindows {
     public static final int NONE = -1;
 
     static final String KEY_PREFIX = "lb.profile_window.";
+
+    /** How long a window asked for may take to come up, before it is taken as never coming. */
+    static final long OPENING_MS = 10_000;
 
     private ProfileWindows() {}
 
@@ -55,6 +59,14 @@ public final class ProfileWindows {
     static int windowOf(SharedPreferences prefs, String dir, Set<Integer> takenByOthers) {
         int id = prefs.getInt(KEY_PREFIX + dir, NONE);
         return id < 0 || takenByOthers.contains(id) ? NONE : id;
+    }
+
+    /**
+     * Whether a profile's window, asked for at {@code asked} (null: it wasn't), is still on its way
+     * at {@code now}: a second one isn't opened meanwhile (a double tap on the profile's space).
+     */
+    static boolean stillOpening(@Nullable Long asked, long now) {
+        return asked != null && now - asked < OPENING_MS;
     }
 
     /**

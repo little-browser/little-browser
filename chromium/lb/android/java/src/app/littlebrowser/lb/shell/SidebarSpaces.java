@@ -25,6 +25,8 @@ import android.widget.TextView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
@@ -71,6 +73,7 @@ public final class SidebarSpaces {
     private final View mSearchButton;
     private final View mNewTabButton;
     private final LinearLayout mFooter;
+    private @Nullable WindowInsetsCompat mInsetsForTesting;
     private final ImageButton mAdd;
     private final ColorStateList mHeaderColor;
     private final ColorStateList mNewTabColor;
@@ -110,6 +113,9 @@ public final class SidebarSpaces {
         // Kept on the window itself, so it goes when the window does.
         activity.getWindow().getDecorView().setTag(R.id.lb_sidebar_spaces, sidebar);
         sidebar.fit();
+        // After each of the window's layouts, which a change of its insets brings too, and never
+        // within one, where the footer's own request for a layout would be lost.
+        rail.getViewTreeObserver().addOnGlobalLayoutListener(sidebar::fitAboveSystemBar);
         LbPhoneShell shell = LbPhoneShell.forActivity(activity);
         if (shell != null) {
             shell.updateSpaceButton();
@@ -153,7 +159,52 @@ public final class SidebarSpaces {
         mSearchButton.setVisibility(View.GONE);
         mNewTabButton.setVisibility(View.GONE);
         mFooter.setOrientation(LinearLayout.HORIZONTAL);
-        mFooter.setGravity(Gravity.CENTER_VERTICAL);
+        // With START, as LinearLayout keeps it: it asks for a layout for any other value.
+        mFooter.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        fitAboveSystemBar();
+    }
+
+    /**
+     * Keeps the footer's buttons above the system's navigation bar and the gesture zone there,
+     * where a tap is the system's too: by as much as the rail runs down under them.
+     */
+    private void fitAboveSystemBar() {
+        int[] at = new int[2];
+        mRail.getLocationInWindow(at);
+        int below = mRail.getRootView().getHeight() - (at[1] + mRail.getHeight());
+        WindowInsetsCompat insets =
+                mInsetsForTesting != null
+                        ? mInsetsForTesting
+                        : ViewCompat.getRootWindowInsets(mRail);
+        int bottom = overlap(bottomInset(insets), below);
+        if (mFooter.getPaddingBottom() == bottom) return;
+        mFooter.setPadding(
+                mFooter.getPaddingLeft(),
+                mFooter.getPaddingTop(),
+                mFooter.getPaddingRight(),
+                bottom);
+    }
+
+    /**
+     * How much of an inset of {@code inset} at the window's bottom covers a view that ends
+     * {@code below} above that bottom: none where Chromium already ends it above the system's bar
+     * (3-button navigation, a pinned taskbar) or the keyboard.
+     */
+    static int overlap(int inset, int below) {
+        return Math.max(0, inset - Math.max(0, below));
+    }
+
+    /** The window's bottom inset: the deeper of the system's navigation bar and gesture zone. */
+    static int bottomInset(@Nullable WindowInsetsCompat insets) {
+        if (insets == null) return 0;
+        return insets.getInsets(
+                        WindowInsetsCompat.Type.navigationBars()
+                                | WindowInsetsCompat.Type.mandatorySystemGestures())
+                .bottom;
+    }
+
+    void setInsetsForTesting(WindowInsetsCompat insets) {
+        mInsetsForTesting = insets;
     }
 
     private LinearLayout.LayoutParams toggleParams() {

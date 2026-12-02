@@ -5,6 +5,8 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -106,5 +108,15 @@ public class ProfileWindowsTest {
 
         verify(front).setExcludeFromRecents(false);
         verify(other).setExcludeFromRecents(true);
+    }
+
+    // A profile's window that was asked for and isn't up yet isn't opened again; one that never
+    // came up is, after a while.
+    @Test
+    public void aWindowOnItsWayIsntOpenedAgain() {
+        assertFalse(ProfileWindows.stillOpening(null, 1000));
+        assertTrue(ProfileWindows.stillOpening(1000L, 1000));
+        assertTrue(ProfileWindows.stillOpening(1000L, 1000 + ProfileWindows.OPENING_MS - 1));
+        assertFalse(ProfileWindows.stillOpening(1000L, 1000 + ProfileWindows.OPENING_MS));
     }
 }

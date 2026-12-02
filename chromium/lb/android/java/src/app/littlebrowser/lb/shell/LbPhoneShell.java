@@ -9,12 +9,14 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewTreeObserver;
 
 import org.chromium.base.ApiCompatibilityUtils;
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
+import org.chromium.base.ResettersForTesting;
 import org.chromium.base.Token;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
@@ -91,6 +93,26 @@ public class LbPhoneShell {
 
     public static void setProfileWindowOpener(@Nullable ProfileWindowOpener opener) {
         sWindowOpener = opener;
+    }
+
+    /** Brings the browser window in task {@code taskId} to the front: Android does, or a fake. */
+    interface WindowMover {
+        void moveToFront(Activity from, int taskId);
+    }
+
+    private static final WindowMover ANDROID_MOVER =
+            (from, taskId) -> ApiCompatibilityUtils.moveTaskToFront(from, taskId, 0);
+    private static WindowMover sWindowMover = ANDROID_MOVER;
+    // When each profile whose window is on its way was asked for (ProfileWindows.stillOpening).
+    private static final Map<String, Long> sOpening = new HashMap<>();
+
+    static void setWindowMoverForTesting(WindowMover mover) {
+        sWindowMover = mover;
+        ResettersForTesting.register(
+                () -> {
+                    sWindowMover = ANDROID_MOVER;
+                    sOpening.clear();
+                });
     }
 
     /** Chromium's id for a browser window (TabWindowManager's), set by profile-windows.patch. */
@@ -469,6 +491,7 @@ public class LbPhoneShell {
                 new LbPhoneShell(
                         activity, selector, sheets, dialogs, spaceButton, previews, recreated);
         sShells.put(activity, shell);
+        sOpening.remove(shell.mWindowProfile);
         // What profiles deleted while loaded left behind, before anything else.
         Profiles.cleanUpDeleted();
         shell.start();
@@ -752,7 +775,7 @@ public class LbPhoneShell {
             }
             other.scheduleSave();
         }
-        ApiCompatibilityUtils.moveTaskToFront(mActivity, other.mActivity.getTaskId(), 0);
+        bringToFront(other);
         mActivity.finishAndRemoveTask();
     }
 
@@ -778,6 +801,7 @@ public class LbPhoneShell {
         Set<String> taken = shownElsewhere();
         String initial =
                 ProfileSpaces.initialSpace(spaces, mWindowProfile, requested, saved, taken);
+        boolean madeSpace = initial == null;
         if (initial == null) {
             LbPhoneShell other = profileWindowFor(mWindowProfile, "");
             if (other != null) {
@@ -828,7 +852,12 @@ public class LbPhoneShell {
             normalizePinnedGroups();
         }
         if (prefs != null) prefs.setString(ACTIVE_SPACE_PREF, mSpaceId);
-        updateSpaceButton();
+        if (madeSpace) {
+            // The other windows list it too.
+            spacesChanged();
+        } else {
+            updateSpaceButton();
+        }
         saveNow();
         // A new tab shown at startup gets its home.
         updateHome(/* shownTabChanged= */ true);
@@ -931,7 +960,7 @@ public class LbPhoneShell {
         // Two windows never show one space: the one showing it comes to the front instead.
         LbPhoneShell showing = otherShowing(id);
         if (showing != null) {
-            ApiCompatibilityUtils.moveTaskToFront(mActivity, showing.mActivity.getTaskId(), 0);
+            bringToFront(showing);
             return;
         }
         if (ProfileSpaces.needsOtherWindow(target, mWindowProfile)) {
@@ -1053,7 +1082,7 @@ public class LbPhoneShell {
             @Nullable String profile,
             @Nullable String newProfileName) {
         if (profile != null) {
-            switchTo(SpaceStore.create(name, icon, hue, profile).id);
+            showNewSpace(SpaceStore.create(name, icon, hue, profile).id);
             return;
         }
         if (newProfileName == null || newProfileName.isEmpty()) return;
@@ -1063,8 +1092,17 @@ public class LbPhoneShell {
                         newProfileName,
                         ready -> {
                             if (ready == null || !Profiles.isValidDir(dir[0])) return;
-                            switchTo(SpaceStore.create(name, icon, hue, dir[0]).id);
+                            showNewSpace(SpaceStore.create(name, icon, hue, dir[0]).id);
                         });
+    }
+
+    /**
+     * Space {@code id} was just made: every window lists it (another profile's opens in that
+     * profile's window, so this one wouldn't otherwise), and it is shown.
+     */
+    private void showNewSpace(String id) {
+        spacesChanged();
+        switchTo(id);
     }
 
     /** The profile this window shows. */
@@ -1113,15 +1151,25 @@ public class LbPhoneShell {
         switchTo(next);
     }
 
-    /** The other window of {@code profile} to show {@code spaceId} in: the one showing it, else any. */
+    /**
+     * The other window of {@code profile} to show {@code spaceId} in ("" for none in particular):
+     * the one showing it, else any, one that shows a space rather than one still starting. Not one
+     * that is handing over, which closes.
+     */
     private @Nullable LbPhoneShell profileWindowFor(String profile, String spaceId) {
         LbPhoneShell any = null;
         for (LbPhoneShell other : sShells.values()) {
-            if (other == this || !other.mWindowProfile.equals(profile)) continue;
-            if (other.mSpaceId.equals(spaceId)) return other;
-            if (any == null) any = other;
+            if (other == this || other.mHandingOver) continue;
+            if (!other.mWindowProfile.equals(profile)) continue;
+            if (!spaceId.isEmpty() && other.mSpaceId.equals(spaceId)) return other;
+            if (any == null || any.mSpaceId.isEmpty()) any = other;
         }
         return any;
+    }
+
+    /** Brings window {@code other} to the front. */
+    private void bringToFront(LbPhoneShell other) {
+        sWindowMover.moveToFront(mActivity, other.mActivity.getTaskId());
     }
 
     /**
@@ -1132,10 +1180,14 @@ public class LbPhoneShell {
         LbPhoneShell other = profileWindowFor(space.profile, space.id);
         if (other != null) {
             other.switchTo(space.id);
-            ApiCompatibilityUtils.moveTaskToFront(mActivity, other.mActivity.getTaskId(), 0);
+            bringToFront(other);
             return;
         }
-        if (sWindowOpener != null) sWindowOpener.openWindow(mActivity, space.profile, space.id);
+        long now = SystemClock.uptimeMillis();
+        if (sWindowOpener == null) return;
+        if (ProfileWindows.stillOpening(sOpening.get(space.profile), now)) return;
+        sOpening.put(space.profile, now);
+        sWindowOpener.openWindow(mActivity, space.profile, space.id);
     }
 
     /** What deleting space {@code id} does to the open windows, in {@link #sShells}' order. */
@@ -1715,7 +1767,7 @@ public class LbPhoneShell {
         }
         if (owner != null) {
             owner.showTab(spaceId, index);
-            ApiCompatibilityUtils.moveTaskToFront(mActivity, owner.mActivity.getTaskId(), 0);
+            bringToFront(owner);
             return;
         }
         List<TabInfo> tabs = spaceId.equals(mSpaceId) ? snapshot() : savedTabsOf(spaceId);

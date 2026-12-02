@@ -96,6 +96,8 @@ public class LbPhoneShellTest {
     @Mock private TabContentManager mThumbnails;
 
     private Activity mActivity;
+    // The tasks the shell brought to the front, in order.
+    private List<Integer> mMoves;
 
     @Before
     public void setUp() {
@@ -115,6 +117,8 @@ public class LbPhoneShellTest {
         Profiles.setNativesForTesting(mProfileNatives);
         app.littlebrowser.lb.tabs.LoadProgressJni.setInstanceForTesting(
                 new LoadProgressLineTest.Rules());
+        mMoves = new ArrayList<>();
+        LbPhoneShell.setWindowMoverForTesting((from, taskId) -> mMoves.add(taskId));
     }
 
     // The load progress line shows the shown tab's load: a new document's, as far as it has got,
@@ -695,6 +699,17 @@ public class LbPhoneShellTest {
         @Override public boolean[] menuEnabled(boolean pinned, boolean left) { return new boolean[0]; }
     }
 
+    /** A window's activity, in a task of its own (Robolectric's are all in task 0). */
+    public static class TaskActivity extends Activity {
+        private static int sNextTask = 1;
+        private final int mTask = sNextTask++;
+
+        @Override
+        public int getTaskId() {
+            return mTask;
+        }
+    }
+
     /** A test activity whose notices go to a SnackbarManager the test sees. */
     public static class NoticeActivity extends Activity
             implements SnackbarManager.SnackbarManageable {
@@ -825,7 +840,10 @@ public class LbPhoneShellTest {
         }
 
         Window(String profile) {
-            this(Robolectric.buildActivity(Activity.class, intent(profile, null)).setup().get());
+            this(
+                    Robolectric.buildActivity(TaskActivity.class, intent(profile, null))
+                            .setup()
+                            .get());
         }
 
         Tab byId(int id) {
@@ -1202,6 +1220,7 @@ public class LbPhoneShellTest {
         for (Window window : mWindows) {
             if (window.shell != null) window.shell.destroy();
         }
+        LbPhoneShell.setProfileWindowOpener(null);
     }
 
     private static List<String> groupsOf(LbPhoneShell shell) {
@@ -1308,9 +1327,32 @@ public class LbPhoneShellTest {
     @Test
     public void aProfilesFirstWindowWithNoSpaceMakesOne() {
         useFakes();
+        Window here = new Window("Default").start();
+        SidebarSpaces sidebar = sidebarOf(here);
+        assertEquals(4, sidebar.dotsForTesting().getChildCount());
         Window w = new Window("Profile 2").start();
         assertTrue(w.shell.currentSpaceId().startsWith("new"));
         assertFalse(w.activity.isFinishing());
+        // The other windows' sidebars list it.
+        assertEquals(5, sidebar.dotsForTesting().getChildCount());
+    }
+
+    // A window that is handing over takes no page: it closes, though Android may be slow to.
+    @Test
+    public void aWindowHandingOverIsntHandedPages() {
+        useFakes();
+        Window first = new Window("Default").start();
+        Window second = new Window("Default").start();
+        Window closing = new Window("Default").start();
+        assertTrue(closing.activity.isFinishing());
+        Window last = new Window("Default");
+        Tab link = last.tab("https://link/", false);
+        doReturn(TabLaunchType.FROM_LINK).when(link).getLaunchType();
+        last.restored(link).start();
+        assertFalse(closing.urls().contains("https://link/"));
+        assertTrue(
+                first.urls().contains("https://link/") || second.urls().contains("https://link/"));
+        assertFalse(mMoves.contains(closing.activity.getTaskId()));
     }
 
     // A window Android made again shows what it showed, not the space it was first opened for.
@@ -1416,6 +1458,116 @@ public class LbPhoneShellTest {
         ready.getValue().onResult(mock(Profile.class));
         assertEquals(before + 1, mFakeStore.spaces.size());
         assertEquals("Profile 2", mFakeStore.spaces.get(before).profile);
+    }
+
+    // A space made for another profile opens in that profile's window, and the window it was
+    // made in lists it too: its sidebar's space icons, so a tap there goes to it.
+    @Test
+    public void aSpaceMadeForAnotherProfileShowsInThisWindowsSidebar() {
+        useFakes();
+        Window w = new Window("Default").start();
+        SidebarSpaces sidebar = sidebarOf(w);
+        assertEquals(4, sidebar.dotsForTesting().getChildCount());
+        w.shell.createSpace("Clients", "•", 0, "Profile 1", null);
+        assertEquals("a", w.shell.currentSpaceId());
+        assertEquals(5, sidebar.dotsForTesting().getChildCount());
+    }
+
+    // So does one made in a new profile, once the profile is made.
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aSpaceInANewProfileShowsInThisWindowsSidebar() {
+        useFakes();
+        Window w = new Window("Default").start();
+        SidebarSpaces sidebar = sidebarOf(w);
+        doReturn("Profile 2").when(mProfiles).create(eq("Clients"), any());
+        w.shell.createSpace("Clients", "•", 0, null, "Clients");
+        ArgumentCaptor<Callback<Profile>> ready = ArgumentCaptor.forClass(Callback.class);
+        verify(mProfiles).create(eq("Clients"), ready.capture());
+        ready.getValue().onResult(mock(Profile.class));
+        assertEquals(5, sidebar.dotsForTesting().getChildCount());
+    }
+
+    // Another profile's space a window shows: that window comes to the front, at each tap.
+    @Test
+    public void aSpaceAnotherWindowShowsBringsThatWindowUp() {
+        useFakes();
+        Window personal = new Window("Default").start();
+        Window work = new Window("Profile 1").start();
+        personal.shell.switchTo("w");
+        assertEquals(List.of(work.activity.getTaskId()), mMoves);
+        work.shell.switchTo("a");
+        assertEquals(
+                List.of(work.activity.getTaskId(), personal.activity.getTaskId()), mMoves);
+    }
+
+    // Another profile's space no window shows: its profile's window shows it and comes up.
+    @Test
+    public void anotherProfilesSpaceShowsInItsOpenWindow() {
+        useFakes();
+        Window personal = new Window("Default").start();
+        Window work = new Window("Profile 1").start();
+        personal.shell.switchTo("x");
+        assertEquals("x", work.shell.currentSpaceId());
+        assertEquals("a", personal.shell.currentSpaceId());
+        assertEquals(List.of(work.activity.getTaskId()), mMoves);
+    }
+
+    // So does a tab picked in it.
+    @Test
+    public void anotherProfilesTabShowsInItsOpenWindow() {
+        useFakes();
+        mFakeStore.of("x").add(saved("https://x1/", false));
+        mFakeStore.of("x").add(saved("https://x2/", false));
+        Window personal = new Window("Default").start();
+        Window work = new Window("Profile 1").start();
+        personal.shell.showTab("x", 1);
+        assertEquals("x", work.shell.currentSpaceId());
+        assertEquals("https://x2/", work.shown().getUrl().getSpec());
+        assertEquals(List.of(work.activity.getTaskId()), mMoves);
+    }
+
+    // With no window of the profile open, one opens on the space: once, until it is up.
+    @Test
+    public void anotherProfilesWindowOpensOnceOnTheSpace() {
+        useFakes();
+        List<String> opened = new ArrayList<>();
+        LbPhoneShell.setProfileWindowOpener((from, dir, id) -> opened.add(dir + " " + id));
+        Window personal = new Window("Default").start();
+        personal.shell.switchTo("w");
+        personal.shell.switchTo("w");
+        assertEquals(List.of("Profile 1 w"), opened);
+        assertEquals(List.of(), mMoves);
+        // It came up, and was closed: it opens again.
+        Window work = new Window("Profile 1").start();
+        work.shell.destroy();
+        work.shell = null;
+        personal.shell.switchTo("w");
+        assertEquals(List.of("Profile 1 w", "Profile 1 w"), opened);
+        // One that never came up is asked for again, after a while.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(ProfileWindows.OPENING_MS));
+        personal.shell.switchTo("w");
+        assertEquals(3, opened.size());
+    }
+
+    // A window handing over brings a window of its profile to the front.
+    @Test
+    public void aHandOverBringsTheProfilesWindowUp() {
+        useFakes();
+        Window first = new Window("Default").start();
+        Window second = new Window("Default").start();
+        new Window("Profile 1").start();
+        new Window("Default").start();
+        assertEquals(1, mMoves.size());
+        assertTrue(
+                Set.of(first.activity.getTaskId(), second.activity.getTaskId())
+                        .contains(mMoves.get(0)));
+    }
+
+    /** Gives {@code w}'s window a tablet's sidebar, as Chromium's vertical tabs would. */
+    private static SidebarSpaces sidebarOf(Window w) {
+        return new SidebarSpacesTest.Rail(w.activity).decorate();
     }
 
     // A frozen pinned tab can't load its new link at once: it loads it when shown.

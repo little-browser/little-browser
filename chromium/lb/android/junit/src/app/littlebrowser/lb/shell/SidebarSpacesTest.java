@@ -5,6 +5,7 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -21,6 +22,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.core.graphics.Insets;
+import androidx.core.view.WindowInsetsCompat;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -52,7 +55,7 @@ public class SidebarSpacesTest {
 
     private Activity mActivity;
 
-    // Chromium's rail, as vertical_tab_layout.xml makes it.
+    private Rail mRailViews;
     private ConstraintLayout mRail;
     private LinearLayout mHeader;
     private LinearLayout mFooter;
@@ -72,40 +75,72 @@ public class SidebarSpacesTest {
         doReturn(new String[] {"", "Work"}).when(mProfiles).names();
         doReturn(0xff3366cc).when(mStore).tint(anyInt());
 
-        mRail = new ConstraintLayout(mActivity);
-        mHeader = new LinearLayout(mActivity);
-        mCollapse = new View(mActivity);
-        mSpacer = new View(mActivity);
-        mSearch = new View(mActivity);
-        mHeader.addView(mCollapse, new LinearLayout.LayoutParams(40, 40));
-        mHeader.addView(mSpacer, new LinearLayout.LayoutParams(0, 10, /* weight= */ 1));
-        mHeader.addView(mSearch, new LinearLayout.LayoutParams(40, 40));
-        mRail.addView(mHeader);
-        mSeparator = new View(mActivity);
-        mSeparator.setId(View.generateViewId());
-        mRail.addView(mSeparator);
-        mTabList = new View(mActivity);
-        mTabList.setId(View.generateViewId());
-        mRail.addView(
-                mTabList,
-                new ConstraintLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        mFooter = new LinearLayout(mActivity);
-        mFooter.setId(View.generateViewId());
-        mNewTab = new View(mActivity);
-        mFooter.addView(
-                mNewTab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40));
-        mRail.addView(mFooter);
-        mActivity.setContentView(mRail);
+        mRailViews = new Rail(mActivity);
+        mRail = mRailViews.rail;
+        mHeader = mRailViews.header;
+        mFooter = mRailViews.footer;
+        mCollapse = mRailViews.collapse;
+        mSpacer = mRailViews.spacer;
+        mSearch = mRailViews.search;
+        mNewTab = mRailViews.newTab;
+        mSeparator = mRailViews.separator;
+        mTabList = mRailViews.tabList;
+    }
+
+    /** Chromium's rail in {@code activity}'s window, as vertical_tab_layout.xml makes it. */
+    static final class Rail {
+        final Activity activity;
+        final ConstraintLayout rail;
+        final LinearLayout header;
+        final LinearLayout footer;
+        final View collapse;
+        final View spacer;
+        final View search;
+        final View newTab;
+        final View separator;
+        final View tabList;
+
+        Rail(Activity activity) {
+            this.activity = activity;
+            rail = new ConstraintLayout(activity);
+            header = new LinearLayout(activity);
+            collapse = new View(activity);
+            spacer = new View(activity);
+            search = new View(activity);
+            header.addView(collapse, new LinearLayout.LayoutParams(40, 40));
+            header.addView(spacer, new LinearLayout.LayoutParams(0, 10, /* weight= */ 1));
+            header.addView(search, new LinearLayout.LayoutParams(40, 40));
+            rail.addView(header);
+            separator = new View(activity);
+            separator.setId(View.generateViewId());
+            rail.addView(separator);
+            tabList = new View(activity);
+            tabList.setId(View.generateViewId());
+            rail.addView(
+                    tabList,
+                    new ConstraintLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+            footer = new LinearLayout(activity);
+            footer.setId(View.generateViewId());
+            newTab = new View(activity);
+            footer.addView(
+                    newTab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40));
+            rail.addView(footer);
+            activity.setContentView(rail);
+        }
+
+        SidebarSpaces decorate() {
+            SidebarSpaces.decorate(
+                    rail, header, footer, collapse, spacer, search, newTab, separator, tabList);
+            SidebarSpaces sidebar = SidebarSpaces.of(activity);
+            assertNotNull(sidebar);
+            return sidebar;
+        }
     }
 
     private SidebarSpaces decorate() {
-        SidebarSpaces.decorate(
-                mRail, mHeader, mFooter, mCollapse, mSpacer, mSearch, mNewTab, mSeparator,
-                mTabList);
-        SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
-        assertNotNull(sidebar);
-        return sidebar;
+        return mRailViews.decorate();
     }
 
     @Test
@@ -183,6 +218,84 @@ public class SidebarSpacesTest {
         footer = (ConstraintLayout.LayoutParams) mFooter.getLayoutParams();
         assertEquals(ConstraintLayout.LayoutParams.UNSET, footer.topToBottom);
         assertEquals(ConstraintLayout.LayoutParams.PARENT_ID, footer.bottomToBottom);
+    }
+
+    private static WindowInsetsCompat bottomInsets(int bar, int gestures) {
+        return new WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bar))
+                .setInsets(
+                        WindowInsetsCompat.Type.mandatorySystemGestures(),
+                        Insets.of(0, 0, 0, gestures))
+                .build();
+    }
+
+    /** Lays the rail out to end {@code below} above the window's bottom. */
+    private void layOutRail(int below) {
+        int[] at = new int[2];
+        mRail.getLocationInWindow(at);
+        mRail.layout(0, 0, 300, mRail.getRootView().getHeight() - below - at[1]);
+    }
+
+    // The insets arrive after the rail is made, and may change with the rail staying as it is.
+    @Test
+    public void theFootersButtonsStayAboveTheSystemsBarAndGestureZone() {
+        SidebarSpaces sidebar = decorate();
+        layOutRail(0);
+        assertEquals(0, mFooter.getPaddingBottom());
+        sidebar.setInsetsForTesting(bottomInsets(24, 32));
+        mRail.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertEquals(32, mFooter.getPaddingBottom());
+        // The rail's own layout of its buttons keeps it.
+        SidebarSpaces.fit(mRail);
+        assertEquals(32, mFooter.getPaddingBottom());
+        sidebar.setInsetsForTesting(bottomInsets(0, 0));
+        mRail.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertEquals(0, mFooter.getPaddingBottom());
+    }
+
+    // Where Chromium ends the rail above the bar (3-button navigation) or the keyboard, the footer
+    // stays at the rail's bottom.
+    @Test
+    public void aRailAboveTheSystemsBarKeepsItsFooterAtItsBottom() {
+        SidebarSpaces sidebar = decorate();
+        sidebar.setInsetsForTesting(bottomInsets(48, 48));
+        layOutRail(48);
+        mRail.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertEquals(0, mFooter.getPaddingBottom());
+        layOutRail(20);
+        mRail.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertEquals(28, mFooter.getPaddingBottom());
+        assertEquals(0, SidebarSpaces.overlap(48, 300));
+        assertEquals(48, SidebarSpaces.overlap(48, -10));
+    }
+
+    // Fitting again asks for no layout: from a layout, that would never end.
+    @Test
+    public void fittingAgainAsksForNoLayout() {
+        SidebarSpaces sidebar = decorate();
+        sidebar.setInsetsForTesting(bottomInsets(24, 32));
+        SidebarSpaces.fit(mRail);
+        mFooter.measure(
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(80, View.MeasureSpec.EXACTLY));
+        mFooter.layout(0, 0, 300, 80);
+        assertFalse(mFooter.isLayoutRequested());
+        SidebarSpaces.fit(mRail);
+        mRail.getViewTreeObserver().dispatchOnGlobalLayout();
+        assertFalse(mFooter.isLayoutRequested());
+    }
+
+    @Test
+    public void theBottomInsetIsTheDeeperOfTheBarAndTheGestureZone() {
+        assertEquals(0, SidebarSpaces.bottomInset(null));
+        assertEquals(48, SidebarSpaces.bottomInset(bottomInsets(48, 32)));
+        assertEquals(32, SidebarSpaces.bottomInset(bottomInsets(24, 32)));
+        // A side bar's inset isn't the bottom's.
+        WindowInsetsCompat side =
+                new WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 40, 0))
+                        .build();
+        assertEquals(0, SidebarSpaces.bottomInset(side));
     }
 
     @Test
