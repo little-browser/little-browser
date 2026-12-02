@@ -6,8 +6,9 @@
 # CI release automation. Runs in GitLab CI as the project's bot.
 #
 #   desktop/scripts/release-bot.sh bump   new upstream release? push
-#                                         bump/<ungoogled tag>-macos-<macOS tag>-linux-<Linux tag>
-#                                         and open a merge request
+#                                         bump/<ungoogled tag>-macos-<macOS tag>-linux-<Linux tag>,
+#                                         with our patches' line numbers refreshed for it, and open
+#                                         a merge request
 #   desktop/scripts/release-bot.sh tag    tag the release for the Chromium version in VERSIONS, when
 #                                         its pins differ from the previous commit's
 #
@@ -32,6 +33,43 @@ push() {
   if [ "${LB_DRY_RUN:-0}" = 1 ]; then echo "dry run: git push <remote> $*"; else git push "$REMOTE" "$@"; fi
 }
 
+# fetch_tarball: the pinned Chromium tarball, where check_patches.py reads it, its SHA-256 checked
+# against the one published next to it.
+fetch_tarball() {
+  local cache="$DESKTOP/build/download_cache" file="chromium-$CHROMIUM_VERSION-lite.tar.xz" url want
+  url="https://commondatastorage.googleapis.com/chromium-browser-official/$file"
+  mkdir -p "$cache" && download "$url.hashes" "$cache/$file.hashes" && download "$url" "$cache/$file" || return 1
+  want="$(awk '$1 == "sha256" { print $2 }' "$cache/$file.hashes")"
+  if [ -z "$want" ] || [ "$(sha256_of "$cache/$file")" != "$want" ]; then
+    rm -f "${cache:?}/$file"
+    echo "$file doesn't match its published checksum" >&2
+    return 1
+  fi
+}
+
+# refresh_patches: rewrite the line numbers of our patches' hunks that moved (check_patches.py
+# --refresh), for each desktop platform. A patch that needs more than that, or anything that can't
+# be fetched, is left for the merge request's patch check to report: the bump goes ahead. Only
+# clones and downloads, so no one else's script runs in the job that holds LB_BOT_TOKEN.
+refresh_patches() {
+  local entry name
+  # shellcheck source=../../chromium/VERSIONS
+  source "$CHROMIUM/VERSIONS"
+  mkdir -p "$DESKTOP/third_party"
+  if ! (clone_at https://github.com/ungoogled-software/ungoogled-chromium "$UNGOOGLED_TAG" \
+      "$DESKTOP/third_party/ungoogled-chromium" && fetch_tarball); then
+    echo "patches not refreshed: couldn't fetch Chromium $CHROMIUM_VERSION" >&2
+    return 0
+  fi
+  for entry in "$DESKTOP"/platforms/*.sh; do
+    name="$(basename "$entry" .sh)"
+    (load_platform "$DESKTOP/platforms" "$name" &&
+      clone_at "$PLATFORM_REPO_URL" "$PLATFORM_TAG" "$DESKTOP/third_party/$PLATFORM_REPO" &&
+      python3 -I "$CHROMIUM/scripts/check_patches.py" --platform "$name" --refresh) ||
+      echo "$name's patches need a person" >&2
+  done
+}
+
 bump() {
   "$DESKTOP/scripts/upstream.sh" --write
   if git diff --quiet -- "$CHROMIUM/VERSIONS"; then return 0; fi
@@ -43,6 +81,7 @@ bump() {
     echo "$branch already exists; nothing to do"
     return 0
   fi
+  refresh_patches
   # A platform repo that hasn't tagged the release yet: its patches that no longer apply need our
   # rebased copies in desktop/carried/<platform> before this merges (its patch check says which).
   tag_is_for "$UNGOOGLED_MACOS_TAG" "$UNGOOGLED_TAG" || behind+=" macOS"
@@ -53,6 +92,11 @@ bump() {
     git add -A -- "$DESKTOP/carried"
   fi
   local note="Opened by the upstream-watch job. Merging it tags the release."
+  if ! git diff --quiet -- "$CHROMIUM/patches" "$DESKTOP/patches"; then
+    git add -u -- "$CHROMIUM/patches" "$DESKTOP/patches"
+    note+=$'\n\n'"Our patches' hunks that moved have their line numbers refreshed"
+    note+=$'\n'"(chromium/scripts/check_patches.py --refresh)."
+  fi
   if [ -n "$behind" ]; then
     note+=$'\n\n'"Not tagged by its platform's repo yet:$behind. Rebase that platform's patches that"
     note+=$'\n'"no longer apply into desktop/carried/<platform> (chromium/scripts/check_patches.py"

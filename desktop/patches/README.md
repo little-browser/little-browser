@@ -56,3 +56,6 @@ platforms need too, the shared part is its own patch: `no-reopen-closed.patch` (
   own, and then ours to that clean tree with no fuzz or offset. CI's `patch-check` runs `fetch.sh --patches-only` and then this,
   for every platform, on a Chromium bump or a patch change. It uses GNU `patch`, which is stricter
   than macOS's about uneven context: a hunk with more context lines on one side needs fuzz there.
+  With `--refresh` it first rewrites the line numbers of our hunks that only moved, as a Chromium
+  bump's do; the bot runs it on every bump it opens. Fuzz, a rejected hunk, and a moved hunk whose
+  text is in the file more than once are left for a person, and fail.

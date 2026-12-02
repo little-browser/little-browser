@@ -2,8 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Tests for release-bot.sh: tag, where a push to main tags a release only when VERSIONS' pins change
-and the tag names every pin; and bump, whose branch and commit name every pin."""
+and the tag names every pin; and bump, whose branch and commit name every pin and which refreshes our
+patches' line numbers for the new Chromium."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -115,6 +117,17 @@ class BumpTest(TagTest):
                      os.path.join(self.repo, "desktop/scripts/upstream.sh"))
         self.tags = os.path.join(self.tmp, "tags")
         os.makedirs(self.tags)
+        # GitHub is a local folder, with no repositories unless a test makes them, and curl copies
+        # from another.
+        self.github = os.path.join(self.tmp, "github")
+        self.downloads = os.path.join(self.tmp, "downloads")
+        os.makedirs(self.downloads)
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        curl = os.path.join(self.bin, "curl")
+        with open(curl, "w") as f:   # curl -fsSL -o <file> <url>
+            f.write(f'#!/bin/sh\ncp "{self.downloads}/$(basename "$4")" "$3"\n')
+        os.chmod(curl, 0o755)
 
     def upstream(self, ug, mac, linux):
         for name, tags in (("ungoogled-chromium", ug), ("ungoogled-chromium-macos", mac),
@@ -124,7 +137,10 @@ class BumpTest(TagTest):
 
     def bump(self):
         env = dict(os.environ, LB_DRY_RUN="1", CI_SERVER_HOST="host.invalid", CI_PROJECT_PATH="lb/lb",
-                   CI_DEFAULT_BRANCH="main", LB_UPSTREAM_TAGS=self.tags, GIT_TERMINAL_PROMPT="0")
+                   CI_DEFAULT_BRANCH="main", LB_UPSTREAM_TAGS=self.tags, GIT_TERMINAL_PROMPT="0",
+                   LB_BOT_TOKEN="", PATH=self.bin + os.pathsep + os.environ["PATH"],
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_VALUE_0="https://github.com/",
+                   GIT_CONFIG_KEY_0=f"url.file://{self.github}/.insteadOf")
         env.pop("LB_VERSIONS", None)
         return subprocess.run(["bash", "desktop/scripts/release-bot.sh", "bump"], cwd=self.repo,
                               env=env, capture_output=True, text=True)
@@ -187,6 +203,81 @@ class BumpTest(TagTest):
         result = self.bump()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("dry run", result.stdout)
+
+    def refreshing(self, checks='"$2" = mac', tarball=b"tarball", digest=None, tag="1.2.3.5-1"):
+        """A new release that can be fetched, two platforms, and a check_patches.py that refreshes a
+        patch, then passes for the platforms <checks> says."""
+        github = os.path.join(self.github, "ungoogled-software")
+        for name in ("ungoogled-chromium", "ug-mac", "ug-linux"):
+            repo = os.path.join(github, name)
+            os.makedirs(repo)
+            git(repo, "init", "-q")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
+                "--allow-empty", "-m", "c")
+            git(repo, "tag", "1.2.3.5-1.1" if name == "ug-mac" else tag)
+        name = "chromium-1.2.3.5-lite.tar.xz"
+        with open(os.path.join(self.downloads, name), "wb") as f:
+            f.write(tarball)
+        digest = digest or hashlib.sha256(tarball).hexdigest()
+        with open(os.path.join(self.downloads, name + ".hashes"), "w") as f:
+            f.write(f"md5  0  {name}\nsha256  {digest}  {name}\n")
+        files = {"chromium/VERSIONS": PINS,
+                 ".gitignore": "desktop/build/\ndesktop/third_party/\n",
+                 "chromium/patches/a.patch": "old\n", "desktop/patches/series": "\n",
+                 # Stands in for check_patches.py: run with `python3 -I`, so it is Python.
+                 "chromium/scripts/check_patches.py":
+                     "import os, subprocess, sys\n"
+                     "args = sys.argv[1:]\n"
+                     "root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\n"
+                     "assert os.path.exists(root + '/desktop/build/download_cache/" + name + "')\n"
+                     "open(root + '/chromium/patches/a.patch', 'a').write(' '.join(args) + '\\n')\n"
+                     f"sys.exit(subprocess.call(['sh', '-c', '[ {checks} ]', 'sh', *args]))\n"}
+        for platform, repo, pin in (("mac", "ug-mac", "UNGOOGLED_MACOS_TAG"),
+                                    ("linux", "ug-linux", "UNGOOGLED_LINUX_TAG")):
+            files[f"desktop/platforms/{platform}.sh"] = (
+                f'PLATFORM_REPO="{repo}"\nPLATFORM_TAG="${pin}"\n'
+                f'PLATFORM_REPO_URL="https://github.com/ungoogled-software/{repo}"\n'
+                + 'for v in "${LB_PLATFORM_VARS[@]}"; do [ -n "${!v:-}" ] || printf -v "$v" x; done\n'
+                + 'for f in "${LB_PLATFORM_HOOKS[@]}"; do eval "$f() { :; }"; done\n')
+        self.commit(files)
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.5-1.1"], ["1.2.3.5-1"])
+        return self.bump()
+
+    def committed(self):
+        return git(self.repo, "show", "--name-only", "--format=", "HEAD").splitlines()
+
+    def test_a_bump_refreshes_our_patches_for_every_platform(self):
+        result = self.refreshing(checks="1 = 1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "show", "HEAD:chromium/patches/a.patch"),
+                         "old\n--platform linux --refresh\n--platform mac --refresh")
+        self.assertEqual(self.committed(), ["chromium/VERSIONS", "chromium/patches/a.patch"])
+        self.assertIn("line numbers refreshed", git(self.repo, "log", "-1", "--format=%b"))
+        self.assertIn("dry run: git push", result.stdout)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_a_platform_whose_patches_need_a_person_doesnt_stop_the_bump(self):
+        result = self.refreshing(checks='"$2" = mac')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("linux's patches need a person", result.stderr)
+        self.assertNotIn("mac's patches need a person", result.stderr)
+        self.assertIn("--platform mac", git(self.repo, "show", "HEAD:chromium/patches/a.patch"))
+        self.assertIn("dry run: git push", result.stdout)
+
+    def test_a_tarball_that_doesnt_match_its_checksum_refreshes_nothing(self):
+        result = self.refreshing(digest="0" * 64)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("doesn't match its published checksum", result.stderr)
+        self.assertEqual(self.committed(), ["chromium/VERSIONS"])
+        self.assertNotIn("refreshed", git(self.repo, "log", "-1", "--format=%b"))
+        self.assertIn("dry run: git push", result.stdout)
+
+    def test_a_release_that_cant_be_cloned_still_bumps(self):
+        result = self.refreshing(tag="another-tag")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("patches not refreshed", result.stderr)
+        self.assertEqual(self.committed(), ["chromium/VERSIONS"])
+        self.assertIn("dry run: git push", result.stdout)
 
 
 if __name__ == "__main__":
