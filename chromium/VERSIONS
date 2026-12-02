@@ -4,8 +4,8 @@
 # that tag (Linux) or add ".<platform revision>" (macOS). A platform repo that hasn't tagged the
 # release yet stays on its tag for an older one, with our rebased copies of its patches that no
 # longer apply in desktop/carried/<platform>.
-CHROMIUM_VERSION=158.0.8127.88
-UNGOOGLED_TAG=158.0.8127.88-1
+CHROMIUM_VERSION=158.0.8127.107
+UNGOOGLED_TAG=158.0.8127.107-1
 UNGOOGLED_MACOS_TAG=157.0.8103.78-1.1
 UNGOOGLED_LINUX_TAG=158.0.8127.88-1
 
