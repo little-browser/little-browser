@@ -166,6 +166,9 @@ profile, and much of its Java asks for "the last used regular profile". We build
   (`profile-windows.patch`), so its tab model, incognito and pages belong to it. A window opened
   by Chromium from a profile's window is of that profile, though none of New window, Open in new
   window or Move to other window is offered (`no-new-windows.patch`); other screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
+  A window opened when every space of its profile shows in another window (Android's taskbar
+  offers New window) makes no space: the pages it opened with open, shown, in a window of the
+  profile, which comes to the front, and it closes.
 - **The window in front is the last used profile.** When a window gains focus it records its
   profile, once loaded, as Local State's `profile.last_used`, as the desktop does for the browser window in
   front, so what Chromium's Java and C++ ask of "the last used profile" (settings, downloads,

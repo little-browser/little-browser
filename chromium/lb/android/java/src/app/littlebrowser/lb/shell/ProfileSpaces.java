@@ -31,7 +31,8 @@ public final class ProfileSpaces {
      * The space a window of {@code profile} opens on: the one it was opened for ({@code
      * requested}), else the profile's last ({@code saved}), else the profile's first, skipping
      * those another window shows ({@code shownElsewhere}: Android has one window per profile, so
-     * no two windows show one space); null when the profile has none free (a new one is made).
+     * no two windows show one space); null when the profile has none free (its
+     * first window makes one; another window of it hands over and closes).
      */
     public static @Nullable String initialSpace(
             List<Space> spaces,

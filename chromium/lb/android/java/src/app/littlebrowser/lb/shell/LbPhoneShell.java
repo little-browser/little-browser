@@ -190,6 +190,8 @@ public class LbPhoneShell {
     private final boolean mRecreated;
     private String mSpaceId = "";
     private boolean mRestored;
+    // The window opened with no space free and is closing (handOverTo): it isn't the profile's.
+    private boolean mHandingOver;
     private boolean mSwitching;
     // Chromium has destroyed the window's tab models: there is nothing left to save.
     private boolean mModelsGone;
@@ -511,6 +513,7 @@ public class LbPhoneShell {
      * Recents lists (the other profiles' windows are hidden there).
      */
     private void onInFront() {
+        if (mHandingOver) return;
         if (sWindowIds != null) {
             ProfileWindows.remember(
                     ContextUtils.getAppSharedPreferences(),
@@ -531,7 +534,7 @@ public class LbPhoneShell {
      * its search engine, then, once that is settled, its password manager.
      */
     private void maybeAskFirstRunQuestions() {
-        if (mFirstRunAsked) return;
+        if (mFirstRunAsked || mHandingOver) return;
         Profile profile = regularModel().getProfile();
         if (profile == null) return;
         mFirstRunAsked = true;
@@ -721,6 +724,39 @@ public class LbPhoneShell {
     }
 
     /**
+     * This window opened when every space of its profile shows in another window (Android's
+     * taskbar offers New window): a profile has one window (docs/android-ui.md, Multi-profile), so
+     * it makes no space. The pages it opened with open, the last shown, in {@code other}, which
+     * comes to the front, and this window closes, saving nothing.
+     */
+    private void handOverTo(LbPhoneShell other) {
+        mHandingOver = true;
+        TabModel model = regularModel();
+        List<TabInfo> pages = new ArrayList<>();
+        for (int i = 0; i < model.getCount(); i++) {
+            Tab tab = model.getTabAt(i);
+            if (tab == null || tab.getLaunchType() == TabLaunchType.FROM_RESTORE) continue;
+            if (SpaceStore.isBlankUrl(tab.getUrl().getSpec())) continue;
+            TabInfo info = info(tab, false);
+            info.pinned = false;
+            info.groupId = "";
+            pages.add(info);
+        }
+        if (!pages.isEmpty()) {
+            List<Tab> made = other.createTabs(pages);
+            other.normalizePinnedGroups();
+            if (!made.isEmpty()) {
+                TabModel theirs = other.regularModel();
+                theirs.setIndex(
+                        theirs.indexOf(made.get(made.size() - 1)), TabSelectionType.FROM_USER);
+            }
+            other.scheduleSave();
+        }
+        ApiCompatibilityUtils.moveTaskToFront(mActivity, other.mActivity.getTaskId(), 0);
+        mActivity.finishAndRemoveTask();
+    }
+
+    /**
      * Chromium has restored the window's tabs: give them back their names and links. The window
      * shows a space no other window shows: the one it was opened for, else its profile's last.
      * The tabs Chromium restored are that last space's; a tab the window was opened with (a link,
@@ -742,8 +778,15 @@ public class LbPhoneShell {
         Set<String> taken = shownElsewhere();
         String initial =
                 ProfileSpaces.initialSpace(spaces, mWindowProfile, requested, saved, taken);
-        // None free: a new space (the window's profile's first, or one beside those shown).
-        if (initial == null) initial = newSpaceForWindow();
+        if (initial == null) {
+            LbPhoneShell other = profileWindowFor(mWindowProfile, "");
+            if (other != null) {
+                handOverTo(other);
+                return;
+            }
+            // The profile's first window, with no space yet (a new profile's): its first space.
+            initial = newSpaceForWindow();
+        }
         String from = ProfileSpaces.restoredSpace(spaces, mWindowProfile, initial, saved, taken);
         TabModel model = regularModel();
         List<Tab> restored = new ArrayList<>();

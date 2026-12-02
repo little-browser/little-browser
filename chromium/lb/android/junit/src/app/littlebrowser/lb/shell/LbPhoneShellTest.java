@@ -1276,9 +1276,41 @@ public class LbPhoneShellTest {
         assertFalse(second.urls().contains("https://a1/"));
         second.shell.switchTo("a");
         assertEquals("c", second.shell.currentSpaceId());
-        // A third finds none free: a new space of its own.
-        Window third = new Window("Default").start();
-        assertTrue(third.shell.currentSpaceId().startsWith("new"));
+    }
+
+    // A window opened when every space of its profile shows elsewhere (Android's taskbar offers
+    // New window) makes no space of its own (a profile has one window, docs/android-ui.md): the
+    // page it opened with goes, shown, to a window of the profile, and it closes.
+    @Test
+    public void aWindowWithNoFreeSpaceHandsItsPageOverAndCloses() {
+        useFakes();
+        Window first = new Window("Default");
+        first.restored(first.tab("https://a1/", false)).start();
+        Window second = new Window("Default").start();
+        assertEquals("c", second.shell.currentSpaceId());
+        Window third = new Window("Default");
+        Tab link = third.tab("https://link/", false);
+        doReturn(TabLaunchType.FROM_LINK).when(link).getLaunchType();
+        third.restored(link).start();
+        assertEquals(List.of("a", "c", "w", "x"), List.of(mFakeStore.ids()));
+        assertEquals("", third.shell.currentSpaceId());
+        assertTrue(third.activity.isFinishing());
+        Window to = first.urls().contains("https://link/") ? first : second;
+        Window other = to == first ? second : first;
+        assertEquals("https://link/", to.shown().getUrl().getSpec());
+        assertFalse(other.urls().contains("https://link/"));
+        // The window that closes saves nothing over the spaces.
+        third.shell.saveNow();
+        assertEquals(List.of("https://a1/"), mFakeStore.urls("a"));
+    }
+
+    // A profile's first window, with no space yet (a new profile's), still makes its space.
+    @Test
+    public void aProfilesFirstWindowWithNoSpaceMakesOne() {
+        useFakes();
+        Window w = new Window("Profile 2").start();
+        assertTrue(w.shell.currentSpaceId().startsWith("new"));
+        assertFalse(w.activity.isFinishing());
     }
 
     // A window Android made again shows what it showed, not the space it was first opened for.
