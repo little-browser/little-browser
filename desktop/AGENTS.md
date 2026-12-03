@@ -131,7 +131,9 @@ from the tag. Without it the build shows the Chromium version alone.
   the updater (Sparkle) and writes the `.dmg`'s update signature to a `.update.json`; to try an
   update locally, give it `LB_UPDATE_KEY_FILE` and `LB_UPDATE_FEED_URL` (see its header). The
   version has to be the one the build was made for (`LB_RELEASE`, in `out/Default/args.gn`):
-  `--release` stops otherwise, a local run warns.
+  `--release` stops otherwise, a local run warns. `--input <tarball>` packages a build made on
+  another Mac, which `scripts/pack-macos-build.sh <arch> <tarball>` packed there with its
+  `args.gn` and entitlements: CI signs the Intel Mac's x64 build this way on the Apple silicon Mac.
 - `scripts/release_notes.py notes …` prints a release's notes from the commits' `Release-note:`
   lines, and `markdown …` a release in `releases.json` as Markdown; safe to run locally.
 - `scripts/publish-release.sh <version> <LittleBrowser-macos-<arch>.dmg>` and `scripts/deploy-site.sh` are CI-only:

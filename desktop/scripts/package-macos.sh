@@ -14,6 +14,11 @@
 # --arch picks the build: this Mac's architecture (out/Default) unless it names another
 # (out/Default-x64, build.sh's folder for it).
 #
+# --input <tarball> packages a build made on another Mac instead: the tarball pack-macos-build.sh
+# made there, with the app, its args.gn and the entitlements of the tree it was built in. It is
+# unpacked into desktop/build/package-input-<arch>, which is emptied first. CI signs every
+# architecture's build on the Apple silicon Mac this way (docs/design.md §14).
+#
 # --release reads the signing material from AWS Secrets Manager (little-browser/signing/
 # apple-developer-id and apple-notarization), which only the release builder can read. While the
 # certificate secret is empty it falls back to an ad-hoc signature, and without notarisation
@@ -57,10 +62,11 @@ UPDATE_CHECK_SECONDS=14400
 # shellcheck source=../../chromium/scripts/lib.sh
 source "$CHROMIUM/scripts/lib.sh"   # die, host_arch, out_dir, arch_from_machine, release_revision, aws_secret
 warn() { echo "warning: $*" >&2; }
-usage() { die "usage: package-macos.sh [--arch <arch>] [--release] [<version>] (--release needs the version)"; }
+usage() { die "usage: package-macos.sh [--arch <arch>] [--input <tarball>] [--release] [<version>] (--release needs the version)"; }
 
 RELEASE=0
 VERSION=""
+INPUT=""
 HOST="$(host_arch)"
 ARCH="$HOST"
 ARGS=("$@")   # for the re-run in the user's session below
@@ -68,6 +74,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --release) RELEASE=1 ;;
     --arch) [ $# -gt 1 ] || usage; ARCH="$2"; shift ;;
+    --input) [ $# -gt 1 ] || usage; INPUT="$2"; shift ;;
     -*) usage ;;
     *) [ -z "$VERSION" ] || usage; VERSION="$1" ;;
   esac
@@ -75,6 +82,15 @@ while [ $# -gt 0 ]; do
 done
 [ "$RELEASE" = 0 ] || [ -n "$VERSION" ] || usage
 OUT="$DESKTOP/build/src/$(out_dir Default "$ARCH" "$HOST")"
+if [ -n "$INPUT" ]; then
+  check_arch_name "$ARCH"
+  [ -f "$INPUT" ] || die "no build to package at $INPUT"
+  OUT="$DESKTOP/build/package-input-$ARCH"
+  rm -rf "${OUT:?}"
+  mkdir -p "$OUT"
+  tar -xzf "$INPUT" -C "$OUT" || die "can't unpack $INPUT"
+  ENT="$OUT/entitlements"
+fi
 APP="$OUT/Little Browser.app"
 FW="$APP/Contents/Frameworks/Little Browser Framework.framework"
 HELPERS="$FW/Helpers"
@@ -110,7 +126,7 @@ if [ "$RELEASE" = 1 ] && [ "$(launchctl managername)" = System ] && [ -z "${LB_U
     PATH="$PATH" HOME="$HOME" LB_AWS_REGION="$REGION" ${AWS_PROFILE:+AWS_PROFILE="$AWS_PROFILE"} \
     "$0" ${ARGS[@]+"${ARGS[@]}"}
 fi
-[ -d "$ENT" ] || die "no entitlements in $ENT: run desktop/scripts/fetch.sh first"
+[ -d "$ENT" ] || die "no entitlements in $ENT: run desktop/scripts/fetch.sh first, or pack the build with them"
 
 IDENTITY=-   # ad-hoc
 IDENTITY_NAME=""
