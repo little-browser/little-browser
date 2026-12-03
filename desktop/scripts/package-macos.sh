@@ -227,8 +227,8 @@ if [ "$RELEASE" = 1 ]; then
     # The CI user has no login keychain, so the list can be empty (and macOS's bash 3.2 treats an
     # empty array as unset under `set -u`).
     security list-keychains -d user -s "$KEYCHAIN" ${ORIGINAL_KEYCHAINS[@]+"${ORIGINAL_KEYCHAINS[@]}"}
-    identity_line="$(security find-identity -v -p codesigning "$KEYCHAIN" |
-      grep -m 1 '"Developer ID Application: ' || true)"
+    identities="$(security find-identity -v -p codesigning "$KEYCHAIN" || true)"
+    identity_line="$(grep -m 1 '"Developer ID Application: ' <<<"$identities" || true)"
     [ -n "$identity_line" ] || die "the certificate in Secrets Manager is not a Developer ID Application identity"
     IDENTITY="$(awk '{print $2}' <<<"$identity_line")"   # SHA-1 fingerprint
     IDENTITY_NAME="${identity_line#*\"}"
@@ -374,7 +374,10 @@ else
     --requirements "=designated => identifier \"$APP_ID\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and $team_requirement" \
     "$APP"
   # codesign prints the team without its quotes.
-  codesign -d -r- "$APP" 2>&1 | grep -qE "certificate leaf\[subject\.OU\] = \"?$TEAM_ID\"?( |$)" ||
+  # Read whole first: grep -q stops at its match, and under pipefail a writer it cut off would fail
+  # the check.
+  requirement="$(codesign -d -r- "$APP" 2>&1 || true)"
+  grep -qE "certificate leaf\[subject\.OU\] = \"?$TEAM_ID\"?( |$)" <<<"$requirement" ||
     die "the app's designated requirement doesn't pin team $TEAM_ID"
   codesign --verify -R="$team_requirement" "$APP" || die "the app isn't signed by team $TEAM_ID"
 fi
