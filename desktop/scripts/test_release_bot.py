@@ -152,9 +152,13 @@ class BumpTest(TagTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("dry run: git push <remote> HEAD:refs/heads/bump/1.2.3.5-1-macos-1.2.3.5-1.1-linux-1.2.3.5-1",
                       result.stdout)
-        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
-                         "desktop: Chromium 1.2.3.5 (ungoogled-chromium 1.2.3.5-1; macOS 1.2.3.5-1.1, "
-                         "Linux 1.2.3.5-1)")
+        # Every platform repo caught up: the title is the Chromium version alone, and the body
+        # names every pin.
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"), "desktop: Chromium 1.2.3.5")
+        self.assertIn("merge_request.title=Chromium 1.2.3.5 ", result.stdout)
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn("Chromium 1.2.3.5, built on every platform with ungoogled-chromium 1.2.3.5-1.", body)
+        self.assertIn("macOS 1.2.3.5-1.1, Linux 1.2.3.5-1.", body)
         self.assertIn("UNGOOGLED_LINUX_TAG=1.2.3.5-1\n", git(self.repo, "show", "HEAD:chromium/VERSIONS") + "\n")
 
     def test_a_platform_behind_is_named_in_the_commit(self):
@@ -165,10 +169,23 @@ class BumpTest(TagTest):
         result = self.bump()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("HEAD:refs/heads/bump/1.2.3.5-1-macos-1.2.3.4-1.1-linux-1.2.3.5-1", result.stdout)
+        # The title says macOS builds Chromium 1.2.3.5 too, on its repo's older tag.
+        title = "Chromium 1.2.3.5 (macOS repo still at 1.2.3.4-1.1)"
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"), "desktop: " + title)
+        self.assertIn(f"merge_request.title={title} ", result.stdout)
         body = git(self.repo, "log", "-1", "--format=%b")
         self.assertIn("Not tagged by its platform's repo yet: macOS.", body)
         self.assertIn("desktop/carried/<platform>", body)
         self.assertNotIn("Linux.", body)
+
+    def test_every_platform_behind_is_named_in_the_title(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.4-1.1"], ["1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: Chromium 1.2.3.5 (macOS repo still at 1.2.3.4-1.1, "
+                         "Linux repo still at 1.2.3.4-1)")
 
     def test_every_platform_caught_up_names_none(self):
         self.commit({"chromium/VERSIONS": PINS})

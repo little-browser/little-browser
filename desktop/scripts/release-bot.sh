@@ -84,14 +84,25 @@ bump() {
   refresh_patches
   # A platform repo that hasn't tagged the release yet: its patches that no longer apply need our
   # rebased copies in desktop/carried/<platform> before this merges (its patch check says which).
-  tag_is_for "$UNGOOGLED_MACOS_TAG" "$UNGOOGLED_TAG" || behind+=" macOS"
-  tag_is_for "$UNGOOGLED_LINUX_TAG" "$UNGOOGLED_TAG" || behind+=" Linux"
+  # The title leads with the Chromium version every platform builds, then names each such repo
+  # and the older tag it stays on, so that tag doesn't read as the platform's Chromium version.
+  local title="Chromium $CHROMIUM_VERSION" stale=() joined
+  tag_is_for "$UNGOOGLED_MACOS_TAG" "$UNGOOGLED_TAG" ||
+    { behind+=" macOS"; stale+=("macOS repo still at $UNGOOGLED_MACOS_TAG"); }
+  tag_is_for "$UNGOOGLED_LINUX_TAG" "$UNGOOGLED_TAG" ||
+    { behind+=" Linux"; stale+=("Linux repo still at $UNGOOGLED_LINUX_TAG"); }
+  if [ ${#stale[@]} -gt 0 ]; then
+    printf -v joined '%s, ' "${stale[@]}"
+    title+=" (${joined%, })"
+  fi
   # upstream.sh deletes the carried copies of a platform that has caught up.
   git add -A -- "$CHROMIUM/VERSIONS"
   if git ls-files --error-unmatch -- "$DESKTOP/carried" >/dev/null 2>&1; then
     git add -A -- "$DESKTOP/carried"
   fi
   local note="Opened by the upstream-watch job. Merging it tags the release."
+  note+=$'\n\n'"Chromium $CHROMIUM_VERSION, built on every platform with ungoogled-chromium $UNGOOGLED_TAG."
+  note+=$'\n'"Platform repos (build scripts and platform patches): macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG."
   if ! git diff --quiet -- "$CHROMIUM/patches" "$DESKTOP/patches"; then
     git add -u -- "$CHROMIUM/patches" "$DESKTOP/patches"
     note+=$'\n\n'"Our patches' hunks that moved have their line numbers refreshed"
@@ -102,12 +113,11 @@ bump() {
     note+=$'\n'"no longer apply into desktop/carried/<platform> (chromium/scripts/check_patches.py"
     note+=$'\n'"--platform <name> says which)."
   fi
-  git commit -s -q -m "desktop: Chromium $CHROMIUM_VERSION (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)" \
-    -m "$note"
+  git commit -s -q -m "desktop: $title" -m "$note"
   push "HEAD:refs/heads/$branch" \
     -o merge_request.create \
     -o "merge_request.target=$CI_DEFAULT_BRANCH" \
-    -o "merge_request.title=Chromium $CHROMIUM_VERSION" \
+    -o "merge_request.title=$title" \
     -o merge_request.label=chromium-bump \
     -o merge_request.remove_source_branch
 }

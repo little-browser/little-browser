@@ -673,7 +673,8 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    `fetch.sh --patches-only`, no compile), then the Linux and Android arm64 builds (and Windows' once it exists).
    A bump follows ungoogled-chromium's own tag, and all platforms move to it together; none waits
    for another. A platform repo that hasn't tagged the release yet keeps its tag for an older one,
-   the bump's commit names it, and its patches that no longer apply are rebased into
+   the bump's title names that repo and tag after the Chromium version (`Chromium 158.0.8127.107
+   (macOS repo still at 157.0.8103.78-1.1)`), and its patches that no longer apply are rebased into
    `desktop/carried/<platform>` on the bump's branch (`patch-check` says which). A later bump
    that takes that repo's tag for the release deletes the copies.
 2. **Merge.** A person reviews and merges the bump, fixing patches on the branch if needed.
