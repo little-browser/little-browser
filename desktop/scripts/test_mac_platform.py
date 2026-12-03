@@ -214,6 +214,35 @@ class RunTest(unittest.TestCase):
         self.assertIn("/nonexistent/out/Little Browser.app not built", result.stderr)
         self.assertIn("desktop/scripts/build.sh --dev x64", result.stderr)
 
+class ToolchainCertificatesTest(unittest.TestCase):
+    """Chromium's toolchain downloads (platform_toolchains) check HTTPS against macOS's own
+    certificate bundle, whichever python3 runs them: a python.org one has none of its own."""
+
+    def toolchains(self, bundle, env_cert=None):
+        # The downloads stand in as functions that print what Python would be given.
+        script = (f'source "{REPO}/chromium/scripts/lib.sh"; source "{REPO}/desktop/platforms/mac.sh"; '
+                  f'MAC_CA_BUNDLE="$1"; host_arch() {{ echo arm64; }}; mac_python_machine() {{ echo arm64; }}; '
+                  'mac_node_dist() { :; }; mac_node_dir() { :; }; tree_node() { :; }; dawn_go() { :; }; '
+                  'chromium_toolchains() { python3 -c "import os; print(os.environ.get(\'SSL_CERT_FILE\', \'none\'))"; }; '
+                  'platform_toolchains')
+        env = {k: v for k, v in os.environ.items() if k != "SSL_CERT_FILE"}
+        if env_cert is not None:
+            env["SSL_CERT_FILE"] = env_cert
+        return subprocess.run(["bash", "-c", script, "-", bundle], env=env, capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+    def test_python_gets_macos_bundle(self):
+        with tempfile.NamedTemporaryFile(suffix=".pem") as bundle:
+            self.assertEqual(self.toolchains(bundle.name), bundle.name)
+
+    def test_a_bundle_already_chosen_stays(self):
+        with tempfile.NamedTemporaryFile(suffix=".pem") as bundle:
+            self.assertEqual(self.toolchains(bundle.name, env_cert="/chosen.pem"), "/chosen.pem")
+
+    def test_no_bundle_leaves_python_its_own(self):
+        self.assertEqual(self.toolchains("/nonexistent/cert.pem"), "none")
+
+
 DESKTOP = os.path.join(REPO, "desktop")
 LIB = os.path.join(REPO, "chromium", "scripts", "lib.sh")
 

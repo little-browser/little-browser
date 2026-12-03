@@ -68,12 +68,20 @@ mac_node_dir() {
 # the toolchain back too. Node.js at the tree's version, and Dawn's Go. Chromium's scripts tell
 # the host by Python's platform.machine(): a python3 built only for Intel, on Apple silicon, would
 # fetch Intel toolchains, so it has to agree with this shell.
+#
+# Chromium's download scripts are Python, which checks HTTPS against its own OpenSSL's
+# certificates, and a python.org Python has none until its "Install Certificates" step: they get
+# macOS's own bundle, MAC_CA_BUNDLE, unless SSL_CERT_FILE already names one.
+MAC_CA_BUNDLE=/etc/ssl/cert.pem
 platform_toolchains() {
   local host py
   host="$(host_arch)"
   py="$(arch_from_machine "$(mac_python_machine)")"
   [ "$py" = "$host" ] ||
     die "python3 ($(command -v python3)) runs as $py on this $host Mac; use a native python3 first on PATH"
+  if [ -z "${SSL_CERT_FILE:-}" ] && [ -f "$MAC_CA_BUNDLE" ]; then
+    export SSL_CERT_FILE="$MAC_CA_BUNDLE"
+  fi
   chromium_toolchains objdump  # llvm-otool, for the linker driver
   tree_node "$(mac_node_dist)" "$(mac_node_dir)"
   dawn_go darwin
