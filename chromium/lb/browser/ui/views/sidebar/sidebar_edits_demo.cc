@@ -44,7 +44,9 @@
 #include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
+#include "chrome/browser/ui/views/frame/multi_contents_view_delegate.h"
 #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
 #include "chrome/browser/ui/views/frame/top_container_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
@@ -2224,6 +2226,39 @@ struct SharedRun : DemoChecks {
     }
     return text;
   }
+  // `window`'s page views, or null.
+  static MultiContentsView* PageViews(base::WeakPtr<BrowserWindowInterface>& window) {
+    BrowserView* view = window ? BrowserView::GetBrowserViewForBrowser(window.get()) : nullptr;
+    return view ? view->multi_contents_view() : nullptr;
+  }
+  // The pages `window`'s views hold: the shown one, then the split view's other half.
+  std::string Hosted(base::WeakPtr<BrowserWindowInterface>& window) {
+    MultiContentsView* views = PageViews(window);
+    if (!views) {
+      return "gone";
+    }
+    const auto title = [](ContentsWebView* view) {
+      return view && view->web_contents() ? base::UTF16ToUTF8(view->web_contents()->GetTitle())
+                                          : std::string("-");
+    };
+    return title(views->GetActiveContentsView()) +
+           (views->IsInSplitView() ? "|" + title(views->GetInactiveContentsView()) : "");
+  }
+  // Whether one of `window`'s views holds `page`.
+  bool Hosts(base::WeakPtr<BrowserWindowInterface>& window, const content::WebContents* page) {
+    MultiContentsView* views = PageViews(window);
+    return views && (views->GetActiveContentsView()->web_contents() == page ||
+                     views->GetInactiveContentsView()->web_contents() == page);
+  }
+  // Whether `window` shows the split view of `shown` and `other`, each in its own half.
+  bool ShowsSplit(base::WeakPtr<BrowserWindowInterface>& window,
+                  tabs::TabInterface* shown,
+                  tabs::TabInterface* other) {
+    MultiContentsView* views = PageViews(window);
+    return views && views->IsInSplitView() &&
+           views->GetActiveContentsView()->web_contents() == shown->GetContents() &&
+           views->GetInactiveContentsView()->web_contents() == other->GetContents();
+  }
   // `window`'s today tab titled `title`, or null.
   tabs::TabInterface* TodayTab(base::WeakPtr<BrowserWindowInterface>& window,
                                const std::u16string& title) {
@@ -2489,6 +2524,68 @@ void RunSharedSpaceDemo(BrowserWindowInterface* browser) {
                "the split view is in the first window too");
     run.Expect(own && notes && own->GetGroup() && own->GetGroup() == notes->GetGroup(),
                "still in their group");
+  }));
+  // A split view's pages move between the windows as one: the window they leave shows another tab
+  // first, and the one they come to shows both. A focus the window they left still reports for
+  // one of them changes nothing there (lb::ActivatesOnSplitFocus); in the window that has them,
+  // focusing the other half makes it the active tab, as in Chromium.
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    // The first window shows the split view first, so its views hold both pages.
+    if (tabs::TabInterface* own = run.TodayTab(run.first, u"Own")) {
+      run.first->GetTabStripModel()->ActivateTab(own);
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
+    tabs::TabInterface* notes = run.TodayTab(run.first, u"Notes");
+    run.Expect(own && notes && run.first->GetTabStripModel()->GetActiveTab() == own &&
+                   !IsAsleep(*own) && !IsAsleep(*notes),
+               "the first window shows the split view, both pages open there");
+    run.Expect(own && notes && run.ShowsSplit(run.first, own, notes),
+               "its views show both pages: " + run.Hosted(run.first));
+    // Then the second window shows it: both pages come over.
+    if (tabs::TabInterface* second_own = run.TodayTab(run.second, u"Own")) {
+      run.second->GetTabStripModel()->ActivateTab(second_own);
+    }
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    SharedRun& run = TheSharedRun();
+    tabs::TabInterface* own = run.TodayTab(run.second, u"Own");
+    tabs::TabInterface* notes = run.TodayTab(run.second, u"Notes");
+    tabs::TabInterface* first_own = run.TodayTab(run.first, u"Own");
+    tabs::TabInterface* first_notes = run.TodayTab(run.first, u"Notes");
+    tabs::TabInterface* first_active = run.first->GetTabStripModel()->GetActiveTab();
+    run.Expect(own && notes && run.second->GetTabStripModel()->GetActiveTab() == own &&
+                   own->GetSplit() == notes->GetSplit() && first_own && first_notes &&
+                   IsAsleep(*first_own) && IsAsleep(*first_notes),
+               "the split view's pages are in the second window, the first's copies asleep");
+    run.Expect(first_active && first_active != first_own && first_active != first_notes,
+               "the first window shows another tab");
+    BrowserView* first_view = BrowserView::GetBrowserViewForBrowser(run.first.get());
+    MultiContentsView* first_contents = first_view ? first_view->multi_contents_view() : nullptr;
+    if (!own || !notes || !first_contents) {
+      run.Expect(false, "the second window's split view and the first window's page view");
+      return;
+    }
+    run.Expect(run.ShowsSplit(run.second, own, notes),
+               "the second window's views show both pages: " + run.Hosted(run.second));
+    run.Expect(!run.Hosts(run.first, own->GetContents()) &&
+                   !run.Hosts(run.first, notes->GetContents()),
+               "the first window's views hold neither page: " + run.Hosted(run.first));
+    content::WebContents* page = own->GetContents();
+    // The late focus: the first window reports its old page's focus, now the second's.
+    first_contents->delegate_for_testing()->WebContentsFocused(page);
+    run.Expect(run.first->GetTabStripModel()->GetActiveTab() == first_active &&
+                   own->GetContents() == page,
+               "a moved page's focus changes nothing in the window it left");
+    // Notes, the split view's other half in the second window, gets focus there: it is shown.
+    MultiContentsView* second_contents =
+        BrowserView::GetBrowserViewForBrowser(run.second.get())->multi_contents_view();
+    second_contents->delegate_for_testing()->WebContentsFocused(notes->GetContents());
+    run.Expect(run.second->GetTabStripModel()->GetActiveTab() == notes,
+               "focusing the other half of the shown split view shows it");
   }));
   run.steps.push_back(base::BindOnce([] {
     SharedRun& run = TheSharedRun();

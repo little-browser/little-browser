@@ -1,0 +1,26 @@
+# Little Browser: windows sharing a space move a page between them (docs/desktop-ui.md, "Shared
+# spaces"), replacing a tab's page with another. Chromium's views show a replaced page only for
+# the active tab, so the shown split view's other half would keep the old page, which then goes,
+# and stay empty; that half shows the new page instead.
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3630,6 +3630,19 @@
+     }
+   }
+ 
++  // Little Browser: a tab's page can be replaced while it is the shown split
++  // view's other tab (windows sharing a space move pages between them, see
++  // docs/desktop-ui.md, "Shared spaces"); its half shows the new page, as the
++  // old one may go.
++  if (change.type() == TabStripModelChange::kReplaced &&
++      multi_contents_view_->IsInSplitView() &&
++      multi_contents_view_->GetInactiveContentsView()->web_contents() ==
++          change.GetReplace()->old_contents) {
++    multi_contents_view_->SetWebContentsAtIndex(
++        change.GetReplace()->new_contents,
++        1 - multi_contents_view_->GetActiveIndex());
++  }
++
+   if (change.type() != TabStripModelChange::kInserted) {
+     return;
+   }

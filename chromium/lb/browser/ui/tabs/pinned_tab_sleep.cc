@@ -59,12 +59,14 @@ std::set<tabs::TabHandle>& HiddenNotUnloaded() {
 }
 
 // The index of the window's tab to show instead of `tab` (see ChooseTabToShow), or -1. Tabs about
-// to go to sleep themselves are left out.
+// to go to sleep themselves are left out, and so is the other tab of `tab`'s split view: showing
+// it would show the same split view.
 int TabToShowInstead(const TabStripModel& model, const tabs::TabInterface* tab) {
   std::vector<const tabs::TabInterface*> tabs;
   std::vector<TabToShowCandidate> others;
   for (const tabs::TabInterface* other : model) {
-    if (other == tab || PendingSleep().contains(other->GetHandle())) {
+    if (other == tab || PendingSleep().contains(other->GetHandle()) ||
+        (tab->IsSplit() && other->GetSplit() == tab->GetSplit())) {
       continue;
     }
     TabLifecycleUnitExternal* unit =

@@ -401,8 +401,15 @@ sidebar switches space, once per gesture and without wrap-around.
   window that had it gets a sleeping copy of it, after showing another tab,
   `lb::ShowAnotherTabInstead`), or the copy loads its own page if none is open; a page in use in the
   window in use stays there until the window showing its copy is used (`ShouldPullPage`,
-  `RegisterDidBecomeActive`). A tab that Chromium put to sleep and that got a page this way sleeps
-  again with an unloaded copy of its own (Chromium still counts it as discarded). A window leaving
+  `RegisterDidBecomeActive`). The tab shown instead is never the split view's other tab, and a
+  page whose window still shows it doesn't move. The window receiving a split view's pages shows
+  the page that replaces its other half's copy (`patches/lb/split-page-replaced-ui.patch`:
+  Chromium's views follow a replaced page only for the active tab). The window a split view's page
+  left can still report that page's focus, its tab now in the other window's split view; Chromium
+  would make the focused half of a split view the active tab and look that split view up in its
+  own tab strip, so such a focus changes nothing (`lb::ActivatesOnSplitFocus`,
+  `patches/lb/shared-space-split-focus-ui.patch`). A tab that Chromium put to sleep and that got
+  a page this way sleeps again with an unloaded copy of its own (Chromium still counts it as discarded). A window leaving
   the space hands the pages its outgoing tabs have open to another window's copies and closes them
   (the other windows have them all, so nothing is parked); a window closing does the same just
   before it closes its tabs (`patches/lb/shared-space-close.patch`, `lb::OnWindowWillCloseTabs`),

@@ -1,0 +1,67 @@
+# Little Browser: windows sharing a space move a page between them (docs/desktop-ui.md, "Shared
+# spaces"), and the window a split view's page left can still report its focus once its tab is in
+# a split view of the other window's. Looking that split view up in this window's tab strip would
+# find none and crash, so such a focus changes nothing (lb::ActivatesOnSplitFocus), nor does a focus
+# with no page.
+--- a/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
+@@ -20,6 +20,7 @@
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/common/url_constants.h"
++#include "lb/browser/tabs/split_focus.h"  // Little Browser
+ #include "ui/base/dragdrop/os_exchange_data.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+@@ -31,23 +32,29 @@
+ 
+ void MultiContentsViewDelegateImpl::WebContentsFocused(
+     content::WebContents* web_contents) {
++  // Little Browser: a split view's half may hold no page while its next one
++  // comes, and the page may have moved to another window sharing the space,
++  // its tab now in a split view of that window's, which this window's tab
++  // strip doesn't have: then nothing happens (lb::ActivatesOnSplitFocus), as
++  // looking that split view up here would crash.
++  if (!web_contents) {
++    return;
++  }
+   const tabs::TabInterface* tab =
+       tabs::TabInterface::MaybeGetFromContents(web_contents);
+-  if (!tab || !tab->IsSplit()) {
++  if (!tab) {
+     return;
+   }
+ 
+-  std::vector<tabs::TabInterface*> tabs =
+-      tab_strip_model_->GetSplitData(tab->GetSplit().value())->ListTabs();
+-
+-  // Ensure that the focused WebContents and the active tab are part of the same
+-  // split. There could be a race condition between when the focus happens and
+-  // when the contents of MultiContentsView are swapped out. See
+-  // crbug.com/485670308.
+-  if (tab_strip_model_->GetActiveTab() != tab &&
+-      std::find(tabs.begin(), tabs.end(), tab_strip_model_->GetActiveTab()) !=
+-          tabs.end()) {
+-    tab_strip_model_->ActivateTabAt(tab_strip_model_->GetIndexOfTab(tab));
++  const int index = tab_strip_model_->GetIndexOfTab(tab);
++  const tabs::TabInterface* active = tab_strip_model_->GetActiveTab();
++  if (lb::ActivatesOnSplitFocus(
++          {.in_window = index != TabStripModel::kNoTab,
++           .split = tab->IsSplit(),
++           .active = active == tab,
++           .active_in_same_split = tab->IsSplit() && active &&
++                                   active->GetSplit() == tab->GetSplit()})) {
++    tab_strip_model_->ActivateTabAt(index);
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1616,6 +1616,7 @@
+     "//chrome/browser/ui/views/tabs/dragging:tab_drag_target",
+   ]
+   deps = [
++    "//lb:model",  # Little Browser: a split view's focus (lb/browser/tabs/split_focus.h)
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/sessions",
+     "//chrome/browser/ui/browser_window",

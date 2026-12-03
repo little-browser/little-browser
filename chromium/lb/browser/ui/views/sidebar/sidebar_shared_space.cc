@@ -196,15 +196,15 @@ void HandOverPage(tabs::TabInterface* from, tabs::TabInterface* to) {
   }
   TabStripModel* from_model = from_window->GetTabStripModel();
   TabStripModel* to_model = to_window->GetTabStripModel();
-  // Shown there, alone or in its split view: another tab is shown instead.
-  for (int tries = 0; tries < 2; ++tries) {
-    tabs::TabInterface* shown = from_model->GetActiveTab();
-    if (shown != from && !(from->IsSplit() && shown && shown->GetSplit() == from->GetSplit())) {
-      break;
-    }
-    if (!ShowAnotherTabInstead(*from_model, shown)) {
-      return;
-    }
+  // Shown there, alone or in its split view: another tab is shown instead. The page doesn't move
+  // while that window still shows it.
+  const auto shows_from = [from, from_model] {
+    const tabs::TabInterface* shown = from_model->GetActiveTab();
+    return shown == from || (from->IsSplit() && shown && shown->GetSplit() == from->GetSplit());
+  };
+  if (shows_from() &&
+      (!ShowAnotherTabInstead(*from_model, from_model->GetActiveTab()) || shows_from())) {
+    return;
   }
   base::AutoReset<int> applying(&g_applying, g_applying + 1);
   content::WebContents* page = from->GetContents();

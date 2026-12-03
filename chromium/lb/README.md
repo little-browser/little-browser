@@ -73,6 +73,8 @@ lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium'
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
                                     tabs as a list slid in, where pinned groups show (unit tested)
+lb/browser/tabs/split_focus.*       a split view's page focused: whether its tab becomes the window's
+                                    active tab, not when it is another window's (unit tested)
 lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window changed in its tabs, the
                                     change made to another's, the tabs to close, keep and add, which
                                     tabs stand for which after a restart, when a page comes over
@@ -325,7 +327,11 @@ it switches to another space the pages must go back to the first window, which k
 that space must keep its own pinned tab, which the first window's command bar must list and go to
 in the second window; back on the shared space it must have the copies again, and the space must
 be deletable; a tab group made in the first window and a split view made in the second must reach
-the other; unpinning in the first window must unpin in both, the page staying where it was; closing
+the other; shown in the first window, that split view's views must hold both pages; shown then in
+the second window, its pages must come there, both in its views, while the first window shows
+another tab and its views hold neither; a late focus of one of them reported by the first window
+must change nothing there, and focusing the split view's other half in the second window must make
+it the active tab; unpinning in the first window must unpin in both, the page staying where it was; closing
 the second window must hand its open pages back; and Move Tab to New Window on a pinned tab must
 open the same space with that tab and its page, the first window keeping a copy;
 `=shared-space-quit` sets up two
