@@ -93,6 +93,10 @@ bool PinnedTabsAsList(bool collapsed, int width, int collapsed_width) {
   return !collapsed || width > collapsed_width;
 }
 
+bool SplitTabsSideBySide(std::optional<int> width, int min_tab_width) {
+  return !width || *width >= 2 * min_tab_width;
+}
+
 bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover) {
   return vertical && (!collapsed || expands_on_hover);
 }

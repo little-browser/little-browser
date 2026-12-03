@@ -62,7 +62,11 @@ a drag of the edge resizes a slid-in sidebar is decided once, when it starts
 lock, never uncollapses the strip, and on letting go saves the width as the sidebar's
 (`lb::SlidInSidebarWidth`, never narrower than Chromium's minimum); if the sidebar is shown
 meanwhile, the drag ends there. So the compact form and the collapsed strip's icon tiles only show
-for an instant while the strip animates, or with expand on hover off.
+for an instant while the strip animates, or with expand on hover off. Chromium still calls a
+slid-in strip collapsed, so where it decides by that, the width decides instead: pinned tabs are
+rows (`lb::PinnedTabsAsList`, `patches/lb/slid-in-pinned-list-ui.patch`) and a split view's two
+tabs share a row (`lb::SplitTabsSideBySide`, `patches/lb/slid-in-split-row-ui.patch`, which the
+hover card's anchor and a link drop's arrow follow too), as on the shown sidebar.
 
 **Load progress line.** `lb::AddLoadProgressLine` (`lb/browser/ui/views/frame/load_progress_line.*`,
 hooked into `ToolbarView::Init` by `patches/lb/load-progress-ui.patch`) adds a line to the

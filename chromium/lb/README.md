@@ -72,7 +72,8 @@ lb/browser/tabs/restore_order.*     the order session restore adds a window's ta
 lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium's row), window buttons, popups
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
-                                    tabs as a list slid in, where pinned groups show (unit tested)
+                                    tabs as a list slid in, where pinned groups show, when a split
+                                    view's tabs share a row (unit tested)
 lb/browser/tabs/split_focus.*       a split view's page focused: whether its tab becomes the window's
                                     active tab, not when it is another window's (unit tested)
 lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window changed in its tabs, the
@@ -267,16 +268,17 @@ at a load forced to 60% (`--lb-ui-snapshot-load-progress=<png>` captures that an
 runs along the page card with the sidebar hidden and in fullscreen (along the card's top edge
 there); in fullscreen the toolbar's row must start at its edge and the window buttons show with
 the sidebar hidden, and out of it the row must start after the window buttons again;
-`=hidden-sidebar` hides the sidebar (it must take only the edge band, the page leaving that band,
-and not be drawn), slides it in over
+`=hidden-sidebar` makes a split view of two new tabs, hides the sidebar (it must take only the
+edge band, the page leaving that band, and not be drawn), slides it in over
 the page (to the sidebar's width, the page not moving, its top row one row right of the window's
-buttons), drags its edge 300 px wider (it must widen in place past Chromium's 400 px, stay hidden,
+buttons, the split view's tabs side by side in one row), drags its edge 300 px wider (it must widen in place past Chromium's 400 px, stay hidden,
 save the width and keep its resize area), then lets go as the pointer
 leaves (it must slide out), puts a stand-in pointer just left of the window (it must slide in,
 when the window is active; otherwise the log says it wasn't checked) and takes it away (it must
 slide out), turns expand on hover off (it must be Chromium's column of icons, with its toggle
-in it, the toolbar on Chromium's row above the page and the window buttons off the page) and
-puts the sidebar back as it was; a width saved narrower than the sidebar's minimum must come back
+in it, the split view's icons one above the other, the toolbar on Chromium's row above the page
+and the window buttons off the page) and puts the sidebar back as it was (the split view side by
+side again, then its tabs closed); a width saved narrower than the sidebar's minimum must come back
 at the minimum;
 `=sidebar-toolbar` checks the toolbar is at the top of the sidebar with the address under its
 buttons, nothing is above the page and the card is inset on top, a click on the address opens the

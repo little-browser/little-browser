@@ -316,8 +316,10 @@ The centre of the browser. A floating palette in the middle of the window.
   one dragged onto another window's sidebar moves into that window. A tab dragged out of a group
   leaves it; dropped between two groups, or between a
   group's tabs, it lands there (joining the group only when dropped inside it).
-- **Split view** is Chromium's own: two tabs side by side in one sidebar row. The footer's ＋ menu
-  (New split view) pairs the current page with a new tab; Chromium's tab menu adds more ways.
+- **Split view** is Chromium's own: two tabs side by side in one sidebar row, also in a hidden
+  sidebar slid in over the page; they stack only where the row is too narrow for two tabs, as in
+  the column of icons with expand on hover off. The footer's ＋ menu (New split view) pairs the
+  current page with a new tab; Chromium's tab menu adds more ways.
   **Drag a tab onto another tab** to pair them, as in Arc: hold the dragged tab over the middle of
   the other one for about 0.3 s, and that tab lights up; drop it there and the two become a split
   view, the tab you dropped onto on the left and the dragged one on the right, shown. Dragged past

@@ -21,7 +21,9 @@ namespace lb {
 // go, with the pointer leaving it, it slides out again. A stand-in pointer just left of the window
 // must slide it in (when the window is active; otherwise the log says it wasn't checked), and
 // taking it away must slide it out. With expand on hover off it must be Chromium's column of icons.
-// The sidebar is put back as it was. With --lb-ui-snapshot-sidebar=<png> it captures the slid-in
+// The sidebar is put back as it was. A split view of two tabs it adds first must be side by side in
+// one row shown and slid in, and one above the other in the column of icons; it closes them at the
+// end. With --lb-ui-snapshot-sidebar=<png> it captures the slid-in
 // sidebar after the drag instead.
 //
 // --lb-sidebar-demo=tab-names: names a tab and checks its row, the tab menu's items, the command

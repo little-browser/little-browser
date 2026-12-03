@@ -148,6 +148,46 @@ struct HiddenRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   int width = 0;  // the sidebar's width before the drag
   std::unique_ptr<ExpandOnHoverLock> slide_in;
+  tabs::TabHandle split_start, split_end;  // a split view's two tabs
+
+  enum class SplitRows { kSideBySide, kStacked, kOverlapping };
+
+  // How the split view's two tabs are drawn: side by side in one row, one above the other, or
+  // neither; nullopt while either isn't drawn with a size.
+  std::optional<SplitRows> SplitArrangement() {
+    TabView* start = browser && split_start.Get()
+                         ? FindTabViewForDemo(browser.get(), split_start.Get())
+                         : nullptr;
+    TabView* end =
+        browser && split_end.Get() ? FindTabViewForDemo(browser.get(), split_end.Get()) : nullptr;
+    if (!start || !end || !start->IsDrawn() || !end->IsDrawn()) {
+      return std::nullopt;
+    }
+    const gfx::Rect a = start->GetBoundsInScreen();
+    const gfx::Rect b = end->GetBoundsInScreen();
+    detail += " split=" + a.ToString() + "," + b.ToString();
+    if (a.IsEmpty() || b.IsEmpty()) {
+      return std::nullopt;
+    }
+    if (a.y() == b.y() && a.right() <= b.x()) {
+      return SplitRows::kSideBySide;
+    }
+    return a.bottom() <= b.y() ? SplitRows::kStacked : SplitRows::kOverlapping;
+  }
+
+  // Closes the split view's two tabs, which the demo added.
+  void CloseSplit() {
+    for (const tabs::TabHandle handle : {split_start, split_end}) {
+      tabs::TabInterface* tab = handle.Get();
+      if (!tab || !browser) {
+        continue;
+      }
+      TabStripModel* model = browser->GetTabStripModel();
+      if (const int index = model->GetIndexOfTab(tab); index != TabStripModel::kNoTab) {
+        model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
+      }
+    }
+  }
 
   std::string State(VerticalTabStripRegionView* region) {
     return "strip=" + base::NumberToString(region->width()) +
@@ -229,6 +269,10 @@ void HiddenShownAgain() {
     return;
   }
   run.Expect(IsToolbarInSidebar(view->toolbar()), "toolbar back in the shown sidebar");
+  run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kSideBySide,
+             "a split view side by side, shown");
+  // Leave the window's tabs as they were.
+  run.CloseSplit();
   ReportDemo(kHiddenMode, run.ok, run.detail);
 }
 
@@ -244,6 +288,8 @@ void HiddenWithoutHover() {
   run.detail += " | no hover: " + run.State(region);
   run.Expect(region->width() == tabs::kVerticalTabStripCollapsedWidth,
              "Chromium's column without expand on hover");
+  run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kStacked,
+             "a split view's icons one above the other");
   run.Expect(region->layer()->opacity() == 1.0f, "drawn without expand on hover");
   run.Expect(PageLeft(run.browser.get()) >= tabs::kVerticalTabStripCollapsedWidth - 1,
              "the column takes its room");
@@ -316,6 +362,10 @@ void HiddenSlidIn() {
   }
   run.detail += " | slid in: " + run.State(region);
   run.Expect(region->is_expanded_on_hover(), "slid in");
+  // Slid in, a split view is one row, its tabs side by side, as on the shown sidebar (Chromium
+  // still calls the strip collapsed: lb::SplitTabsSideBySide).
+  run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kSideBySide,
+             "a split view side by side, slid in");
   run.Expect(region->width() == run.width, "slides in to the sidebar's width");
   run.Expect(region->layer()->opacity() == 1.0f, "drawn while slid in");
   run.Expect(PageLeft(run.browser.get()) == kHiddenSidebarEdgeWidth,
@@ -379,7 +429,24 @@ void RunHiddenSidebarDemo(BrowserWindowInterface* browser) {
     ReportDemo(kHiddenMode, false, "no vertical tab strip");
     return;
   }
-  TheHiddenRun().browser = browser->GetWeakPtr();
+  HiddenRun& run = TheHiddenRun();
+  run.browser = browser->GetWeakPtr();
+  // A split view of two pages, to see its row in each state.
+  TabStripModel* model = browser->GetTabStripModel();
+  content::WebContents* left = chrome::AddAndReturnTabAt(
+      browser, GURL("data:text/html,<title>Left</title>L"), -1, /*foreground=*/true);
+  content::WebContents* right = chrome::AddAndReturnTabAt(
+      browser, GURL("data:text/html,<title>Right</title>R"), -1, /*foreground=*/false);
+  tabs::TabInterface* start = left ? tabs::TabInterface::GetFromContents(left) : nullptr;
+  tabs::TabInterface* end = right ? tabs::TabInterface::GetFromContents(right) : nullptr;
+  if (!start || !end) {
+    ReportDemo(kHiddenMode, false, "no tabs for the split view");
+    return;
+  }
+  run.split_start = start->GetHandle();
+  run.split_end = end->GetHandle();
+  model->AddToNewSplit({model->GetIndexOfTab(end)}, split_tabs::SplitTabVisualData(),
+                       split_tabs::SplitTabCreatedSource::kDragAndDropTab);
   state->RequestCollapse(true);
   PostDemoTask(base::BindOnce(&HiddenCollapsed), base::Seconds(2));
 }

@@ -277,6 +277,19 @@ TEST(SidebarWidthTest, PinnedTabsAreAListUnlessTheStripIsANarrowColumn) {
   EXPECT_FALSE(PinnedTabsAsList(true, 20, 40));
 }
 
+TEST(SidebarWidthTest, SplitTabsShareARowWhereBothFit) {
+  // A shown sidebar, and a hidden one slid in over the page at the same width (Chromium still
+  // calls it collapsed): one row.
+  EXPECT_TRUE(SplitTabsSideBySide(/*width=*/280, /*min_tab_width=*/32));
+  // Exactly two tabs' minimum fits; one point less doesn't.
+  EXPECT_TRUE(SplitTabsSideBySide(64, 32));
+  EXPECT_FALSE(SplitTabsSideBySide(63, 32));
+  // Chromium's collapsed column of icons: one above the other.
+  EXPECT_FALSE(SplitTabsSideBySide(56, 32));
+  // No width limit yet (a preferred size): side by side.
+  EXPECT_TRUE(SplitTabsSideBySide(std::nullopt, 32));
+}
+
 TEST(SidebarWidthTest, PinnedGroupsShowWhereTheSidebarShowsAList) {
   EXPECT_TRUE(PinnedGroupsShownFor(/*vertical=*/true, /*collapsed=*/false,
                                    /*expands_on_hover=*/false));

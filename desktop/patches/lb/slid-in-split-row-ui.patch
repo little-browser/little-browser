@@ -1,0 +1,74 @@
+# Little Browser: a split view's two tabs share one sidebar row, side by side, also in a hidden
+# sidebar slid in over the page (docs/ux.md §6). Chromium still calls a slid-in strip collapsed;
+# the width decides instead (lb::SplitTabsSideBySide), so they stack only where the row is too
+# narrow for two tabs, as in Chromium's column of icons. The hover card's anchor and a link drop's
+# arrow follow the same rule.
+--- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
+@@ -32,6 +32,7 @@
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
++#include "lb/browser/tabs/sidebar_width.h"  // Little Browser
+ #include "ui/views/widget/widget.h"
+ 
+ SplitTabView::SplitTabView(TabCollectionNode* collection_node)
+@@ -351,12 +352,14 @@
+   // Layout children in order. Children will have their preferred height and
+   // fill available width. If unbounded or uncollapsed and both children fit on
+   // one row they will share it, otherwise they will be stacked vertically.
+-  if (!size_bounds.width().is_bounded() ||
+-      (!collapsed_ &&
+-       size_bounds.width().value() >=
+-           static_cast<int>(
+-               GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth) *
+-               children.size()))) {
++  // Little Browser: whether they share it goes by the width alone, so a hidden
++  // sidebar slid in over the page, which Chromium still calls collapsed, keeps
++  // them side by side as the shown sidebar does (lb::SplitTabsSideBySide).
++  if (lb::SplitTabsSideBySide(
++          size_bounds.width().is_bounded()
++              ? std::optional<int>(size_bounds.width().value())
++              : std::nullopt,
++          GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth))) {
+     int x = 0;
+     for (auto* child : children) {
+       bool is_first_child = x == 0;
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -1052,7 +1052,15 @@
+ }
+ 
+ views::BubbleAnchor TabView::GetAnchor() {
+-  if (split_ && !collapsed_) {
++  // Little Browser: in the vertical strip a split view's tabs share a row by
++  // its width alone, slid in too (lb::SplitTabsSideBySide); the card anchors to
++  // the row wherever they share one, so it opens beside both.
++  if (split_ &&
++      (orientation_ == TabStripOrientation::kVertical
++           ? lb::SplitTabsSideBySide(
++                 parent()->width(),
++                 GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth))
++           : !collapsed_)) {
+     return views::BubbleAnchor(parent());
+   }
+   return views::BubbleAnchor(this);
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -713,8 +713,14 @@
+     // In the expanded view, pinned and split tabs will have an arrow pointing
+     // down at the tab. We don't support dropping a tab in the middle of a
+     // split view.
+-    if ((tab->IsPinned() || (tab->IsSplit() && replace_index)) &&
+-        !state_controller_->IsCollapsed()) {
++    // Little Browser: a split view's tabs get it wherever they share a row
++    // (lb::SplitTabsSideBySide), as in a hidden sidebar slid in, which
++    // Chromium still calls collapsed.
++    if ((tab->IsPinned() && !state_controller_->IsCollapsed()) ||
++        (tab->IsSplit() && replace_index && target_view->parent() &&
++         lb::SplitTabsSideBySide(
++             target_view->parent()->width(),
++             GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth)))) {
+       if (replace_index) {
+         target_x = target_view->GetBoundsInScreen().CenterPoint().x();
+       } else {

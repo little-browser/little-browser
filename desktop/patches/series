@@ -92,5 +92,6 @@ lb/quit-warning-linux.patch           # [linux] Settings may change the quit war
 lb/quit-warning-linux-ui.patch        # [linux] Settings › Appearance has Show warning before quitting (UI)
 lb/spaces-menu-mac.patch             # [mac] the menu bar has Spaces (switch, new, manage) in place of Profiles
 lb/spaces-settings-ui.patch          # Settings › Spaces, and every profile listed on Settings › Profiles (UI)
+lb/slid-in-split-row-ui.patch         # a hidden sidebar slid in keeps a split view's two tabs side by side, as shown
 lb/shared-space-split-focus-ui.patch  # a page that moved to another window sharing the space doesn't crash its old window's split view on focus
 lb/split-page-replaced-ui.patch       # the shown split view's other half shows its tab's new page when a window sharing the space hands it over

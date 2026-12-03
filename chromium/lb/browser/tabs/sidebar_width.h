@@ -5,6 +5,8 @@
 #ifndef LB_BROWSER_TABS_SIDEBAR_WIDTH_H_
 #define LB_BROWSER_TABS_SIDEBAR_WIDTH_H_
 
+#include <optional>
+
 namespace gfx {
 class Point;
 class Rect;
@@ -114,6 +116,13 @@ int SlidInSidebarWidth(int proposed, int min, int max);
 // than `collapsed_width` (Chromium's collapsed width, less its padding), that is slid in over the
 // page or on its way there. Chromium still calls a slid-in strip collapsed.
 bool PinnedTabsAsList(bool collapsed, int width, int collapsed_width);
+
+// Whether a split view's two tabs share one row, side by side (docs/ux.md §6), rather than one
+// above the other: when the row is at least `min_tab_width` wide for each tab, or has no width
+// limit yet. That holds in a hidden sidebar slid in over the page too, which Chromium still calls
+// collapsed and where it would stack them; Chromium's collapsed column of icons is narrower, so
+// they stack there.
+bool SplitTabsSideBySide(std::optional<int> width, int min_tab_width);
 
 // Whether a window has pinned groups (their headers, Pin Group, grouping pinned tabs into one):
 // with vertical tabs, while the sidebar is shown or hidden but slides in over the page, where it
