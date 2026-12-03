@@ -266,15 +266,20 @@ macos-arm64:
   variables:
     LB_ARCH: arm64
 
-# An Intel Mac builds far slower than Apple silicon: the timeout leaves room for a cold build.
+# Started by hand on a release tag: an Intel Mac builds far slower than Apple silicon (a cold
+# build, as on a new Chromium version, takes over 15 hours), and the timeout leaves room for one.
+# Its package and publish jobs wait until it has run.
 # The Intel Mac can't sign with our Developer ID (codesign stops with errSecInternalComponent on
 # its key), so it packs the unsigned app for macos-x64-package, which signs it on the Apple
 # silicon Mac.
 macos-x64:
   extends: .macos-chromium
   tags: [lb-macos-x64]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+      when: manual               # blocking: its package job waits for it; arm64's chain doesn't
   needs: []
-  timeout: 16h
+  timeout: 24h
   variables:
     LB_ARCH: x64
   script:
