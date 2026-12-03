@@ -668,7 +668,8 @@ on the macOS runner. A patch to a widely included header can cost almost as much
 1. **Watch.** A scheduled pipeline (`upstream-watch`, `desktop/scripts/release-bot.sh bump`) checks
    for ungoogled-chromium (and platform repo) tags newer than `chromium/VERSIONS`
    (`desktop/scripts/upstream.sh`). On a new one it pushes `bump/<ungoogled tag>-macos-<macOS tag>-linux-<Linux tag>` with `VERSIONS` updated
-   and opens a merge request. Checks there: every patch applies (`patch-check`:
+   and the line numbers of our patches' moved hunks refreshed
+   (`chromium/scripts/check_patches.py --refresh`), and opens a merge request. Checks there: every patch applies (`patch-check`:
    `fetch.sh --patches-only`, no compile), then the Linux and Android arm64 builds (and Windows' once it exists).
    A bump follows ungoogled-chromium's own tag, and all platforms move to it together; none waits
    for another. A platform repo that hasn't tagged the release yet keeps its tag for an older one,

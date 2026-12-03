@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Checks that our patch series applies to a clean tree, without re-fetching it.
 
-    chromium/scripts/check_patches.py [--platform NAME] [--keep DIR]
+    chromium/scripts/check_patches.py [--platform NAME] [--keep DIR] [--refresh]
 
 For every file our series (chromium/patches/series, then desktop/patches/series) or the platform's
 ungoogled-chromium series touch, rebuilds the file as fetch.sh sees it just before our patches:
@@ -20,6 +20,10 @@ This is the check for a new or regenerated patch: `git apply --check -R` against
 catch a patch made from the wrong base, because build/src already has every patch in it.
 With --keep DIR, the clean bases are left in DIR/base (good bases for writing a patch: diff them
 against your edited copy) and the result in DIR/patched.
+
+With --refresh, the line numbers of our hunks that apply only at an offset are rewritten in the
+patch files first (what a Chromium bump mostly needs). Hunks that need fuzz or are rejected, and
+moved ones whose text is in the file more than once, are left for a person and still fail.
 """
 
 import argparse
@@ -93,6 +97,9 @@ def versions():
     return values
 
 
+HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)((?:,\d+)?) @@")
+
+
 def file_chunks(patch_text):
     """Splits a patch into (target path, chunk text) per file."""
     lines = patch_text.splitlines(keepends=True)
@@ -117,8 +124,8 @@ def file_chunks(patch_text):
     return [(target, "".join(text)) for target, text in chunks]
 
 
-def apply_chunk(tree, label, text, strict):
-    """Applies one file's chunk. Returns an error message, or None."""
+def run_patch(tree, text, strict):
+    """Applies one file's chunk to the tree: the patch program's exit code and output."""
     with tempfile.NamedTemporaryFile("w", suffix=".patch", delete=False) as f:
         f.write(text)
         path = f.name
@@ -130,12 +137,70 @@ def apply_chunk(tree, label, text, strict):
         result = subprocess.run([*command, "-i", path, "-d", tree], capture_output=True, text=True)
     finally:
         os.unlink(path)
-    output = result.stdout + result.stderr
-    if result.returncode != 0:
+    return result.returncode, result.stdout + result.stderr
+
+
+def apply_chunk(tree, label, text, strict):
+    """Applies one file's chunk. Returns an error message, or None."""
+    returncode, output = run_patch(tree, text, strict)
+    if returncode != 0:
         return f"{label}: failed\n{output}"
     if strict and FUZZ_OR_OFFSET.search(output):
         return f"{label}: applies only with fuzz or an offset\n{output}"
     return None
+
+
+def hunk_places(file_lines, body, old_count):
+    """The line numbers in the file where the hunk's old lines are. Whitespace amounts don't count,
+    as for `patch --ignore-whitespace`."""
+    old = []
+    for line in body:
+        if len(old) == old_count:
+            break
+        if not line.startswith(("+", "\\")):
+            old.append(" ".join(line[1:].split()))
+    return [i + 1 for i in range(len(file_lines) - len(old) + 1) if file_lines[i:i + len(old)] == old]
+
+
+def refreshed_chunk(tree, target, text):
+    """The chunk with the line numbers its moved hunks apply at. None if there is nothing to
+    refresh, or a person should look: a hunk is rejected or needs fuzz, or a moved one's text is in
+    the file more than once, so `patch` may have picked the wrong place. Leaves the tree alone."""
+    source = os.path.join(tree, target)
+    if not os.path.isfile(source):
+        return None
+    with tempfile.TemporaryDirectory(prefix="lb-refresh-") as work:
+        def try_patch(chunk):
+            copy = os.path.join(work, target)
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copyfile(source, copy)
+            return run_patch(work, chunk, strict=True)
+
+        returncode, output = try_patch(text)
+        if returncode != 0 or "with fuzz" in output or not FUZZ_OR_OFFSET.search(output):
+            return None
+        with open(source, errors="replace") as f:
+            file_lines = [" ".join(line.split()) for line in f]
+        lines = text.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            header = HUNK_HEADER.match(line)
+            if not header:
+                continue
+            old_count = int(header[2]) if header[2] else 1
+            places = hunk_places(file_lines, lines[i + 1:], old_count)
+            if int(header[1]) in places:
+                continue
+            if len(places) != 1:
+                return None
+            # Where the text is, not what `patch` says: macOS's counts a hunk's offset from the
+            # hunk before it, GNU's from the patch's own line number.
+            offset = places[0] - int(header[1])
+            old_size = f",{header[2]}" if header[2] else ""
+            lines[i] = (f"@@ -{int(header[1]) + offset}{old_size} "
+                        f"+{int(header[3]) + offset}{header[4]} @@" + line[header.end():])
+        fresh = "".join(lines)
+        returncode, output = try_patch(fresh)
+        return fresh if returncode == 0 and not FUZZ_OR_OFFSET.search(output) else None
 
 
 def patch_path(patches_dirs, name):
@@ -154,15 +219,24 @@ def platform_series(platform, repo):
     return dirs, read_list(patch_path(dirs, "series"))
 
 
-def apply_series(tree, patches_dir, series, wanted, excluded, strict):
+def apply_series(tree, patches_dir, series, wanted, excluded, strict, refresh=False):
     errors = []
     patches_dirs = patches_dir if isinstance(patches_dir, list) else [patches_dir]
     for name in series:
         if name in excluded:
             continue
-        text = open(patch_path(patches_dirs, name), errors="replace").read()
+        path = patch_path(patches_dirs, name)
+        with open(path, errors="replace") as f:
+            text = f.read()
         for target, chunk in file_chunks(text):
             if target in wanted:
+                if refresh and (fresh := refreshed_chunk(tree, target, chunk)):
+                    with open(path) as f:
+                        patch_text = f.read()
+                    with open(path, "w") as f:
+                        f.write(patch_text.replace(chunk, fresh, 1))
+                    print(f"refreshed {name} -> {target}")
+                    chunk = fresh
                 if error := apply_chunk(tree, f"{name} -> {target}", chunk, strict):
                     errors.append(error)
     return errors
@@ -172,6 +246,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--platform", default="mac", help="the desktop platform (default: mac)")
     parser.add_argument("--keep", help="keep the clean bases and the result in this folder")
+    parser.add_argument("--refresh", action="store_true",
+                        help="rewrite the line numbers of our hunks that apply only at an offset")
     args = parser.parse_args()
 
     # The shared engine series first, then the desktop one, as fetch.sh applies them.
@@ -197,7 +273,7 @@ def main():
 
     work = args.keep or tempfile.mkdtemp(prefix="lb-check-patches-")
     try:
-        check(work, ours, wanted, tarball, version, args.platform, repo)
+        check(work, ours, wanted, tarball, version, args.platform, repo, args.refresh)
     finally:
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)
@@ -222,7 +298,8 @@ def tar_members(tarball):
             proc.wait()
 
 
-def check(work, ours, wanted, tarball, version, platform, platform_repo_name):
+def check(work, ours, wanted, tarball, version, platform, platform_repo_name,
+          refresh=False):
     base = os.path.join(work, "base")
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
@@ -259,7 +336,8 @@ def check(work, ours, wanted, tarball, version, platform, platform_repo_name):
     errors = []
     for patches_dir in dict.fromkeys(d for d, _ in ours):
         series = [name for d, name in ours if d == patches_dir]
-        errors += apply_series(patched, patches_dir, series, wanted, set(), strict=True)
+        errors += apply_series(patched, patches_dir, series, wanted, set(), strict=True,
+                               refresh=refresh)
     if errors:
         print("\n".join(errors), file=sys.stderr)
         sys.exit(f"{len(errors)} problem(s) in chromium/patches/series and desktop/patches/series")

@@ -205,7 +205,12 @@ tree_node() {
 
 # sha256_of <file>: its SHA-256, in hex (Python's: macOS has no sha256sum everywhere).
 sha256_of() {
-  python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
+  python3 -c 'import hashlib, sys
+digest = hashlib.sha256()
+with open(sys.argv[1], "rb") as f:
+    for block in iter(lambda: f.read(1 << 20), b""):  # the Chromium tarball is about 1 GB
+        digest.update(block)
+print(digest.hexdigest())' "$1"
 }
 
 # dawn_go_version: the Go release Dawn's DEPS pins for its build-time source generator

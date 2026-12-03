@@ -116,7 +116,9 @@ from the tag. Without it the build shows the Chromium version alone.
 - `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI runs it on merge requests
   that touch `../chromium/VERSIONS`, `../chromium/patches/`, `patches/` or `carried/`.
 - `scripts/release-bot.sh bump|tag` is CI-only (it pushes as the bot); `LB_DRY_RUN=1` prints the
-  push instead.
+  push instead. `bump` also refreshes our patches' line numbers for the new Chromium
+  (`check_patches.py --refresh`, safe to run locally); what that can't fix goes ahead in the merge
+  request for `patch-check` to report.
 - `scripts/macos-host.sh up` is CI-only, and runs only while macOS builds are on the EC2 Mac
   (`LB_MACOS_HOST` `ec2`; normally they run on Macs of our own): it allocates or reuses the per-release EC2 Mac
   host, starts the builder and, if one is configured, attaches its persistent data volume. The infrastructure behind it lives in
