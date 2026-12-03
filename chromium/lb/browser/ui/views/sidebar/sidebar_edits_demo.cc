@@ -77,6 +77,7 @@
 #include "content/public/common/isolated_world_ids.h"
 #include "lb/browser/demo/demo_mouse.h"
 #include "lb/browser/demo/demo_report.h"
+#include "lb/browser/spaces/space_store.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/tabs/tab_drop_split.h"
 #include "lb/browser/tabs/tab_names.h"
@@ -2061,10 +2062,8 @@ struct MoveRun : DemoChecks {
   }
   // The titles of `id`'s saved tabs, pinned ones marked "*".
   std::string Saved(const std::string& id) {
-    const base::ListValue* list =
-        g_browser_process->local_state()->GetDict("lb.space_tabs").FindList(id);
     std::string titles;
-    for (const SavedTab& tab : list ? SavedTabsFromList(*list) : std::vector<SavedTab>()) {
+    for (const SavedTab& tab : ReadSpaceTabs(*g_browser_process->local_state(), id)) {
       titles += (titles.empty() ? "" : " ") + std::string(tab.pinned ? "*" : "") +
                 base::UTF16ToUTF8(tab.title);
     }
@@ -2293,6 +2292,30 @@ struct SharedRun : DemoChecks {
     }
     return text;
   }
+  // What the space's saved tabs are: how many pinned, whether the today tab "Own" is among them,
+  // and the titles their rows show ("^" for a pinned one).
+  struct Saved {
+    int pinned = 0;
+    bool own = false;
+    std::string text;
+
+    // Saved as the demo's edits leave it: three pinned tabs and the second window's today tab.
+    bool Complete() const { return pinned == 3 && own; }
+  };
+  Saved SavedSpace() const {
+    Saved saved;
+    const std::vector<SavedTab> tabs = ReadSpaceTabs(*g_browser_process->local_state(), space);
+    if (tabs.empty()) {
+      saved.text = " none";
+    }
+    for (const SavedTab& tab : tabs) {
+      saved.pinned += tab.pinned;
+      saved.own |= !tab.pinned && tab.title == u"Own";
+      saved.text += " " + std::string(tab.pinned ? "^" : "") +
+                    base::UTF16ToUTF8(TabTitleToShow(tab.custom, tab.title, /*asleep=*/false));
+    }
+    return saved;
+  }
   // `window`'s page views, or null.
   static MultiContentsView* PageViews(base::WeakPtr<BrowserWindowInterface>& window) {
     BrowserView* view = window ? BrowserView::GetBrowserViewForBrowser(window.get()) : nullptr;
@@ -2349,6 +2372,21 @@ struct SharedRun : DemoChecks {
 SharedRun& TheSharedRun() {
   static base::NoDestructor<SharedRun> run;
   return *run;
+}
+
+// Waits, a step at a time and for at most five steps, until the second window shows the first
+// window's edits and the space is saved with them (SharedRun::Saved::Complete); the next step
+// checks both. The steps it waited are logged, so a save that comes later than it should shows.
+void SharedWaitForSave(int tries) {
+  SharedRun& run = TheSharedRun();
+  const bool level = run.Pinned(run.second) == "~Mail ~Two ~Three";
+  if ((!level || !run.SavedSpace().Complete()) && tries < 4) {
+    run.steps.insert(run.steps.begin(), base::BindOnce(&SharedWaitForSave, tries + 1));
+    return;
+  }
+  if (tries > 0) {
+    run.detail += " save_waits=" + base::NumberToString(tries);
+  }
 }
 
 void SharedNextStep() {
@@ -2417,21 +2455,17 @@ void RunSharedSpaceDemo(BrowserWindowInterface* browser) {
     run.first->GetTabStripModel()->SetTabPinned(
         run.first->GetTabStripModel()->GetIndexOfWebContents(three), true);
   }));
+  // The space is saved a second after its tabs last change, and bringing the other window's tabs
+  // level changes them again: the check waits for the save.
+  run.steps.push_back(base::BindOnce(&SharedWaitForSave, 0));
   run.steps.push_back(base::BindOnce([] {
     SharedRun& run = TheSharedRun();
     const std::string pinned = run.Pinned(run.second);
     run.Expect(pinned == "~Mail ~Two ~Three", "renamed and added there: " + pinned);
     // The space is saved with its pinned tabs once and both windows' today tabs.
-    const base::ListValue* list =
-        g_browser_process->local_state()->GetDict("lb.space_tabs").FindList(run.space);
-    int pinned_saved = 0;
-    bool own_saved = false;
-    for (const SavedTab& tab : list ? SavedTabsFromList(*list) : std::vector<SavedTab>()) {
-      pinned_saved += tab.pinned;
-      own_saved |= !tab.pinned && tab.title == u"Own";
-    }
-    run.Expect(pinned_saved == 3, "saved with its pinned tabs once");
-    run.Expect(own_saved, "saved with the other window's today tab");
+    const SharedRun::Saved saved = run.SavedSpace();
+    run.Expect(saved.pinned == 3, "saved with its pinned tabs once, saved:" + saved.text);
+    run.Expect(saved.own, "saved with the other window's today tab, saved:" + saved.text);
     // Today tabs are shared too: the first window has the second's, asleep.
     tabs::TabInterface* own = run.TodayTab(run.first, u"Own");
     std::string today;
@@ -2638,15 +2672,15 @@ void RunSharedSpaceDemo(BrowserWindowInterface* browser) {
     }
     run.Expect(run.ShowsSplit(run.second, own, notes),
                "the second window's views show both pages: " + run.Hosted(run.second));
-    run.Expect(!run.Hosts(run.first, own->GetContents()) &&
-                   !run.Hosts(run.first, notes->GetContents()),
-               "the first window's views hold neither page: " + run.Hosted(run.first));
+    run.Expect(
+        !run.Hosts(run.first, own->GetContents()) && !run.Hosts(run.first, notes->GetContents()),
+        "the first window's views hold neither page: " + run.Hosted(run.first));
     content::WebContents* page = own->GetContents();
     // The late focus: the first window reports its old page's focus, now the second's.
     first_contents->delegate_for_testing()->WebContentsFocused(page);
-    run.Expect(run.first->GetTabStripModel()->GetActiveTab() == first_active &&
-                   own->GetContents() == page,
-               "a moved page's focus changes nothing in the window it left");
+    run.Expect(
+        run.first->GetTabStripModel()->GetActiveTab() == first_active && own->GetContents() == page,
+        "a moved page's focus changes nothing in the window it left");
     // Notes, the split view's other half in the second window, gets focus there: it is shown.
     MultiContentsView* second_contents =
         BrowserView::GetBrowserViewForBrowser(run.second.get())->multi_contents_view();

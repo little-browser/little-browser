@@ -60,7 +60,8 @@ namespace lb {
 // whole sidebar; showing the last tab must bring its row into sight, and showing the first pinned
 // tab must bring it back into sight. It then closes them.
 //
-// Returns false for any other mode.
+// It also runs the modes chromium/lb/README.md lists with this file (=move-to-space, =shared-space
+// and the others); returns false for any other mode.
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode);
 
 }  // namespace lb
