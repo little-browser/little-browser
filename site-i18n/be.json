@@ -525,7 +525,6 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Замацаваныя ўкладкі засынаюць, а не закрываюцца, і памятаюць старонку, да якой належаць. Перайменуйце любую ўкладку і пакладзіце дзве побач у падзеленым праглядзе.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Укладкі і прасторы ў адным месцы, на аснове ўласных вертыкальных укладак Chromium. Схавайце панэль, калі хочацца больш старонкі, і яна будзе выязджаць паверх старонкі ад краю акна.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "На Mac з Homebrew усталяванне выконваецца камандай <code>brew install --cask little-browser/tap/little-browser</code>. Далей браўзер абнаўляецца сам, як і спампаваная копія.",
-  "On a Chromebook, install the Android app. For extensions, turn on Linux in ChromeOS's settings and install the Linux build there.": "На Chromebook усталюйце праграму для Android. Для пашырэнняў уключыце Linux у наладах ChromeOS і ўсталюйце там версію для Linux.",
   "Android &amp; ChromeOS": "Android &amp; ChromeOS"
  },
  "js": {

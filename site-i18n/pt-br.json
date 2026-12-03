@@ -525,7 +525,6 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Abas fixadas hibernam em vez de fechar e lembram a página a que pertencem. Renomeie qualquer aba e deixe duas lado a lado em tela dividida.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Abas e espaços em um só lugar, construídos sobre as abas verticais do próprio Chromium. Esconda-a quando quiser mais página, e ela desliza sobre a página a partir da borda da janela.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Em um Mac com Homebrew, a instalação é feita com <code>brew install --cask little-browser/tap/little-browser</code>. Depois ele se atualiza sozinho, como uma cópia baixada.",
-  "On a Chromebook, install the Android app. For extensions, turn on Linux in ChromeOS's settings and install the Linux build there.": "Em um Chromebook, instale o app para Android. Para usar extensões, ative o Linux nas configurações do ChromeOS e instale nele a versão para Linux.",
   "Android &amp; ChromeOS": "Android &amp; ChromeOS"
  },
  "js": {

@@ -525,7 +525,6 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "ピン留めタブは閉じる代わりにスリープし、自分のページを覚えています。どのタブにも名前を付けられ、分割表示で 2 つを並べられます。",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "タブとスペースを、Chromium 標準の縦型タブで一か所にまとめます。ページを広く使いたいときは隠しておけば、ウィンドウの端からページの上にスライドして現れます。",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Homebrew を使っている Mac では <code>brew install --cask little-browser/tap/little-browser</code> でインストールできます。その後はダウンロードした場合と同じく、自動でアップデートされます。",
-  "On a Chromebook, install the Android app. For extensions, turn on Linux in ChromeOS's settings and install the Linux build there.": "Chromebook では Android アプリをインストールしてください。拡張機能を使うには、ChromeOS の設定で Linux をオンにし、そこに Linux 版をインストールします。",
   "Android &amp; ChromeOS": "Android &amp; ChromeOS"
  },
  "js": {
