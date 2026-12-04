@@ -1,0 +1,173 @@
+# Little Browser: in the sidebar's list a pinned split view is drawn as a today split view is,
+# its two tabs each drawn on its own a small gap apart (docs/ux.md §6), not as Chromium's one
+# outlined tile holding both, which it stays among pinned tiles (Chromium's collapsed column of
+# icons). The width decides, as a hidden sidebar slid in over the page is still collapsed
+# (lb::SplitTabsAsOneTile). A tile is two pinned tiles tall: its tabs are sized at the width they
+# get, where they are tiles. A tab's corners, and so its clip, follow its border.
+--- a/chrome/browser/ui/views/tabs/common/split_tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/split_tab_view.h
+@@ -47,6 +47,7 @@
+   void OnMouseExited(const ui::MouseEvent& event) override;
+   void OnMouseMoved(const ui::MouseEvent& event) override;
+   void OnPaint(gfx::Canvas* canvas) override;
++  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
+ 
+   // LayoutDelegate:
+   views::ProposedLayout CalculateProposedLayout(
+@@ -66,6 +67,12 @@
+ 
+   const TabCollectionNode* collection_node() const { return collection_node_; }
+ 
++  // Little Browser: whether it is drawn as one outlined tile holding both tabs,
++  // as Chromium draws a pinned split view, at `width` (its own by default):
++  // among pinned tiles only. In the vertical list its tabs are drawn each on
++  // its own, pinned or not (lb::SplitTabsAsOneTile).
++  bool IsOneTile(std::optional<int> width = std::nullopt) const;
++
+  private:
+   void ResetCollectionNode();
+   void OnDataChanged();
+--- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
++#include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"  // Little Browser
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
+@@ -100,7 +101,7 @@
+ }
+ 
+ void SplitTabView::OnPaint(gfx::Canvas* canvas) {
+-  if (pinned_) {
++  if (IsOneTile()) {
+     const auto children = collection_node_
+                               ? collection_node_->GetDirectChildren()
+                               : TabCollectionNode::ChildViews();
+@@ -206,10 +207,31 @@
+   pinned_ = tabs[0]->IsPinned();
+ 
+   UpdateBorder();
++}
++
++void SplitTabView::OnBoundsChanged(const gfx::Rect& previous_bounds) {
++  // Little Browser: its width says whether it is one tile (a hidden sidebar
++  // slid in over the page is still collapsed), so its outline follows it (only
++  // on a change: a new border lays it out again).
++  if ((GetBorder() != nullptr) != IsOneTile()) {
++    UpdateBorder();
++  }
++}
++
++bool SplitTabView::IsOneTile(std::optional<int> width) const {
++  if (orientation_ == TabStripOrientation::kHorizontal) {
++    return pinned_;
++  }
++  // As wide as a tab of the collapsed strip (TabView::CollapsedWidth).
++  const int collapsed_width =
++      tabs::kVerticalTabStripCollapsedWidth -
++      2 * GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
++  return lb::SplitTabsAsOneTile(pinned_, collapsed_,
++                                width.value_or(this->width()), collapsed_width);
+ }
+ 
+ void SplitTabView::UpdateBorder() {
+-  if (pinned_) {
++  if (IsOneTile()) {
+     const bool is_frame_active =
+         GetWidget() ? GetWidget()->ShouldPaintAsActive() : true;
+     SetBorder(views::CreateRoundedRectBorder(
+@@ -325,7 +347,9 @@
+   }
+ 
+   const int border_thickness =
+-      pinned_
++      IsOneTile(size_bounds.width().is_bounded()
++                    ? std::optional<int>(size_bounds.width().value())
++                    : std::nullopt)
+           ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness)
+           : 0;
+ 
+@@ -365,7 +389,10 @@
+   } else {
+     int y = 0;
+     for (auto* child : children) {
+-      gfx::Rect bounds = gfx::Rect(child->GetPreferredSize());
++      // Little Browser: at the width it gets, which says whether a pinned tab
++      // is a tile, and so how tall it is (TabViewVerticalLayout).
++      gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(
++          views::SizeBounds(size_bounds.width().value(), {})));
+       bounds.set_y(y);
+       bounds.set_width(size_bounds.width().value());
+       bounds.set_height(bounds.height());
+@@ -387,6 +414,7 @@
+       state == tabs::VerticalTabStripCollapseState::kCollapsed;
+   if (collapsed_ != collapsed) {
+     collapsed_ = collapsed;
++    UpdateBorder();
+     InvalidateLayout();
+   }
+ }
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -146,6 +146,14 @@
+   }
+   return std::make_unique<TabViewHorizontalLayout>();
+ }
++
++// Little Browser: whether `tab` is in a split view drawn as one outlined tile
++// (SplitTabView::IsOneTile), which draws the tabs' background and outline.
++bool InOneTileSplit(const views::View* tab) {
++  const auto* split_view = views::AsViewClass<SplitTabView>(tab->parent());
++  return split_view && split_view->IsOneTile();
++}
++
+ }  // namespace
+ 
+ class TabStyleViewDelegateImpl : public TabStyleViewDelegate {
+@@ -541,11 +549,16 @@
+ void TabView::Layout(PassKey) {
+   LayoutSuperclass<views::View>(this);
+   // Little Browser: a pinned tab in a hidden sidebar slid in over the page is a list row, not an
+-  // outlined tile; its width says which, so its outline follows it (only on a change: a new
+-  // border lays the tab out again).
+-  if (orientation_ == TabStripOrientation::kVertical && pinned_ && !split_ &&
+-      (GetBorder() != nullptr) == lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth())) {
++  // outlined tile, and a pinned split view's tab is a tab of its own there; the width says which,
++  // so its border follows it (only on a change: a new border lays the tab out again). A split
++  // tab's corners follow its border (GetCornerRadius), and its clip was set with its new bounds,
++  // before this, so it is set again.
++  if (orientation_ == TabStripOrientation::kVertical && pinned_ &&
++      (GetBorder() != nullptr) !=
++          (split_ ? InOneTileSplit(this)
++                  : !lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth()))) {
+     UpdateBorder();
++    UpdateClipPathAndRoundedCorners();
+   }
+   alert_indicator_->UpdateAlertIndicatorAnimation();
+   if (orientation_ == TabStripOrientation::kHorizontal) {
+@@ -844,7 +857,8 @@
+ void TabView::OnPaint(gfx::Canvas* canvas) {
+   // Split pinned tabs have a merged background that is rendered in
+   // `SplitTabView`.
+-  if (pinned_ && split_) {
++  // Little Browser: only where it is one tile (InOneTileSplit).
++  if (pinned_ && split_ && InOneTileSplit(this)) {
+     return;
+   }
+ 
+@@ -1267,8 +1281,10 @@
+     return;
+   }
+ 
+-  // Little Browser: expanded or slid in, pinned tabs are list rows like the others (no outline).
+-  if (pinned_ && (!lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth()) || split_)) {
++  // Little Browser: expanded or slid in, pinned tabs are list rows like the others (no outline),
++  // and a pinned split view's tabs are two tabs as in any split view there (InOneTileSplit).
++  if (pinned_ && (split_ ? InOneTileSplit(this)
++                         : !lb::PinnedTabsAsList(collapsed_, width(), CollapsedWidth()))) {
+     if (split_) {
+       // Insets for border handled by the `SplitTabView`.
+       SetBorder(views::CreateEmptyBorder(gfx::Insets(GetLayoutConstant(

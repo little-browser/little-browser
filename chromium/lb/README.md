@@ -73,7 +73,8 @@ lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium'
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
                                     tabs as a list slid in, where pinned groups show, when a split
-                                    view's tabs share a row (unit tested)
+                                    view's tabs share a row, when a pinned split view is one
+                                    outlined tile (unit tested)
 lb/browser/tabs/split_focus.*       a split view's page focused: whether its tab becomes the window's
                                     active tab, not when it is another window's (unit tested)
 lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window changed in its tabs, the
@@ -268,17 +269,17 @@ at a load forced to 60% (`--lb-ui-snapshot-load-progress=<png>` captures that an
 runs along the page card with the sidebar hidden and in fullscreen (along the card's top edge
 there); in fullscreen the toolbar's row must start at its edge and the window buttons show with
 the sidebar hidden, and out of it the row must start after the window buttons again;
-`=hidden-sidebar` makes a split view of two new tabs, hides the sidebar (it must take only the
+`=hidden-sidebar` makes a today split view of two new tabs and two new pinned tabs, hides the sidebar (it must take only the
 edge band, the page leaving that band, and not be drawn), slides it in over
 the page (to the sidebar's width, the page not moving, its top row one row right of the window's
-buttons, the split view's tabs side by side in one row), drags its edge 300 px wider (it must widen in place past Chromium's 400 px, stay hidden,
+buttons, the split view's tabs side by side in one row), makes the pinned tabs a split view there (it must be drawn as the today one, each tab clipped to its own shape), drags its edge 300 px wider (it must widen in place past Chromium's 400 px, stay hidden,
 save the width and keep its resize area), then lets go as the pointer
 leaves (it must slide out), puts a stand-in pointer just left of the window (it must slide in,
 when the window is active; otherwise the log says it wasn't checked) and takes it away (it must
 slide out), turns expand on hover off (it must be Chromium's column of icons, with its toggle
-in it, the split view's icons one above the other, the toolbar on Chromium's row above the page
+in it, the split view's icons one above the other, the pinned one an outlined tile two pinned tiles tall, the toolbar on Chromium's row above the page
 and the window buttons off the page) and puts the sidebar back as it was (the split view side by
-side again, then its tabs closed); a width saved narrower than the sidebar's minimum must come back
+side again, the pinned one drawn as the today one, then their tabs closed); a width saved narrower than the sidebar's minimum must come back
 at the minimum;
 `=sidebar-toolbar` checks the toolbar is at the top of the sidebar with the address under its
 buttons, nothing is above the page and the card is inset on top, a click on the address opens the
@@ -300,13 +301,13 @@ and showing the last tab, then the first pinned one, must bring each into sight;
 `=tab-drop-split` adds tabs and drags them a step at a time, with layout between steps: one up onto
 another's middle, held there (that row must light up, the light as big as the row, with no split
 yet), then dropped (the two must be one split view, the tab under it on the left and the dragged
-one on the right and shown, the light gone); another quickly past a tab's middle (it must reorder
+one on the right and shown, the light gone, drawn as two tabs a small gap apart); another quickly past a tab's middle (it must reorder
 and split nothing); the last tab up past the one above (a press on its row must reach it, and it
 must move); a tab up into the bottom of a tab group's last tab (it must join the group as its
 last); one down onto a tab's middle, held and dropped (the same split order); one dropped at once
 (no light, no split); and a pinned tab up onto another pinned tab's middle, held and dropped (a
-pinned split view, the same order; `--lb-ui-snapshot-pinned-split=<png>` captures its row and
-quits);
+pinned split view, the same order, drawn as the today one; `--lb-ui-snapshot-pinned-split=<png>`
+captures its row and quits);
 `=tab-drop-split-mouse` makes the same split with mouse events that reach the tab rows the way a
 real mouse's do (through the window's widget and root view, `demo_mouse.h`): pressed on a tab
 below its middle, moved up two points at a time onto the middle of the tab above, held there
@@ -349,7 +350,7 @@ window, and its link must stay), puts it to sleep away from its link (its name a
 with the new page it gets, its unnamed title must be its link's, and it must be marked to wake at
 its link), checks the space's saved tabs, and shows it again (it must load its link); with
 `--lb-ui-snapshot-sidebar=<png>` the first captures the slid-in sidebar after the drag (and stops
-there), the second the named rows at the end;
+there, leaving its tabs, pinned ones too, in the profile: use a throwaway one), the second the named rows at the end;
 `=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profiles"
 with nothing about Google or sync, and "Autofill" with no passwords, Password Manager or Related
 services, then the About page, whose "Check for Updates…" button must be there and shown exactly

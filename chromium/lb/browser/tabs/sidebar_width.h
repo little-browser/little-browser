@@ -124,6 +124,12 @@ bool PinnedTabsAsList(bool collapsed, int width, int collapsed_width);
 // they stack there.
 bool SplitTabsSideBySide(std::optional<int> width, int min_tab_width);
 
+// Whether a split view is drawn as one outlined tile holding both its tabs, as Chromium draws a
+// pinned one, rather than as two tabs each drawn on its own: only a pinned split view where pinned
+// tabs are tiles (PinnedTabsAsList). In the list, pinned or not, a split view is two tabs drawn
+// apart with a small gap between them (docs/ux.md §6).
+bool SplitTabsAsOneTile(bool pinned, bool collapsed, int width, int collapsed_width);
+
 // Whether a window has pinned groups (their headers, Pin Group, grouping pinned tabs into one):
 // with vertical tabs, while the sidebar is shown or hidden but slides in over the page, where it
 // shows them. With tabs on top, or a collapsed strip that stays Chromium's column of icons (expand

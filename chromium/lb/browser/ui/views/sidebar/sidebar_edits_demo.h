@@ -16,15 +16,17 @@ namespace lb {
 //
 // --lb-sidebar-demo=hidden-sidebar: hides the sidebar (the toggle's collapse); it must take only
 // the edge band, the page leaving that band, and not be drawn. Then it slides in over the page, as
-// the pointer at the edge makes it, to the sidebar's width; its edge is dragged 60 px wider, which
+// the pointer at the edge makes it, to the sidebar's width; its edge is dragged 300 px wider, which
 // must widen it in place, keep it hidden, become the sidebar's width and leave its resize area; let
 // go, with the pointer leaving it, it slides out again. A stand-in pointer just left of the window
 // must slide it in (when the window is active; otherwise the log says it wasn't checked), and
 // taking it away must slide it out. With expand on hover off it must be Chromium's column of icons.
-// The sidebar is put back as it was. A split view of two tabs it adds first must be side by side in
-// one row shown and slid in, and one above the other in the column of icons; it closes them at the
-// end. With --lb-ui-snapshot-sidebar=<png> it captures the slid-in
-// sidebar after the drag instead.
+// The sidebar is put back as it was. A today split view of two tabs it adds first must be side by
+// side in one row shown and slid in, and one above the other in the column of icons. Two pinned
+// tabs it adds become a split view once it is slid in, which must be drawn as the today one in the
+// list, each tab clipped to its own shape, and be one outlined tile two pinned tiles tall in the
+// column. It closes their tabs at the end. With --lb-ui-snapshot-sidebar=<png> it captures the
+// slid-in sidebar after the drag instead, leaving its tabs in the profile.
 //
 // --lb-sidebar-demo=tab-names: names a tab and checks its row, the tab menu's items, the command
 // bar's rename and the session data; pins it and checks its link: on a page left from it, the
@@ -51,8 +53,10 @@ namespace lb {
 // last tab, dragged up into the top of D's row must go above D, and a press on its row must reach
 // it. With C and D in a tab group and E after it, the last tab, E dragged up into the bottom of D's
 // row must join the group after D. F dragged down onto G's middle and held must light G and, dropped,
-// split with G on the left and F on the right, F shown. H dropped on I's middle at once must
-// leave no light and no split. It closes its tabs, also when a step fails.
+// split with G on the left and F on the right, F shown. A split view is drawn as two tabs a small
+// gap apart. H dropped on I's middle at once must leave no light and no split. Pinned K dropped on
+// pinned J's middle must make a pinned split view, J on the left, drawn as a today one. It closes
+// its tabs, also when a step fails.
 //
 // --lb-sidebar-demo=sidebar-scroll: the sidebar scrolls as a whole (docs/ux.md §2). With two pinned
 // tabs and forty more, the one scroll view around the tab strip must hold the strip and overflow,

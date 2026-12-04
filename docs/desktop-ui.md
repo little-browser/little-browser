@@ -66,7 +66,9 @@ for an instant while the strip animates, or with expand on hover off. Chromium s
 slid-in strip collapsed, so where it decides by that, the width decides instead: pinned tabs are
 rows (`lb::PinnedTabsAsList`, `patches/lb/slid-in-pinned-list-ui.patch`) and a split view's two
 tabs share a row (`lb::SplitTabsSideBySide`, `patches/lb/slid-in-split-row-ui.patch`, which the
-hover card's anchor and a link drop's arrow follow too), as on the shown sidebar.
+hover card's anchor and a link drop's arrow follow too), as on the shown sidebar; and a pinned
+split view is two tabs, not one outlined tile (`lb::SplitTabsAsOneTile`,
+`patches/lb/pinned-split-two-tabs-ui.patch`).
 
 **Load progress line.** `lb::AddLoadProgressLine` (`lb/browser/ui/views/frame/load_progress_line.*`,
 hooked into `ToolbarView::Init` by `patches/lb/load-progress-ui.patch`) adds a line to the
@@ -168,7 +170,10 @@ active tab shows a page and isn't split already.
 
 **Pinned tabs as a list.** Upstream draws pinned tabs as outlined icon tiles in a flow layout. With
 `patches/lb/pinned-list.patch` an expanded strip draws them as rows, one per line with icon and
-title, like the other tabs, and a close button; only the collapsed strip keeps icon tiles.
+title, like the other tabs, and a close button; only the collapsed strip keeps icon tiles. A
+pinned split view in the list is drawn as a today one, two tabs a small gap apart, not as Chromium's
+one outlined tile holding both, which it stays among the tiles (`lb::SplitTabsAsOneTile`,
+`patches/lb/pinned-split-two-tabs-ui.patch`, in `SplitTabView` and `TabView`).
 
 **Pinned groups.** Chromium's tab model can't group pinned tabs (its pinned collection holds only
 tabs and split views), so a group among the pinned tabs (ux.md §6.1) is ours, over Chromium's pinned

@@ -318,7 +318,9 @@ The centre of the browser. A floating palette in the middle of the window.
   group's tabs, it lands there (joining the group only when dropped inside it).
 - **Split view** is Chromium's own: two tabs side by side in one sidebar row, also in a hidden
   sidebar slid in over the page; they stack only where the row is too narrow for two tabs, as in
-  the column of icons with expand on hover off. The footer's ＋ menu (New split view) pairs the
+  the column of icons with expand on hover off. Pinned or not, its tabs look like two tabs a small
+  gap apart; only in the column of icons is a pinned split view one outlined tile, as pinned tabs
+  are tiles there. The footer's ＋ menu (New split view) pairs the
   current page with a new tab; Chromium's tab menu adds more ways.
   **Drag a tab onto another tab** to pair them, as in Arc: hold the dragged tab over the middle of
   the other one for about 0.3 s, and that tab lights up; drop it there and the two become a split

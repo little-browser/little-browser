@@ -1,9 +1,7 @@
 # Little Browser: pinned tabs in the vertical strip are list rows (icon, title) like the other tabs,
 # one per row, with a close button (which puts a pinned tab to sleep, lb/browser/ui/tabs). Only
 # while the strip is collapsed do they stay outlined icon tiles. As a list, they are dragged up
-# and down only, collapsed or not. A pinned split view's row has one background for its two tabs,
-# so they are kept 12 points apart there (the gap between separate rows is 2), with a line in the
-# border's colour between them.
+# and down only, collapsed or not.
 --- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
 @@ -44,7 +44,7 @@
@@ -28,65 +26,6 @@
    InvalidateLayout();
  }
  
---- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-+++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-@@ -23,6 +23,8 @@
- #include "components/tabs/public/tab_interface.h"
- #include "content/public/browser/navigation_controller.h"
- #include "ui/base/metadata/metadata_impl_macros.h"
-+#include "ui/color/color_provider.h"
-+#include "ui/gfx/canvas.h"
- #include "ui/gfx/geometry/rect.h"
- #include "ui/views/border.h"
- #include "ui/views/layout/delegating_layout_manager.h"
-@@ -116,6 +118,21 @@
-           GetInsets().top() / 2.0;
-       canvas->DrawRoundRect(GetContentsBounds(), corner_radius, flags);
-     }
-+    // Little Browser: one background holds both tabs, so a line in the
-+    // border's colour divides them when they are side by side.
-+    if (children.size() == 2 && children[0]->y() == children[1]->y() &&
-+        GetColorProvider()) {
-+      const gfx::Rect contents = GetContentsBounds();
-+      const int x = (children[0]->bounds().right() + children[1]->x()) / 2;
-+      const int inset = contents.height() / 4;
-+      const bool is_frame_active =
-+          GetWidget() ? GetWidget()->ShouldPaintAsActive() : true;
-+      canvas->FillRect(
-+          gfx::Rect(x, contents.y() + inset, 1, contents.height() - 2 * inset),
-+          GetColorProvider()->GetColor(is_frame_active
-+                                           ? kColorTabDividerFrameActive
-+                                           : kColorTabDividerFrameInactive));
-+    }
-   }
- 
-   views::View::OnPaint(canvas);
-@@ -327,6 +344,9 @@
-       pinned_
-           ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness)
-           : 0;
-+  // Little Browser: a pinned split view is one row with one background, so its
-+  // two tabs are kept apart by more than the gap between two separate rows.
-+  const int gap = pinned_ ? 12 : kSplitViewGap;
- 
-   // Layout children in order. Children will have their preferred height and
-   // fill available width. If unbounded or uncollapsed and both children fit on
-@@ -348,13 +368,12 @@
-         // is done for the first child, the second fills the remaining space.
-         bounds.set_width(
-             is_first_child ? (std::floor(size_bounds.width().value() +
--                                         2 * border_thickness - kSplitViewGap) /
-+                                         2 * border_thickness - gap) /
-                               2)
-                            : size_bounds.width().value() - x);
-       }
-       // Advance x position by child width, accounting for any border and gap.
--      x += bounds.width() - 2 * border_thickness +
--           (is_first_child ? kSplitViewGap : 0);
-+      x += bounds.width() - 2 * border_thickness + (is_first_child ? gap : 0);
-       height = std::max(height, bounds.height());
-       layouts.child_layouts.emplace_back(child, child->GetVisible(), bounds);
-     }
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
 @@ -1115,6 +1115,7 @@

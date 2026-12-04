@@ -5,7 +5,7 @@
 # arrow follow the same rule.
 --- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-@@ -32,6 +32,7 @@
+@@ -30,6 +30,7 @@
  #include "ui/views/view.h"
  #include "ui/views/view_class_properties.h"
  #include "ui/views/view_utils.h"
@@ -13,7 +13,7 @@
  #include "ui/views/widget/widget.h"
  
  SplitTabView::SplitTabView(TabCollectionNode* collection_node)
-@@ -351,12 +352,14 @@
+@@ -331,12 +332,14 @@
    // Layout children in order. Children will have their preferred height and
    // fill available width. If unbounded or uncollapsed and both children fit on
    // one row they will share it, otherwise they will be stacked vertically.

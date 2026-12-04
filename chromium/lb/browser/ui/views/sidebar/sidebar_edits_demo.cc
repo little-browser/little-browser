@@ -32,6 +32,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/find_bar/find_bar.h"
 #include "chrome/browser/ui/find_bar/find_bar_controller.h"
+#include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
@@ -53,6 +54,7 @@
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
+#include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h"
@@ -139,6 +141,37 @@ VerticalTabStripRegionView* Region(BrowserWindowInterface* browser) {
   return view ? view->vertical_tab_strip_region_view_for_testing() : nullptr;
 }
 
+// How the split view of `start` and `end` is drawn: "tabs" when its tabs are drawn each on its
+// own, a split view's gap apart in one row, with no outline on it or them and each clipped to its
+// own shape (as in the sidebar's list); "tile" when it is one outlined tile holding both, two
+// pinned tiles tall (among pinned tiles); else what it is.
+std::string SplitLook(BrowserWindowInterface* browser,
+                      const tabs::TabInterface* start,
+                      const tabs::TabInterface* end) {
+  TabView* a = browser && start ? FindTabViewForDemo(browser, start) : nullptr;
+  TabView* b = browser && end ? FindTabViewForDemo(browser, end) : nullptr;
+  auto* split = a ? views::AsViewClass<SplitTabView>(a->parent()) : nullptr;
+  if (!a || !b || !split || b->parent() != split) {
+    return "no split view";
+  }
+  const gfx::Rect ra = a->GetBoundsInScreen();
+  const gfx::Rect rb = b->GetBoundsInScreen();
+  const bool outlined = split->GetBorder() != nullptr;
+  // Its height: two tiles less the outline they share, and the gap between them.
+  const int tile_height = 2 * GetLayoutConstant(LayoutConstant::kVerticalTabPinnedHeight);
+  if (outlined && split->IsOneTile() && split->height() == tile_height) {
+    return "tile";
+  }
+  // A tab's corners are clipped as its shape is drawn (the clip follows its border).
+  const bool clipped = a->clip_path() == a->GetPath() && b->clip_path() == b->GetPath();
+  if (!outlined && !split->IsOneTile() && !a->GetBorder() && !b->GetBorder() && clipped &&
+      ra.y() == rb.y() && rb.x() - ra.right() == SplitTabView::kSplitViewGap) {
+    return "tabs";
+  }
+  return std::string(outlined ? "outlined " : "") + (clipped ? "" : "stale clip ") + ra.ToString() +
+         "," + rb.ToString() + " h=" + base::NumberToString(split->height());
+}
+
 // The page's left edge in the window.
 int PageLeft(BrowserWindowInterface* browser) {
   BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
@@ -149,7 +182,8 @@ struct HiddenRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   int width = 0;  // the sidebar's width before the drag
   std::unique_ptr<ExpandOnHoverLock> slide_in;
-  tabs::TabHandle split_start, split_end;  // a split view's two tabs
+  tabs::TabHandle split_start, split_end;    // a split view's two tabs
+  tabs::TabHandle pinned_start, pinned_end;  // a pinned split view's two tabs
 
   enum class SplitRows { kSideBySide, kStacked, kOverlapping };
 
@@ -176,9 +210,29 @@ struct HiddenRun : DemoChecks {
     return a.bottom() <= b.y() ? SplitRows::kStacked : SplitRows::kOverlapping;
   }
 
-  // Closes the split view's two tabs, which the demo added.
+  // How the pinned split view is drawn (SplitLook).
+  std::string PinnedSplitLook() {
+    return SplitLook(browser.get(), pinned_start.Get(), pinned_end.Get());
+  }
+
+  // Makes a split view of `start` and `end`, `start` on the left; whether it did.
+  bool Split(tabs::TabHandle start, tabs::TabHandle end) {
+    tabs::TabInterface* a = start.Get();
+    tabs::TabInterface* b = end.Get();
+    if (!browser || !a || !b) {
+      return false;
+    }
+    // A split view pairs the shown tab with the others given.
+    TabStripModel* model = browser->GetTabStripModel();
+    model->ActivateTab(a);
+    model->AddToNewSplit({model->GetIndexOfTab(b)}, split_tabs::SplitTabVisualData(),
+                         split_tabs::SplitTabCreatedSource::kDragAndDropTab);
+    return a->IsSplit() && a->GetSplit() == b->GetSplit();
+  }
+
+  // Closes the split views' tabs, which the demo added.
   void CloseSplit() {
-    for (const tabs::TabHandle handle : {split_start, split_end}) {
+    for (const tabs::TabHandle handle : {split_start, split_end, pinned_start, pinned_end}) {
       tabs::TabInterface* tab = handle.Get();
       if (!tab || !browser) {
         continue;
@@ -203,6 +257,7 @@ HiddenRun& TheHiddenRun() {
 }
 
 void HiddenWithoutHover();
+void HiddenSplitSlidIn();
 void HiddenFromOutside();
 void HiddenLeftOutside();
 
@@ -272,6 +327,8 @@ void HiddenShownAgain() {
   run.Expect(IsToolbarInSidebar(view->toolbar()), "toolbar back in the shown sidebar");
   run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kSideBySide,
              "a split view side by side, shown");
+  const std::string pinned = run.PinnedSplitLook();
+  run.Expect(pinned == "tabs", "a pinned split view drawn as a today one, shown: " + pinned);
   // Leave the window's tabs as they were.
   run.CloseSplit();
   ReportDemo(kHiddenMode, run.ok, run.detail);
@@ -291,6 +348,8 @@ void HiddenWithoutHover() {
              "Chromium's column without expand on hover");
   run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kStacked,
              "a split view's icons one above the other");
+  const std::string pinned = run.PinnedSplitLook();
+  run.Expect(pinned == "tile", "a pinned split view one outlined tile: " + pinned);
   run.Expect(region->layer()->opacity() == 1.0f, "drawn without expand on hover");
   run.Expect(PageLeft(run.browser.get()) >= tabs::kVerticalTabStripCollapsedWidth - 1,
              "the column takes its room");
@@ -390,6 +449,21 @@ void HiddenSlidIn() {
                  std::abs(close.CenterPoint().y() - reload.CenterPoint().y()) <= 3,
              "top row is one row");
   run.Expect(toggle && toggle_bounds.x() >= close.right(), "toggle right of the window controls");
+  // Two pinned tabs made a split view here, as a drop on the slid-in sidebar makes one: its view
+  // is new, laid out once at its row's width.
+  run.Expect(run.Split(run.pinned_start, run.pinned_end), "a pinned split view made slid in");
+  PostDemoTask(base::BindOnce(&HiddenSplitSlidIn), base::Milliseconds(500));
+}
+
+void HiddenSplitSlidIn() {
+  HiddenRun& run = TheHiddenRun();
+  VerticalTabStripRegionView* region = run.browser ? Region(run.browser.get()) : nullptr;
+  if (!region) {
+    ReportDemo(kHiddenMode, false, "the window went away");
+    return;
+  }
+  const std::string pinned = run.PinnedSplitLook();
+  run.Expect(pinned == "tabs", "a pinned split view drawn as a today one, slid in: " + pinned);
   // Drag its edge 300 px to the right, as the resize area does.
   region->OnResize(150, /*done_resizing=*/false);
   region->OnResize(300, /*done_resizing=*/true);
@@ -432,22 +506,32 @@ void RunHiddenSidebarDemo(BrowserWindowInterface* browser) {
   }
   HiddenRun& run = TheHiddenRun();
   run.browser = browser->GetWeakPtr();
-  // A split view of two pages, to see its row in each state.
+  // A today split view of two new pages, to see its row in each state, and two new pinned pages,
+  // which become a split view once the sidebar is slid in (HiddenSlidIn).
   TabStripModel* model = browser->GetTabStripModel();
-  content::WebContents* left = chrome::AddAndReturnTabAt(
-      browser, GURL("data:text/html,<title>Left</title>L"), -1, /*foreground=*/true);
-  content::WebContents* right = chrome::AddAndReturnTabAt(
-      browser, GURL("data:text/html,<title>Right</title>R"), -1, /*foreground=*/false);
-  tabs::TabInterface* start = left ? tabs::TabInterface::GetFromContents(left) : nullptr;
-  tabs::TabInterface* end = right ? tabs::TabInterface::GetFromContents(right) : nullptr;
-  if (!start || !end) {
-    ReportDemo(kHiddenMode, false, "no tabs for the split view");
+  const auto add_tab = [&](const char* title, bool pinned, tabs::TabHandle& handle) {
+    content::WebContents* contents = chrome::AddAndReturnTabAt(
+        browser, GURL(std::string("data:text/html,<title>") + title + "</title>"), -1,
+        /*foreground=*/false);
+    tabs::TabInterface* tab = contents ? tabs::TabInterface::GetFromContents(contents) : nullptr;
+    if (!tab) {
+      return false;
+    }
+    handle = tab->GetHandle();
+    if (pinned) {
+      model->SetTabPinned(model->GetIndexOfTab(tab), true);
+    }
+    return true;
+  };
+  const bool added = add_tab("Up", /*pinned=*/true, run.pinned_start) &&
+                     add_tab("Down", /*pinned=*/true, run.pinned_end) &&
+                     add_tab("Left", /*pinned=*/false, run.split_start) &&
+                     add_tab("Right", /*pinned=*/false, run.split_end);
+  if (!added || !run.Split(run.split_start, run.split_end)) {
+    ReportDemo(kHiddenMode, false, "no split views");
+    run.CloseSplit();
     return;
   }
-  run.split_start = start->GetHandle();
-  run.split_end = end->GetHandle();
-  model->AddToNewSplit({model->GetIndexOfTab(end)}, split_tabs::SplitTabVisualData(),
-                       split_tabs::SplitTabCreatedSource::kDragAndDropTab);
   state->RequestCollapse(true);
   PostDemoTask(base::BindOnce(&HiddenCollapsed), base::Seconds(2));
 }
@@ -1670,6 +1754,8 @@ void DropSplitDone() {
   run.Expect(run.IndexOf(run.b) + 1 == run.IndexOf(run.a), "B on the left, A on the right");
   run.Expect(run.model()->GetActiveTab() == a, "A shown");
   run.Expect(!LitForSplit(run.browser.get(), run.b), "the light goes with the drop");
+  const std::string look = SplitLook(run.browser.get(), b, a);
+  run.Expect(look == "tabs", "drawn as two tabs a small gap apart: " + look);
   // A quick pass over C's middle reorders it and splits nothing.
   const int from = RowMiddle(run.browser.get(), run.d);
   const int to = RowMiddle(run.browser.get(), run.c);
@@ -1729,7 +1815,10 @@ void DropSplitLastTabChecked() {
                 " d=" + base::NumberToString(run.IndexOf(run.d));
   // C and D in a tab group, E after it, the last tab: E dragged up into the bottom of D's row,
   // the group's last, joins the group after D.
-  run.model()->AddToNewGroup({run.IndexOf(run.c), run.IndexOf(run.d)});
+  // In the strip's order, as Chromium asks, also when the drag above failed.
+  const int c = run.IndexOf(run.c);
+  const int d = run.IndexOf(run.d);
+  run.model()->AddToNewGroup({std::min(c, d), std::max(c, d)});
   run.e = AddDemoTab(run.browser.get(), "<title>E</title>E");
   PostDemoTask(base::BindOnce(&DropSplitIntoGroup), base::Seconds(1));
 }
@@ -1883,6 +1972,9 @@ void DropSplitPinnedChecked() {
   run.Expect(j && k && j->IsPinned() && k->IsPinned(), "a pinned split view");
   run.Expect(run.IndexOf(run.j) + 1 == run.IndexOf(run.k), "J on the left, K on the right");
   run.Expect(run.model()->GetActiveTab() == k, "K shown");
+  // In the list it is drawn as a today split view is, not as one outlined tile.
+  const std::string look = SplitLook(run.browser.get(), j, k);
+  run.Expect(look == "tabs", "the pinned split view drawn as a today one: " + look);
   // --lb-ui-snapshot-pinned-split=<png> captures the pinned split view's row (and quits), so its
   // tabs stay.
   if (base::CommandLine::ForCurrentProcess()->HasSwitch(kPinnedSplitSnapshotSwitch)) {

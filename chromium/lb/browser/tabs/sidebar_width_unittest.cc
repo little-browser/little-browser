@@ -290,6 +290,21 @@ TEST(SidebarWidthTest, SplitTabsShareARowWhereBothFit) {
   EXPECT_TRUE(SplitTabsSideBySide(std::nullopt, 32));
 }
 
+TEST(SidebarWidthTest, OnlyAPinnedSplitViewAmongTilesIsOneTile) {
+  // Pinned, in the list of a shown sidebar or a hidden one slid in: two tabs, as a today split
+  // view's.
+  EXPECT_FALSE(SplitTabsAsOneTile(/*pinned=*/true, /*collapsed=*/false, /*width=*/280,
+                                  /*collapsed_width=*/40));
+  EXPECT_FALSE(SplitTabsAsOneTile(true, true, 280, 40));
+  EXPECT_FALSE(SplitTabsAsOneTile(true, true, 41, 40));
+  // Pinned, in Chromium's collapsed column of icons: one outlined tile.
+  EXPECT_TRUE(SplitTabsAsOneTile(true, true, 40, 40));
+  EXPECT_TRUE(SplitTabsAsOneTile(true, true, 20, 40));
+  // Not pinned: never one tile, at any width.
+  EXPECT_FALSE(SplitTabsAsOneTile(false, false, 280, 40));
+  EXPECT_FALSE(SplitTabsAsOneTile(false, true, 40, 40));
+}
+
 TEST(SidebarWidthTest, PinnedGroupsShowWhereTheSidebarShowsAList) {
   EXPECT_TRUE(PinnedGroupsShownFor(/*vertical=*/true, /*collapsed=*/false,
                                    /*expands_on_hover=*/false));
