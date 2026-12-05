@@ -54,7 +54,7 @@ desktop/scripts/site_i18n.py check        # gate: website translations complete,
 python3 -m unittest discover -s chromium/scripts -p 'test_*.py'  # the shared scripts' own tests
 python3 -m unittest discover -s desktop/scripts -p 'test_*.py'   # the desktop scripts' own tests
 python3 -m unittest discover -s android/scripts -p 'test_*.py'   # the Android scripts' own tests
-node --test desktop/scripts/test_site_downloads.js           # the website's download logic
+node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js  # the website's download logic and home page demo
 shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh
 android/scripts/fetch.sh --patches-only   # after changing chromium/patches, android/patches or chromium/VERSIONS
 ```

@@ -40,6 +40,10 @@ step, no cookies, no analytics.
   `desktop/scripts/test_site_downloads.js`) works out each build's newest file, which may be in an
   older release than the newest: the download button and the platform cards offer that, and a
   release still waiting for a build says so. `site.js` draws the result.
+- **The home page demo** plays once by itself when the mock comes into view, and again from
+  *replay the Peek*; a click or focus in the mock stops it. `demo.js` (no page access; tested by
+  `desktop/scripts/test_site_demo.js`) holds its rules: which run plays, where the pointer aims,
+  and how far the mock's page and the window scroll to show it. `site.js` plays it.
 - The release notes are the `Release-note:` lines of the commits (`desktop/scripts/release_notes.py`),
   published in `releases.json`. `/releases` and `/downloads` read the same file in the browser.
 

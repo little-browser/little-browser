@@ -216,17 +216,29 @@ section.alt { background: var(--bg-alt); }
   background: var(--m-sidebar);
   box-shadow: var(--shadow);
   display: grid;
-  grid-template-columns: 236px 1fr;
+  --m-side-w: 236px;
+  grid-template-columns: var(--m-side-w) 1fr;
   gap: 8px;
   padding: 8px;
   aspect-ratio: 16 / 9.4;
   color: var(--m-fg);
   font-size: 13px;
-  transition: background-color 320ms var(--ease);
+  transition: background-color 320ms var(--ease), grid-template-columns 460ms var(--ease), gap 460ms var(--ease);
   position: relative;
   user-select: none;
 }
-.m-side { display: flex; flex-direction: column; gap: 8px; padding: 4px; min-width: 0; }
+.m-side {
+  display: flex; flex-direction: column; gap: 8px; padding: 4px; min-width: 0;
+  /* Clipped, not a scroll box: its rows are the least height of a short window, which grows to
+     hold them instead of squashing them, and unwrapped, so that height stays as the column slides. */
+  overflow: hidden; overflow: clip; white-space: nowrap;
+  /* Shown again: its rows appear once its column has nearly its width. */
+  transition: opacity 220ms var(--ease) 260ms, visibility 0s 260ms;
+}
+/* The sidebar hidden: the page fills the window but for its 8 px margin, and nothing of the
+   sidebar stays, not even the window controls. */
+.mock.side-hidden { grid-template-columns: 0px 1fr; gap: 0; }
+.mock.side-hidden .m-side { opacity: 0; visibility: hidden; transition: opacity 180ms var(--ease), visibility 0s 180ms; }
 /* Title row, the toolbar's buttons: window controls, the sidebar toggle, back, forward and
    reload, then at its end Tab Search and the menu. */
 .m-top { display: flex; align-items: center; gap: 9px; padding: 2px 2px 0 6px; }
@@ -236,14 +248,14 @@ section.alt { background: var(--bg-alt); }
 .m-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--m-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .m-icon circle[r='.6'] { fill: var(--m-dim); }
 .m-icon.dim { opacity: 0.45; }
-.m-icon-box { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--m-row); }
+.m-icon-box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--m-row); }
 /* Address pill: the domain only. */
 .m-url { background: var(--m-row); border-radius: 9px; padding: 8px 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-ws-name { display: flex; gap: 8px; align-items: center; font-weight: 600; padding: 4px 8px; }
 .m-ws-icon { font-size: 14px; line-height: 1; }
 .m-tabs { display: grid; gap: 2px; }
-.m-tab { display: flex; gap: 9px; align-items: center; padding: 7px 8px; border-radius: 8px; white-space: nowrap; overflow: hidden; }
-.m-tab b { width: 16px; height: 16px; border-radius: 4px; display: block; flex: none; }
+.m-tab { padding: 7px 8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-tab b { width: 16px; height: 16px; border-radius: 4px; display: inline-block; vertical-align: -3px; margin-right: 9px; }
 /* Pinned tabs sleep until opened: dimmed rows. */
 .m-tab.pinned { color: var(--m-dim); }
 .m-tab.pinned b { opacity: 0.55; }
@@ -266,7 +278,7 @@ section.alt { background: var(--bg-alt); }
 .m-spaces button[aria-pressed='true'] { background: var(--m-row); box-shadow: 0 1px 2px hsl(var(--ws-hue) 30% 25% / 0.12); }
 .m-plus { grid-column: 3; text-align: center; font-size: 17px; color: var(--m-dim); }
 /* The page side: the page alone, on one rounded card; nothing above it. */
-.m-main { display: flex; flex-direction: column; min-width: 0; background: var(--m-page); border-radius: 10px; overflow: hidden; }
+.m-main { display: flex; flex-direction: column; min-width: 0; background: var(--m-page); border-radius: 10px; overflow: hidden; position: relative; }
 .m-page {
   flex: 1;
   overflow: hidden;
@@ -301,15 +313,22 @@ section.alt { background: var(--bg-alt); }
 
 /* Peek: the card grows from the click point — the logo, in motion. The whole window dims; the
    card runs from under the page's site down to the window's bottom edge, a little narrower than
-   the page, with round buttons beside it. */
+   the page, with round buttons beside it. site.js plays the demo by setting peek-open, and sets
+   --m-page-left to where the page starts. */
 .mock { --m-page-left: calc(8px + 236px + 8px); }
-.m-backdrop { position: absolute; inset: 0; border-radius: 16px; background: var(--m-backdrop); opacity: 0; }
+.m-backdrop { position: absolute; inset: 0; border-radius: 16px; background: var(--m-backdrop); }
+.m-backdrop, .m-peek-site, .m-peek-btns { opacity: 0; transition: opacity 380ms var(--ease); }
+/* The Peek's layers are a picture: shown or not, clicks go through them to the sidebar and the page. */
+.m-backdrop, .m-dot, .m-peek-site, .m-card, .m-peek-btns { pointer-events: none; }
+.mock.peek-open .m-backdrop, .mock.peek-open .m-peek-site, .mock.peek-open .m-peek-btns { opacity: 1; }
 /* --peek-x / --peek-y: the link's position, set from site.js. */
 .m-dot {
   position: absolute; left: var(--peek-x, 22%); top: var(--peek-y, 70%);
   width: 14px; height: 14px; margin: -7px; border-radius: 50%;
   background: var(--m-accent); opacity: 0;
 }
+.mock.peek-click .m-dot { animation: lb-dot 800ms var(--ease) both; }
+@keyframes lb-dot { 0% { opacity: 0; transform: scale(0.4); } 25% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.8); } }
 .m-card {
   position: absolute; top: 34px; bottom: 0;
   left: calc(var(--m-page-left) + 7%); right: calc(8px + 7%);
@@ -319,30 +338,53 @@ section.alt { background: var(--bg-alt); }
   transform-origin: var(--peek-origin, 12% 95%);
   transform: scale(0.08);
   opacity: 0;
+  transition: transform 560ms var(--ease), opacity 240ms var(--ease);
   padding: 5% 7% 6%;
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px;
   overflow: hidden;
 }
+.mock.peek-open .m-card { transform: none; opacity: 1; }
+/* Closing: the card fades where it is. */
+.mock.peek-shut .m-card { transform: scale(0.97); transform-origin: 50% 30%; opacity: 0; transition: transform 260ms var(--ease), opacity 260ms var(--ease); }
 .m-peek-site {
   position: absolute; top: 8px; left: calc(var(--m-page-left) + 7%);
   font-size: 11.5px; padding: 2px 10px; border-radius: 999px;
-  background: var(--m-page); color: var(--m-fg); opacity: 0;
+  background: var(--m-page); color: var(--m-fg);
 }
 .m-peek-btns {
   position: absolute; top: 46px; right: calc(8px + 3.5% - 13px);
-  display: grid; gap: 8px; opacity: 0;
+  display: grid; gap: 8px;
 }
 .m-peek-btns span {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   background: var(--m-page); border: 1px solid var(--m-line); color: var(--m-accent);
   font-size: 13px; line-height: 1;
 }
-.mock.peeking .m-backdrop, .mock.peeking .m-peek-site, .mock.peeking .m-peek-btns { animation: lb-fade 3.6s var(--ease) both; }
-.mock.peeking .m-dot { animation: lb-dot 3.6s var(--ease) both; }
-.mock.peeking .m-card { animation: lb-grow 3.6s var(--ease) both; }
-@keyframes lb-dot { 0% { opacity: 0; transform: scale(0.4); } 8% { opacity: 1; transform: scale(1); } 22% { opacity: 1; } 34%, 100% { opacity: 0; } }
-@keyframes lb-grow { 0%, 14% { opacity: 0; transform: scale(0.08); } 22% { opacity: 1; } 38%, 82% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
-@keyframes lb-fade { 0%, 14% { opacity: 0; } 34%, 82% { opacity: 1; } 100% { opacity: 0; } }
+/* The demo's pointer: its tip is the element's top left corner. A Shift key beside it while it
+   Shift+clicks; the keys that show the sidebar again at the bottom of the page, clear of the
+   sidebar as it comes back. */
+.m-cursor {
+  position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none;
+  opacity: 0; transition: transform 760ms var(--ease), opacity 240ms var(--ease);
+}
+.m-cursor.on { opacity: 1; }
+.m-cursor svg { display: block; width: 18px; height: 22px; transform-origin: 0 0; transition: transform 120ms var(--ease); }
+.m-cursor path { fill: #16161a; stroke: #fff; stroke-width: 1.3; stroke-linejoin: round; }
+.m-cursor.press svg { transform: scale(0.82); }
+.m-cursor kbd, .m-keys kbd {
+  font: 600 12px/1 system-ui, sans-serif;
+  display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px;
+  border-radius: 6px; background: var(--m-page); color: var(--m-fg);
+  border: 1px solid var(--m-line); box-shadow: 0 1px 0 var(--m-line), 0 4px 12px hsl(0 0% 0% / 0.14);
+}
+.m-cursor kbd { position: absolute; left: 18px; top: 16px; opacity: 0; transition: opacity 160ms var(--ease); }
+.m-cursor.shift kbd { opacity: 1; }
+.m-keys {
+  position: absolute; left: 50%; bottom: 18px; z-index: 2; display: flex; gap: 6px;
+  transform: translate(-50%, 6px); opacity: 0; pointer-events: none;
+  transition: opacity 240ms var(--ease), transform 240ms var(--ease);
+}
+.mock.keys-on .m-keys { opacity: 1; transform: translate(-50%, 0); }
 .mock-caption { text-align: center; margin-top: 18px; font-size: 14px; color: var(--ink-dim); }
 .mock-caption button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -480,24 +522,17 @@ footer nav.topics b { color: var(--ink); font-weight: 600; }
 
 @media (max-width: 860px) {
   section { padding: 72px 0; }
-  /* The sidebar collapsed to icons: the toggle and Tab Search, tab icons, "+" and the
-     spaces. */
-  .mock { grid-template-columns: 44px 1fr; aspect-ratio: auto; gap: 6px; padding: 6px; }
-  .m-side { align-items: center; padding: 4px 0; gap: 8px; }
-  .m-top { flex-direction: column; padding: 0; gap: 8px; }
-  .m-lights, .m-nav, .m-url, .m-ws-name, .m-plus { display: none; }
-  .m-end { margin-left: 0; }
-  .m-tab { font-size: 0; gap: 0; padding: 7px; }
-  .m-sep { align-self: stretch; margin: 2px 6px; }
-  .m-new { font-size: 0; padding: 2px 0; }
-  .m-new::before { content: '+'; font-size: 18px; line-height: 1; }
-  .m-foot { display: block; }
-  .m-spaces { flex-direction: column; align-items: center; }
-  .mock { --m-page-left: calc(6px + 44px + 6px); }
-  .m-card { left: calc(var(--m-page-left) + 4%); right: calc(6px + 12%); padding: 12px 6% 6%; }
-  .m-peek-site { left: calc(var(--m-page-left) + 4%); }
-  .m-peek-btns { right: calc(6px + 6% - 13px); }
-  .m-page { min-height: 360px; }
+  /* A narrower sidebar, its rows cut short; the toolbar keeps its toggle and Tab Search. The
+     window is never shorter than the sidebar's rows, as on a phone turned on its side. */
+  .mock { --m-side-w: min(200px, 42%); aspect-ratio: 4 / 5; max-height: max(82vh, 400px); gap: 6px; padding: 6px; }
+  .m-nav { display: none; }
+  /* The space buttons narrow to the sidebar's width rather than overflow it. */
+  .m-foot { grid-template-columns: minmax(0, 1fr); }
+  .m-spaces { grid-column: 1; gap: 0; }
+  .m-spaces button { width: 26px; }
+  .m-plus { display: none; }
+  .m-card { right: calc(6px + 7%); padding: 12px 6% 6%; }
+  .m-peek-btns { right: calc(6px + 3.5% - 13px); }
   .oss { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
@@ -516,10 +551,12 @@ footer nav.topics b { color: var(--ink); font-weight: 600; }
   .gh span { display: none; }
   .hero { padding-top: 56px; }
 }
+@media (max-width: 359px) {
+  /* The narrowest phones: the toolbar keeps its toggle and Tab Search, without the window controls. */
+  .m-lights { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .mock.peeking .m-card, .mock.peeking .m-backdrop, .mock.peeking .m-peek-site,
-  .mock.peeking .m-peek-btns { opacity: 1; transform: none; }
 }
 
 /* ---------------------------------------------------------------- legal pages */

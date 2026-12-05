@@ -48,7 +48,7 @@
     applyTheme(t);
   });
 
-  // Product mock: space colours and the Peek "grow" demo.
+  // Product mock: space colours and the Peek demo.
   const mock = document.querySelector('.mock');
   if (mock) {
     const spaces = [...mock.querySelectorAll('.m-spaces button')];
@@ -60,41 +60,164 @@
     };
     spaces.forEach((b) => b.addEventListener('click', () => setSpace(b)));
 
-    // Grow the card from the link in the article, wherever the text wrapped it. The card and the
-    // dot are placed in the whole mock (the window), which the Peek covers.
+    // The demo: Shift+click the link and close the Peek with the sidebar shown, hide the sidebar
+    // with its toggle, do the same again, then show the sidebar with its keys. A pointer does
+    // the clicks. The card and the dot are placed in the whole mock (the window), which the Peek
+    // covers; the card grows from the link, wherever the text wrapped it. demo.js holds its rules.
+    // Without it or one of these elements (a page cached from before them), the mock stays still.
+    const L = window.LBDemo;
     const link = mock.querySelector('[data-peek-link]');
     const card = mock.querySelector('.m-card');
-    const aim = () => {
-      if (!link || !card) return;
-      const p = mock.getBoundingClientRect();
-      const l = link.getBoundingClientRect();
-      const x = l.left + l.width / 2 - p.left;
-      const y = l.top + l.height / 2 - p.top;
-      mock.style.setProperty('--peek-x', `${x}px`);
-      mock.style.setProperty('--peek-y', `${y}px`);
-      mock.style.setProperty('--peek-origin', `${x - card.offsetLeft}px ${y - card.offsetTop}px`);
-    };
+    const main = mock.querySelector('.m-main');
+    const page = mock.querySelector('.m-page');
+    const pointer = mock.querySelector('.m-cursor');
+    const toggle = mock.querySelector('.m-toggle');
+    const close = mock.querySelector('.m-close');
+    if (L && link && card && main && page && pointer && toggle && close) {
+      // An element's middle in the mock's coordinates: for a link the text wraps, its longest line's.
+      const at = (el) => {
+        const p = mock.getBoundingClientRect();
+        const r = L.aimRect(el.getClientRects()) || el.getBoundingClientRect();
+        return [r.left + r.width / 2 - p.left - mock.clientLeft, r.top + r.height / 2 - p.top - mock.clientTop];
+      };
+      const aim = () => {
+        mock.style.setProperty('--m-page-left', `${main.offsetLeft}px`);
+        const [x, y] = at(link);
+        mock.style.setProperty('--peek-x', `${x}px`);
+        mock.style.setProperty('--peek-y', `${y}px`);
+        mock.style.setProperty('--peek-origin', `${x - card.offsetLeft}px ${y - card.offsetTop}px`);
+      };
 
-    const peek = () => {
-      aim();
-      mock.classList.remove('peeking');
-      void mock.offsetWidth; // restart the animation
-      mock.classList.add('peeking');
-    };
-    for (const el of document.querySelectorAll('[data-peek]')) {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        const r = mock.getBoundingClientRect();
-        if (r.top < 0 || r.bottom > innerHeight) {
-          mock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          setTimeout(peek, 450); // let the scroll land before the card grows
-        } else peek();
-      });
+      // A newer run (the replay button) or the visitor taking over stops the one playing: its
+      // next wait rejects with L.STOPPED. later: a run waiting to start.
+      const runs = L.runs(setTimeout);
+      const wait = runs.wait;
+      let later = 0;
+      const playIn = (ms) => {
+        clearTimeout(later);
+        later = setTimeout(() => play(), ms);
+      };
+      // The sidebar's column has slid to its new width (or it can't: reduced motion, a page not
+      // drawn), so the link is where it will stay.
+      const slid = (id) => new Promise((done) => {
+        const end = (e) => { if (e.target === mock && e.propertyName === 'grid-template-columns') finish(); };
+        const finish = () => { mock.removeEventListener('transitionend', end); clearTimeout(t); done(); };
+        const t = setTimeout(finish, 1200);
+        mock.addEventListener('transitionend', end);
+      }).then(() => wait(id, 250));
+      const sliding = () => Boolean(mock.getAnimations) &&
+        mock.getAnimations().some((a) => a.transitionProperty === 'grid-template-columns');
+      // On a narrow screen the link can be below the page's fold: the page scrolls to it first,
+      // with room below it for the pointer's Shift key.
+      const reveal = async (id) => {
+        const top = L.revealTop(link.getBoundingClientRect(), page.getBoundingClientRect(), page.scrollTop, 48);
+        if (top === null) return;
+        page.scrollTo({ top, behavior: 'smooth' });
+        await wait(id, 700);
+      };
+      const point = ([x, y]) => { pointer.style.transform = `translate(${x}px, ${y}px)`; };
+      const press = async (id) => {
+        pointer.classList.add('press');
+        await wait(id, 150);
+        pointer.classList.remove('press');
+      };
+      const peekAndClose = async (id) => {
+        await reveal(id);
+        aim();
+        point(at(link));
+        await wait(id, 900);
+        pointer.classList.add('shift');
+        await wait(id, 350);
+        await press(id);
+        aim();
+        mock.classList.add('peek-click');
+        await wait(id, 120);
+        mock.classList.add('peek-open');
+        pointer.classList.remove('shift');
+        await wait(id, 1900);
+        point(at(close));
+        await wait(id, 900);
+        await press(id);
+        mock.classList.remove('peek-open', 'peek-click');
+        mock.classList.add('peek-shut');
+        await wait(id, 320);
+        mock.classList.remove('peek-shut');
+      };
+      const reset = () => {
+        mock.classList.remove('peek-open', 'peek-click', 'peek-shut', 'side-hidden', 'keys-on');
+        pointer.classList.remove('on', 'press', 'shift');
+      };
+      const play = async () => {
+        clearTimeout(later);
+        const id = runs.start();
+        reset();
+        // The pointer comes in from the page's lower right.
+        const m = mock.getBoundingClientRect();
+        pointer.style.transition = 'none';
+        point([m.width * 0.82, m.height * 0.86]);
+        void pointer.offsetWidth;
+        pointer.style.transition = '';
+        try {
+          // Replayed while the sidebar slides back: the link moves until the column has its width.
+          if (sliding()) await slid(id);
+          await wait(id, 50);
+          pointer.classList.add('on');
+          await peekAndClose(id);
+          await wait(id, 500);
+          point(at(toggle));
+          await wait(id, 900);
+          await press(id);
+          mock.classList.add('side-hidden');
+          await slid(id);
+          await peekAndClose(id);
+          await wait(id, 700);
+          pointer.classList.remove('on');
+          mock.classList.add('keys-on');
+          await wait(id, 800);
+          mock.classList.remove('side-hidden');
+          await wait(id, 1200);
+          mock.classList.remove('keys-on');
+          // The page back at its top, as it started.
+          page.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch (e) {
+          // Stopped: a newer run, or the visitor, took over.
+          if (e !== L.STOPPED) throw e;
+        }
+      };
+      // The visitor takes over the window, with a click in it or focus on a space button: the demo
+      // stops, so it neither plays on under them nor hides what they reach for.
+      const stop = () => {
+        clearTimeout(later);
+        runs.stop();
+        reset();
+      };
+      mock.addEventListener('focusin', stop);
+      mock.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); });
+      for (const el of document.querySelectorAll('[data-peek]')) {
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          // The whole window in view, below the sticky header.
+          const nav = document.querySelector('.nav');
+          const by = L.scrollToShow(mock.getBoundingClientRect(), nav ? nav.getBoundingClientRect().bottom : 0, innerHeight);
+          if (by === null) play();
+          else {
+            scrollBy({ top: by, behavior: 'smooth' });
+            playIn(450); // let the scroll land before the demo starts
+          }
+        });
+      }
+      // A window resized while a Peek is open (a phone turned): the card stays over the page.
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => { if (mock.matches('.peek-open, .peek-shut')) aim(); }).observe(main);
+      }
+      // It plays once on its own when it comes into view, unless the visitor is in it already.
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some((x) => x.isIntersecting)) return;
+        io.disconnect();
+        if (!mock.contains(document.activeElement)) playIn(700);
+      }, { threshold: 0.5 });
+      io.observe(mock);
     }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((x) => x.isIntersecting)) { setTimeout(peek, 700); io.disconnect(); }
-    }, { threshold: 0.5 });
-    io.observe(mock);
   }
 
   // Downloads: a button for this visitor's system (home page and /downloads), and the list of

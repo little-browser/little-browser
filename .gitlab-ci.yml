@@ -117,13 +117,14 @@ patch-layers:
   script:
     - python3 -I chromium/scripts/check_series.py
 
-# The website's download logic (site/downloads.js): which build of which release it offers.
+# The website's logic: which build of which release it offers (site/downloads.js), and the rules
+# of the home page demo (site/demo.js).
 site-tests:
   extends: .check
   tags: [lb-linux]
   image: node:24-slim
   script:
-    - node --test desktop/scripts/test_site_downloads.js
+    - node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js
 
 # Gate: the website's translations are complete and the translated copies in site/ are up to date
 # (site/AGENTS.md).
