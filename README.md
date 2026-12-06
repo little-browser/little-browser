@@ -1,6 +1,6 @@
 # Little Browser
 
-A minimal, private, fast browser — Chromium on desktop and Android; WebKit on iOS.
+A private, streamlined, intuitive browser — Chromium on desktop and Android; WebKit on iOS.
 Sidebar-first UI inspired by Arc, which is being discontinued: spaces, pinned tabs, tab groups,
 Peek link previews and a command bar, and it imports your Arc spaces and tabs. See
 [littlebrowser.app/arc-alternative](https://littlebrowser.app/arc-alternative). Open source under

@@ -783,7 +783,7 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
   to an archive the command bar searches. A group is archived as a unit and restored whole by
   name. Phones get **Archive Now** in the ⋯ menu.
 - **Group suggestions and auto-grouping** (section 6.1), today tabs only: when 3 tabs share a
-  project or site, a quiet group button on hover and a command-bar offer ("Group 3 tabs from …")
+  project or site, a subtle group button on hover and a command-bar offer ("Group 3 tabs from …")
   group them in place with a suggested name; the 3rd new tab in a row from the same project or
   site groups the three by itself (on by default, phones too); a setting, off by default, also
   gathers matching tabs opened at different times. "The same project or site" is host plus

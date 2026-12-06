@@ -1,7 +1,7 @@
 {
   "name": "Little Browser",
   "short_name": "Little Browser",
-  "description": "A calm, private, open-source browser.",
+  "description": "A private, streamlined, open-source browser.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#f6f8fc",
