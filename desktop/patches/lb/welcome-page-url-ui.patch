@@ -140,7 +140,7 @@
 -</script>
 +<main>
 + <h1>Welcome to Little Browser</h1>
-+ <p class="lead">A calm, private Chromium browser. No account to sign in to, no Google services
++ <p class="lead">A private, streamlined Chromium browser. No account to sign in to, no Google services
 +  running in the background, and no search engine until you choose one.</p>
 +
 + <section>
