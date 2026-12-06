@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Замацаваныя ўкладкі засынаюць, а не закрываюцца, і памятаюць старонку, да якой належаць. Перайменуйце любую ўкладку і пакладзіце дзве побач у падзеленым праглядзе.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Укладкі і прасторы ў адным месцы, на аснове ўласных вертыкальных укладак Chromium. Схавайце панэль, калі хочацца больш старонкі, і яна будзе выязджаць паверх старонкі ад краю акна.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "На Mac з Homebrew усталяванне выконваецца камандай <code>brew install --cask little-browser/tap/little-browser</code>. Далей браўзер абнаўляецца сам, як і спампаваная копія.",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>Каляндар пасадак",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>Чат каманды",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>Задачы",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>Спіс для чытання",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>Калі сеяць таматы",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>Табліца сумесных пасадак",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>Кампост за дзесяць крокаў",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>Квартальны план",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>Нататкі сустрэч",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>Ціхае мастацтва хады",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>Апавяданні для паездкі цягніком",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>Год у лістах"
  },
  "js": {
   "iPhone and iPad": "iPhone і iPad",

@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Закріплені вкладки засинають замість закриття й пам’ятають сторінку, до якої належать. Перейменуйте будь-яку вкладку й покладіть дві поруч у розділеному вигляді.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Вкладки й простори в одному місці, збудовані на власних вертикальних вкладках Chromium. Сховайте панель, коли хочеться більше сторінки, і вона висуватиметься поверх сторінки від краю вікна.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "На Mac із Homebrew встановлення виконується командою <code>brew install --cask little-browser/tap/little-browser</code>. Далі браузер оновлюється сам, як і завантажена копія.",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>Календар посадок",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>Чат команди",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>Завдання",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>Список для читання",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>Коли сіяти томати",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>Таблиця сумісних посадок",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>Компост за десять кроків",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>Квартальний план",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>Нотатки зустрічей",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>Тихе мистецтво ходьби",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>Оповідання для поїздки потягом",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>Рік у листах"
  },
  "js": {
   "iPhone and iPad": "iPhone та iPad",

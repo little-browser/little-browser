@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Abas fixadas hibernam em vez de fechar e lembram a página a que pertencem. Renomeie qualquer aba e deixe duas lado a lado em tela dividida.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Abas e espaços em um só lugar, construídos sobre as abas verticais do próprio Chromium. Esconda-a quando quiser mais página, e ela desliza sobre a página a partir da borda da janela.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Em um Mac com Homebrew, a instalação é feita com <code>brew install --cask little-browser/tap/little-browser</code>. Depois ele se atualiza sozinho, como uma cópia baixada.",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>Calendário de plantio",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>Chat da equipe",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>Tarefas",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>Lista de leitura",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>Quando semear tomates",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>Tabela de plantas companheiras",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>Compostagem em dez passos",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>Plano trimestral",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>Notas de reunião",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>A arte tranquila de caminhar",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>Contos curtos para uma viagem de trem",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>Um ano de cartas"
  },
  "js": {
   "iPhone and iPad": "iPhone e iPad",

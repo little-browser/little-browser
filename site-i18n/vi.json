@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Tab đã ghim ngủ thay vì đóng và nhớ trang mà nó thuộc về. Đổi tên bất kỳ tab nào, và đặt hai tab cạnh nhau ở chế độ chia đôi.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Tab và không gian ở cùng một chỗ, xây dựng trên tab dọc có sẵn của Chromium. Ẩn nó khi bạn muốn trang rộng hơn, và nó trượt ra đè lên trang từ mép cửa sổ.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Trên máy Mac có Homebrew, có thể cài bằng <code>brew install --cask little-browser/tap/little-browser</code>. Sau đó trình duyệt tự cập nhật, giống như bản tải về.",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>Lịch gieo trồng",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>Trò chuyện nhóm",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>Công việc",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>Danh sách đọc",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>Khi nào gieo cà chua",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>Bảng trồng xen",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>Ủ phân trong mười bước",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>Kế hoạch quý",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>Ghi chú cuộc họp",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>Nghệ thuật lặng lẽ của việc đi bộ",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>Truyện ngắn cho chuyến tàu",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>Một năm thư từ"
  },
  "js": {
   "iPhone and iPad": "iPhone và iPad",

@@ -48,21 +48,36 @@
     applyTheme(t);
   });
 
-  // Product mock: space colours and the Peek demo.
+  // Product mock: spaces, each with its own colour, tabs and page, and the demo.
   const mock = document.querySelector('.mock');
   if (mock) {
     const spaces = [...mock.querySelectorAll('.m-spaces button')];
+    // The first space's open tab is the article (.m-page); another's is a plain page (.m-blank)
+    // with its open tab's title. Without .m-blank (a page cached from before it), only the
+    // colour and the name change.
+    const blank = mock.querySelector('.m-blank');
+    const article = mock.querySelector('.m-page');
     const setSpace = (b) => {
+      const i = spaces.indexOf(b);
       mock.style.setProperty('--ws-hue', b.dataset.h);
       mock.querySelector('.m-ws-icon').textContent = b.textContent.trim();
       mock.querySelector('.m-ws-label').textContent = b.title;
       for (const s of spaces) s.setAttribute('aria-pressed', String(s === b));
+      if (!blank) return;
+      for (const list of mock.querySelectorAll('.m-tabs[data-space]')) list.hidden = list.dataset.space !== String(i);
+      const open = mock.querySelector(`.m-tabs[data-space="${i}"] .m-tab.on`);
+      if (open) {
+        mock.querySelector('.m-url').textContent = open.dataset.url;
+        blank.querySelector('.m-title').textContent = open.textContent.trim();
+      }
+      article.hidden = i !== 0;
+      blank.hidden = i === 0;
     };
     spaces.forEach((b) => b.addEventListener('click', () => setSpace(b)));
 
-    // The demo: Shift+click the link and close the Peek with the sidebar shown, hide the sidebar
-    // with its toggle, do the same again, then show the sidebar with its keys. A pointer does
-    // the clicks. The card and the dot are placed in the whole mock (the window), which the Peek
+    // The demo: click through the other spaces and back to the first, Shift+click the link and
+    // close the Peek with the sidebar shown, hide the sidebar with its toggle, do the same again,
+    // then show the sidebar with its keys. A pointer does the clicks. The card and the dot are placed in the whole mock (the window), which the Peek
     // covers; the card grows from the link, wherever the text wrapped it. demo.js holds its rules.
     // Without it or one of these elements (a page cached from before them), the mock stays still.
     const L = window.LBDemo;
@@ -151,6 +166,8 @@
         clearTimeout(later);
         const id = runs.start();
         reset();
+        // It starts in the first space, where the Peek's link is.
+        setSpace(spaces[0]);
         // The pointer comes in from the page's lower right.
         const m = mock.getBoundingClientRect();
         pointer.style.transition = 'none';
@@ -162,6 +179,15 @@
           if (sliding()) await slid(id);
           await wait(id, 50);
           pointer.classList.add('on');
+          if (blank && L.tour) {
+            for (const i of L.tour(spaces.length)) {
+              point(at(spaces[i]));
+              await wait(id, 800);
+              await press(id);
+              setSpace(spaces[i]);
+              await wait(id, 900);
+            }
+          }
           await peekAndClose(id);
           await wait(id, 500);
           point(at(toggle));

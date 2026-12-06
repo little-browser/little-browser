@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "Οι καρφιτσωμένες καρτέλες κοιμούνται αντί να κλείνουν και θυμούνται τη σελίδα στην οποία ανήκουν. Μετονομάστε οποιαδήποτε καρτέλα και βάλτε δύο δίπλα δίπλα σε διαχωρισμένη προβολή.",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "Καρτέλες και χώροι σε ένα μέρος, χτισμένα πάνω στις δικές του κάθετες καρτέλες του Chromium. Κρύψτε την όταν θέλετε περισσότερη σελίδα, και εμφανίζεται πάνω από τη σελίδα από την άκρη του παραθύρου.",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Σε Mac με Homebrew, η εγκατάσταση γίνεται με <code>brew install --cask little-browser/tap/little-browser</code>. Μετά ενημερώνεται μόνο του, όπως και ένα αντίγραφο από λήψη.",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>Ημερολόγιο φύτευσης",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>Συνομιλία ομάδας",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>Εργασίες",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>Λίστα ανάγνωσης",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>Πότε σπέρνουμε ντομάτες",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>Πίνακας συγκαλλιέργειας",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>Κομπόστ σε δέκα βήματα",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>Τριμηνιαίο πλάνο",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>Σημειώσεις συσκέψεων",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>Η ήσυχη τέχνη του περπατήματος",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>Διηγήματα για ένα ταξίδι με τρένο",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>Ένας χρόνος γράμματα"
  },
  "js": {
   "iPhone and iPad": "iPhone και iPad",

@@ -159,3 +159,18 @@ test('a header scrolled out of view leaves the whole viewport', () => {
   assert.equal(D.scrollToShow(rect(0, -40, 800, 500), -20, 720), -40 - 110);
   assert.equal(D.scrollToShow(rect(0, 10, 800, 500), -20, 720), null);
 });
+
+test('the tour visits every other space in order, then comes back to the first', () => {
+  assert.deepEqual(D.tour(4), [1, 2, 3, 0]);
+  assert.deepEqual(D.tour(2), [1, 0]);
+});
+
+test('a tour from a later space wraps round and ends where it began', () => {
+  assert.deepEqual(D.tour(4, 2), [3, 0, 1, 2]);
+  assert.deepEqual(D.tour(3, 2), [0, 1, 2]);
+});
+
+test('with one space or none there is nowhere to go', () => {
+  assert.deepEqual(D.tour(1), []);
+  assert.deepEqual(D.tour(0), []);
+});

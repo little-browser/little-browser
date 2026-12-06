@@ -41,7 +41,8 @@ step, no cookies, no analytics.
   older release than the newest: the download button and the platform cards offer that, and a
   release still waiting for a build says so. `site.js` draws the result.
 - **The home page demo** plays once by itself when the mock comes into view, and again from
-  *replay the Peek*; a click or focus in the mock stops it. `demo.js` (no page access; tested by
+  *replay the Peek*: it clicks through the spaces, each with its own tabs, back to the first, then
+  peeks at a link there. A click or focus in the mock stops it. `demo.js` (no page access; tested by
   `desktop/scripts/test_site_demo.js`) holds its rules: which run plays, where the pointer aims,
   and how far the mock's page and the window scroll to show it. `site.js` plays it.
 - The release notes are the `Release-note:` lines of the commits (`desktop/scripts/release_notes.py`),

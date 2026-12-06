@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// littlebrowser.app: the rules of the home page demo, which run is playing and where it points and
-// scrolls. No page access: site.js plays the demo, and desktop/scripts/test_site_demo.js tests
+// littlebrowser.app: the rules of the home page demo, which run is playing, which spaces it visits,
+// and where it points and scrolls. No page access: site.js plays the demo, and desktop/scripts/test_site_demo.js tests
 // this file in Node.
 
 (function (exports) {
@@ -44,5 +44,12 @@
     return by === 0 ? null : by;
   };
 
-  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow });
+  // The spaces the pointer clicks, in order, before the Peek: each of the count spaces after
+  // from, wrapping round, then from again, where the Peek's page is. [] with one space or none.
+  const tour = (count, from = 0) => {
+    if (count < 2) return [];
+    return Array.from({ length: count }, (_, i) => (from + i + 1) % count);
+  };
+
+  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow, tour });
 })(typeof module === 'object' && module.exports ? module.exports : (window.LBDemo = {}));

@@ -197,15 +197,41 @@
           <div class="m-url">fieldnotes.example</div>
           <div class="m-ws-name"><span class="m-ws-icon">🏡</span><span class="m-ws-label">Προσωπικά</span></div>
           <div class="m-sep"></div>
-          <div class="m-tabs">
+          <!-- Each space's tabs: its pinned tabs above "+ New Tab", its today tabs below. site.js
+               shows the chosen space's, and its open tab's site (data-url) in the address pill. -->
+          <div class="m-tabs" data-space="0">
             <div class="m-tab pinned"><b style="background:#3f63c2"></b>Ημερολόγιο</div>
             <div class="m-tab pinned"><b style="background:#c2513f"></b>Αλληλογραφία</div>
           </div>
+          <div class="m-tabs" data-space="1" hidden>
+            <div class="m-tab pinned"><b style="background:#5a9a3c"></b>Ημερολόγιο φύτευσης</div>
+          </div>
+          <div class="m-tabs" data-space="2" hidden>
+            <div class="m-tab pinned"><b style="background:#6b4fc2"></b>Συνομιλία ομάδας</div>
+            <div class="m-tab pinned"><b style="background:#d0a12a"></b>Εργασίες</div>
+          </div>
+          <div class="m-tabs" data-space="3" hidden>
+            <div class="m-tab pinned"><b style="background:#b0427a"></b>Λίστα ανάγνωσης</div>
+          </div>
           <div class="m-sep"></div>
           <div class="m-new">+ New Tab</div>
-          <div class="m-tabs">
-            <div class="m-tab on"><b style="background:#e07b39"></b>Τι ξέρει ένας σύνδεσμος για εσάς</div>
+          <div class="m-tabs" data-space="0">
+            <div class="m-tab on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>Τι ξέρει ένας σύνδεσμος για εσάς</div>
             <div class="m-tab"><b style="background:#2c8c8c"></b>Συνταγές για μια τεμπέλικη Κυριακή</div>
+          </div>
+          <div class="m-tabs" data-space="1" hidden>
+            <div class="m-tab on" data-url="seedlist.example"><b style="background:#c2413f"></b>Πότε σπέρνουμε ντομάτες</div>
+            <div class="m-tab"><b style="background:#3c8f6a"></b>Πίνακας συγκαλλιέργειας</div>
+            <div class="m-tab"><b style="background:#8a6a3c"></b>Κομπόστ σε δέκα βήματα</div>
+          </div>
+          <div class="m-tabs" data-space="2" hidden>
+            <div class="m-tab on" data-url="docs.example"><b style="background:#2f7fd0"></b>Τριμηνιαίο πλάνο</div>
+            <div class="m-tab"><b style="background:#4f9a8a"></b>Σημειώσεις συσκέψεων</div>
+          </div>
+          <div class="m-tabs" data-space="3" hidden>
+            <div class="m-tab on" data-url="longreads.example"><b style="background:#c26a2f"></b>Η ήσυχη τέχνη του περπατήματος</div>
+            <div class="m-tab"><b style="background:#5a6ab0"></b>Διηγήματα για ένα ταξίδι με τρένο</div>
+            <div class="m-tab"><b style="background:#7a8a3c"></b>Ένας χρόνος γράμματα</div>
           </div>
           <div class="m-foot">
             <div class="m-spaces" aria-label="Χώροι">
@@ -218,6 +244,17 @@
           </div>
         </aside>
         <div class="m-main">
+        <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+        <div class="m-blank" hidden>
+          <div class="m-article">
+            <h4 class="m-title"></h4>
+            <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+              <rect width="400" height="120" class="sky"/>
+              <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+            </svg>
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+        </div>
         <div class="m-page">
           <article class="m-article">
             <p class="m-kicker">Δοκίμιο · 6 λεπτά ανάγνωσης</p>

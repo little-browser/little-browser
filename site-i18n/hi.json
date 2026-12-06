@@ -525,7 +525,19 @@
   "Pinned tabs go to sleep instead of closing and remember the page they belong to. Rename any tab, and keep two side by side in split view.": "पिन किए गए टैब बंद होने की जगह सो जाते हैं और उस पेज को याद रखते हैं जिसका वे हिस्सा हैं। किसी भी टैब का नाम बदलें, और स्प्लिट व्यू में दो टैब साथ-साथ रखें।",
   "Tabs and spaces sit in one place, built on Chromium's own vertical tabs. Hide it when you want more page, and it slides in over the page from the window's edge.": "टैब और स्पेस एक ही जगह, Chromium के अपने वर्टिकल टैब पर बने। जब ज़्यादा पेज चाहिए तो इसे छिपाएँ, और यह विंडो के किनारे से पेज के ऊपर सरककर आ जाता है।",
   "On a Mac with Homebrew, install it with <code>brew install --cask little-browser/tap/little-browser</code>. It then updates itself, just like a downloaded copy.": "Homebrew वाले Mac पर इसे <code>brew install --cask little-browser/tap/little-browser</code> से इंस्टॉल किया जा सकता है। इसके बाद यह डाउनलोड की गई कॉपी की तरह अपने-आप अपडेट होता है।",
-  "Android &amp; ChromeOS": "Android &amp; ChromeOS"
+  "Android &amp; ChromeOS": "Android &amp; ChromeOS",
+  "<b style=\"background:#5a9a3c\"></b>Planting calendar": "<b style=\"background:#5a9a3c\"></b>रोपाई कैलेंडर",
+  "<b style=\"background:#6b4fc2\"></b>Team chat": "<b style=\"background:#6b4fc2\"></b>टीम चैट",
+  "<b style=\"background:#d0a12a\"></b>Tasks": "<b style=\"background:#d0a12a\"></b>काम",
+  "<b style=\"background:#b0427a\"></b>Reading list": "<b style=\"background:#b0427a\"></b>पढ़ने की सूची",
+  "<b style=\"background:#c2413f\"></b>When to sow tomatoes": "<b style=\"background:#c2413f\"></b>टमाटर कब बोएँ",
+  "<b style=\"background:#3c8f6a\"></b>Companion planting chart": "<b style=\"background:#3c8f6a\"></b>सहचर पौधों की तालिका",
+  "<b style=\"background:#8a6a3c\"></b>Compost in ten steps": "<b style=\"background:#8a6a3c\"></b>दस चरणों में खाद",
+  "<b style=\"background:#2f7fd0\"></b>Quarterly plan": "<b style=\"background:#2f7fd0\"></b>तिमाही योजना",
+  "<b style=\"background:#4f9a8a\"></b>Meeting notes": "<b style=\"background:#4f9a8a\"></b>मीटिंग नोट्स",
+  "<b style=\"background:#c26a2f\"></b>The quiet art of walking": "<b style=\"background:#c26a2f\"></b>पैदल चलने की शांत कला",
+  "<b style=\"background:#5a6ab0\"></b>Short stories for a train ride": "<b style=\"background:#5a6ab0\"></b>ट्रेन के सफ़र के लिए छोटी कहानियाँ",
+  "<b style=\"background:#7a8a3c\"></b>A year of letters": "<b style=\"background:#7a8a3c\"></b>चिट्ठियों का एक साल"
  },
  "js": {
   "iPhone and iPad": "iPhone और iPad",
