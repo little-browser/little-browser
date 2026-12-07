@@ -1,0 +1,882 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The protocol (docs/design.md §8.8, reference in server/sync-store/README.md): one HTTP
+//! request in, one response out, over any `Storage`. The front ends only move requests and
+//! responses; every decision is here.
+
+use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token, hex, sha256, unb64};
+use crate::limits::Limits;
+use crate::signed::{self, PowError, Purpose, Secret, Ticket};
+use crate::storage::{Commit, CommitOutcome, FileEntry, Group, Slot, Storage, StorageError};
+use bytes::Bytes;
+use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+use subtle::ConstantTimeEq;
+
+/// The group's write token.
+pub const TOKEN_HEADER: &str = "x-sync-token";
+/// A solved challenge, for creating a pairing slot (whose body is the message itself).
+pub const CHALLENGE_HEADER: &str = "x-sync-challenge";
+pub const NONCE_HEADER: &str = "x-sync-nonce";
+/// The body's SHA-256 in hex. CloudFront needs it to sign requests to Little Browser's store;
+/// when it is sent, every store checks it.
+pub const BODY_HASH_HEADER: &str = "x-amz-content-sha256";
+
+/// Unix seconds.
+pub trait Clock: Send + Sync + 'static {
+    fn now(&self) -> u64;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+}
+
+/// Aggregate counts the store reports (docs/design.md §8.8): nothing in them identifies a
+/// group, a device or an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Metric {
+    Checks,
+    FileLists,
+    Uploads,
+    UploadBytes,
+    Downloads,
+    DownloadBytes,
+    FilesDeleted,
+    GroupsCreated,
+    GroupsDeleted,
+    PairingSlots,
+    PowFailures,
+    StorageErrors,
+    /// A request refused by one of the limits.
+    Refused(Limit),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Limit {
+    GroupFull,
+    TooLarge,
+    TooManyUploads,
+    DownloadLimit,
+}
+
+impl Metric {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Checks => "Checks",
+            Self::FileLists => "FileLists",
+            Self::Uploads => "Uploads",
+            Self::UploadBytes => "UploadBytes",
+            Self::Downloads => "Downloads",
+            Self::DownloadBytes => "DownloadBytes",
+            Self::FilesDeleted => "FilesDeleted",
+            Self::GroupsCreated => "GroupsCreated",
+            Self::GroupsDeleted => "GroupsDeleted",
+            Self::PairingSlots => "PairingSlots",
+            Self::PowFailures => "PowFailures",
+            Self::StorageErrors => "StorageErrors",
+            Self::Refused(Limit::GroupFull) => "RefusedGroupFull",
+            Self::Refused(Limit::TooLarge) => "RefusedTooLarge",
+            Self::Refused(Limit::TooManyUploads) => "RefusedTooManyUploads",
+            Self::Refused(Limit::DownloadLimit) => "RefusedDownloadLimit",
+        }
+    }
+
+    pub fn is_bytes(self) -> bool {
+        matches!(self, Self::UploadBytes | Self::DownloadBytes)
+    }
+}
+
+/// A request's response and what it counted.
+#[derive(Debug)]
+pub struct Handled {
+    pub response: Response<Bytes>,
+    pub metrics: Vec<(Metric, u64)>,
+}
+
+/// A refusal: status, the `error` code clients act on, and when to try again.
+#[derive(Debug)]
+struct Refusal {
+    status: StatusCode,
+    code: &'static str,
+    retry_after: Option<u64>,
+}
+
+fn refuse(status: StatusCode, code: &'static str) -> Refusal {
+    Refusal {
+        status,
+        code,
+        retry_after: None,
+    }
+}
+
+fn bad_request(code: &'static str) -> Refusal {
+    refuse(StatusCode::BAD_REQUEST, code)
+}
+
+impl From<StorageError> for Refusal {
+    fn from(err: StorageError) -> Self {
+        // The description never holds an id or a token (StorageError's contract).
+        eprintln!("sync-store: storage error: {err}");
+        refuse(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable")
+    }
+}
+
+type Reply = Result<Response<Bytes>, Refusal>;
+
+fn json_response(status: StatusCode, value: Value) -> Response<Bytes> {
+    let mut response = Response::new(Bytes::from(value.to_string()));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+fn empty(status: StatusCode) -> Response<Bytes> {
+    let mut response = Response::new(Bytes::new());
+    *response.status_mut() = status;
+    response
+}
+
+fn octets(body: Bytes) -> Response<Bytes> {
+    let mut response = Response::new(body);
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    response
+}
+
+fn parse_json<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Refusal> {
+    serde_json::from_slice(body).map_err(|_| bad_request("bad_request"))
+}
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+fn query_param<'a>(query: Option<&'a str>, name: &str) -> Option<&'a str> {
+    query?
+        .split('&')
+        .filter_map(|pair| pair.split_once('=').or(Some((pair, ""))))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value)
+}
+
+pub struct Service<S> {
+    storage: S,
+    limits: Limits,
+    secret: Secret,
+    clock: Arc<dyn Clock>,
+}
+
+#[derive(Deserialize)]
+struct CreateGroup {
+    group: String,
+    token: String,
+    challenge: String,
+    nonce: u64,
+}
+
+#[derive(Deserialize)]
+struct NewToken {
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct UploadRequest {
+    size: u64,
+}
+
+#[derive(Deserialize)]
+struct CommitRequest {
+    upload: String,
+}
+
+impl<S: Storage> Service<S> {
+    pub fn new(storage: S, limits: Limits, secret: Secret, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            storage,
+            limits,
+            secret,
+            clock,
+        }
+    }
+
+    pub fn storage(&self) -> &S {
+        &self.storage
+    }
+
+    pub fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
+    pub async fn handle(&self, request: Request<Bytes>) -> Handled {
+        let mut metrics = Vec::new();
+        let mut response = match self.route(&request, &mut metrics).await {
+            Ok(response) => response,
+            Err(refusal) => {
+                if refusal.status == StatusCode::SERVICE_UNAVAILABLE {
+                    metrics.push((Metric::StorageErrors, 1));
+                }
+                let mut response = json_response(refusal.status, json!({ "error": refusal.code }));
+                if let Some(seconds) = refusal.retry_after {
+                    response
+                        .headers_mut()
+                        .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+                }
+                response
+            }
+        };
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        Handled { response, metrics }
+    }
+
+    async fn route(&self, request: &Request<Bytes>, metrics: &mut Vec<(Metric, u64)>) -> Reply {
+        let body = request.body();
+        if let Some(hash) = header_str(request.headers(), BODY_HASH_HEADER)
+            && hash != "UNSIGNED-PAYLOAD"
+            && !hash.eq_ignore_ascii_case(&hex(&sha256(body)))
+        {
+            return Err(bad_request("body_hash"));
+        }
+        let Some(rest) = request.uri().path().strip_prefix("/v1/") else {
+            return Err(refuse(StatusCode::NOT_FOUND, "not_found"));
+        };
+        let segments: Vec<&str> = rest.split('/').collect();
+        let method = request.method();
+        let not_allowed = || Err(refuse(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
+        match segments.as_slice() {
+            ["challenge"] => match *method {
+                Method::GET => self.challenge(request.uri().query()),
+                _ => not_allowed(),
+            },
+            ["groups"] => match *method {
+                Method::POST => self.create_group(body, metrics).await,
+                _ => not_allowed(),
+            },
+            ["groups", group, rest @ ..] => {
+                let group = GroupId::parse(group).ok_or(bad_request("bad_group"))?;
+                self.group_route(request, group, rest, metrics).await
+            }
+            ["pairing", slot] => {
+                let slot = SlotId::parse(slot).ok_or(bad_request("bad_slot"))?;
+                match *method {
+                    Method::PUT => self.put_slot(request, slot, metrics).await,
+                    Method::GET => self.get_slot(slot).await,
+                    Method::DELETE => {
+                        self.storage.delete_slot(&slot).await?;
+                        Ok(empty(StatusCode::NO_CONTENT))
+                    }
+                    _ => not_allowed(),
+                }
+            }
+            ["uploads", ticket] => match *method {
+                Method::PUT => self.put_upload(ticket, body).await,
+                _ => not_allowed(),
+            },
+            _ => Err(refuse(StatusCode::NOT_FOUND, "not_found")),
+        }
+    }
+
+    fn challenge(&self, query: Option<&str>) -> Reply {
+        let purpose = Purpose::parse(query_param(query, "for").unwrap_or("group"))
+            .ok_or(bad_request("bad_request"))?;
+        let bits = match purpose {
+            Purpose::Group => self.limits.group_pow_bits,
+            Purpose::Pairing => self.limits.pairing_pow_bits,
+        };
+        let expires = self.clock.now() + self.limits.challenge_seconds;
+        let challenge = signed::issue_challenge(&self.secret, purpose, bits, expires);
+        Ok(json_response(
+            StatusCode::OK,
+            json!({ "challenge": challenge, "difficulty": bits, "expires": expires }),
+        ))
+    }
+
+    /// Checks a solved challenge and marks it spent.
+    async fn spend(
+        &self,
+        challenge: &str,
+        nonce: u64,
+        purpose: Purpose,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Result<(), Refusal> {
+        let now = self.clock.now();
+        let solved = signed::verify_challenge(&self.secret, challenge, nonce, purpose, now)
+            .map_err(|err| {
+                metrics.push((Metric::PowFailures, 1));
+                match err {
+                    PowError::Invalid => refuse(StatusCode::FORBIDDEN, "challenge_invalid"),
+                    PowError::Expired => refuse(StatusCode::FORBIDDEN, "challenge_expired"),
+                    PowError::Unsolved => refuse(StatusCode::FORBIDDEN, "challenge_unsolved"),
+                }
+            })?;
+        if !self
+            .storage
+            .spend_challenge(&solved.id, solved.expires, now)
+            .await?
+        {
+            metrics.push((Metric::PowFailures, 1));
+            return Err(refuse(StatusCode::CONFLICT, "challenge_spent"));
+        }
+        Ok(())
+    }
+
+    async fn create_group(&self, body: &[u8], metrics: &mut Vec<(Metric, u64)>) -> Reply {
+        let request: CreateGroup = parse_json(body)?;
+        let id = GroupId::parse(&request.group).ok_or(bad_request("bad_group"))?;
+        let token = Token::parse(&request.token).ok_or(bad_request("bad_token"))?;
+        self.spend(&request.challenge, request.nonce, Purpose::Group, metrics)
+            .await?;
+        let now = self.clock.now();
+        let group = Group::new(id, token.hash(), now, now + self.limits.retention_seconds());
+        if !self.storage.create_group(&group, now).await? {
+            return Err(refuse(StatusCode::CONFLICT, "group_exists"));
+        }
+        metrics.push((Metric::GroupsCreated, 1));
+        Ok(json_response(StatusCode::CREATED, json!({})))
+    }
+
+    /// The group, if the request carries its token. A device connecting moves the group's
+    /// deletion date (one write a day at most).
+    async fn authenticate(&self, headers: &HeaderMap, id: &GroupId) -> Result<Group, Refusal> {
+        let token = header_str(headers, TOKEN_HEADER)
+            .and_then(Token::parse)
+            .ok_or(refuse(StatusCode::UNAUTHORIZED, "token_required"))?;
+        let now = self.clock.now();
+        let mut group = self
+            .storage
+            .group(id, now)
+            .await?
+            .ok_or(refuse(StatusCode::NOT_FOUND, "no_group"))?;
+        // Every hash is compared, so the time taken says nothing about which matched.
+        let hash = token.hash();
+        let known = group
+            .tokens
+            .iter()
+            .fold(subtle::Choice::from(0), |any, t| any | hash.ct_eq(t));
+        if !bool::from(known) {
+            return Err(refuse(StatusCode::FORBIDDEN, "wrong_token"));
+        }
+        let today = now / 86_400;
+        if group.seen_day != today {
+            group.seen_day = today;
+            group.expires = now + self.limits.retention_seconds();
+            self.storage
+                .touch_group(id, group.seen_day, group.expires, now)
+                .await?;
+        }
+        Ok(group)
+    }
+
+    async fn group_route(
+        &self,
+        request: &Request<Bytes>,
+        id: GroupId,
+        rest: &[&str],
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let method = request.method().clone();
+        let name = |text: &str| FileName::parse(text).ok_or(bad_request("bad_file"));
+        // Unknown paths and methods are refused before the token is looked at.
+        let known = matches!(
+            (&method, rest),
+            (&Method::DELETE, [])
+                | (&Method::GET, ["head"])
+                | (&Method::GET, ["files"])
+                | (&Method::POST, ["tokens"])
+                | (&Method::DELETE, ["tokens", _])
+                | (&Method::PUT | &Method::GET | &Method::DELETE, ["files", _])
+                | (&Method::POST, ["files", _, "upload" | "commit"])
+        );
+        if !known {
+            let path_known = matches!(
+                rest,
+                [] | ["head"]
+                    | ["files"]
+                    | ["tokens"]
+                    | ["tokens", _]
+                    | ["files", _]
+                    | ["files", _, "upload" | "commit"]
+            );
+            return Err(if path_known {
+                refuse(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+            } else {
+                refuse(StatusCode::NOT_FOUND, "not_found")
+            });
+        }
+        let group = self.authenticate(request.headers(), &id).await?;
+        let now = self.clock.now();
+        let body = request.body();
+        match (method, rest) {
+            (Method::GET, ["head"]) => {
+                metrics.push((Metric::Checks, 1));
+                Ok(json_response(
+                    StatusCode::OK,
+                    json!({
+                        "cursor": group.cursor,
+                        "bytes": group.bytes,
+                        "max_bytes": self.limits.group_bytes,
+                    }),
+                ))
+            }
+            (Method::GET, ["files"]) => self.list(&group, request.uri().query(), metrics).await,
+            (Method::PUT, ["files", file]) => {
+                self.put_file(group, name(file)?, body.clone(), metrics)
+                    .await
+            }
+            (Method::GET, ["files", file]) => self.get_file(&group, &name(file)?, metrics).await,
+            (Method::DELETE, ["files", file]) => {
+                if let Some(entry) = self.storage.file(&id, &name(file)?).await?
+                    && self.storage.remove_file(&id, &entry, now).await?
+                {
+                    self.storage.delete_blob(&id, &entry.key).await?;
+                    metrics.push((Metric::FilesDeleted, 1));
+                }
+                Ok(empty(StatusCode::NO_CONTENT))
+            }
+            (Method::POST, ["files", file, "upload"]) => {
+                let request: UploadRequest = parse_json(body)?;
+                self.upload_address(&group, &name(file)?, request.size, metrics)
+                    .await
+            }
+            (Method::POST, ["files", file, "commit"]) => {
+                let request: CommitRequest = parse_json(body)?;
+                let key = BlobKey::parse(&request.upload).ok_or(bad_request("bad_upload"))?;
+                self.commit_upload(group, name(file)?, key, metrics).await
+            }
+            (Method::POST, ["tokens"]) => {
+                let request: NewToken = parse_json(body)?;
+                let token = Token::parse(&request.token).ok_or(bad_request("bad_token"))?;
+                let hash = token.hash();
+                if group.tokens.contains(&hash) {
+                    return Ok(json_response(StatusCode::OK, json!({})));
+                }
+                if !self
+                    .storage
+                    .add_token(&id, &hash, self.limits.group_tokens, now)
+                    .await?
+                {
+                    return Err(refuse(StatusCode::CONFLICT, "too_many_tokens"));
+                }
+                Ok(json_response(StatusCode::CREATED, json!({})))
+            }
+            (Method::DELETE, ["tokens", hash]) => {
+                let hash: [u8; 32] = unb64(hash).ok_or(bad_request("bad_token"))?;
+                // The group's last token: nobody can reach the group any more.
+                if self.storage.remove_token(&id, &hash, now).await? == Some(0) {
+                    self.storage.delete_group(&id).await?;
+                    metrics.push((Metric::GroupsDeleted, 1));
+                }
+                Ok(empty(StatusCode::NO_CONTENT))
+            }
+            (Method::DELETE, []) => {
+                self.storage.delete_group(&id).await?;
+                metrics.push((Metric::GroupsDeleted, 1));
+                Ok(empty(StatusCode::NO_CONTENT))
+            }
+            _ => unreachable!("checked above"),
+        }
+    }
+
+    async fn list(
+        &self,
+        group: &Group,
+        query: Option<&str>,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let number = |name, default| match query_param(query, name) {
+            None => Ok(default),
+            Some(text) => text.parse::<u64>().map_err(|_| bad_request("bad_request")),
+        };
+        let after = number("after", 0)?;
+        let max = self.limits.list_files as u64;
+        let limit = number("limit", max)?.clamp(1, max) as usize;
+        let mut files = self.storage.list_files(&group.id, after, limit + 1).await?;
+        let more = files.len() > limit;
+        files.truncate(limit);
+        metrics.push((Metric::FileLists, 1));
+        let files: Vec<Value> = files
+            .iter()
+            .map(|f| json!({ "name": f.name.as_str(), "cursor": f.cursor, "size": f.size }))
+            .collect();
+        Ok(json_response(
+            StatusCode::OK,
+            json!({ "files": files, "more": more }),
+        ))
+    }
+
+    /// Refuses an upload of `size` bytes that the group's limits don't allow right now.
+    fn check_upload(&self, group: &Group, size: u64, now: u64) -> Result<(), Refusal> {
+        if size > self.limits.group_bytes {
+            return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large"));
+        }
+        let hour = now / 3600;
+        if group.hour == hour && group.uploads_hour >= self.limits.uploads_per_hour {
+            return Err(Refusal {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                code: "too_many_uploads",
+                retry_after: Some((hour + 1) * 3600 - now),
+            });
+        }
+        if group.bytes + size > self.limits.group_bytes {
+            return Err(refuse(StatusCode::INSUFFICIENT_STORAGE, "group_full"));
+        }
+        Ok(())
+    }
+
+    fn count_refusal(refusal: &Refusal, metrics: &mut Vec<(Metric, u64)>) {
+        let limit = match refusal.code {
+            "too_large" => Limit::TooLarge,
+            "too_many_uploads" => Limit::TooManyUploads,
+            "group_full" => Limit::GroupFull,
+            "download_limit" => Limit::DownloadLimit,
+            _ => return,
+        };
+        metrics.push((Metric::Refused(limit), 1));
+    }
+
+    /// A retried upload: the name is already listed. The same body again (same key, or same
+    /// size for an inline upload, since names are random per file) answers as the first time.
+    async fn existing(
+        &self,
+        group: &Group,
+        name: &FileName,
+        matches: impl Fn(&FileEntry) -> bool,
+    ) -> Result<Option<Response<Bytes>>, Refusal> {
+        match self.storage.file(&group.id, name).await? {
+            None => Ok(None),
+            Some(entry) if matches(&entry) => Ok(Some(json_response(
+                StatusCode::OK,
+                json!({ "cursor": entry.cursor }),
+            ))),
+            Some(_) => Err(refuse(StatusCode::CONFLICT, "file_exists")),
+        }
+    }
+
+    async fn put_file(
+        &self,
+        group: Group,
+        name: FileName,
+        body: Bytes,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let size = body.len() as u64;
+        if size > self.limits.inline_upload_bytes {
+            metrics.push((Metric::Refused(Limit::TooLarge), 1));
+            return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large"));
+        }
+        if let Some(response) = self.existing(&group, &name, |e| e.size == size).await? {
+            return Ok(response);
+        }
+        self.check_upload(&group, size, self.clock.now())
+            .inspect_err(|r| Self::count_refusal(r, metrics))?;
+        let key = BlobKey::random();
+        self.storage.put_blob(&group.id, &key, body).await?;
+        self.commit(group, name, key, size, |e| e.size == size, metrics)
+            .await
+    }
+
+    async fn upload_address(
+        &self,
+        group: &Group,
+        name: &FileName,
+        size: u64,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let now = self.clock.now();
+        if self.storage.file(&group.id, name).await?.is_some() {
+            return Err(refuse(StatusCode::CONFLICT, "file_exists"));
+        }
+        self.check_upload(group, size, now)
+            .inspect_err(|r| Self::count_refusal(r, metrics))?;
+        let key = BlobKey::random();
+        let seconds = self.limits.address_seconds;
+        let (url, headers) = match self
+            .storage
+            .upload_address(&group.id, &key, size, seconds)
+            .await?
+        {
+            Some(address) => (address.url, address.headers),
+            None => {
+                let ticket = Ticket {
+                    group: group.id,
+                    key,
+                    size,
+                    expires: now + seconds,
+                };
+                (format!("v1/uploads/{}", ticket.sign(&self.secret)), vec![])
+            }
+        };
+        let headers: serde_json::Map<String, Value> = headers
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect();
+        Ok(json_response(
+            StatusCode::OK,
+            json!({
+                "upload": key.to_string(),
+                "url": url,
+                "headers": headers,
+                "expires": now + seconds,
+            }),
+        ))
+    }
+
+    async fn put_upload(&self, ticket: &str, body: &Bytes) -> Reply {
+        let now = self.clock.now();
+        let ticket = Ticket::verify(&self.secret, ticket, now)
+            .ok_or(refuse(StatusCode::FORBIDDEN, "bad_upload_address"))?;
+        if body.len() as u64 != ticket.size {
+            return Err(bad_request("wrong_size"));
+        }
+        // A group deleted since: nothing would ever remove the body.
+        if self.storage.group(&ticket.group, now).await?.is_none() {
+            return Err(refuse(StatusCode::NOT_FOUND, "no_group"));
+        }
+        self.storage
+            .put_pending(&ticket.group, &ticket.key, body.clone())
+            .await?;
+        Ok(empty(StatusCode::NO_CONTENT))
+    }
+
+    async fn commit_upload(
+        &self,
+        group: Group,
+        name: FileName,
+        key: BlobKey,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        if let Some(response) = self.existing(&group, &name, |e| e.key == key).await? {
+            return Ok(response);
+        }
+        let size = self
+            .storage
+            .promote_pending(&group.id, &key)
+            .await?
+            .ok_or(refuse(StatusCode::NOT_FOUND, "no_upload"))?;
+        if let Err(refusal) = self.check_upload(&group, size, self.clock.now()) {
+            Self::count_refusal(&refusal, metrics);
+            self.storage.delete_blob(&group.id, &key).await?;
+            return Err(refusal);
+        }
+        self.commit(group, name, key, size, |_| false, metrics)
+            .await
+    }
+
+    /// Lists a stored body as the group's next file. Another device uploading or deleting at
+    /// the same moment changes the group under us; then it is read again and checked again.
+    /// `retry_of` says whether a file already listed under the name is this same upload sent
+    /// again. The body is deleted only if it surely isn't listed.
+    async fn commit(
+        &self,
+        mut group: Group,
+        name: FileName,
+        key: BlobKey,
+        size: u64,
+        retry_of: impl Fn(&FileEntry) -> bool,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        enum Listed {
+            /// By this request (perhaps by a retry of its own write whose answer was lost).
+            Now(u64),
+            /// By an earlier request with the same upload.
+            Before(u64),
+        }
+        // A refusal, and whether the body is surely not listed (a storage error leaves that
+        // unknown: the write may have landed).
+        let unknown = |err: StorageError| (Refusal::from(err), false);
+        let result: Result<Listed, (Refusal, bool)> = async {
+            for _ in 0..8 {
+                let now = self.clock.now();
+                let hour = now / 3600;
+                let commit = Commit {
+                    name: name.clone(),
+                    key,
+                    size,
+                    after_cursor: group.cursor,
+                    hour,
+                    uploads_hour: if group.hour == hour {
+                        group.uploads_hour + 1
+                    } else {
+                        1
+                    },
+                    max_bytes: self.limits.group_bytes,
+                    now,
+                };
+                let outcome = self
+                    .storage
+                    .commit_file(&group.id, &commit)
+                    .await
+                    .map_err(unknown)?;
+                if outcome == CommitOutcome::Committed {
+                    return Ok(Listed::Now(group.cursor + 1));
+                }
+                // The name may be listed already: by this very commit, if a retried write
+                // landed twice, or by the same upload sent again.
+                match self.storage.file(&group.id, &name).await.map_err(unknown)? {
+                    Some(entry) if entry.key == key => return Ok(Listed::Now(entry.cursor)),
+                    Some(entry) if retry_of(&entry) => return Ok(Listed::Before(entry.cursor)),
+                    Some(_) => return Err((refuse(StatusCode::CONFLICT, "file_exists"), true)),
+                    None => {}
+                }
+                group = self
+                    .storage
+                    .group(&group.id, now)
+                    .await
+                    .map_err(unknown)?
+                    .ok_or((refuse(StatusCode::NOT_FOUND, "no_group"), true))?;
+                self.check_upload(&group, size, now)
+                    .map_err(|refusal| (refusal, true))?;
+            }
+            Err((refuse(StatusCode::SERVICE_UNAVAILABLE, "busy"), true))
+        }
+        .await;
+        match result {
+            Ok(Listed::Now(cursor)) => {
+                metrics.push((Metric::Uploads, 1));
+                metrics.push((Metric::UploadBytes, size));
+                Ok(json_response(
+                    StatusCode::CREATED,
+                    json!({ "cursor": cursor }),
+                ))
+            }
+            Ok(Listed::Before(cursor)) => {
+                // Ours is a second copy under another key. Best effort, as below.
+                let _ = self.storage.delete_blob(&group.id, &key).await;
+                Ok(json_response(StatusCode::OK, json!({ "cursor": cursor })))
+            }
+            Err((refusal, not_listed)) => {
+                Self::count_refusal(&refusal, metrics);
+                // Best effort: an orphaned body goes with its group anyway.
+                if not_listed {
+                    let _ = self.storage.delete_blob(&group.id, &key).await;
+                }
+                Err(refusal)
+            }
+        }
+    }
+
+    async fn get_file(
+        &self,
+        group: &Group,
+        name: &FileName,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let no_file = || refuse(StatusCode::NOT_FOUND, "no_file");
+        let entry = self
+            .storage
+            .file(&group.id, name)
+            .await?
+            .ok_or_else(no_file)?;
+        let now = self.clock.now();
+        let day = now / 86_400;
+        if !self
+            .storage
+            .charge_download(
+                &group.id,
+                day,
+                entry.size,
+                self.limits.download_bytes_per_day,
+                now,
+            )
+            .await?
+        {
+            metrics.push((Metric::Refused(Limit::DownloadLimit), 1));
+            return Err(Refusal {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                code: "download_limit",
+                retry_after: Some((day + 1) * 86_400 - now),
+            });
+        }
+        metrics.push((Metric::Downloads, 1));
+        metrics.push((Metric::DownloadBytes, entry.size));
+        if entry.size <= self.storage.inline_download_bytes() {
+            let body = self
+                .storage
+                .read_blob(&group.id, &entry.key)
+                .await?
+                .ok_or_else(no_file)?;
+            return Ok(octets(body));
+        }
+        let url = self
+            .storage
+            .download_address(&group.id, &entry.key, self.limits.address_seconds)
+            .await?;
+        let mut response = empty(StatusCode::TEMPORARY_REDIRECT);
+        response.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_str(&url)
+                .map_err(|_| StorageError("download address isn't a valid header value".into()))?,
+        );
+        Ok(response)
+    }
+
+    async fn put_slot(
+        &self,
+        request: &Request<Bytes>,
+        id: SlotId,
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Reply {
+        let body = request.body().clone();
+        if body.len() as u64 > self.limits.pairing_bytes {
+            metrics.push((Metric::Refused(Limit::TooLarge), 1));
+            return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large"));
+        }
+        let now = self.clock.now();
+        if self.storage.update_slot(&id, body.clone(), now).await? {
+            return Ok(empty(StatusCode::NO_CONTENT));
+        }
+        // A new slot: paid for with a solved challenge.
+        let headers = request.headers();
+        let challenge = header_str(headers, CHALLENGE_HEADER);
+        let nonce = header_str(headers, NONCE_HEADER).and_then(|n| n.parse::<u64>().ok());
+        let (Some(challenge), Some(nonce)) = (challenge, nonce) else {
+            return Err(refuse(StatusCode::FORBIDDEN, "challenge_required"));
+        };
+        self.spend(challenge, nonce, Purpose::Pairing, metrics)
+            .await?;
+        let slot = Slot {
+            id,
+            body: body.clone(),
+            expires: now + self.limits.pairing_seconds,
+        };
+        if !self.storage.create_slot(&slot, now).await? {
+            // Created by the other device a moment ago.
+            self.storage.update_slot(&id, body, now).await?;
+            return Ok(empty(StatusCode::NO_CONTENT));
+        }
+        metrics.push((Metric::PairingSlots, 1));
+        Ok(empty(StatusCode::CREATED))
+    }
+
+    async fn get_slot(&self, id: SlotId) -> Reply {
+        let slot = self
+            .storage
+            .slot(&id, self.clock.now())
+            .await?
+            .ok_or(refuse(StatusCode::NOT_FOUND, "no_slot"))?;
+        Ok(octets(slot.body))
+    }
+}
+
+/// The value for `x-amz-content-sha256`: a body's SHA-256 in hex.
+pub fn body_hash(body: &[u8]) -> String {
+    hex(&sha256(body))
+}

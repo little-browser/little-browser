@@ -1,0 +1,111 @@
+# Sync store
+
+Little Browser's sync store (`docs/design.md` §8.8): it keeps each sync group's
+end-to-end-encrypted files and pairing slots, and can read none of them. Not part of the browser
+build, so not limited to the crates Chromium vendors.
+
+| Crate | What |
+|---|---|
+| `store/` (`sync-store`) | The protocol (`service.rs`) over the `Storage` trait (`storage.rs`); storage in a folder (`fs.rs`); the standalone server (`server.rs`, `main.rs`); the storage conformance checks (`conformance.rs`) |
+| `aws/` (`sync-store-aws`) | Storage on DynamoDB and S3 (`lib.rs`, with the table layout), and Little Browser's two Lambda functions: `store` behind CloudFront, `cleanup` on the table's stream |
+
+How Little Browser runs it on AWS (CloudFront, WAF, budgets and the breaker) lives in the
+infrastructure repository; CI deploys the code (`scripts/deploy.sh`, `.gitlab-ci.yml`). The
+cleanup function answers which stream record failed (`batchItemFailures`), so its event source
+mapping needs `ReportBatchItemFailures`.
+
+## Checks
+
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+`cargo test` runs the protocol's tests, the folder storage against the conformance checks, a
+whole sync and pairing round over HTTP against a standalone server it starts
+(`store/tests/live.rs`). The AWS storage's tests (`aws/tests/local_aws.rs`) need DynamoDB Local
+and an S3-compatible server, as CI provides:
+
+```bash
+docker run -d --rm -p 8000:8000 amazon/dynamodb-local:3.3.0
+docker run -d --rm -p 9000:9000 -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin rustfs/rustfs:1.0.6
+SYNC_STORE_TEST_DYNAMODB=http://localhost:8000 SYNC_STORE_TEST_S3=http://localhost:9000 cargo test
+```
+
+The same HTTP round against a running store: `SYNC_STORE_URL=https://… cargo test --release
+--test live` (CI runs it against the dev store after each deploy).
+
+The Lambda build: `cargo lambda build --release --arm64 -p sync-store-aws --output-format zip`
+([cargo-lambda](https://www.cargo-lambda.info)), giving `target/lambda/{store,cleanup}/bootstrap.zip`.
+
+## Running your own
+
+```bash
+cargo build --release -p sync-store
+target/release/sync-store --data /var/lib/sync-store --listen 127.0.0.1:8080
+```
+
+Plain HTTP: put it behind a reverse proxy that terminates HTTPS, and point Little Browser's sync
+settings at the proxy's address. It keeps everything in the `--data` folder, including its secret
+(`secret`, made on the first start; or set `SYNC_STORE_SECRET` to 64 hex digits). Limits come from
+`SYNC_STORE_GROUP_BYTES`, `SYNC_STORE_INLINE_UPLOAD_BYTES`, `SYNC_STORE_UPLOADS_PER_HOUR`,
+`SYNC_STORE_DOWNLOAD_BYTES_PER_DAY`, `SYNC_STORE_RETENTION_DAYS`, `SYNC_STORE_GROUP_POW_BITS` and
+`SYNC_STORE_PAIRING_POW_BITS` (defaults in `store/src/limits.rs`). One process per folder. It logs
+nothing about requests; rate limits per address are the proxy's job.
+
+## Protocol
+
+JSON over HTTPS under `/v1/`. Binary values are unpadded base64url: a group id is 16 bytes, a
+token 32, a pairing slot id 32, an upload id 16. File names are 1 to 64 characters of
+`A–Z a–z 0–9 - _`, random per file. Every response has `Cache-Control: no-store`.
+
+**Headers.** `X-Sync-Token`: the device's write token, on every `/v1/groups/{group}/…` call.
+Each device of a group has a token of its own (and the recovery key one too), up to 16; the store
+keeps only their SHA-256.
+`x-amz-content-sha256`: the body's SHA-256 in hex, on every request with a body (Little Browser's
+store needs it; every store checks it when present). Not `Authorization`: CloudFront signs requests
+to Little Browser's store with it.
+
+**Proof of work.** `GET /v1/challenge?for=group|pairing` answers
+`{"challenge", "difficulty", "expires"}`. Solve it by finding a `nonce` (unsigned 64-bit) for which
+SHA-256(challenge bytes ‖ nonce as 8 bytes big-endian) starts with `difficulty` zero bits
+(`signed::solve` is the reference). Each solution works once, until `expires` (Unix seconds).
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /v1/groups` | `{"group", "token", "challenge", "nonce"}` | 201 `{}` |
+| `GET /v1/groups/{g}/head` | | 200 `{"cursor", "bytes", "max_bytes"}`: `cursor` is the newest file's, 0 for none |
+| `GET /v1/groups/{g}/files?after={cursor}&limit={n}` | | 200 `{"files": [{"name", "cursor", "size"}], "more"}` in cursor order |
+| `PUT /v1/groups/{g}/files/{name}` | the file, up to 4 MB | 201 `{"cursor"}`; the same upload again (same size) 200 `{"cursor"}` |
+| `POST /v1/groups/{g}/files/{name}/upload` | `{"size"}` | 200 `{"upload", "url", "headers", "expires"}`: `PUT` the file to `url` (absolute, or relative to the store's address) with exactly `headers` |
+| `POST /v1/groups/{g}/files/{name}/commit` | `{"upload"}` | 201 `{"cursor"}`; again, 200 `{"cursor"}`. An address works for one commit: a body sent to it again isn't committed |
+| `GET /v1/groups/{g}/files/{name}` | | 200 the file, or 307 to `Location`: fetch it there **without** the token |
+| `DELETE /v1/groups/{g}/files/{name}` | | 204, also when there was no such file |
+| `POST /v1/groups/{g}/tokens` | `{"token"}`: another device's | 201 `{}`; one the group has, 200 `{}` |
+| `DELETE /v1/groups/{g}/tokens/{hash}` | | 204, also when the group has no such token: `hash` is the token's SHA-256 (base64url). The group's last token going deletes the group |
+| `DELETE /v1/groups/{g}` | | 204 |
+| `PUT /v1/pairing/{slot}` | the message, up to 4 KB | 201 created (needs `X-Sync-Challenge` and `X-Sync-Nonce` with a solved pairing challenge), 204 replaced |
+| `GET /v1/pairing/{slot}` | | 200 the message |
+| `DELETE /v1/pairing/{slot}` | | 204 |
+
+A pairing slot can be read and written for 10 minutes after it was created. A group is deleted a
+year after a device last connected (30 days on the dev store).
+
+**Errors** are `{"error": "<code>"}`:
+
+| Status | Codes |
+|---|---|
+| 400 | `bad_request`, `bad_group`, `bad_token`, `bad_file`, `bad_slot`, `bad_upload`, `body_hash`, `wrong_size` |
+| 401 | `token_required` |
+| 403 | `wrong_token` (this device was removed: its token isn't the group's any more), `challenge_invalid`, `challenge_expired`, `challenge_unsolved`, `challenge_required`, `bad_upload_address` |
+| 404 | `no_group` (gone: make it again and upload a snapshot), `no_file`, `no_upload`, `no_slot`, `not_found` |
+| 405 | `method_not_allowed` |
+| 408 | `timeout`: the request's body took too long to arrive (the standalone store) |
+| 409 | `group_exists`, `file_exists`, `challenge_spent`, `too_many_tokens` |
+| 413 | `too_large` |
+| 429 | `too_many_uploads`, `download_limit`, with `Retry-After` when the store knows it; `rate_limited` comes from a proxy or firewall in front of the store that limits requests per address (the store itself never sends it) |
+| 503 | `storage_unavailable`, `busy` |
+| 507 | `group_full`: the upload doesn't fit in the group's `max_bytes` |
+
+Any other answer, a 403, 429 or 5xx without an `error` (a firewall in front of the store, such as
+Little Browser's, may answer a plain 403 when an address sends too many requests), or no answer:
+the store can't be reached right now. Keep the data, check again at the idle rhythm (every 30 minutes).

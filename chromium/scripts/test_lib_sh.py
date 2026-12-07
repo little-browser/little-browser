@@ -560,12 +560,43 @@ class CiReleaseTagTest(unittest.TestCase):
         return bash(f"release_revision {shlex.quote(release)} {shlex.quote(chromium)}",
                     check=False).returncode == 0 and tag.startswith("v")
 
-    def test_release_rules_take_the_releases_form(self):
+    # The sync store's releases (server/sync-store) have tags of their own, sync-store-v<x.y.z>.
+    STORE_TAGS = ("sync-store-v1.0.0", "sync-store-v12.3.45")
+
+    def rules(self):
+        """The browser's release tag rules and the sync store's."""
         rules = set(re.findall(r"\$CI_COMMIT_TAG =~ /(.*)/$", self.ci, re.M))
-        self.assertEqual(len(rules), 1, rules)  # one form for every release job
-        rule = re.compile(rules.pop())  # GitLab's RE2 syntax here is also Python's
-        for tag in self.TAGS:
+        store = {r for r in rules if r.startswith("^sync-store-v")}
+        return rules - store, store
+
+    def test_release_rules_take_the_releases_form(self):
+        browser, _ = self.rules()
+        self.assertEqual(len(browser), 1, browser)  # one form for every release job
+        rule = re.compile(browser.pop())  # GitLab's RE2 syntax here is also Python's
+        for tag in self.TAGS + self.STORE_TAGS:
             self.assertEqual(bool(rule.search(tag)), self.accepted(tag), tag)
+
+    # A store release builds no browser, and a browser release deploys no store.
+    def test_store_release_rules_take_only_store_tags(self):
+        _, store = self.rules()
+        self.assertEqual(len(store), 1, store)
+        rule = re.compile(store.pop())
+        for tag in self.STORE_TAGS:
+            self.assertTrue(rule.search(tag), tag)
+        for tag in self.TAGS + ("sync-store-v1.0", "sync-store-1.0.0", "sync-store-v1.0.0-rc1"):
+            self.assertFalse(rule.search(tag), tag)
+
+    # Each form belongs to its own jobs: the store's only to the sync-store ones.
+    def test_each_tag_form_is_in_its_own_jobs(self):
+        jobs = re.split(r"(?m)^(?=[.\w][\w.-]*:)", self.ci)
+        tagged = {}
+        for job in jobs:
+            name = job.split(":", 1)[0]
+            for rule in re.findall(r"\$CI_COMMIT_TAG =~ /(.*)/$", job, re.M):
+                tagged.setdefault(name, set()).add(rule.startswith("^sync-store-v"))
+        self.assertTrue(tagged)
+        for name, forms in tagged.items():
+            self.assertEqual(forms, {name.startswith("sync-store")}, name)
 
     def test_the_macos_build_gets_the_tag(self):
         # One template builds every architecture (LB_ARCH), so each gets the tag.

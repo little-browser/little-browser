@@ -2,7 +2,7 @@
 
 This file guides AI coding agents (Claude Code, Codex, Cursor and others) working in this
 repository. Directories with their own rules have their own `AGENTS.md`: `desktop/`,
-`chromium/lb/` and `core/`.
+`chromium/lb/`, `core/` and `server/sync-store/`.
 
 ## What this is
 
@@ -17,6 +17,7 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 | `desktop/` | Desktop Chromium fork tooling: GN args, the desktop patch series, one entry per platform (`platforms/`), our copies of a lagging platform repo's patches (`carried/`), branding, scripts |
 | `chromium/` | Shared by every Chromium platform: `lb/`, our own C++ code, linked into the Chromium tree as `src/lb`; `patches/`, the engine patches they all apply; `VERSIONS`, the Chromium version pins |
 | `core/` | `lb-core`, the shared Rust library (data model, sync, import readers; later the blocker) |
+| `server/sync-store/` | The sync store (Rust): Little Browser's servers for sync, and the standalone store anyone can run |
 | `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android), `legal/` |
 | `branding/`, `site/`, `site-i18n/` | Logo masters and icon export; the static website and its translations (`site/AGENTS.md`) |
 | `android/` | Android build of the Chromium fork: GN args, privacy patches, fetch/build scripts (Linux x64 hosts) |
@@ -47,6 +48,7 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 
 ```bash
 cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd server/sync-store && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 core/scripts/coverage.sh                  # gate: lb-core line coverage of at least 95%
 chromium/scripts/check_lb_tests.py         # gate: unit tests for //lb's tested targets
 chromium/scripts/check_series.py           # gate: patches keep engine and view code apart, platform ones tagged
@@ -54,8 +56,9 @@ desktop/scripts/site_i18n.py check        # gate: website translations complete,
 python3 -m unittest discover -s chromium/scripts -p 'test_*.py'  # the shared scripts' own tests
 python3 -m unittest discover -s desktop/scripts -p 'test_*.py'   # the desktop scripts' own tests
 python3 -m unittest discover -s android/scripts -p 'test_*.py'   # the Android scripts' own tests
+python3 -m unittest discover -s server/sync-store/scripts -p 'test_*.py'  # the sync store's deploy script
 node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js  # the website's download logic and home page demo
-shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh
+shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh
 android/scripts/fetch.sh --patches-only   # after changing chromium/patches, android/patches or chromium/VERSIONS
 ```
 

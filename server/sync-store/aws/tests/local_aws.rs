@@ -1,0 +1,323 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The AWS storage against DynamoDB Local and MinIO (CI starts both as job services):
+//!
+//! ```bash
+//! docker run -d --rm -p 8000:8000 amazon/dynamodb-local
+//! docker run -d --rm -p 9000:9000 minio/minio server /data
+//! SYNC_STORE_TEST_DYNAMODB=http://localhost:8000 SYNC_STORE_TEST_S3=http://localhost:9000 \
+//!   cargo test -p sync-store-aws --test local_aws
+//! ```
+//!
+//! Without those variables the tests say so and pass, so a plain `cargo test` works anywhere;
+//! CI sets them, and `SYNC_STORE_TEST_REQUIRED=1` makes their absence a failure.
+
+use aws_sdk_dynamodb::types::{
+    AttributeDefinition, BillingMode, KeySchemaElement, KeyType, ScalarAttributeType,
+};
+use bytes::Bytes;
+use serde_json::json;
+use sync_store::ids::{BlobKey, FileName, GroupId};
+use sync_store::storage::{Commit, CommitOutcome, Group, Storage};
+use sync_store_aws::{AwsStorage, clean_up, s3_client};
+
+const TABLE: &str = "sync-store-test";
+const BUCKET: &str = "sync-store-test";
+const NOW: u64 = 1_800_000_000;
+
+async fn storage() -> Option<AwsStorage> {
+    storage_in(BUCKET).await
+}
+
+/// Unix seconds by the real clock, as the local S3 server dates objects.
+fn real_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// The storage with this bucket name (one that doesn't exist makes every object call fail).
+async fn storage_in(bucket: &str) -> Option<AwsStorage> {
+    let (Ok(dynamo_url), Ok(s3_url)) = (
+        std::env::var("SYNC_STORE_TEST_DYNAMODB"),
+        std::env::var("SYNC_STORE_TEST_S3"),
+    ) else {
+        assert!(
+            std::env::var("SYNC_STORE_TEST_REQUIRED").is_err(),
+            "SYNC_STORE_TEST_DYNAMODB and SYNC_STORE_TEST_S3 aren't set"
+        );
+        eprintln!("skipped: SYNC_STORE_TEST_DYNAMODB and SYNC_STORE_TEST_S3 aren't set");
+        return None;
+    };
+    let credentials =
+        aws_sdk_dynamodb::config::Credentials::new("minioadmin", "minioadmin", None, None, "test");
+    let region = aws_sdk_dynamodb::config::Region::new("eu-west-1");
+    let dynamo = aws_sdk_dynamodb::Client::from_conf(
+        aws_sdk_dynamodb::config::Builder::new()
+            .behavior_version_latest()
+            .region(region.clone())
+            .credentials_provider(credentials.clone())
+            .endpoint_url(dynamo_url)
+            .build(),
+    );
+    let s3 = s3_client(
+        aws_sdk_s3::config::Builder::new()
+            .behavior_version_latest()
+            .region(region)
+            .credentials_provider(credentials)
+            .endpoint_url(s3_url)
+            .force_path_style(true),
+    );
+    // The table and bucket as the sync stack makes them; already there from an earlier test
+    // is fine.
+    let _ = dynamo
+        .create_table()
+        .table_name(TABLE)
+        .billing_mode(BillingMode::PayPerRequest)
+        .attribute_definitions(attribute("pk"))
+        .attribute_definitions(attribute("sk"))
+        .key_schema(key("pk", KeyType::Hash))
+        .key_schema(key("sk", KeyType::Range))
+        .send()
+        .await;
+    let _ = s3.create_bucket().bucket(BUCKET).send().await;
+    Some(AwsStorage::new(dynamo, s3, TABLE, bucket, 1024 * 1024))
+}
+
+fn attribute(name: &str) -> AttributeDefinition {
+    AttributeDefinition::builder()
+        .attribute_name(name)
+        .attribute_type(ScalarAttributeType::S)
+        .build()
+        .unwrap()
+}
+
+fn key(name: &str, kind: KeyType) -> KeySchemaElement {
+    KeySchemaElement::builder()
+        .attribute_name(name)
+        .key_type(kind)
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn conformance() {
+    let Some(storage) = storage().await else {
+        return;
+    };
+    sync_store::conformance::run(&storage).await;
+}
+
+/// A group with `count` committed one-byte files, and their keys.
+async fn group_with_files(storage: &AwsStorage, id: GroupId, count: u64) -> Vec<BlobKey> {
+    assert!(
+        storage
+            .create_group(&Group::new(id, [1; 32], NOW, NOW + 1_000), NOW)
+            .await
+            .unwrap()
+    );
+    let mut keys = vec![];
+    for i in 0..count {
+        let key = BlobKey::random();
+        storage
+            .put_blob(&id, &key, Bytes::from_static(b"x"))
+            .await
+            .unwrap();
+        let commit = Commit {
+            name: FileName::parse(&format!("f{i}")).unwrap(),
+            key,
+            size: 1,
+            after_cursor: i,
+            hour: 0,
+            uploads_hour: 1,
+            max_bytes: 1_000,
+            now: NOW,
+        };
+        assert_eq!(
+            storage.commit_file(&id, &commit).await.unwrap(),
+            CommitOutcome::Committed
+        );
+        keys.push(key);
+    }
+    keys
+}
+
+/// The cleanup function's work: everything of a deleted group goes.
+#[tokio::test]
+async fn purging_a_deleted_group() {
+    let Some(storage) = storage().await else {
+        return;
+    };
+    let id = GroupId::random();
+    // More files than one transaction deletes.
+    let keys = group_with_files(&storage, id, 120).await;
+    let pending = BlobKey::random();
+    storage
+        .put_pending(&id, &pending, Bytes::from_static(b"p"))
+        .await
+        .unwrap();
+    let orphan = BlobKey::random();
+    storage
+        .put_blob(&id, &orphan, Bytes::from_static(b"o"))
+        .await
+        .unwrap();
+
+    // Still there: nothing to purge.
+    assert!(!storage.purge_group(&id, real_now()).await.unwrap());
+    assert_eq!(storage.list_files(&id, 0, 1000).await.unwrap().len(), 120);
+
+    storage.delete_group(&id).await.unwrap();
+    // Removed just now: the files and their bodies go, a body no file names stays (it might
+    // be a group's made again a moment later).
+    assert!(storage.purge_group(&id, real_now()).await.unwrap());
+    assert!(storage.list_files(&id, 0, 1000).await.unwrap().is_empty());
+    for key in &keys {
+        assert_eq!(storage.read_blob(&id, key).await.unwrap(), None);
+    }
+    assert!(storage.read_blob(&id, &orphan).await.unwrap().is_some());
+    // Removed long after the orphans were written: they go too.
+    assert!(storage.purge_group(&id, real_now() + 7_200).await.unwrap());
+    assert_eq!(storage.read_blob(&id, &orphan).await.unwrap(), None);
+    assert_eq!(storage.promote_pending(&id, &pending).await.unwrap(), None);
+}
+
+/// A group made again with the same id keeps everything of its own, whenever the cleanup of
+/// the one before runs.
+#[tokio::test]
+async fn a_group_made_again_keeps_its_files() {
+    let Some(storage) = storage().await else {
+        return;
+    };
+    let id = GroupId::random();
+    let old = group_with_files(&storage, id, 3).await;
+    storage.delete_group(&id).await.unwrap();
+    // Made again before the cleanup ran: creating it removes what the old one left.
+    let new = group_with_files(&storage, id, 2).await;
+    for key in &old {
+        assert_eq!(storage.read_blob(&id, key).await.unwrap(), None);
+    }
+    // The old group's cleanup, late: the new group stays whole.
+    assert!(!storage.purge_group(&id, real_now() + 7_200).await.unwrap());
+    let files = storage.list_files(&id, 0, 100).await.unwrap();
+    assert_eq!(files.iter().map(|f| f.key).collect::<Vec<_>>(), new.clone());
+    for key in &new {
+        assert!(storage.read_blob(&id, key).await.unwrap().is_some());
+    }
+
+    // An expired group that TTL hasn't removed yet: made again, its files go.
+    let id = GroupId::random();
+    let old = group_with_files(&storage, id, 2).await;
+    let later = NOW + 2_000;
+    assert!(
+        storage
+            .create_group(&Group::new(id, [2; 32], later, later + 1_000), later)
+            .await
+            .unwrap()
+    );
+    assert!(storage.list_files(&id, 0, 100).await.unwrap().is_empty());
+    for key in &old {
+        assert_eq!(storage.read_blob(&id, key).await.unwrap(), None);
+    }
+}
+
+/// The cleanup function's batches: removed groups are purged, other records skipped, and a
+/// record that fails is reported as the batch's first failure.
+#[tokio::test]
+async fn cleanup_batches() {
+    let (Some(storage), Some(broken)) = (storage().await, storage_in("no-such-bucket").await)
+    else {
+        return;
+    };
+    let record = |name: &str, id: &GroupId, sequence: &str| {
+        json!({
+            "eventName": name,
+            "dynamodb": {
+                "Keys": { "pk": { "S": format!("G#{id}") }, "sk": { "S": "META" } },
+                "ApproximateCreationDateTime": real_now() as f64,
+                "SequenceNumber": sequence,
+            }
+        })
+    };
+    let gone = GroupId::random();
+    let keys = group_with_files(&storage, gone, 1).await;
+    storage.delete_group(&gone).await.unwrap();
+    let live = GroupId::random();
+    group_with_files(&storage, live, 1).await;
+    let event = json!({ "Records": [
+        record("MODIFY", &live, "1"),
+        record("REMOVE", &live, "2"),
+        record("REMOVE", &gone, "3"),
+    ] });
+    assert_eq!(
+        clean_up(&storage, &event, real_now()).await,
+        json!({ "purged": 1, "batchItemFailures": [] })
+    );
+    assert_eq!(storage.read_blob(&gone, &keys[0]).await.unwrap(), None);
+
+    // The second removed group can't be purged (its bucket is missing): the batch stops there.
+    let other = GroupId::random();
+    group_with_files(&storage, other, 1).await;
+    storage.delete_group(&other).await.unwrap();
+    let event = json!({ "Records": [record("REMOVE", &other, "7"), record("REMOVE", &gone, "8")] });
+    assert_eq!(
+        clean_up(&broken, &event, real_now()).await,
+        json!({ "purged": 0, "batchItemFailures": [{ "itemIdentifier": "7" }] })
+    );
+}
+
+/// A client uploads to the presigned address with exactly the headers it was given, and
+/// downloads from the presigned download address with none.
+#[tokio::test]
+async fn presigned_addresses_work() {
+    let Some(storage) = storage().await else {
+        return;
+    };
+    let id = GroupId::random();
+    storage
+        .create_group(&Group::new(id, [1; 32], NOW, NOW + 1_000), NOW)
+        .await
+        .unwrap();
+    let key = BlobKey::random();
+    let body = vec![7u8; 2 * 1024 * 1024];
+    let address = storage
+        .upload_address(&id, &key, body.len() as u64, 300)
+        .await
+        .unwrap()
+        .unwrap();
+    let client = reqwest::Client::new();
+    let mut upload = client.put(&address.url).body(body.clone());
+    for (name, value) in &address.headers {
+        upload = upload.header(name, value);
+    }
+    let response = upload.send().await.unwrap();
+    assert!(response.status().is_success(), "{}", response.status());
+    assert_eq!(
+        storage.promote_pending(&id, &key).await.unwrap(),
+        Some(body.len() as u64)
+    );
+
+    let url = storage.download_address(&id, &key, 300).await.unwrap();
+    let response = client.get(&url).send().await.unwrap();
+    assert!(response.status().is_success());
+    assert_eq!(response.bytes().await.unwrap().as_ref(), &body[..]);
+
+    // A body longer than the address allows is refused.
+    let other = BlobKey::random();
+    let address = storage
+        .upload_address(&id, &other, 10, 300)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut upload = client.put(&address.url).body(vec![0u8; 11]);
+    for (name, value) in &address.headers {
+        if name != "content-length" {
+            upload = upload.header(name, value);
+        }
+    }
+    let response = upload.send().await.unwrap();
+    assert!(!response.status().is_success(), "{}", response.status());
+    assert_eq!(storage.inline_download_bytes(), 1024 * 1024);
+}

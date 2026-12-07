@@ -1,0 +1,17 @@
+# Little Browser's sync store (docs/design.md §8.8). Not part of the browser build, so it isn't
+# limited to the crates Chromium vendors.
+[workspace]
+resolver = "3"
+members = ["store", "aws"]
+
+[workspace.package]
+edition = "2024"
+license = "MPL-2.0"
+version = "1.0.0"
+rust-version = "1.88"
+
+# Small binaries start faster on Lambda.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

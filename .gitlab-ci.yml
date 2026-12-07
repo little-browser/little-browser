@@ -19,8 +19,8 @@
 #   lb-macos                EC2 Mac host allocated per release (macos-arm64-host job), protected refs;
 #                           paused while LB_MACOS_HOST is "local". It carries lb-macos-arm64 too, so the
 #                           arm64 jobs run on it instead when it is back.
-# CI/CD variables LB_SCCACHE_BUCKET, LB_AWS_REGION, LB_MACOS_* and LB_HOMEBREW_* come from the
-# infrastructure repository too: LB_MACOS_HOST ("local" or "ec2") says where macOS builds run,
+# CI/CD variables LB_SCCACHE_BUCKET, LB_AWS_REGION, LB_MACOS_*, LB_HOMEBREW_* and LB_SYNC_* come
+# from the infrastructure repository too: LB_MACOS_HOST ("local" or "ec2") says where macOS builds run,
 # LB_MACOS_SIGNING_ROLE_ARN is the role our own Macs sign with (through a GitLab ID token; they have
 # no AWS credentials of their own), and LB_HOMEBREW_ROLE_ARN the one that reads the Homebrew tap's
 # deploy key, LB_HOMEBREW_TAP_URL the tap's address.
@@ -87,7 +87,7 @@ lb-tests:
     - python3 -I chromium/scripts/check_lb_tests.py
 
 # Unit tests of the release scripts (download counts, the update feed, release notes, publishing,
-# GitLab's release, the Homebrew cask).
+# GitLab's release, the Homebrew cask) and the sync store's deploy script.
 script-tests:
   extends: .check
   tags: [lb-linux]
@@ -100,13 +100,14 @@ script-tests:
     - python3 -I -m unittest discover -s chromium/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s desktop/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s android/scripts -p 'test_*.py'
+    - python3 -I -m unittest discover -s server/sync-store/scripts -p 'test_*.py'
 
 scripts:
   extends: .check
   tags: [lb-linux]
   image: koalaman/shellcheck-alpine:stable
   script:
-    - shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh   # also reports syntax errors; the image has no bash
+    - shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh   # also reports syntax errors; the image has no bash
 
 # Gate: no patch for every platform mixes engine and view code, shared patches hold engine code
 # only, and platform-only patches are tagged (desktop/patches/README.md).
@@ -622,6 +623,103 @@ download-stats:
     - yum install -y -q python3
   script:
     - desktop/scripts/download-stats.sh
+
+# ------------------------------------------------------------------ sync store (server/sync-store)
+# Checked when it changes. Little Browser's store (docs/design.md §8.8) is deployed from main and
+# the other protected branches to the dev store, then, once the end-to-end test has passed against
+# it, to the prod store; sync-store-v* tags deploy it to the prod store too. Only protected refs
+# get the deploy runner and variables; the last ref to deploy is the one each store runs.
+# LB_SYNC_DEV_* / LB_SYNC_PROD_* come from the infrastructure repository.
+
+sync-store:
+  extends: .check
+  tags: [lb-linux]
+  image: rust:1-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG =~ /^sync-store-v\d+\.\d+\.\d+$/
+    - changes: [server/sync-store/**/*, .gitlab-ci.yml]
+  services:                      # the AWS storage's tests run against these
+    - name: amazon/dynamodb-local:3.3.0
+      alias: dynamodb
+    - name: rustfs/rustfs:1.0.6
+      alias: s3
+  variables:
+    RUSTFS_ACCESS_KEY: minioadmin      # the local S3 service's only user
+    RUSTFS_SECRET_KEY: minioadmin
+    SYNC_STORE_TEST_DYNAMODB: http://dynamodb:8000
+    SYNC_STORE_TEST_S3: http://s3:9000
+    SYNC_STORE_TEST_REQUIRED: "1"
+  before_script:
+    - rustup component add clippy rustfmt
+  script:
+    - cd server/sync-store
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets -- -D warnings
+    - cargo test --locked
+
+.sync-store-branches:
+  rules:
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "push"
+      changes: [server/sync-store/**/*]
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE =~ /^(web|api)$/
+
+# The two functions' zips, for arm64 (Graviton).
+sync-store-lambda:
+  stage: build
+  tags: [lb-linux]
+  image: ghcr.io/cargo-lambda/cargo-lambda:1.9.2
+  needs: [{ job: sync-store, optional: true }]
+  rules:
+    - !reference [.sync-store-branches, rules]
+    - if: $CI_COMMIT_TAG =~ /^sync-store-v\d+\.\d+\.\d+$/
+  script:
+    - cd server/sync-store
+    - cargo lambda build --locked --release --arm64 -p sync-store-aws --output-format zip
+  artifacts:
+    paths: [server/sync-store/target/lambda/*/bootstrap.zip]
+    expire_in: 30 days
+
+sync-store-dev:
+  extends: .aws                  # release role: deploys the dev and prod store functions
+  stage: publish
+  needs: [sync-store-lambda]
+  resource_group: sync-store-dev
+  rules: !reference [.sync-store-branches, rules]
+  environment:
+    name: sync-store/dev
+    url: https://sync-dev.littlebrowser.app
+  script:
+    - server/sync-store/scripts/deploy.sh dev
+
+# A whole sync and pairing round against the dev store just deployed (store/tests/live.rs).
+sync-store-e2e:
+  stage: publish
+  tags: [lb-linux]
+  image: rust:1-slim
+  needs: [sync-store-dev]
+  resource_group: sync-store-dev
+  rules: !reference [.sync-store-branches, rules]
+  script:
+    - cd server/sync-store
+    - SYNC_STORE_URL=https://sync-dev.littlebrowser.app cargo test --locked --release -p sync-store --test live
+
+sync-store-prod:
+  extends: .aws
+  stage: publish
+  needs:                         # on a branch, only once the dev store passed its test
+    - sync-store-lambda
+    - { job: sync-store-e2e, optional: true }
+  resource_group: sync-store-prod
+  rules:
+    - !reference [.sync-store-branches, rules]
+    - if: $CI_COMMIT_TAG =~ /^sync-store-v\d+\.\d+\.\d+$/
+  environment:
+    name: sync-store/prod
+    url: https://sync.littlebrowser.app
+  script:
+    - server/sync-store/scripts/deploy.sh prod
 
 # ------------------------------------------------------------------ website
 # littlebrowser.app from site/, on main only: when site/ changes, or from "Run pipeline" (or the
