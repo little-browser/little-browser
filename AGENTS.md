@@ -51,7 +51,7 @@ cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && car
 cd server/sync-store && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 core/scripts/coverage.sh                  # gate: lb-core line coverage of at least 95%
 chromium/scripts/check_lb_tests.py         # gate: unit tests for //lb's tested targets
-chromium/scripts/check_series.py           # gate: patches keep engine and view code apart, platform ones tagged
+chromium/scripts/check_series.py           # gate: patches keep engine and view code apart, platform ones tagged and after the rest
 desktop/scripts/site_i18n.py check        # gate: website translations complete, translated copies up to date
 python3 -m unittest discover -s chromium/scripts -p 'test_*.py'  # the shared scripts' own tests
 python3 -m unittest discover -s desktop/scripts -p 'test_*.py'   # the desktop scripts' own tests

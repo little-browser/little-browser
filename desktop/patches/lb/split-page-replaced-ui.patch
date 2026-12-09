@@ -4,7 +4,7 @@
 # and stay empty; that half shows the new page instead.
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3630,6 +3630,19 @@
+@@ -3613,6 +3613,19 @@
      }
    }
  

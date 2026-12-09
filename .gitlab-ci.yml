@@ -110,7 +110,8 @@ scripts:
     - shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh   # also reports syntax errors; the image has no bash
 
 # Gate: no patch for every platform mixes engine and view code, shared patches hold engine code
-# only, and platform-only patches are tagged (desktop/patches/README.md).
+# only, platform-only patches are tagged and come after the others on the same files
+# (desktop/patches/README.md).
 patch-layers:
   extends: .check
   tags: [lb-linux]

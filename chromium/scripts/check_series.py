@@ -17,7 +17,14 @@ For chromium/patches (shared by every Chromium platform), desktop/patches and an
     platform can take the engine half without the views (desktop/patches/README.md);
   - a shared patch holds engine code only, tagged or not: its view half goes in desktop/patches,
     its Java half in android/patches. Its platform tags name a desktop platform, android, or
-    desktop (every desktop platform).
+    desktop (every desktop platform);
+  - on every desktop platform that applies a patch, each file it touches reaches it with the same
+    earlier patches of ours, so one set of line numbers fits them all: a patch for some platforms
+    only goes after the patches the others apply to the same files. Only our series count; the
+    ungoogled-chromium repos' patches differ by platform too, and check_patches.py (CI
+    patch-check) applies everything for each platform. Android is left out: its tree has none of
+    ungoogled's patches, so its line numbers differ from the desktop's anyway, and `git apply`
+    takes them at an offset.
 """
 
 import os
@@ -71,6 +78,11 @@ def desktop_platforms():
     return sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".sh"))
 
 
+def patch_targets(path):
+    with open(path, errors="replace") as f:
+        return [t for t, _ in file_chunks(f.read())]
+
+
 def check_tree(patches_dir, platforms, layer_of, only=None):
     """The problems in one series, as messages. `platforms` are the tags it may use; a tree for one
     platform only (android/patches) passes none, and its own files need no tag. With `only`, no
@@ -95,8 +107,7 @@ def check_tree(patches_dir, platforms, layer_of, only=None):
         if tag is not None and tag not in platforms:
             known = ", ".join(platforms) or "none"
             errors.append(f"{name}: tagged [{tag}], not a platform here (known: {known})")
-        with open(path, errors="replace") as f:
-            targets = [t for t, _ in file_chunks(f.read())]
+        targets = patch_targets(path)
         for platform, pattern in PLATFORM_FILES.items():
             own = [t for t in targets if pattern.search(t)]
             if platform == "android" and not platforms:
@@ -121,6 +132,60 @@ def check_tree(patches_dir, platforms, layer_of, only=None):
     return errors
 
 
+def check_order(applied):
+    """The problems in the order platforms apply patches. `applied` maps each platform to the
+    patches it applies, in order, as (series, patch, files it touches). A patch has one set of line
+    numbers, so each file it touches must reach it with the same earlier patches on every platform
+    that applies it: a patch for some platforms only goes after the patches that others apply to
+    the same file."""
+    seen = {}   # (series, patch, file) -> {earlier patches on that file: [platforms]}
+    for platform, patches in sorted(applied.items()):
+        before = {}
+        for series, name, targets in patches:
+            for t in dict.fromkeys(targets):   # a file in two sections of one patch counts once
+                earlier = tuple(before.get(t, ()))
+                seen.setdefault((series, name, t), {}).setdefault(earlier, []).append(platform)
+                before.setdefault(t, []).append((series, name))
+    errors = []
+    for (series, name, target), variants in sorted(seen.items()):
+        if len(variants) < 2:
+            continue
+        everywhere = set.intersection(*(set(e) for e in variants))
+        some = sorted(set().union(*variants) - everywhere)
+        detail = "; ".join(
+            f"{', '.join(ps)}: after "
+            f"{', '.join(f'{s}/{n}' for s, n in e if (s, n) not in everywhere) or 'none'}"
+            for e, ps in sorted(variants.items(), key=lambda v: v[1]))
+        # A patch in an earlier series can't follow this one there: it moves into this series.
+        moves = ", ".join(f"{s}/{n}" + ("" if s == series else f" into {series}") for s, n in some)
+        errors.append(f"{series}/{name}: {target} reaches it with other patches on each platform "
+                      f"({detail}); move {moves} after it")
+    return errors
+
+
+def platform_order(trees):
+    """For check_order: each platform's patches, from the series folders it applies in order.
+    `trees` maps each platform to (label, folder) pairs."""
+    applied = {}
+    for platform, folders in trees.items():
+        patches = []
+        for label, folder in folders:
+            for name, _ in read_series(os.path.join(folder, "series"), platform):
+                path = os.path.join(folder, name)
+                if os.path.exists(path):   # a missing one is check_tree's to report
+                    patches.append((label, name, patch_targets(path)))
+        applied[platform] = patches
+    return applied
+
+
+def our_platform_trees():
+    """Every desktop platform's series folders, in the order its build applies them: the shared
+    series, then the desktop's."""
+    return {p: [("chromium/patches", os.path.join(REPO, "chromium", "patches")),
+                ("desktop/patches", os.path.join(DESKTOP, "patches"))]
+            for p in desktop_platforms()}
+
+
 def check_repository():
     """The problems in our three series."""
     errors = [f"chromium: {e}" for e in
@@ -130,6 +195,7 @@ def check_repository():
     errors += check_tree(os.path.join(DESKTOP, "patches"), desktop_platforms(), desktop_layer)
     errors += [f"android: {e}" for e in
                check_tree(os.path.join(REPO, "android", "patches"), [], android_layer)]
+    errors += check_order(platform_order(our_platform_trees()))
     return errors
 
 
@@ -138,7 +204,7 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         sys.exit(f"{len(errors)} problem(s) in the patch series")
-    print("OK: shared, desktop and Android patch series are layered")
+    print("OK: shared, desktop and Android patch series are layered and ordered")
 
 
 if __name__ == "__main__":

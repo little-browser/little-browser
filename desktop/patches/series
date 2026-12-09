@@ -18,7 +18,6 @@ lb/tab-metrics-detached-guard.patch   # don't crash on tabs of inactive spaces (
 lb/session-spaces.patch               # restored windows return to their space
 lb/shared-space-close.patch           # a closing window leaves its open pinned pages to the windows sharing its space
 lb/continue-session-default.patch     # "continue where you left off" by default (spaces keep tabs)
-lb/confirm-every-quit.patch           # [mac] every quit asks while "Warn Before Quitting" is on
 lb/profile-picker-off-at-startup.patch # launches restore spaces, not the profile picker
 lb/welcome-page-url.patch             # first-run page at chrome://welcome/
 lb/welcome-page-url-ui.patch          # first-run page at chrome://welcome/ (UI)
@@ -77,13 +76,12 @@ lb/hidden-sidebar-ui.patch            # a hidden sidebar keeps only an edge band
 lb/sidebar-max-width.patch            # the sidebar opens at, and narrows to, 312 px, room for its row of buttons; up to 600 px wide
 lb/load-progress-ui.patch             # a thin line at the top of the page shows its load, in every window
 lb/sidebar-toolbar-ui.patch           # the toolbar is at the top of the sidebar; nothing above the page (UI)
-lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
-lb/linux-window-buttons-ui.patch     # [linux] the window buttons are in the sidebar's title row and hide with it (UI)
 lb/slid-in-pinned-list-ui.patch       # a hidden sidebar slid in shows pinned tabs as rows, with their pinned groups
 lb/address-domain-only.patch          # a web page's address shows its domain only
 lb/no-install-icon.patch              # no Install icon in the address; the menu still installs a site as an app
 lb/address-extensions-ui.patch        # in the sidebar, the extensions' icons are at the address's end
 lb/settings-no-google-ui.patch       # Settings: "Profile" without Google rows, "Autofill" without passwords or Google services
+lb/confirm-every-quit.patch           # [mac] every quit asks while "Warn Before Quitting" is on
 lb/peek-hidden-sidebar-ui.patch       # a hidden sidebar slides in above an open Peek
 lb/check-for-updates-ui.patch         # About and the app menu have Check for Updates, in a release packaged with the updater
 lb/tab-drop-split-ui.patch            # a tab dragged onto another tab and held there makes a split view
@@ -95,4 +93,6 @@ lb/spaces-settings-ui.patch          # Settings › Spaces, and every profile li
 lb/slid-in-split-row-ui.patch         # a hidden sidebar slid in keeps a split view's two tabs side by side, as shown
 lb/pinned-split-two-tabs-ui.patch     # a pinned split view in the list is drawn as a today one, two tabs a small gap apart
 lb/shared-space-split-focus-ui.patch  # a page that moved to another window sharing the space doesn't crash its old window's split view on focus
+lb/linux-window-buttons-ui.patch     # [linux] the window buttons are in the sidebar's title row and hide with it (UI)
 lb/split-page-replaced-ui.patch       # the shown split view's other half shows its tab's new page when a window sharing the space hands it over
+lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it

@@ -12,7 +12,7 @@ See [docs/design.md §4.1](../docs/design.md#41-desktop-how-we-fork-chromium).
 | `platforms/` | One entry per desktop platform (`mac.sh`, `linux.sh`): what differs in fetching and building; `platforms/README.md` |
 | `patches/series` | Our desktop Chromium patches, in order, one concern and one layer each, some tagged for one platform, applied after the shared ones (`../chromium/patches/series`); `patches/README.md` |
 | `patches/ungoogled-exclude.txt` | ungoogled patches we skip (Safe Browsing and the Chrome Web Store are kept, MV2 is off) |
-| `carried/<platform>/patches` | Our copies of a platform repo's patches, rebased for the pinned release while that repo hasn't tagged it ("Platform patches" below); empty when every repo is caught up |
+| `carried/<platform>/patches`, `carried/<platform>/TAG` | Our copies of a platform repo's patches, rebased for the pinned release while that repo hasn't tagged it, and the repo tag they were made for ("Platform patches" below); empty when every repo is caught up |
 | `patches/domsub-exclude.txt` | Paths kept out of domain substitution (Safe Browsing, Widevine, the Chrome Web Store) |
 | `scripts/fetch.sh` | Download + prepare the source tree into `build/src` (`--platform <name>`; default: this machine's) |
 | `scripts/brand_assets.sh` | Install the shared product logos from the repo's `branding/exports`; each platform entry adds its own icons (macOS `app.icns` + `Assets.car` via `actool`) |
@@ -256,7 +256,11 @@ builds LLVM and Rust on arm64 hosts; we cross-compile arm64 instead. Windows
 A platform repo can lag behind ungoogled-chromium's release. Then `chromium/VERSIONS` pins its
 newest tag, for an older release, and `carried/<platform>/patches` holds our copies of its patches
 rebased for this one, at their paths in its repo (and its `series` when that changes: a patch the
-new Chromium already has drops out). `fetch.sh` and `check_patches.py --platform <name>` take them
-in place of its own; `check_patches.py` checks the platform's whole series, so it names each patch
-that still needs carrying. When the repo tags the release, the release bot's bump takes the tag
-and deletes the copies.
+new Chromium already has drops out). `carried/<platform>/TAG` names the repo tag a person made or
+last checked them for. `fetch.sh` and `check_patches.py --platform <name>` take them in place of
+its own, and fail when `TAG` isn't the pinned tag: a newer tag, still behind, may change or add
+patches the copies don't have, and no check can see that, so a person compares the copies and
+the series with the new tag's, then rewrites `TAG` (the bump's description says so).
+`check_patches.py` checks the platform's whole series first, so it still names each patch that
+needs carrying, and `--refresh` still refreshes ours. When the repo tags the release, the release
+bot's bump takes the tag and deletes the copies.

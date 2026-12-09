@@ -120,7 +120,7 @@
  #if BUILDFLAG(IS_CHROMEOS)
  // UMA histograms that record animation smoothness for tab loading animation.
  constexpr char kTabLoadingSmoothnessHistogramName[] =
-@@ -4074,7 +4091,14 @@
+@@ -4087,7 +4104,14 @@
      // Invert the transformation done in GetSavedWindowPlacement().
      gfx::Size client_size = GetFrameView()->GetBoundsForClientView().size();
      if (IsToolbarVisible()) {
@@ -136,7 +136,7 @@
      }
      saved_bounds.set_size(client_size);
    }
-@@ -4100,8 +4124,12 @@
+@@ -4113,8 +4137,12 @@
        // its desired height, since the toolbar is considered part of the
        // window's client area as far as GetWindowBoundsForClientBounds is
        // concerned...
@@ -150,7 +150,7 @@
      }
  
      gfx::Rect rect =
-@@ -4840,6 +4868,17 @@
+@@ -4853,6 +4881,17 @@
      }
    }
  
