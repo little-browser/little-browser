@@ -378,12 +378,13 @@ below its middle, moved up two points at a time onto the middle of the tab above
 (that tab must light up), released (the two must be one split view, the tab above on the left, the
 dragged one on the right and shown);
 `=move-to-space` checks the tab menu (Move Tab to Space ▸ listing the other spaces, no Move Tab to
-New Window), moves a today tab and a pinned tab to a space that is only saved (they must leave the
-window alive and be saved after its today tabs and after its pinned tabs), switches there (the same
-tabs and the space's own saved tabs must be there) and moves the today tab back to the space it
-left, now parked (it must stay alive, out of the strip, and come back after that space's today
-tabs, not shown); then, with a second window on the second space, two selected tabs (the menu must
-say Move Tabs to Space) must move into that window, the same tabs;
+New Window), moves a today tab to a space that is only saved (the window must switch there,
+showing the same tab, alive, after the space's today tabs, with the space's own saved tabs), moves
+it back to the space it left, now parked (the window must switch back, showing it after that
+space's today tabs), and moves a pinned tab to the second space (shown there, still pinned, after
+its pinned tabs); then, with a second window on the second space, two selected tabs (the menu must
+say Move Tabs to Space) must move into that window, the same tabs, that window showing the first
+and this one staying on its space;
 `=shared-space` pins two tabs and runs New Window: the new window must show the same space with
 sleeping copies of the pinned tabs and a tab of its own; a rename and a new pinned tab in the first
 window must reach it, a today tab of its own must reach the first window, asleep, and the space must

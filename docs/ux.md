@@ -261,8 +261,10 @@ The centre of the browser. A floating palette in the middle of the window.
   **Move to Space** in the hold menu and the page panel on Android (section 10). The desktop lists the
   other spaces of the tab's profile, and the tab moves alive, as it is; Android lists every other
   space, and a tab moved into another profile's space opens there from its address, in that
-  profile. It leaves its group and split view and isn't shown: a pinned tab goes after that space's
-  pinned tabs, another after its today tabs. A space no window shows keeps it with its tabs; the
+  profile. It leaves its group and split view: a pinned tab goes after that space's pinned tabs,
+  another after its today tabs. That space then opens, showing it (the first of several tabs
+  moved): the window that shows the space comes up on it, or, if none does, the window it came
+  from switches to the space (another profile's space opens in that profile's window). The
   desktop window it leaves keeps at least a new tab.
 
 ## 6. Tabs

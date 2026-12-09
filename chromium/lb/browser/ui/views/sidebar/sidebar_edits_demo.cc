@@ -2133,7 +2133,8 @@ void RunTabDropSplitMouseDemo(BrowserWindowInterface* browser) {
 // --------------------------------------------------------------- move-to-space
 
 // The tab menu's Move Tab to Space: tabs go to a space only saved, then to one parked in the
-// window.
+// window, and the window switches to show them; into a space another window shows, that window
+// shows them.
 struct MoveRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   base::WeakPtr<BrowserWindowInterface> other;  // a second window, on the second space
@@ -2239,8 +2240,8 @@ void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
     run.Expect(submenu && submenu->GetItemCount() == run.controller()->GetSpaces().size() - 1,
                "the submenu lists the other spaces");
   }));
-  // To a space that is only saved: a today tab goes after its today tabs, a pinned one after its
-  // pinned tabs; both leave this window.
+  // To a space that is only saved: the window switches to it, showing the tab, alive, after the
+  // space's today tabs; its saved tabs come with it.
   run.steps.push_back(base::BindOnce([] {
     MoveRun& run = TheMoveRun();
     run.detail += " work_before=[" + run.Saved(run.work) + "]";
@@ -2248,56 +2249,43 @@ void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
   }));
   run.steps.push_back(base::BindOnce([] {
     MoveRun& run = TheMoveRun();
-    // Alive, as it is, parked with the space: out of this window's strip.
-    run.Expect(run.today.Get() && run.model()->GetIndexOfTab(run.today.Get()) < 0,
-               "the today tab left the window, alive");
-    run.Move(run.pinned, run.work);
-  }));
-  run.steps.push_back(base::BindOnce([] {
-    MoveRun& run = TheMoveRun();
-    run.Expect(run.pinned.Get() && run.model()->GetIndexOfTab(run.pinned.Get()) < 0,
-               "the pinned tab left the window, alive");
-    const std::string saved = run.Saved(run.work);
-    run.detail += " work_after=[" + saved + "]";
-    run.Expect(saved == "*Hacker News *Pin Example Moved", "saved in their places: " + saved);
-    // On to that space: this one is parked in the window.
-    run.controller()->SwitchTo(run.IndexOf(run.work));
-  }));
-  // Back from there to the parked space: the tab joins its parked tabs, and comes back with them.
-  run.steps.push_back(base::BindOnce([] {
-    MoveRun& run = TheMoveRun();
-    run.Expect(run.controller()->GetActiveSpaceId() == run.work, "on the second space");
-    tabs::TabInterface* moved = nullptr;
-    for (tabs::TabInterface* tab : *run.model()) {
-      if (tab->GetContents()->GetTitle() == u"Moved") {
-        moved = tab;
-      }
-    }
-    run.Expect(moved != nullptr, "the moved tab is there");
-    run.Expect(moved && moved->GetHandle() == run.today, "the same tab, not a copy");
-    // The space's own saved tabs came with it.
+    run.Expect(run.controller()->GetActiveSpaceId() == run.work, "on the space moved to");
+    tabs::TabInterface* today = run.today.Get();
+    run.Expect(today && run.model()->GetActiveTab() == today, "showing the same tab, alive");
+    run.Expect(today && run.model()->GetIndexOfTab(today) == run.model()->count() - 1,
+               "after the space's today tabs");
     bool hacker_news = false;
     for (tabs::TabInterface* tab : *run.model()) {
       hacker_news |= tab->IsPinned() && tab->GetContents()->GetTitle() == u"Hacker News";
     }
     run.Expect(hacker_news, "the space's saved tabs are there too");
-    if (moved) {
-      run.today = moved->GetHandle();
-      run.Move(run.today, run.home);
-    }
+    // Back to the space it came from, parked in the window.
+    run.Move(run.today, run.home);
   }));
   run.steps.push_back(base::BindOnce([] {
     MoveRun& run = TheMoveRun();
-    run.Expect(run.today.Get() && run.model()->GetIndexOfTab(run.today.Get()) < 0,
-               "parked with the other space's tabs, alive");
+    run.Expect(run.controller()->GetActiveSpaceId() == run.home, "back on the first space");
+    const int moved = run.today.Get() ? run.model()->GetIndexOfTab(run.today.Get()) : -1;
+    const int back = run.back.Get() ? run.model()->GetIndexOfTab(run.back.Get()) : -1;
+    run.Expect(moved >= 0 && back >= 0 && moved > back, "after the space's today tabs");
+    run.Expect(run.model()->GetActiveTab() == run.today.Get(), "shown");
+    // A pinned tab goes after the pinned tabs of the space moved to.
+    run.Move(run.pinned, run.work);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(run.controller()->GetActiveSpaceId() == run.work, "on the space again");
+    tabs::TabInterface* pinned = run.pinned.Get();
+    const int at = pinned ? run.model()->GetIndexOfTab(pinned) : -1;
+    run.Expect(pinned && pinned->IsPinned() && run.model()->GetActiveTab() == pinned,
+               "showing the pinned tab, still pinned");
+    run.Expect(at == run.model()->IndexOfFirstNonPinnedTab() - 1, "after the space's pinned tabs");
+    run.detail += " work_after=[" + run.Saved(run.work) + "]";
     run.controller()->SwitchTo(run.IndexOf(run.home));
   }));
   run.steps.push_back(base::BindOnce([] {
     MoveRun& run = TheMoveRun();
-    const int moved = run.today.Get() ? run.model()->GetIndexOfTab(run.today.Get()) : -1;
-    const int back = run.back.Get() ? run.model()->GetIndexOfTab(run.back.Get()) : -1;
-    run.Expect(moved >= 0 && back >= 0 && moved > back, "back, after the space's today tabs");
-    run.Expect(run.model()->GetActiveTab() != run.today.Get(), "not shown");
+    run.Expect(run.controller()->GetActiveSpaceId() == run.home, "home for the second window");
     // A second window, on the second space (New Window shares this one's; it switches).
     chrome::ExecuteCommand(run.browser.get(), IDC_NEW_WINDOW);
   }));
@@ -2342,6 +2330,9 @@ void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
                    other->GetIndexOfTab(run.back.Get()) >= 0,
                "both in the window showing the space, the same tabs");
     run.Expect(run.model()->GetIndexOfTab(run.today.Get()) < 0, "and out of this one");
+    // That window shows the first of them; this one stays on its space.
+    run.Expect(other && other->GetActiveTab() == run.back.Get(), "that window shows it");
+    run.Expect(run.controller()->GetActiveSpaceId() == run.home, "this window stays put");
     if (run.other) {
       run.other->GetWindow()->Close();
     }

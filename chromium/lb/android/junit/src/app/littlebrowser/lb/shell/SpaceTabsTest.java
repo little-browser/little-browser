@@ -150,7 +150,11 @@ public class SpaceTabsTest {
         pinned.active = true;
         List<SavedTab> withPinned = SpaceTabs.withMoved(saved, pinned);
         assertEquals("https://m/", withPinned.get(1).url);
-        assertFalse(withPinned.get(1).active);
+        // It is the one the space shows, no other.
+        assertTrue(withPinned.get(1).active);
+        for (int i = 0; i < withPinned.size(); i++) {
+            if (i != 1) assertFalse(withPinned.get(i).active);
+        }
         assertEquals(3, withPinned.size());
         List<SavedTab> withToday =
                 SpaceTabs.withMoved(saved, new SavedTab("https://n/", "N", false));

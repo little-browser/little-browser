@@ -114,11 +114,12 @@ public final class SpaceTabs {
     /**
      * A space's saved tabs with {@code moved} (a tab moved to it from another space) added last
      * in its area: a pinned tab after the space's pinned tabs, another after all of them. It
-     * doesn't become the space's shown tab.
+     * becomes the space's shown tab, as the space opens to show it.
      */
     public static List<SavedTab> withMoved(List<SavedTab> saved, SavedTab moved) {
         List<SavedTab> tabs = new ArrayList<>(saved);
-        moved.active = false;
+        for (SavedTab tab : tabs) tab.active = false;
+        moved.active = true;
         int at = tabs.size();
         if (moved.pinned) {
             at = 0;

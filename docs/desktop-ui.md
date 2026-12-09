@@ -397,6 +397,8 @@ sidebar switches space, once per gesture and without wrap-around.
   (unloaded), as a switch to it and back would. They are also written into its saved tabs
   (`AddSpaceTabs`, through lb-core's `merge_order`), and the session is rebuilt, so a restart keeps
   them there. Nothing closes, so a page that asks before it is left can't keep a copy behind.
+  Then `GoToTab` opens the space on the first tab moved: the window showing it comes up, or this
+  window switches to it.
 - **Send to device** (ux.md §15). The tab menu's "Send to ‹device›" items (`tab_custom_data.cc`,
   command ids from 950, through the same hooks as Rename Tab…) and the command bar's commands of
   the same name list `lb::SendTargets()` and call `lb::SendTabToDevice`, for a web page. A page

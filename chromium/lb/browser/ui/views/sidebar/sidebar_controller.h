@@ -175,9 +175,10 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
 
   // The tab menu's Move Tab to Space (docs/ux.md §5): `tabs` of this window go to space
   // `space_id` of its profile, leaving their groups and split views, pinned ones after its pinned
-  // tabs and the others after its today tabs, none shown. Into the window showing that space if
-  // there is one, else among its parked tabs, else into its saved tabs. A window left without
-  // tabs gets a new one.
+  // tabs and the others after its today tabs. Into the window showing that space if there is one,
+  // which comes up, else among its parked tabs, else into its saved tabs, and this window switches
+  // to the space; either way the first of them is shown. A window left without tabs gets a new
+  // one.
   void MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs, const std::string& space_id);
 
   // All tabs of this window, in every space of its profile (ListsSpaceTabs); and going to one

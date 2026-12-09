@@ -2359,6 +2359,9 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
   if (moving.empty()) {
     return;
   }
+  // The one the space shows once they are there: the first of them.
+  const tabs::TabHandle first = moving.front()->GetHandle();
+  const GURL first_url = moving.front()->GetContents()->GetLastCommittedURL();
   save_timer_.Stop();
   // A tab of a shared space that holds only a copy takes its page from the window that has it
   // open: the page goes with it, rather than closing there.
@@ -2463,6 +2466,20 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
     }
   }
   ScheduleSave();
+  // The space opens on the first of them: the window showing it comes up on it, or this one
+  // switches to the space (GoToTab).
+  const std::vector<Space> now = GetSpaces();
+  for (size_t i = 0; i < now.size(); ++i) {
+    if (now[i].id == space_id) {
+      TabEntry entry;
+      entry.space_index = i;
+      entry.url = first_url;
+      entry.in_active_space = false;
+      entry.tab = first;
+      GoToTab(entry);
+      break;
+    }
+  }
 }
 
 void SidebarController::CreateSpace(const std::string& name,

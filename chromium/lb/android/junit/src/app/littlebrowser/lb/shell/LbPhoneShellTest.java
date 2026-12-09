@@ -2374,8 +2374,32 @@ public class LbPhoneShellTest {
         first.shell.onHoldMenu(moving.getId(), HoldMenu.Action.MOVE_TO_SPACE, "c");
         assertTrue(second.urls().contains("https://m/"));
         assertFalse(first.urls().contains("https://m/"));
+        // That window shows it.
+        assertEquals("https://m/", second.shown().getUrl().getSpec());
         second.shell.saveNow();
         assertTrue(mFakeStore.urls("c").contains("https://m/"));
+    }
+
+    // A tab moved to a space no window shows: this window switches to that space, showing it;
+    // to another profile's space, it is that space's shown tab, for its window to open with.
+    @Test
+    public void aMovedTabsSpaceOpensShowingIt() {
+        useFakes();
+        mFakeStore.of("c").add(saved("https://c1/", false));
+        Window w = new Window("Default");
+        Tab moving = w.tab("https://m/", false);
+        w.restored(w.tab("https://a1/", false), moving).start();
+        w.shell.onHoldMenu(moving.getId(), HoldMenu.Action.MOVE_TO_SPACE, "c");
+        assertEquals("c", w.shell.currentSpaceId());
+        assertEquals(List.of("https://c1/", "https://m/"), w.urls());
+        assertEquals("https://m/", w.shown().getUrl().getSpec());
+        assertFalse(mFakeStore.urls("a").contains("https://m/"));
+
+        Tab other = w.shown();
+        w.shell.onHoldMenu(other.getId(), HoldMenu.Action.MOVE_TO_SPACE, "x");
+        List<SpaceStore.SavedTab> x = mFakeStore.of("x");
+        assertEquals("https://m/", x.get(x.size() - 1).url);
+        assertTrue(x.get(x.size() - 1).active);
     }
 
     // Deleting the shown space when the profile has no other: refused, though another

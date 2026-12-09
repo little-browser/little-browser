@@ -4222,20 +4222,27 @@ public class LbPhoneShell {
         normalizePinnedGroups();
     }
 
-    /** Moves a tab to another space: it leaves its group and goes last in that space's area. */
+    /**
+     * Moves a tab to another space: it leaves its group, goes last in that space's area, and that
+     * space opens to show it (docs/ux.md §5).
+     */
     private void moveToSpace(Tab tab, String spaceId) {
         if (SpaceStore.find(spaceId) == null || spaceId.equals(mSpaceId)) return;
         TabModel model = regularModel();
         TabInfo info = info(tab, false);
         info.groupId = "";
-        info.active = false;
+        info.active = true;
         List<TabInfo> moved = new ArrayList<>();
         moved.add(info);
         LbPhoneShell owner = otherShowing(spaceId);
         if (owner != null) {
             // That window shows the space: the tab opens there, or its next save would drop it.
-            owner.createTabs(moved);
+            List<Tab> made = owner.createTabs(moved);
             owner.normalizePinnedGroups();
+            TabModel theirs = owner.regularModel();
+            for (Tab shown : made) {
+                theirs.setIndex(theirs.indexOf(shown), TabSelectionType.FROM_USER);
+            }
             owner.scheduleSave();
         } else {
             List<SpaceStore.SavedTab> saved = SpaceTabs.toSaved(moved);
@@ -4251,6 +4258,8 @@ public class LbPhoneShell {
                                 .saveToTabRestoreService(false)
                                 .build());
         scheduleSave();
+        // The space opens, showing it: here, its window brought up, or its profile's opened.
+        switchTo(spaceId);
     }
 
     /** The groups a tab of the given area could join, for the hold menu. */
