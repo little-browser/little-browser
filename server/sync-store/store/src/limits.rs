@@ -21,8 +21,13 @@ pub struct Limits {
     pub retention_days: u64,
     /// Proof-of-work difficulty, in leading zero bits, to create a group.
     pub group_pow_bits: u8,
-    /// … and a pairing slot.
+    /// … and a pairing slot: as much as a group, since the 1000 slots typed codes pick from are
+    /// shared by every group on the store.
     pub pairing_pow_bits: u8,
+    /// Pairing slots one client address may make in `pairing_address_seconds` (0: no limit).
+    /// Counted in memory, or by a storage shared by several processes in itself.
+    pub pairing_slots_per_address: u32,
+    pub pairing_address_seconds: u64,
     /// How long a challenge can be solved for.
     pub challenge_seconds: u64,
     /// How long a pairing slot can be read after it was created.
@@ -44,9 +49,13 @@ impl Default for Limits {
             uploads_per_hour: 600,
             download_bytes_per_day: 1024 * MIB,
             retention_days: 365,
-            // About 4 million hashes on average for a group: a second or two on a phone.
+            // About 4 million hashes on average: a second or two on a phone, once per group and once
+            // per pairing code.
             group_pow_bits: 22,
-            pairing_pow_bits: 18,
+            pairing_pow_bits: 22,
+            // A person pairs a few devices, each code trying at most 10 slots.
+            pairing_slots_per_address: 30,
+            pairing_address_seconds: 300,
             challenge_seconds: 600,
             pairing_seconds: 600,
             pairing_bytes: 4096,
@@ -61,7 +70,8 @@ impl Limits {
     /// The defaults, with any of these set: `SYNC_STORE_GROUP_BYTES`,
     /// `SYNC_STORE_INLINE_UPLOAD_BYTES`, `SYNC_STORE_UPLOADS_PER_HOUR`,
     /// `SYNC_STORE_DOWNLOAD_BYTES_PER_DAY`, `SYNC_STORE_RETENTION_DAYS`,
-    /// `SYNC_STORE_GROUP_POW_BITS`, `SYNC_STORE_PAIRING_POW_BITS`.
+    /// `SYNC_STORE_GROUP_POW_BITS`, `SYNC_STORE_PAIRING_POW_BITS`,
+    /// `SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS`.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         fn set<T: std::str::FromStr>(
             var: &impl Fn(&str) -> Option<String>,
@@ -108,6 +118,11 @@ impl Limits {
             "SYNC_STORE_PAIRING_POW_BITS",
             &mut limits.pairing_pow_bits,
         )?;
+        set(
+            &var,
+            "SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS",
+            &mut limits.pairing_slots_per_address,
+        )?;
         if limits.group_pow_bits > 32 || limits.pairing_pow_bits > 32 {
             return Err("proof-of-work bits: at most 32".into());
         }
@@ -143,6 +158,10 @@ mod tests {
         assert_eq!(limits.inline_upload_bytes, 4 * MIB);
         assert_eq!(limits.download_bytes_per_day, 1024 * MIB);
         assert_eq!(limits.retention_seconds(), 365 * 86_400);
+        assert_eq!(limits.group_pow_bits, 22);
+        assert_eq!(limits.pairing_pow_bits, 22);
+        assert_eq!(limits.pairing_slots_per_address, 30);
+        assert_eq!(limits.pairing_address_seconds, 300);
     }
 
     #[test]
@@ -155,6 +174,7 @@ mod tests {
             ("SYNC_STORE_RETENTION_DAYS", "30"),
             ("SYNC_STORE_GROUP_POW_BITS", "4"),
             ("SYNC_STORE_PAIRING_POW_BITS", "2"),
+            ("SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS", "0"),
         ]))
         .unwrap();
         assert_eq!(limits.group_bytes, 1000);
@@ -164,6 +184,7 @@ mod tests {
         assert_eq!(limits.retention_days, 30);
         assert_eq!(limits.group_pow_bits, 4);
         assert_eq!(limits.pairing_pow_bits, 2);
+        assert_eq!(limits.pairing_slots_per_address, 0);
     }
 
     #[test]
@@ -172,6 +193,7 @@ mod tests {
         assert!(err.contains("SYNC_STORE_RETENTION_DAYS"));
         assert!(Limits::from_env(env(&[("SYNC_STORE_GROUP_POW_BITS", "33")])).is_err());
         assert!(Limits::from_env(env(&[("SYNC_STORE_PAIRING_POW_BITS", "40")])).is_err());
+        assert!(Limits::from_env(env(&[("SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS", "-1")])).is_err());
         assert!(Limits::from_env(env(&[("SYNC_STORE_INLINE_UPLOAD_BYTES", "999999999")])).is_err());
     }
 }

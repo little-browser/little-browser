@@ -232,7 +232,8 @@ The centre of the browser. A floating palette in the middle of the window.
   **Create**. On Android the profile is a labelled row of chips under its own heading, the chosen
   one filled.
 - The search engine belongs to the profile: spaces that share a profile share it. A new profile
-  asks for its search engine the first time it opens, as first run does.
+  asks for its search engine the first time it opens, as first run does; one sync made, from
+  another device's, doesn't (section 12).
 - Spaces are browser-wide. A Chromium window belongs to one profile, so switching to a space in
   another profile brings that profile's window up in the same place and hides the current one.
 - **Windows sharing a space** (desktop). A new window (File › New Window, ⌘N, a link's Open Link
@@ -308,7 +309,38 @@ The centre of the browser. A floating palette in the middle of the window.
   and **Use Current Page as Link**, enabled once the tab shows another page; the command bar
   offers the same for the shown tab. There is no "Back to Pinned Page": closing the tab does that.
   Unpinning drops the link; a drag that takes a pinned tab across "+ New Tab" and back keeps it.
-- **Today** tabs are everything else. They stay until they are closed.
+- **Today** tabs are everything else. They stay until they are closed, or until auto-archive
+  takes them.
+- **Auto-archive**: a today tab not used for a while closes and goes to the **archive**: after
+  24 hours, 7 days (the default), 30 days or Never. It is one setting for the whole browser, the
+  same in every profile and space (Settings → Spaces, *Archive unused tabs after*), asked once
+  per browser (section 12: on its first run, or on the first window after the update that brought
+  auto-archive), between the search engine and password manager questions ("Tidy up unused tabs?", the default chosen, with only *Use this*; the password
+  manager comes last as it may end in an install prompt), and it follows sync with *Settings*, so
+  every device of a group uses the same one.
+  - *What goes*: a today tab not shown, on any device, for longer than the setting. A tab shown
+    in a window, in a split view with the shown tab, playing audio, or whose page may ask "Leave
+    site?" before it goes (it may hold unsaved input) is in use and stays, on every platform, and
+    pinned tabs never go. A group goes as a unit, once none of its tabs has been used within the time, and comes
+    back whole.
+  - *The archive* keeps a tab for 30 days, then drops it (history still has it, if history is
+    on). It syncs with *Open tabs and groups* (section 15): a tab archived on one device is in every
+    device's archive, and restoring or removing it on one takes it out on the others.
+  - *Archived tabs*, a list: newest first, under day headings ("Today", "Yesterday", "Mon 30
+    Nov"); each row shows the page's title, site and space (on computers its icon too), and an
+    archived group is one row with its name and tab count. It lists the tabs of the spaces of the
+    window's profile, and those of spaces that are gone; another profile's are in that profile's
+    list. Clicking a row restores it into its space as a today tab, a new tab with a new id (a
+    group whole, as one group), and shows it; each row's ✕ removes it, and *Clear archive* empties
+    only the list shown. The list updates while it is open: a tab archived, restored or removed
+    meanwhile, here or on another device, comes or goes. On a phone, tapping a row that went
+    meanwhile restores nothing and leaves the screen open. On computers it opens over the window, from the command bar ("Archived tabs"), the
+    footer's space menu and the Spaces menu; on phones from *Archived tabs* in the ⋯ menu, a full
+    screen.
+  - Phones also get **Archive Now** in the ⋯ menu: the space's today tabs, except the shown one,
+    go to the archive at once.
+  - The command bar and the phone's search screen find archived tabs too, marked "Archived";
+    picking one restores it.
 - Drag to reorder pinned tabs, today tabs and groups. Dragging a tab across "+ New Tab" pins or
   unpins it, live, and it can go anywhere in the other area, a group included; the right-click
   menu pins and unpins too. A tab group dragged across "+ New Tab" is pinned or unpinned whole.
@@ -598,8 +630,27 @@ work.
 
 ## 12. First run
 
-Two questions, once per profile, one after the other in dialogs over the first window; a window
-opened meanwhile waits for them. "Not now" skips either one.
+Questions one after the other in dialogs over the first window: the search engine and the
+password manager once per profile, and between them auto-archive once per browser (section 6); a
+window opened meanwhile waits for them. "Not now" skips the search engine and password manager
+questions; auto-archive's can't be skipped.
+
+**A profile sync made** here, from another device's, was set up on that device: a question whose
+answer sync brings isn't asked. The search engine comes with *Settings* and, on computers, the
+password manager with *Extensions*; with that kind turned off in *What syncs*, the question is
+asked as for a new profile. On phones the password manager is Android's autofill service, which
+doesn't sync, so a phone still asks it.
+
+**A new setting is asked, never assumed.** A setting the user should choose, such as
+auto-archive, is one of these questions, and is asked once whatever the answer. It counts as
+asked only once it is answered: a window that goes first (closed, or on a phone recreated or
+ended with the app) leaves it to be asked again. Until auto-archive's is answered nothing is
+archived, and the answer runs the first pass at once. It isn't tied to
+the first run: a browser set up before the release that added the setting asks it on the first
+window after the update, as a new browser does on its first run. The question opens with the
+setting's default chosen and only *Use this*: the default is an answer too, so there's nothing to
+skip, and Escape or Back use the choice shown. Every feature that adds such a setting
+asks it this way (lb-core's `setting_question`).
 
 Before them, on the browser's very first run only (not for each new profile), and only if another
 browser's data is on the Mac, the import dialog (section 13) opens by itself on its first step,
@@ -774,14 +825,166 @@ become search engines.
 Boosts, Easels, Notes, Library media view, AI features, accounts, Air Traffic Control (rule-based link
 routing), right/bottom tabs. Candidate for later: link routing rules.
 
+## 15. Sync
+
+Sync is off until turned on in **Settings → Sync** (on macOS a dialog, opened from Sync in
+Settings' menu, after Spaces, or the command bar's *Sync*; on Android a Settings page, last among
+the basics). How it works and why our servers can't read it: [design.md](design.md) §8.
+
+- **What follows you**: profiles, bookmarks, spaces in their order, and each space's pinned tabs,
+  pinned groups, today tabs and today groups in the same places and the same order, with their
+  names, colours and links. A device that joins brings its profiles along: one with the same name
+  as one the others have ("Personal") becomes that profile, and a space with the same name as one
+  of the others' in that profile becomes that space, their tabs together. Closing a tab closes it
+  on every device, as closing it there would (closing is final, section 1); a tab auto-archive
+  took goes into the archive (section 6), which follows with the open tabs, so it can come back
+  from there. Pinning or unpinning a tab moves it between the pinned and today tabs everywhere.
+  Blank and new-tab pages don't sync, and incognito never does. Auto-archive goes by a tab's last
+  use on any device, so it doesn't take a tab you use on another, and it keeps a phone's many
+  tabs from filling a computer's sidebar. Also: addresses (while Little Browser saves and fills
+  them), the last 30 days of history, and on computers the extensions from the Chrome Web Store,
+  which install on the others. Everything syncs until turned off in *What syncs*.
+  A profile made, renamed or deleted on one device is on the others too; deleting one deletes it,
+  with its spaces, logins and history, on every device (Android keeps its first profile, which
+  stays as a profile of its own). Each profile's search engine, whether sites can show ads and the
+  sites where ads are allowed or blocked follow it too, and so does auto-archive's setting (section
+  6), which is the browser's: a change on one device changes every device's; a device that joins takes the others'
+  search engine. Other settings stay on each device. What a tab shows now, whether it
+  sleeps, which tab is shown, split views and whether a group is collapsed stay on each device: a
+  tab that follows a link on one device takes the new link on another only where it is asleep
+  there, and a link never closes or moves a tab. A tab new from another device comes asleep at
+  its link. Everything is end-to-end encrypted on the device before it leaves.
+- **Send to ‹device›**: on a computer, a tab's menu and the command bar offer "Send to ‹MacBook›"
+  for each other device of the group; on a phone, the ⋯ menu's *Send to device* lists them. Every
+  device is offered, whatever its switches, for a web page (not the browser's own pages). The page
+  opens on that device when it next syncs, as a background today tab, asleep, at the end of the
+  space it was sent from (the shown space, if that device doesn't have it), with a **"From
+  ‹MacBook›"** notice like "Opened in a new tab" (section 6), whose **Show** brings it up,
+  switching to its space if no window shows it. A device that already has the tab showing that
+  page (it mirrors open tabs) only shows the notice, which brings that tab up; its tab showing
+  another page (open tabs sync leaves each device's page alone) doesn't count. It is how a page reaches a device
+  that doesn't mirror; a device with sync off can't send or receive. A page that comes while no
+  window is open isn't lost: it goes into its space's saved tabs (the first profile's first
+  space's, if this device doesn't have that space) and shows when the space next opens. One that
+  comes before a window has restored its tabs opens once it has. On a computer, a page sent to a
+  space no window shows right now (a window keeps its tabs while showing another) is there when
+  the space shows again.
+- **Turning it on**: the dialog says what syncs and where devices meet, Little Browser's servers
+  ("End-to-end encrypted: we can't read it. Nothing to set up."), and *Turn on sync* starts a
+  group with this device in it. Then Settings → Sync shows, offering a recovery phrase first:
+  "Sync is on. Make a recovery phrase now? Without one, losing all your devices means losing what
+  you synced. You can make one later in Settings → Sync.", with *Make a recovery phrase* (at the
+  top of the *Sync* tab on a computer; on a phone, in place of the phrase's usual words). There
+  is nothing to decline: leaving the page leaves sync on, and the phrase can be made later.
+- **Recovery phrase**: 24 words (design.md §8.7), shown numbered with "Write these 24 words down,
+  in order, and keep them somewhere safe. If you lose all your devices, they get back what you
+  synced on a new one. Anyone who has them can read it, so don't share them or keep them on this
+  computer." ("phone" on a phone) and *I wrote them down*. Settings → Sync has a *Recovery phrase*
+  section: without one, "Without a recovery phrase, losing all your devices means losing what you
+  synced." and *Make a recovery phrase*; with one, "You have a recovery phrase…", *Make a new
+  phrase* ("Make a new recovery phrase? The one you have stops working.") and *Remove the phrase*
+  ("Remove the recovery phrase? It stops working, and losing all your devices would mean losing
+  what you synced."). The phrase belongs to the group, so any of its devices shows whether there
+  is one. While it is made the page says so ("Making a recovery phrase…" on a phone, "Loading…"
+  on a computer), with no button. A phrase made while no page showed it (the page was closed or
+  left meanwhile) shows when the page opens again; once its words have been drawn they count as
+  shown and aren't kept. When the servers can't be reached, no phrase is made, and it says so.
+- **Restoring**: with sync off, Settings → Sync asks "Lost all your devices?" and *Use a recovery
+  phrase* takes the 24 words ("The first four letters of each word are enough."), with *Restore*:
+  "Restoring…" (with *Cancel*), then the devices, this one among them, and everything the group
+  synced. Restoring never replaces this device's data: what it has stays and goes up with the
+  group's. Words that aren't a phrase, a phrase that opens nothing (replaced by a newer one, or
+  removed) and servers that can't be reached each get a sentence saying so.
+- **Adding a device**: *Add a device* shows one code at once, on every platform: 8 digits ("1234
+  5678"), with "On the device to add, open Settings → Sync, choose Join with another device and
+  type this code:". Making it takes a few seconds ("Making a code to type…"; on a phone the dialog
+  shows at once with that line in place of the digits), and a copy button next to it puts it on
+  the clipboard ("Copied"). "The code works once, for 10 minutes." When a device answers the
+  code, this one asks "Add ‹device› to sync?"; *Cancel*, or saying no, stops it. Digits typed
+  wrong stop the code ("The code was typed wrong on the other device…"), and so does running out
+  ("The code stopped working before a device used it…"); each says so, with *Show a new code* on
+  a computer (on a phone, *Add a device* again).
+- **Settings → Sync** once it's on comes in three parts, so a long list of devices stays easy to
+  read. On a computer they are tabs along the top of the page: *Sync* (shown first), *Devices*
+  and *What syncs*; the tab chosen stays chosen while the page is open. On a phone the page is
+  *Sync*, with a row for *Devices* and one for *What syncs* that each open a page of their own.
+  *Sync* has the route; when this device last synced ("Last synced 5 minutes ago", "Last synced
+  just now", "Not synced yet"); the recovery phrase (*Recovery phrase* below); then *Turn off
+  sync on this device* and *Join another group* at the bottom. *Devices* has the devices (name and
+  "(this device)", then the platform and when each last synced on one line, "macOS · Last synced
+  5 minutes ago", on every platform, and in plain words a device away for 90 days or one whose
+  clock is wrong), each on one row with its buttons on the right, and *Add a
+  device*. A question the page asks (*Rename*, *Remove*, a code to type and the rest) answers on
+  one row: its main button filled, with *Cancel* (or *Back*) outlined beside it, on a computer at
+  the row's right end, Cancel first. On a computer it has no *Done* under it; *Done*, which closes the page,
+  shows only on the page itself. While a device is being added, or this one joins or restores,
+  the way out is *Cancel*, which says it stops that, never *Done*; the moment of adding after
+  *Add*, "Leaving…" and making a recovery phrase have no button at all. Why adding, joining or
+  restoring didn't work stays on the page until it is answered, whatever sync does meanwhile; the
+  page clears a join or add result once you leave it. *Rename*, on every device in the list (on a phone, tapping its row), takes a name such as "My
+  work laptop" ("Name this device, such as "My work laptop". Every device in the group shows the
+  name."), with *Save*, the main button, and *Cancel* beside it: up to 40 characters, spaces trimmed, and a name with nothing in it isn't
+  saved. A device starts with the name its user gave it: on a Mac the Computer Name in System Settings › General › About ("Sam's MacBook Pro", its host name if it has none), on a phone its own device name (its model if it has none). On a phone, another
+  device's row also has *Remove…*. *Remove* asks "Remove ‹device›? It keeps what it already synced but gets nothing new. If it was
+  lost or stolen, erase it with Find My or Find My Device."; *Turn off sync on this device* keeps
+  everything here, and on the group's last device also deletes the group's files from our
+  servers. When the servers can't be reached, it says so; changes wait on the device.
+- **What syncs**: a switch per kind on this device, each on until turned off: *Bookmarks*,
+  *Spaces and pinned tabs* (spaces, their pinned tabs and pinned groups), *Open tabs and groups*
+  (today tabs, today groups and the archive), *Settings*, *Addresses*, *History (the last 30
+  days)* and, on computers, *Extensions* ("Profiles always sync. What you turn off
+  stays as it is, here and on your other devices."). Profiles have none: every other kind is kept
+  by profile. A kind turned off stops syncing on this device only; turned on again, this device's
+  copy meets the group's, as when sync is turned on. A device with *Open tabs and groups* off,
+  such as a work laptop, keeps its today tabs and its archive to itself and sees none of the
+  others'; its spaces, pinned tabs, bookmarks and settings still sync.
+- **Joining from a phone**: with sync off, Settings → Sync says to choose *Add a device* on the
+  other device and type the code it shows, and *Join with another device* asks for it ("On a
+  device that syncs, open Settings → Sync and choose Add a device. Type the 8-digit code it
+  shows."), with *Join* and *Cancel*. *Join* says "Joining… On your other device, choose Add to let
+  this one in." (with *Cancel*) until the other device answers *Add*, then shows the devices. A
+  code that ran out or was used, or that the other device said no to, a code that didn't work
+  ("That code didn't work…", also for something typed that isn't a code), servers that can't be
+  reached, or a phone that already syncs each get a sentence saying so and what to do.
+- **Joining from a computer**: with sync off, Settings → Sync asks "Already
+  syncing on another device?" and *Join with another device* asks for the code: "On the device
+  that syncs, open Settings → Sync and choose Add a device. Type the code it shows:", with a field
+  for the 8 digits, *Join* and *Cancel*. *Join* says "Joining… On your other device, choose Add
+  to let this one in." until that device answers *Add*, then shows the devices. A wrong code says
+  "That code didn't work…", and so does something typed that isn't a code; a code that ran out, or that the other device said no to, says "The
+  code stopped working before this device was added…"; servers that can't be reached get a
+  sentence saying so. A computer joining a group of phones types the 8 digits a phone shows.
+- **What happens to what's on the device**: a device that joins with data of its own (more
+  profiles or spaces than a new browser, bookmarks, pinned tabs or an archive) first asks "What
+  happens to what's on this device?" (on a phone, "… this phone?"): *Keep it and add it to the
+  group* ("Spaces and profiles with the same name become one; bookmarks and tabs are added.") or
+  *Replace it with the group's* ("This device ends up with what the group has. A profile the
+  group doesn't have stays, with everything in it."), with *Cancel*. Replacing asks once more:
+  "Delete this device's bookmarks, spaces and tabs that the group doesn't have? This can't be
+  undone." (*Replace*, *Back*). Then comes the code, as above; a code that didn't work keeps the
+  answer for the next try. A new browser just joins, keeping what it has. With sync already on, a
+  code is refused at once, without this question: the device already syncs (*Join another group*
+  leaves first). Settings, whichever
+  was chosen, take the group's values where the group has them; saved passwords, cookies and
+  downloads never sync, so neither choice touches them.
+- **Joining another group**: with sync on, Settings → Sync has *Join another group*: "Leave the
+  devices this one syncs with and join another group? Everything stays on this device. If it is
+  the group's last device, the group's files are deleted from our servers." (*Leave and join*,
+  *Cancel*; on a phone *Leave*). The device leaves its group as *Turn off sync* does ("Leaving…"),
+  then joins as above: on a computer the question and the code follow at once; on a phone the
+  page says to type the other group's code.
+- **A removed device** says "This device was removed from sync", keeps its data and can turn
+  sync on again as a new device.
+- **When it syncs**: every 2 minutes while the browser is in use, every 30 minutes when idle, soon
+  after a change, and on opening Settings → Sync. After adding a device, the new one shows in the
+  list within seconds.
+
+---
+
 ## Not built yet
 
 Specified, so the intent isn't lost, but not in the browser on any platform yet:
 
-- **Auto-archive** (section 6): today tabs not used for a while (12 h, 24 h by default, 7 days,
-  30 days or Never; asked at first run after the two questions, changed in Settings) close and go
-  to an archive the command bar searches. A group is archived as a unit and restored whole by
-  name. Phones get **Archive Now** in the ⋯ menu.
 - **Group suggestions and auto-grouping** (section 6.1), today tabs only: when 3 tabs share a
   project or site, a subtle group button on hover and a command-bar offer ("Group 3 tabs from …")
   group them in place with a suggested name; the 3rd new tab in a row from the same project or
@@ -804,15 +1007,23 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
 - **On desktop, as Android has it**: a space's *Profile ▸* to move it to another profile,
   reloading it in that profile's cookie jar.
 - **Space switch**: the page cross-fading to the space's last active tab.
-- **Command bar**: a 120 ms fade and scale as it opens; archived tabs among its results; search
+- **Command bar**: a 120 ms fade and scale as it opens; search
   suggestions from the engine, only if the user turns them on. On phones, the search screen's
   commands.
 - **Peek**: Option+click as a setting instead of Shift+click, and links that leave the site of a
   pinned tab always opening in Peek (phones too).
 - **Phones**: home's tabs as rows instead of cards (a Settings choice); tapping the bottom edge to
   bring the hidden bar back.
-- **Sync** (design.md §8): groups and pinned groups, and everything a phone can't import, come from
-  a desktop through it.
+- **Sync, the rest** (section 15, design.md §8):
+  - *Turning it on* asks where devices meet, neither preselected: Little Browser's servers or
+    your own storage (iCloud
+    Drive, Google Drive, Dropbox, OneDrive, WebDAV or any synced folder; "We hold nothing.
+    Changes can take a few minutes to arrive."), then offers the recovery phrase as it does now.
+  - *Pairing with own storage*: through the folder, with *Pair through Little Browser's
+    servers instead* explained (two encrypted messages of about 2 KB, deleted when pairing
+    finishes and unreadable after 10 minutes in any case; our servers see the two devices'
+    addresses, none of your data).
+  - *Settings → Sync*: *Change where devices meet*.
 - **iOS** (iPhone and iPad): the whole app. On iPhone, holding a link shows the system link
   preview (UIContextMenu via `WKUIDelegate`) with our actions (Open in New Tab, also a tap on the
   preview; Open in Background; Copy Link; Share); iPad uses the desktop sidebar layout at

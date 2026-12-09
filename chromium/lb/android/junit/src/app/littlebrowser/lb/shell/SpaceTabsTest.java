@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import org.chromium.base.Token;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 
 import app.littlebrowser.lb.spaces.SpaceStore;
@@ -86,8 +87,11 @@ public class SpaceTabsTest {
         TabInfo today = tab("https://news.example/", false);
         today.active = true;
         today.groupId = "g";
+        today.lastUsedMs = 1_700_000_000_000L;
         List<TabInfo> back = SpaceTabs.fromSaved(SpaceTabs.toSaved(Arrays.asList(pinned, today)));
         assertEquals(2, back.size());
+        assertEquals(1_700_000_000_000L, back.get(1).lastUsedMs);
+        assertEquals(0, back.get(0).lastUsedMs);
         assertEquals(pinned.custom, back.get(0).custom);
         assertTrue(back.get(0).pinned);
         assertTrue(back.get(0).asleep);
@@ -167,5 +171,39 @@ public class SpaceTabsTest {
         assertEquals(1, SpaceTabs.indexOfTab(tabs, 2, "https://m/"));
         assertEquals(1, SpaceTabs.indexOfTab(tabs, 7, "https://m/"));
         assertEquals(-1, SpaceTabs.indexOfTab(tabs, 0, "https://x/"));
+    }
+
+    // A pinned tab syncs by its pinned link, else by its address.
+    @Test
+    public void aPinnedTabSyncsByItsLink() {
+        assertEquals(
+                "https://mail/",
+                SpaceTabs.pinnedLink(
+                        "https://mail/inbox", new TabNames.Custom("", "https://mail/", false, "")));
+        assertEquals("https://p/", SpaceTabs.pinnedLink("https://p/", TabNames.Custom.NONE));
+        SavedTab saved = new SavedTab("https://mail/inbox", "M", true);
+        assertEquals("https://mail/inbox", SpaceTabs.pinnedLink(saved));
+        saved.pinnedUrl = "https://mail/";
+        assertEquals("https://mail/", SpaceTabs.pinnedLink(saved));
+    }
+
+    // The live pinned tabs none of the synced ones is close, in order.
+    @Test
+    public void livePinnedTabsNoSyncedOneIsClose() {
+        assertEquals(List.of(0, 2), SpaceTabs.closedBySync(4, new int[] {1, -1, 3}));
+        assertEquals(List.of(), SpaceTabs.closedBySync(2, new int[] {1, 0}));
+        assertEquals(List.of(0, 1), SpaceTabs.closedBySync(2, new int[0]));
+        assertEquals(List.of(), SpaceTabs.closedBySync(0, new int[] {-1}));
+    }
+
+    @Test
+    public void aGroupIdIsChromiumsTokenAsTheDesktopWritesIt() {
+        Token token = new Token(0x0123456789ABCDEFL, 0xFEDCBA9876543210L);
+        assertEquals("0123456789ABCDEFFEDCBA9876543210", token.toString());
+        assertEquals(token, SpaceTabs.groupToken(token.toString()));
+        assertEquals(token, SpaceTabs.groupToken("0123456789abcdeffedcba9876543210"));
+        assertEquals(null, SpaceTabs.groupToken("g1"));
+        assertEquals(null, SpaceTabs.groupToken(""));
+        assertEquals(null, SpaceTabs.groupToken("0123456789ABCDEFFEDCBA987654321Z"));
     }
 }

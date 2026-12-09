@@ -14,8 +14,6 @@ pub type Id = String;
 /// Id of the profile every browser starts with. It can't be removed.
 pub const DEFAULT_PROFILE: &str = "default";
 
-const HOUR_MS: u64 = 3_600_000;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub id: Id,
@@ -25,7 +23,7 @@ pub struct Tab {
     pub name: String,
     /// For pinned tabs: the URL the tab returns to when it is closed (docs/ux.md §6).
     pub pinned_url: Option<String>,
-    /// Milliseconds since the Unix epoch; drives auto-archive and sleeping.
+    /// Milliseconds since the Unix epoch.
     pub last_active_ms: u64,
 }
 
@@ -116,38 +114,11 @@ impl Space {
     }
 }
 
-/// How long an unused today tab stays before it moves to the archive (docs/ux.md §6).
-/// Asked on first run; 30 days is the longest we offer.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AutoArchive {
-    Hours12,
-    #[default]
-    Hours24,
-    Days7,
-    Days30,
-    Never,
-}
-
-impl AutoArchive {
-    /// Maximum idle time in milliseconds, or `None` for "never".
-    pub fn max_idle_ms(self) -> Option<u64> {
-        match self {
-            Self::Hours12 => Some(12 * HOUR_MS),
-            Self::Hours24 => Some(24 * HOUR_MS),
-            Self::Days7 => Some(7 * 24 * HOUR_MS),
-            Self::Days30 => Some(30 * 24 * HOUR_MS),
-            Self::Never => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     /// Always contains the default profile.
     pub profiles: Vec<Profile>,
     pub spaces: Vec<Space>,
-    pub archive: Vec<Tab>,
-    pub auto_archive: AutoArchive,
 }
 
 impl Default for Browser {
@@ -155,8 +126,6 @@ impl Default for Browser {
         Self {
             profiles: vec![Profile::default_profile()],
             spaces: Vec::new(),
-            archive: Vec::new(),
-            auto_archive: AutoArchive::default(),
         }
     }
 }
@@ -216,26 +185,6 @@ impl Browser {
         self.profiles.retain(|p| p.id != profile_id);
         self.profiles.len() != before
     }
-
-    /// Auto-archive (docs/ux.md §6): move today tabs unused for longer than the
-    /// `auto_archive` setting to the archive. `active_tab` is never archived. Returns how many tabs
-    /// were archived.
-    pub fn auto_archive(&mut self, now_ms: u64, active_tab: Option<&str>) -> usize {
-        let Some(max_idle_ms) = self.auto_archive.max_idle_ms() else {
-            return 0;
-        };
-        let mut archived = 0;
-        for space in &mut self.spaces {
-            let (stale, keep): (Vec<Tab>, Vec<Tab>) = space.today.drain(..).partition(|t| {
-                Some(t.id.as_str()) != active_tab
-                    && now_ms.saturating_sub(t.last_active_ms) > max_idle_ms
-            });
-            space.today = keep;
-            archived += stale.len();
-            self.archive.extend(stale);
-        }
-        archived
-    }
 }
 
 #[cfg(test)]
@@ -292,7 +241,6 @@ mod tests {
         let b = Browser::default();
         assert_eq!(b.profiles.len(), 1);
         assert!(b.profiles[0].is_default());
-        assert_eq!(b.auto_archive, AutoArchive::Hours24);
     }
 
     #[test]
@@ -357,40 +305,5 @@ mod tests {
             ..Default::default()
         };
         assert!(b.profile_of("s").unwrap().is_default());
-    }
-
-    #[test]
-    fn auto_archive_skips_recent_and_active_tabs() {
-        let mut space = Space::new("s", "Personal", 210);
-        space.today = vec![tab("old", 0), tab("recent", 23 * HOUR_MS), tab("active", 0)];
-        let mut b = Browser {
-            spaces: vec![space],
-            ..Default::default()
-        };
-
-        let n = b.auto_archive(25 * HOUR_MS, Some("active"));
-
-        assert_eq!(n, 1);
-        assert_eq!(b.archive[0].id, "old");
-        let left: Vec<_> = b.spaces[0].today.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(left, ["recent", "active"]);
-    }
-
-    #[test]
-    fn auto_archive_follows_the_setting() {
-        let mut space = Space::new("s", "Personal", 210);
-        space.today = vec![tab("week-old", 0)];
-        let mut b = Browser {
-            spaces: vec![space],
-            ..Default::default()
-        };
-        let eight_days = 8 * 24 * HOUR_MS;
-
-        b.auto_archive = AutoArchive::Never;
-        assert_eq!(b.auto_archive(eight_days, None), 0);
-        b.auto_archive = AutoArchive::Days30;
-        assert_eq!(b.auto_archive(eight_days, None), 0);
-        b.auto_archive = AutoArchive::Days7;
-        assert_eq!(b.auto_archive(eight_days, None), 1);
     }
 }

@@ -119,6 +119,8 @@ public class ProfilesSettings extends ChromeBaseSettingsFragment {
                     });
             screen.addPreference(row);
         }
+        // Rows built again need grouping into cards again.
+        notifyPreferencesUpdated();
     }
 
     private void showOptions(Profiles.Entry profile, boolean current) {

@@ -7,14 +7,21 @@
 #include "lb/browser/adblock/ad_blocker.h"
 #include "lb/browser/adblock/site_ads.h"
 #include "lb/browser/command_bar/command_matching.h"
+#include "lb/browser/spaces/archive_rules.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_keys.h"
+#include "lb/browser/spaces/space_store.h"
+#include "lb/browser/sync/send_to_device.h"
+#include "lb/browser/sync/sent_tabs.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
+#include "lb/browser/ui/views/archive/archived_tabs_dialog.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
 #include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
+#include "lb/browser/ui/views/sync/sync_dialog.h"
 
 #include <algorithm>
 #include <memory>
@@ -34,6 +41,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
@@ -442,6 +450,9 @@ class CommandBarView : public views::View, public views::TextfieldController {
     // Space commands act on the window's space when they run, not when the list was built.
     std::vector<Item> commands = {
         {u"New space", u"Command", u"", 0, base::BindRepeating(&SidebarController::NewSpace, c)},
+        {u"Archived tabs", u"Command", u"", 0,
+         base::BindRepeating([](BrowserWindowInterface* browser) { ShowArchivedTabs(browser); },
+                             b)},
         {u"Rename space", u"Command", u"", 0,
          base::BindRepeating(
              [](base::WeakPtr<SidebarController> c) {
@@ -516,6 +527,8 @@ class CommandBarView : public views::View, public views::TextfieldController {
         {u"New incognito window", u"Command",
          ShortcutLabel(IDC_NEW_INCOGNITO_WINDOW, u"⇧⌘N"), 0, exec(IDC_NEW_INCOGNITO_WINDOW)},
         {u"Import from another browser", u"Command", u"", 0, exec(IDC_IMPORT_SETTINGS)},
+        {u"Sync", u"Command", u"", 0,
+         base::BindRepeating([](BrowserWindowInterface* b) { ShowSyncDialog(b); }, b)},
         {u"History", u"Command", ShortcutLabel(IDC_SHOW_HISTORY, u"⌘Y"), 0,
          exec(IDC_SHOW_HISTORY)},
         {u"Downloads", u"Command", ShortcutLabel(IDC_SHOW_DOWNLOADS, u"⌥⌘L"), 0,
@@ -559,6 +572,21 @@ class CommandBarView : public views::View, public views::TextfieldController {
                                     handle)});
             break;
         }
+      }
+    }
+    // Send to ‹device› (docs/ux.md section 15), for the active tab's page: each other device of
+    // the sync group.
+    if (tabs::TabInterface* active = b->GetTabStripModel()->GetActiveTab();
+        active && CanSendTabToDevice(active)) {
+      for (const SendTarget& target : SendTargets()) {
+        commands.push_back({SendToDeviceLabel(target.name), u"Command", u"", 0,
+                            base::BindRepeating(
+                                [](tabs::TabHandle tab, const std::string& device) {
+                                  if (tab.Get()) {
+                                    SendTabToDevice(tab.Get(), device);
+                                  }
+                                },
+                                active->GetHandle(), target.id)});
       }
     }
     // The built-in ad blocker's per-site switch, for the page in the active tab.
@@ -640,14 +668,19 @@ class CommandBarView : public views::View, public views::TextfieldController {
         items_.push_back(std::move(command));
       }
     }
-    std::set<GURL> bookmarked;
+    std::set<GURL> listed;
     if (OffersResult(mode_, CommandBarResult::kBookmark)) {
-      for (Item& bookmark : MatchingBookmarks(query, bookmarked)) {
+      for (Item& bookmark : MatchingBookmarks(query, listed)) {
         items_.push_back(std::move(bookmark));
       }
     }
+    if (OffersResult(mode_, CommandBarResult::kArchivedTab)) {
+      for (Item& tab : MatchingArchivedTabs(query)) {
+        items_.push_back(std::move(tab));
+      }
+    }
     for (const auto& [url, title] : history_) {
-      if (bookmarked.contains(url)) {
+      if (listed.contains(url)) {
         continue;  // Listed as a bookmark already.
       }
       if (double s = MatchScore(query, title + u" " + base::UTF8ToUTF16(url.spec())); s > 0) {
@@ -665,8 +698,8 @@ class CommandBarView : public views::View, public views::TextfieldController {
       Item go = {base::UTF8ToUTF16(address->url.spec()), GoLabel(), u"", 100, Open(address->url)};
       items_.insert(items_.begin(), address->certain ? std::move(go) : std::move(search));
       items_.insert(items_.begin() + 1, address->certain ? std::move(search) : std::move(go));
-    } else if (SearchGoesFirst(mode_, items_.empty() ? std::nullopt
-                                                     : std::optional(items_.front().score))) {
+    } else if (SearchGoesFirst(
+                   mode_, items_.empty() ? std::nullopt : std::optional(items_.front().score))) {
       items_.insert(items_.begin(), std::move(search));
     } else {
       items_.insert(items_.begin() + 1, std::move(search));
@@ -706,6 +739,55 @@ class CommandBarView : public views::View, public views::TextfieldController {
                         BookmarkSubtitle(node->parent()->GetTitle(), node->url()), u"",
                         scores[i] + ResultBoost(CommandBarResult::kBookmark), Open(node->url())});
       urls.insert(node->url());
+    }
+    return listed;
+  }
+
+  // The archived tabs this window lists (ListsArchivedTab) that best match `query`
+  // (PickArchivedTabResults). Picking one restores it, with its group if it was archived in one.
+  std::vector<Item> MatchingArchivedTabs(const std::u16string& query) {
+    PrefService& local_state = *g_browser_process->local_state();
+    const std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time::Now());
+    const std::string profile =
+        browser()->GetProfile()->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();
+    const std::vector<Space> spaces = ReadSpaces(local_state, "");
+    std::vector<std::vector<std::string>> row_ids(archive.size());
+    for (const ArchiveRow& row : ArchiveRows(archive, base::Time::Now())) {
+      std::vector<std::string> ids;
+      for (size_t i : row.tabs) {
+        ids.push_back(archive[i].id);
+      }
+      for (size_t i : row.tabs) {
+        row_ids[i] = ids;
+      }
+    }
+    std::vector<size_t> matches;
+    std::vector<double> scores;
+    for (size_t i = 0; i < archive.size(); ++i) {
+      const ArchivedTab& tab = archive[i];
+      if (!ListsArchivedTab(tab, spaces, profile)) {
+        continue;
+      }
+      if (double s = MatchScore(query, tab.DisplayTitle() + u" " + tab.title + u" " +
+                                           base::UTF8ToUTF16(tab.url.spec()));
+          s > 0) {
+        matches.push_back(i);
+        scores.push_back(s);
+      }
+    }
+    std::vector<Item> listed;
+    base::WeakPtr<SidebarController> c = controller_->GetWeakPtr();
+    for (size_t pick : PickArchivedTabResults(scores)) {
+      const ArchivedTab& tab = archive[matches[pick]];
+      listed.push_back({tab.DisplayTitle(), u"Archived · " + DisplayHost(tab.url), u"",
+                        scores[pick] + ResultBoost(CommandBarResult::kArchivedTab),
+                        base::BindRepeating(
+                            [](base::WeakPtr<SidebarController> c, std::vector<std::string> ids) {
+                              if (c) {
+                                c->RestoreArchived(ids);
+                              }
+                            },
+                            c, row_ids[matches[pick]])});
     }
     return listed;
   }

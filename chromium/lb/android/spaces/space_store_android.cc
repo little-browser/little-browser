@@ -209,6 +209,25 @@ static std::vector<std::string> JNI_SpaceStore_TabPinnedTitles(JNIEnv* env,
       Tabs(id), [](const SavedTab& t) { return base::UTF16ToUTF8(t.custom.pinned_title); });
 }
 
+static std::vector<std::string> JNI_SpaceStore_TabSyncIds(JNIEnv* env, const std::string& id) {
+  return Map<std::string>(Tabs(id), [](const SavedTab& t) { return t.custom.sync_id; });
+}
+
+static ScopedJavaLocalRef<jlongArray> JNI_SpaceStore_TabLastUsed(JNIEnv* env,
+                                                                  const std::string& id) {
+  return base::android::ToJavaLongArray(env, Map<int64_t>(Tabs(id), [](const SavedTab& t) {
+                                          return t.last_used.is_null()
+                                                     ? int64_t{0}
+                                                     : t.last_used.InMillisecondsSinceUnixEpoch();
+                                        }));
+}
+
+static ScopedJavaLocalRef<jbooleanArray> JNI_SpaceStore_NeedsNewSyncIds(
+    JNIEnv* env,
+    const std::vector<std::string>& ids) {
+  return ToJava(env, NeedsNewSyncId(ids));
+}
+
 static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
                                      const std::string& id,
                                      const std::vector<std::string>& urls,
@@ -222,7 +241,9 @@ static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
                                      const std::vector<std::string>& names,
                                      const std::vector<std::string>& pinned_urls,
                                      const JavaRef<jbooleanArray>& java_wakes_at_link,
-                                     const std::vector<std::string>& pinned_titles) {
+                                     const std::vector<std::string>& pinned_titles,
+                                     const std::vector<std::string>& sync_ids,
+                                     const JavaRef<jlongArray>& java_last_used) {
   std::vector<bool> pinned;
   std::vector<bool> active;
   std::vector<int> group_colors;
@@ -233,6 +254,8 @@ static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
   base::android::JavaIntArrayToIntVector(env, java_group_colors, &group_colors);
   base::android::JavaBooleanArrayToBoolVector(env, java_group_collapsed, &group_collapsed);
   base::android::JavaBooleanArrayToBoolVector(env, java_wakes_at_link, &wakes_at_link);
+  std::vector<int64_t> last_used;
+  base::android::JavaLongArrayToInt64Vector(env, java_last_used, &last_used);
   std::vector<SavedTab> tabs;
   for (size_t i = 0; i < urls.size(); ++i) {
     SavedTab tab{GURL(urls[i]), base::UTF8ToUTF16(titles[i]), pinned[i], active[i]};
@@ -244,6 +267,10 @@ static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
     tab.custom.pinned_url = GURL(pinned_urls[i]);
     tab.custom.wakes_at_link = wakes_at_link[i];
     tab.custom.pinned_title = base::UTF8ToUTF16(pinned_titles[i]);
+    tab.custom.sync_id = i < sync_ids.size() ? sync_ids[i] : std::string();
+    if (i < last_used.size() && last_used[i] > 0) {
+      tab.last_used = base::Time::FromMillisecondsSinceUnixEpoch(last_used[i]);
+    }
     if (tab.url.is_valid()) {
       tabs.push_back(std::move(tab));
     }

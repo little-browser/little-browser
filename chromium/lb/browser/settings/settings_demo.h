@@ -30,6 +30,9 @@ namespace lb {
 // Delete, and a name typed there renames it; all of its settings opens Settings in a window of
 // that profile; Delete asks, and Delete in the question deletes it: it leaves the list with its
 // spaces, its windows close, and the page is back on the list, with one profile.
+// --lb-sidebar-demo=settings-sync: Settings' menu has Sync, and clicking it opens the sync dialog
+// while Settings stays on its page (--lb-ui-snapshot-spaces-settings captures the page,
+// --lb-ui-snapshot-dialog the dialog).
 bool MaybeRunSettingsDemo(BrowserWindowInterface* browser, const std::string& mode);
 
 }  // namespace lb

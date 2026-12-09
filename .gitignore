@@ -7,7 +7,7 @@ node_modules/
 # Python
 __pycache__/
 
-# Rust (core)
+# Rust (core, server)
 target/
 
 # Chromium fork working trees (huge — never commit)

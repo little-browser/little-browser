@@ -63,6 +63,9 @@ public class TextPromptTest {
         PropertyModel model = show(true);
         verify(mDialogs).showDialog(model, ModalDialogType.APP);
         assertEquals("Rename Tab…", model.get(ModalDialogProperties.TITLE).toString());
+        assertEquals(
+                ModalDialogProperties.ButtonStyles.PRIMARY_FILLED_NEGATIVE_OUTLINE,
+                model.get(ModalDialogProperties.BUTTON_STYLES));
         assertEquals("Inbox", field(model).getText().toString());
         field(model).setText("Work mail");
         model.get(ModalDialogProperties.CONTROLLER)

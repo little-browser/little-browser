@@ -28,6 +28,7 @@ fn hmac(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
 pub struct Secret {
     pow: [u8; 32],
     upload: [u8; 32],
+    address: [u8; 32],
 }
 
 impl Secret {
@@ -35,7 +36,16 @@ impl Secret {
         Self {
             pow: hmac(secret, &[b"lb-sync-store pow v1"]),
             upload: hmac(secret, &[b"lb-sync-store upload v1"]),
+            address: hmac(secret, &[b"lb-sync-store address v1"]),
         }
+    }
+
+    /// What a client address (`rate::address_key`'s 16 bytes) is counted under in `window`:
+    /// a keyed hash, so a stored count names no address, and a new one each window, so counts
+    /// from different windows can't be linked.
+    pub fn address_key(&self, address: &[u8; 16], window: u64) -> [u8; 16] {
+        let mac = hmac(&self.address, &[&window.to_be_bytes(), address]);
+        mac[..16].try_into().expect("16 of 32 bytes")
     }
 
     /// From 64 hex digits, as the secret is stored.
@@ -199,6 +209,19 @@ mod tests {
 
     fn secret() -> Secret {
         Secret::new(&[1; 32])
+    }
+
+    #[test]
+    fn address_keys() {
+        let a = [7; 16];
+        let b = [8; 16];
+        let key = secret().address_key(&a, 5);
+        assert_eq!(key, secret().address_key(&a, 5));
+        assert_ne!(key, a);
+        // Another address, another window or another store's secret: another key.
+        assert_ne!(key, secret().address_key(&b, 5));
+        assert_ne!(key, secret().address_key(&a, 6));
+        assert_ne!(key, Secret::new(&[2; 32]).address_key(&a, 5));
     }
 
     #[test]

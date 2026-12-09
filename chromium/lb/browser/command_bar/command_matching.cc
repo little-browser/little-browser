@@ -43,6 +43,8 @@ core::CommandBarResult ToCore(CommandBarResult kind) {
       return core::CommandBarResult::Command;
     case CommandBarResult::kBookmark:
       return core::CommandBarResult::Bookmark;
+    case CommandBarResult::kArchivedTab:
+      return core::CommandBarResult::ArchivedTab;
     case CommandBarResult::kHistory:
       return core::CommandBarResult::History;
     case CommandBarResult::kAddress:
@@ -175,6 +177,12 @@ size_t MaxBookmarkResults() {
 std::vector<size_t> PickBookmarkResults(const std::vector<double>& scores) {
   const rust::Vec<size_t> picked =
       core::pick_bookmark_results(rust::Slice<const double>(scores.data(), scores.size()));
+  return std::vector<size_t>(picked.begin(), picked.end());
+}
+
+std::vector<size_t> PickArchivedTabResults(const std::vector<double>& scores) {
+  const rust::Vec<size_t> picked =
+      core::pick_archived_tab_results(rust::Slice<const double>(scores.data(), scores.size()));
   return std::vector<size_t>(picked.begin(), picked.end());
 }
 

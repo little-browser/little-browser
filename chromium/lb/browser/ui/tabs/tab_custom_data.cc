@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "base/no_destructor.h"
+#include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -24,6 +27,9 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
+#include "lb/browser/sync/send_to_device.h"
+#include "lb/browser/tabs/tab_sync_ids.h"
+#include "lb/browser/sync/sent_tabs.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "ui/base/page_transition_types.h"
@@ -49,6 +55,27 @@ std::map<tabs::TabHandle, Entry>& Entries() {
 std::set<tabs::TabHandle>& DraggedTabs() {
   static base::NoDestructor<std::set<tabs::TabHandle>> tabs;
   return *tabs;
+}
+
+// Send to ‹device›'s items: one per other device of the sync group, with ids clear of the tab
+// name items' (from 900) and the Move Tab to Space submenu's (from 2000).
+constexpr int kFirstSendCommandId = 950;
+constexpr size_t kMaxSendTargets = 40;
+
+// The devices the open tab menu offers, in its items' order: the group can change while it is
+// open.
+std::vector<SendTarget>& MenuSendTargets() {
+  static base::NoDestructor<std::vector<SendTarget>> targets;
+  return *targets;
+}
+
+// The send item `command_id` stands for, if it is one.
+std::optional<size_t> SendTargetIndex(int command_id) {
+  const int index = command_id - kFirstSendCommandId;
+  if (index < 0 || static_cast<size_t>(index) >= kMaxSendTargets) {
+    return std::nullopt;
+  }
+  return static_cast<size_t>(index);
 }
 
 // Forgets tabs that are gone.
@@ -133,8 +160,11 @@ std::u16string CommittedTitleOf(const tabs::TabInterface* tab) {
 // The tab's link settles, and a pinned tab on its link takes its page's title as the link's.
 void SettleLink(tabs::TabInterface* tab) {
   const GURL committed = CommittedUrlOf(tab);
-  SetTabCustom(tab, TakePinnedTitle(SettleTabLink(GetTabCustom(tab), tab->IsPinned(), committed),
-                                    committed, CommittedTitleOf(tab)));
+  // A pinned tab holds no today sync id, so one unpinned gets a new one (TabCustomForSync).
+  SetTabCustom(tab, TabCustomForSync(TakePinnedTitle(SettleTabLink(GetTabCustom(tab),
+                                                                   tab->IsPinned(), committed),
+                                                     committed, CommittedTitleOf(tab)),
+                                     tab->IsPinned(), /*reopened=*/false));
 }
 
 }  // namespace
@@ -226,9 +256,28 @@ void AddTabNameMenuItems(ui::SimpleMenuModel* menu, TabStripModel* model, int in
   for (const TabNameMenuItem& item : MenuItemsFor(model, index)) {
     menu->AddItem(TabNameCommandId(item.command), item.label);
   }
+  // Send to ‹device› (docs/ux.md section 15), with sync on and another device in the group.
+  std::vector<SendTarget>& targets = MenuSendTargets();
+  targets = SendTargets();
+  if (targets.size() > kMaxSendTargets) {
+    targets.resize(kMaxSendTargets);
+  }
+  if (targets.empty() || SidebarController::FromTabStripModel(model)->IsPrivate()) {
+    return;
+  }
+  menu->AddSeparator(ui::NORMAL_SEPARATOR);
+  for (size_t i = 0; i < targets.size(); ++i) {
+    menu->AddItem(kFirstSendCommandId + static_cast<int>(i), SendToDeviceLabel(targets[i].name));
+    // A device's name is shown as it is: an "&" in it is no mnemonic.
+    menu->SetMayHaveMnemonicsAt(menu->GetItemCount() - 1, false);
+  }
 }
 
 std::optional<bool> IsTabNameCommandEnabled(TabStripModel* model, int index, int command_id) {
+  if (const std::optional<size_t> target = SendTargetIndex(command_id)) {
+    tabs::TabInterface* tab = TabAt(model, index);
+    return *target < MenuSendTargets().size() && CanSendTabToDevice(tab);
+  }
   const std::optional<TabNameCommand> command = TabNameCommandFromId(command_id);
   if (!command) {
     return std::nullopt;
@@ -242,6 +291,12 @@ std::optional<bool> IsTabNameCommandEnabled(TabStripModel* model, int index, int
 }
 
 bool ExecuteTabNameCommand(TabStripModel* model, int index, int command_id) {
+  if (const std::optional<size_t> target = SendTargetIndex(command_id)) {
+    if (IsTabNameCommandEnabled(model, index, command_id) == true) {
+      SendTabToDevice(TabAt(model, index), MenuSendTargets()[*target].id);
+    }
+    return true;
+  }
   const std::optional<TabNameCommand> command = TabNameCommandFromId(command_id);
   if (!command) {
     return false;
@@ -265,6 +320,27 @@ bool ExecuteTabNameCommand(TabStripModel* model, int index, int command_id) {
   return true;
 }
 
+bool CanSendTabToDevice(const tabs::TabInterface* tab) {
+  const BrowserWindowInterface* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
+  const SidebarController* controller =
+      window ? SidebarController::FromTabStripModel(window->GetTabStripModel()) : nullptr;
+  return controller && !controller->IsPrivate() && CanSendToDevice(CommittedUrlOf(tab));
+}
+
+void SendTabToDevice(tabs::TabInterface* tab, const std::string& device_id) {
+  if (!CanSendTabToDevice(tab)) {
+    return;
+  }
+  SyncSentTab page;
+  page.url = CommittedUrlOf(tab).spec();
+  page.title = base::UTF16ToUTF8(tab->GetContents()->GetTitle());
+  page.space = SidebarController::FromTabStripModel(
+                   tab->GetBrowserWindowInterface()->GetTabStripModel())
+                   ->GetActiveSpaceId();
+  page.tab = GetTabCustom(tab).sync_id;
+  SendTab(device_id, page);
+}
+
 std::string GetTabCustomSessionData(content::WebContents* contents) {
   tabs::TabInterface* tab = contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
   if (!tab) {
@@ -283,9 +359,14 @@ void RestoreTabCustom(tabs::TabInterface* tab,
     return;
   }
   if (std::optional<TabCustom> custom = TabCustomFromSessionData(data->second)) {
-    // A restored window shows its selected tab before this runs (lb::RestoredTabCustom).
-    SetTabCustom(tab, RestoredTabCustom(std::move(*custom), tab->IsPinned(), CommittedUrlOf(tab),
-                                        tab->IsActivated()));
+    // A restored window shows its selected tab before this runs (lb::RestoredTabCustom). A tab
+    // reopened after it closed (⌘⇧T), unlike the session restored at startup, starts over with
+    // sync (TabCustomForSync).
+    const bool reopened = !SessionRestore::IsRestoring(
+        Profile::FromBrowserContext(tab->GetContents()->GetBrowserContext()));
+    SetTabCustom(tab, TabCustomForSync(RestoredTabCustom(std::move(*custom), tab->IsPinned(),
+                                                         CommittedUrlOf(tab), tab->IsActivated()),
+                                       tab->IsPinned(), reopened));
   }
 }
 

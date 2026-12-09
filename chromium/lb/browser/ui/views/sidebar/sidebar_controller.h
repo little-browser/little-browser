@@ -18,6 +18,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "components/tab_groups/tab_group_id.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
 #include "base/scoped_observation.h"
@@ -130,6 +131,16 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   size_t GetActiveIndex() const;
   void SwitchTo(size_t index);
   void SwitchBy(int step);
+  // Auto-archive (docs/ux.md §6): the shown space's today tabs that are due go to the archive,
+  // and so do those of the spaces no window has (a space parked in a window waits until it is
+  // shown). Runs every 10 minutes and when a space is shown; not while another window shows the
+  // same space.
+  void ArchiveUnusedTabs();
+  // Brings the archived tabs with `ids` (a row of Archived tabs) back into their space as today
+  // tabs, in their group if they had one, switching this window to it, and shows the first.
+  void RestoreArchived(const std::vector<std::string>& ids);
+  // --lb-sidebar-demo=archive: opens `saved` at the end of the strip, as restoring does.
+  void AddTabsForDemo(const std::vector<SavedTab>& saved);
   // Opens the new-space dialog (name, profile, colour, icon).
   void NewSpace();
   // Import (docs/ux.md §13): every space, browser-wide, and whether it has no tabs (none shown
@@ -173,6 +184,10 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // (switches space if needed).
   std::vector<TabEntry> GetAllTabs() const;
   void GoToTab(const TabEntry& entry);
+  // Brings up the tab whose sync id is `sync_id`: in the window that has it open, or, when no
+  // window shows its space, in this window switched to that space (Send to device's notice).
+  // False when there is no such tab.
+  bool ShowTabWithSyncId(const std::string& sync_id);
 
   // Command bar, shown by the sidebar view that registered the callback.
   void SetShowCommandBarCallback(base::RepeatingCallback<void(CommandBarMode)> callback);
@@ -259,6 +274,25 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // `outgoing` (the space's tabs here) take the pages it has open, and those tabs close here.
   // Returns whether it shared.
   bool LeaveSharedSpace(const std::vector<tabs::TabHandle>& outgoing);
+  // Pinned tab sync's desktop shell (lb/browser/sync/pinned_sync.h), set once by the first window.
+  class PinnedSyncHooks;
+  static void ConnectPinnedSync();
+  // Send to device: pages other devices send open in their space here (sent_tabs.h).
+  class SentTabsHooks;
+  static void ConnectSentTabs();
+  // Sync changed the saved pinned tabs of this window's space: its pinned tabs become those, in
+  // their order, a new one asleep at its link; the windows sharing the space follow.
+  void ShowSyncedPinnedTabs();
+  // Sync changed the saved today tabs of this window's space: its today tabs and groups become
+  // those, in their order, a new tab asleep at its address, one gone closed; a blank tab stays.
+  // The windows sharing the space follow.
+  void ShowSyncedTodayTabs();
+  // The same once this window shows a space again whose pinned tabs or today tabs sync changed
+  // while it was parked.
+  void ShowPinnedTabsSyncedWhileParked();
+  // Space `id` took the id `new_id` (it met another device's space): this window shows or keeps
+  // it under the new id.
+  void FollowSpace(const std::string& id, const std::string& new_id);
   // The windows sharing this window's space that aren't closing.
   std::vector<SidebarController*> OpenSharers() const;
   // Hands the pages `tabs` (tabs of this window) have open to `other`'s copies of them.
@@ -347,6 +381,27 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
                           int selected_tab_index,
                           std::vector<tabs::TabHandle> old_tabs,
                           tabs::TabHandle old_active);
+  // A tab group among some tabs: its id, title, and saved group's guid (empty if none).
+  struct RestoredGroup {
+    tab_groups::TabGroupId id;
+    std::u16string title;
+    std::string saved_guid;
+  };
+  // The groups of `tabs`, in order.
+  std::vector<RestoredGroup> RestoredGroupsOf(const std::vector<tabs::TabInterface*>& tabs) const;
+  // The today groups of space `space_id`'s saved tabs, in order, with their saved ids.
+  std::vector<RestoredGroup> SavedGroupsOf(const std::string& space_id) const;
+  // Session restore gave the groups of `restored` new ids: each takes back the id of the group it
+  // replaces (a copy closed now, or the saved one), as PairRestoredGroups pairs them, so sync
+  // still knows it.
+  void KeepRestoredGroupIds(const std::vector<RestoredGroup>& copies,
+                            const std::vector<tabs::TabInterface*>& restored);
+  // The same, once Chromium's saved tab groups have loaded and connected the restored groups.
+  void KeepRestoredGroupIdsSoon(std::vector<RestoredGroup> copies,
+                                const std::vector<tabs::TabInterface*>& restored);
+  // Gives each today tab here without a sync id (or with an earlier tab's) a new one
+  // (NeedsNewSyncId), before the space is saved.
+  void GiveTodayTabsSyncIds();
   void ScheduleSave();
   void SaveActiveTabs();
   void SaveTabs(bool closing);
@@ -381,6 +436,7 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // closes those still untouched, as the restored tabs replace them.
   std::vector<std::pair<tabs::TabHandle, GURL>> loaded_copies_;
   base::OneShotTimer save_timer_;
+  base::RepeatingTimer archive_timer_;
   // A page shown here while it was in use in another window comes over once this window is used
   // (PullPage).
   base::CallbackListSubscription became_active_;

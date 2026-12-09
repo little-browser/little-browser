@@ -8,12 +8,14 @@
 
 use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token, hex, sha256, unb64};
 use crate::limits::Limits;
+use crate::rate::{self, AddressLimiter, ClientAddress};
 use crate::signed::{self, PowError, Purpose, Secret, Ticket};
 use crate::storage::{Commit, CommitOutcome, FileEntry, Group, Slot, Storage, StorageError};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
@@ -181,6 +183,8 @@ pub struct Service<S> {
     limits: Limits,
     secret: Secret,
     clock: Arc<dyn Clock>,
+    /// Pairing slots made per client address, for requests that carry one (`ClientAddress`).
+    pairing_slots: AddressLimiter,
 }
 
 #[derive(Deserialize)]
@@ -209,6 +213,10 @@ struct CommitRequest {
 impl<S: Storage> Service<S> {
     pub fn new(storage: S, limits: Limits, secret: Secret, clock: Arc<dyn Clock>) -> Self {
         Self {
+            pairing_slots: AddressLimiter::new(
+                limits.pairing_slots_per_address,
+                limits.pairing_address_seconds,
+            ),
             storage,
             limits,
             secret,
@@ -840,30 +848,66 @@ impl<S: Storage> Service<S> {
             return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large"));
         }
         let now = self.clock.now();
-        if self.storage.update_slot(&id, body.clone(), now).await? {
-            return Ok(empty(StatusCode::NO_CONTENT));
-        }
-        // A new slot: paid for with a solved challenge.
         let headers = request.headers();
         let challenge = header_str(headers, CHALLENGE_HEADER);
         let nonce = header_str(headers, NONCE_HEADER).and_then(|n| n.parse::<u64>().ok());
+        // Without a solved challenge, a reply in a live slot; with one, a new slot, which never
+        // replaces a live one's message (another pairing's digits are in it).
         let (Some(challenge), Some(nonce)) = (challenge, nonce) else {
+            if self.storage.update_slot(&id, body, now).await? {
+                return Ok(empty(StatusCode::NO_CONTENT));
+            }
             return Err(refuse(StatusCode::FORBIDDEN, "challenge_required"));
         };
         self.spend(challenge, nonce, Purpose::Pairing, metrics)
             .await?;
+        // Paid for, but one address can't take many: the slots are shared by every group.
+        if let Some(ClientAddress(address)) = request.extensions().get::<ClientAddress>()
+            && let Err(wait) = self.count_pairing_slot(*address, now).await?
+        {
+            return Err(Refusal {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                code: "rate_limited",
+                retry_after: Some(wait),
+            });
+        }
         let slot = Slot {
             id,
             body: body.clone(),
             expires: now + self.limits.pairing_seconds,
         };
         if !self.storage.create_slot(&slot, now).await? {
-            // Created by the other device a moment ago.
-            self.storage.update_slot(&id, body, now).await?;
-            return Ok(empty(StatusCode::NO_CONTENT));
+            return Err(refuse(StatusCode::CONFLICT, "slot_taken"));
         }
         metrics.push((Metric::PairingSlots, 1));
         Ok(empty(StatusCode::CREATED))
+    }
+
+    /// Counts a new pairing slot for `address`, or refuses it with the seconds to wait. The
+    /// storage counts it if it is shared by several processes, in fixed windows under a keyed
+    /// hash of the address; otherwise this process does, in memory.
+    async fn count_pairing_slot(
+        &self,
+        address: IpAddr,
+        now: u64,
+    ) -> Result<Result<(), u64>, StorageError> {
+        let max = self.limits.pairing_slots_per_address;
+        let seconds = self.limits.pairing_address_seconds.max(1);
+        let Some(key) = rate::address_key(address).filter(|_| max > 0) else {
+            return Ok(Ok(()));
+        };
+        let window = now / seconds;
+        let ends = (window + 1) * seconds;
+        let hashed = self.secret.address_key(&key, window);
+        match self
+            .storage
+            .count_pairing_address(&hashed, max, ends, now)
+            .await?
+        {
+            Some(true) => Ok(Ok(())),
+            Some(false) => Ok(Err(ends - now)),
+            None => Ok(self.pairing_slots.take(address, now)),
+        }
     }
 
     async fn get_slot(&self, id: SlotId) -> Reply {

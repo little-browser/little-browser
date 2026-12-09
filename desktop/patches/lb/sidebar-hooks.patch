@@ -3,12 +3,13 @@
 # above today's tabs instead of Chromium's new-tab button — and build our files (sidebar, command
 # bar, snapshot tool, pinned tab sleep and pinned groups, extensions demo, first-run dialogs, the
 # ad blocker's switch and demos, Peek, little window, import, the space avatar, the
-# tracking-parameters and element-hiding demos, tab names and pinned links, the load progress line,
-# the hidden sidebar's edge watcher) with the region view's target, checked for unsafe buffer use
+# tracking-parameters, element-hiding and sync demos, Settings → Sync, the extensions list's sync,
+# tab names and pinned links,
+# the load progress line, the hidden sidebar's edge watcher) with the region view's target, checked for unsafe buffer use
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -526,7 +526,126 @@
+@@ -526,7 +526,136 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -47,12 +48,22 @@
 +    "//lb/browser/peek/peek_demo.h",
 +    "//lb/browser/privacy/tracking_params_demo.cc",
 +    "//lb/browser/privacy/tracking_params_demo.h",
++    "//lb/browser/sync/extension_sync.cc",
++    "//lb/browser/sync/extension_sync.h",
++    "//lb/browser/sync/sync_demo.cc",
++    "//lb/browser/sync/sync_demo.h",
++    "//lb/browser/ui/views/sync/sync_dialog.cc",
++    "//lb/browser/ui/views/sync/sync_dialog.h",
 +    "//lb/browser/settings/settings_demo.cc",
 +    "//lb/browser/settings/settings_demo.h",
 +    "//lb/browser/ui/lb_command_ids.h",
 +    "//lb/browser/ui/lb_ui_snapshot.cc",
 +    "//lb/browser/ui/views/browser_modal_dialog.cc",
 +    "//lb/browser/ui/views/browser_modal_dialog.h",
++    "//lb/browser/ui/views/copy_icon.cc",
++    "//lb/browser/ui/views/copy_icon.h",
++    "//lb/browser/ui/views/archive/archived_tabs_dialog.cc",
++    "//lb/browser/ui/views/archive/archived_tabs_dialog.h",
 +    "//lb/browser/ui/views/command_bar/command_bar.cc",
 +    "//lb/browser/ui/views/command_bar/command_bar.h",
 +    "//lb/browser/ui/views/frame/load_progress_line.cc",
@@ -136,7 +147,7 @@
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -546,6 +665,20 @@
+@@ -546,6 +673,20 @@
      "//ui/views",
    ]
    deps = [
@@ -157,7 +168,7 @@
      ":browser_view_header",
      ":custom_corners_background",
      ":frame",
-@@ -570,6 +703,15 @@
+@@ -570,6 +711,15 @@
      "//ui/compositor",
      "//ui/display",
    ]

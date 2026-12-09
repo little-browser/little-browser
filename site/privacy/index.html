@@ -80,10 +80,10 @@
       <span class="eyebrow">Privacy policy</span>
       <h1>Nothing about you on our servers</h1>
       <p class="lead">Little Browser doesn't collect personal data. There's no account, no telemetry and no analytics, and the browser sends nothing about you or your browsing to us.</p>
-      <p class="dim">Effective 21 November 2026. This policy covers the Little Browser app on every platform and the littlebrowser.app website. Little Browser is made by the Little Browser Team.</p>
+      <p class="dim">Effective 10 December 2026. This policy covers the Little Browser app on every platform and the littlebrowser.app website. Little Browser is made by the Little Browser Team.</p>
 
       <h2>What stays on your device</h2>
-      <p>Your history, bookmarks, tabs, spaces, passwords, cookies, downloads and settings are stored on your device only. We have no copy and no way to read them. Deleting them in the browser, or uninstalling it, removes them.</p>
+      <p>Your history, bookmarks, tabs, spaces, passwords, cookies, downloads and settings are stored on your device only, unless you turn on sync (below), which keeps an encrypted copy where you choose. We have no way to read them either way. Deleting them in the browser, or uninstalling it, removes them from that device.</p>
 
       <h2>What we collect</h2>
       <p>Nothing. The browser has no usage statistics, crash uploads, field trials or sign-in, and it doesn't send identifiers to us. We don't sell, rent or share data, because we don't have any.</p>
@@ -96,6 +96,14 @@
         <li><b>The ad blocker's filter lists</b>: EasyList and EasyPrivacy from easylist.to, uBlock filters from GitHub Pages and Peter Lowe's list from pgl.yoyo.org, downloaded every four days without cookies, along with the files a list includes. Those servers see your IP address and the browser's version and operating system (its user agent), as with any download; no cookies or identifiers are sent. Which sites you allow ads on stays on your device.</li>
         <li><b>The Chrome Web Store</b>, only if you use extensions. You install them from its pages, or pick a password manager on first run, which the browser fetches from the store after you approve it. While extensions are installed, the browser checks the store for updates every few hours, sending each extension's id, version, install date and whether it's turned on, but no usage pings or identifiers. The store's pages can see which extensions you have installed, as in Chrome. Extensions you install have their own privacy policies.</li>
       </ul>
+
+      <h2>Sync</h2>
+      <p>Sync is coming soon. It's off until you turn it on, and it needs no account. Everything it sends is end-to-end encrypted on your device with a key only your devices have, so neither we nor your storage provider can read it. Passwords and payment cards never sync. Everything else it covers, the last 30 days of history included, syncs until you turn that kind off in Settings → Sync. When you turn sync on, you choose where your devices meet:</p>
+      <ul>
+        <li><b>Little Browser's servers</b>, run on Amazon Web Services: your files are kept in the EU (Ireland), and requests reach them through Amazon CloudFront, whose firewall limits how many requests one IP address can send. They keep your devices' encrypted files. They see your devices' IP addresses, a random id for your group of devices, and how many files there are, roughly how big and when they change, never what's in them. We keep no request logs, in CloudFront, its firewall or our servers, only totals (how many groups, bytes and requests). The firewall counts requests per IP address in memory and stores nothing. To limit how many pairing codes one IP address can start, our servers count them under a code made from the address with a secret key, a new one every 5 minutes, and delete each count when its 5 minutes are up. Turning sync off on your last device deletes the files, and so does a year in which none of your devices connects.</li>
+        <li><b>Your own storage</b>: iCloud Drive, Google Drive, Dropbox, OneDrive, a WebDAV server or any synced folder. The files go only there, under that provider's privacy policy, and nothing reaches us. Adding a device goes through the same folder, unless you choose to add it through our servers: then two encrypted messages of about 2 KB pass through them and are deleted as soon as the device is added (if it isn't, they can't be read after 10 minutes and are erased within two days), and our servers see your two devices' IP addresses.</li>
+      </ul>
+      <p>A device you remove from sync can't read anything synced after that.</p>
 
       <h2>App stores and downloads</h2>
       <p>If you install Little Browser from an app store, the store's own privacy policy covers that. Downloads from downloads.littlebrowser.app are served by Amazon CloudFront, which sees your IP address to deliver the file. To count how often each release is downloaded, CloudFront records only the time of each request, the file, whether it was delivered and how many bytes were sent: no IP address, browser details or identifier. We add these up into the totals shown on the download page and delete the records after a week.</p>
@@ -112,7 +120,7 @@
       <p>Little Browser is a general-purpose browser, not designed for children. It collects no data from anyone, children included.</p>
 
       <h2>Your rights</h2>
-      <p>Because we hold no personal data about you, there's nothing for us to access, correct, export or delete. If you think we hold something, write to us and we'll check and answer.</p>
+      <p>We hold no personal data about you that we can read, so there's nothing for us to access, correct or export. If you sync through our servers, the only thing we hold is your encrypted files; turning sync off on your last device deletes them. If you think we hold something else, write to us and we'll check and answer.</p>
 
       <h2>Changes</h2>
       <p>If this policy changes, the new version is posted here with a new effective date. The project is open source, so every change is also visible in its history.</p>

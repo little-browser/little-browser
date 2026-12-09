@@ -74,6 +74,9 @@ void WriteTabCustom(const TabCustom& custom, base::DictValue& record) {
       record.Set("pinned_title", base::UTF16ToUTF8(custom.pinned_title));
     }
   }
+  if (!custom.sync_id.empty()) {
+    record.Set("sync_id", custom.sync_id);
+  }
 }
 
 TabCustom ReadTabCustom(const base::DictValue& record) {
@@ -89,6 +92,9 @@ TabCustom ReadTabCustom(const base::DictValue& record) {
         custom.pinned_title = base::UTF8ToUTF16(*title);
       }
     }
+  }
+  if (const std::string* sync_id = record.FindString("sync_id"); sync_id && sync_id->size() <= 64) {
+    custom.sync_id = *sync_id;
   }
   return custom;
 }

@@ -15,8 +15,16 @@ namespace lb {
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
   registry->RegisterDictionaryPref(kSpaceTabsPref);
+  registry->RegisterIntegerPref(kAutoArchivePref, 1);  // a week
+  registry->RegisterListPref(kArchivePref);
+  registry->RegisterBooleanPref(kAutoArchiveAskedPref, false);
   registry->RegisterListPref(kDeletedProfilesPref);
   registry->RegisterTimePref(kFilterListsUpdatedPref, base::Time());
+  registry->RegisterStringPref(kSyncReplacingPref, std::string());
+  registry->RegisterDictionaryPref(kSyncProfilesPref);
+  registry->RegisterListPref(kSyncOffPref);
+  registry->RegisterListPref(kSyncMadeProfilesPref);
+  registry->RegisterTimePref(kSyncLastSyncedPref, base::Time());
 }
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {

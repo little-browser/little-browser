@@ -12,6 +12,7 @@
 //! | File, by name | `G#<group>` | `N#<file>` | `cursor`, `size`, `key` |
 //! | Pairing slot | `P#<slot>` | `P` | `body`, `expires` |
 //! | Spent challenge | `W#<challenge id>` | `W` | `expires` |
+//! | Pairing slots by an address | `A#<keyed hash of the address and window>` | `A` | `count`, `expires` (the window's end) |
 //!
 //! Bodies are `g/<group>/<key>` in the bucket, uploads not yet committed `u/<group>/<key>`
 //! (the bucket's lifecycle removes those after a day). `expires` is the table's TTL attribute;
@@ -30,8 +31,10 @@ use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{Delete as S3Delete, ObjectIdentifier};
 use bytes::Bytes;
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::Duration;
 use sync_store::ids::{BlobKey, FileName, GroupId, SlotId, b64};
+use sync_store::rate::ClientAddress;
 use sync_store::service::Metric;
 use sync_store::storage::{
     Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
@@ -1165,6 +1168,36 @@ impl Storage for AwsStorage {
             Err(e) => Err(fail("spend challenge", &e)),
         }
     }
+
+    /// Every instance of the function counts in the table, so the limit holds across them.
+    async fn count_pairing_address(
+        &self,
+        key: &[u8; 16],
+        max: u32,
+        ends: u64,
+        _now: u64,
+    ) -> Result<Option<bool>> {
+        let result = self
+            .dynamo
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", s(format!("A#{}", b64(key))))
+            .key("sk", s("A"))
+            .update_expression("SET #e = :ends ADD #c :one")
+            .condition_expression("attribute_not_exists(pk) OR #c < :max")
+            .expression_attribute_names("#e", "expires")
+            .expression_attribute_names("#c", "count")
+            .expression_attribute_values(":ends", n(ends))
+            .expression_attribute_values(":one", n(1))
+            .expression_attribute_values(":max", n(max))
+            .send()
+            .await;
+        match result {
+            Ok(_) => Ok(Some(true)),
+            Err(e) if is_ccf(&e) => Ok(Some(false)),
+            Err(e) => Err(fail("count pairing address", &e)),
+        }
+    }
 }
 
 /// The S3 client the store uses. Checksums only where S3 requires them, so presigned
@@ -1196,7 +1229,10 @@ pub fn from_env(
 
 /// A function URL request as the service takes it.
 pub fn from_lambda(request: lambda_http::Request) -> http::Request<Bytes> {
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
+    if let Some(address) = viewer_address(&parts.headers) {
+        parts.extensions.insert(ClientAddress(address));
+    }
     let body = match body {
         lambda_http::Body::Empty => Bytes::new(),
         lambda_http::Body::Text(text) => Bytes::from(text),
@@ -1206,6 +1242,28 @@ pub fn from_lambda(request: lambda_http::Request) -> http::Request<Bytes> {
         _ => Bytes::new(),
     };
     http::Request::from_parts(parts, body)
+}
+
+/// The client's address as CloudFront names it, in `CloudFront-Viewer-Address`: the address
+/// and the port, `198.51.100.10:46532`, or for IPv6 `2001:db8::1:46532`, with no brackets. The
+/// last value is the one CloudFront added (a function URL joins repeated headers with commas).
+/// Without it nothing is counted: the request's own source is a CloudFront server.
+fn viewer_address(headers: &http::HeaderMap) -> Option<IpAddr> {
+    let value = headers
+        .get_all("cloudfront-viewer-address")
+        .iter()
+        .next_back()?
+        .to_str()
+        .ok()?
+        .rsplit(',')
+        .next()?
+        .trim();
+    if let Ok(socket) = value.parse::<std::net::SocketAddr>() {
+        return Some(socket.ip());
+    }
+    let (address, port) = value.rsplit_once(':')?;
+    port.parse::<u16>().ok()?;
+    address.parse().ok()
 }
 
 /// The service's response for the function URL: JSON as text, everything else as binary
@@ -1421,6 +1479,53 @@ mod tests {
         let event = function_url_event("POST", "/v1/groups", "", "{\"a\":1}", false);
         let request = from_lambda(lambda_http::request::from_str(&event).unwrap());
         assert_eq!(request.body().as_ref(), b"{\"a\":1}");
+    }
+
+    #[test]
+    fn lambda_requests_carry_the_viewers_address() {
+        // The function URL's source is CloudFront's: never taken for the client.
+        let event = function_url_event("PUT", "/v1/pairing/x", "", "", false);
+        let request = from_lambda(lambda_http::request::from_str(&event).unwrap());
+        assert_eq!(request.extensions().get::<ClientAddress>(), None);
+
+        let mut event: serde_json::Value = serde_json::from_str(&event).unwrap();
+        event["headers"]["cloudfront-viewer-address"] = json!("198.51.100.10:46532");
+        let request = from_lambda(lambda_http::request::from_str(&event.to_string()).unwrap());
+        assert_eq!(
+            request.extensions().get::<ClientAddress>(),
+            Some(&ClientAddress("198.51.100.10".parse().unwrap()))
+        );
+    }
+
+    #[test]
+    fn viewer_addresses() {
+        let address = |value: &str| {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                "cloudfront-viewer-address",
+                http::HeaderValue::from_str(value).unwrap(),
+            );
+            viewer_address(&headers).map(|a| a.to_string())
+        };
+        let some = |text: &str| Some(text.to_string());
+        assert_eq!(address("198.51.100.10:46532"), some("198.51.100.10"));
+        // IPv6 comes without brackets: the port is what follows the last colon, even where
+        // the address would parse with it.
+        assert_eq!(
+            address("2001:0db8:85a3:0000:0000:8a2e:0370:7334:46532"),
+            some("2001:db8:85a3::8a2e:370:7334")
+        );
+        assert_eq!(address("2001:db8::5:6:7:8:443"), some("2001:db8::5:6:7:8"));
+        assert_eq!(address("[2001:db8::1]:443"), some("2001:db8::1"));
+        // A value the viewer sent itself comes first; CloudFront's is the last.
+        assert_eq!(
+            address("192.0.2.66:1, 198.51.100.10:46532"),
+            some("198.51.100.10")
+        );
+        assert_eq!(address("198.51.100.10"), None);
+        assert_eq!(address("nonsense:80"), None);
+        assert_eq!(address(""), None);
+        assert_eq!(viewer_address(&http::HeaderMap::new()), None);
     }
 
     #[test]

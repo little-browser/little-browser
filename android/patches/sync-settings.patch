@@ -1,0 +1,18 @@
+# Little Browser: Settings has Sync, last among the basics (docs/ux.md §15, docs/android-ui.md):
+# app.littlebrowser.lb.shell.SyncSettings.
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -75,6 +75,13 @@
+         android:order="11"
+         android:title="@string/autofill_and_passwords_settings_title"/>
+ 
++    <!-- Little Browser: Sync (app.littlebrowser.lb.shell.SyncSettings), last among the basics. -->
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="app.littlebrowser.lb.shell.SyncSettings"
++        android:key="lb_sync"
++        android:order="12"
++        android:title="@string/lb_sync"/>
++
+     <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+         android:key="advanced_section"
+         android:order="18"

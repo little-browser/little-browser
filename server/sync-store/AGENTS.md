@@ -16,8 +16,11 @@ them locally as `README.md` shows before changing `aws/`.
 - **Nothing identifying in logs or metrics.** Never log or count by an IP address, group id, slot
   id, token, file name, path or user agent. `StorageError` messages carry an error code only, and
   ids print as `GroupId(…)`. Metrics have no dimensions.
-- **Protocol changes** update `README.md`'s reference and `store/tests/live.rs`, and stay
+- **Protocol changes** update `README.md`'s reference, `store/tests/live.rs`, and the browser's
+  client (`core/lb-core/src/sync/store.rs`) with `store/tests/lb_core_client.rs`, and stay
   compatible with released browsers: add fields and endpoints, don't change existing ones.
+- **serde_json** stays at a version lb-core can share (it pins Chromium's), since the client
+  tests link lb-core into this workspace.
 - **The privacy policy** (`site/privacy/`) describes what the store keeps and for how long;
   change it in the same commit as anything that changes that.
 - New source files start with the MPL-2.0 header (`CONTRIBUTING.md`).

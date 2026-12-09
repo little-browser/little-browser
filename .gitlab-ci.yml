@@ -640,7 +640,7 @@ sync-store:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: $CI_COMMIT_TAG =~ /^sync-store-v\d+\.\d+\.\d+$/
-    - changes: [server/sync-store/**/*, .gitlab-ci.yml]
+    - changes: [server/sync-store/**/*, core/lb-core/**/*, .gitlab-ci.yml]   # lb-core: the browser's client, tested here
   services:                      # the AWS storage's tests run against these
     - name: amazon/dynamodb-local:3.3.0
       alias: dynamodb

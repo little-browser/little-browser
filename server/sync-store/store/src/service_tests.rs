@@ -8,6 +8,7 @@
 use crate::fs::FsStorage;
 use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token};
 use crate::limits::Limits;
+use crate::rate::ClientAddress;
 use crate::service::{Clock, Limit, Metric, Service, body_hash};
 use crate::signed::{self, Secret, solve};
 use crate::storage::{
@@ -50,6 +51,10 @@ struct Wrap {
     /// The next commit lands, but its answer is lost: 1, as an error; 2, as a write retried
     /// after it landed, which then finds its own file there.
     landed: AtomicU32,
+    /// Counts pairing slots per address itself, as a storage shared by several processes does
+    /// (`address_counts`: each key's count and the end of its window).
+    shared_counts: AtomicBool,
+    address_counts: std::sync::Mutex<std::collections::HashMap<[u8; 16], (u32, u64)>>,
 }
 
 impl Wrap {
@@ -238,6 +243,27 @@ impl Storage for Wrap {
         self.check()?;
         self.inner.spend_challenge(id, expires, now).await
     }
+    async fn count_pairing_address(
+        &self,
+        key: &[u8; 16],
+        max: u32,
+        ends: u64,
+        now: u64,
+    ) -> Result<Option<bool>> {
+        self.check()?;
+        if !self.shared_counts.load(Ordering::SeqCst) {
+            return self.inner.count_pairing_address(key, max, ends, now).await;
+        }
+        let mut counts = self.address_counts.lock().unwrap();
+        let (count, until) = counts.entry(*key).or_insert((0, ends));
+        assert_eq!(*until, ends, "a key belongs to one window");
+        assert!(now < ends);
+        if *count >= max {
+            return Ok(Some(false));
+        }
+        *count += 1;
+        Ok(Some(true))
+    }
 }
 
 struct Reply {
@@ -311,6 +337,8 @@ impl Test {
             races: AtomicU32::new(0),
             bad_address: AtomicBool::new(false),
             landed: AtomicU32::new(0),
+            shared_counts: AtomicBool::new(false),
+            address_counts: Default::default(),
         };
         let clock = Arc::new(TestClock(AtomicU64::new(START)));
         let service = Service::new(storage, limits, Secret::new(&[5; 32]), clock.clone());
@@ -340,7 +368,22 @@ impl Test {
         headers: &[(&str, &str)],
         body: &[u8],
     ) -> Reply {
+        self.call_from(None, method, path, headers, body).await
+    }
+
+    /// A request the front end says came from `client`.
+    async fn call_from(
+        &self,
+        client: Option<&str>,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Reply {
         let mut request = Request::builder().method(method).uri(path);
+        if let Some(client) = client {
+            request = request.extension(ClientAddress(client.parse().unwrap()));
+        }
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -1212,6 +1255,27 @@ async fn pairing_slots() {
         t.call(Method::GET, &path, &[], b"").await.body,
         Bytes::from_static(b"keys")
     );
+    // A device paying for a new slot never replaces a live one's message: another pairing's
+    // digits are in it, and that device picks others.
+    let (taken, taken_nonce) = t.solved("pairing").await;
+    let taken_nonce = taken_nonce.to_string();
+    let reply = t
+        .call(
+            Method::PUT,
+            &path,
+            &[("x-sync-challenge", &taken), ("x-sync-nonce", &taken_nonce)],
+            b"mine",
+        )
+        .await;
+    assert_eq!(
+        (reply.status, reply.error().as_str()),
+        (StatusCode::CONFLICT, "slot_taken")
+    );
+    assert_eq!(reply.counted(Metric::PairingSlots), 0);
+    assert_eq!(
+        t.call(Method::GET, &path, &[], b"").await.body,
+        Bytes::from_static(b"keys")
+    );
     let big = t.call(Method::PUT, &path, &[], &[0; 51]).await;
     assert_eq!(big.error(), "too_large");
     assert_eq!(big.counted(Metric::Refused(Limit::TooLarge)), 1);
@@ -1291,11 +1355,194 @@ async fn pairing_slots() {
     );
 }
 
+/// Makes a new pairing slot with a solved challenge, as `client` if given.
+async fn make_slot(t: &Test, client: Option<&str>, path: &str) -> Reply {
+    let (challenge, nonce) = t.solved("pairing").await;
+    let nonce = nonce.to_string();
+    let headers = [
+        ("x-sync-challenge", challenge.as_str()),
+        ("x-sync-nonce", nonce.as_str()),
+    ];
+    t.call_from(client, Method::PUT, path, &headers, b"hello")
+        .await
+}
+
 #[tokio::test]
-async fn a_slot_created_by_the_other_device_meanwhile() {
+async fn replacing_a_slots_message_doesnt_make_it_last_longer() {
     let t = Test::new().await;
     let path = format!("/v1/pairing/{}", SlotId::random());
-    // Both devices pay; the other one's slot appears between this one's update and create.
+    assert_eq!(make_slot(&t, None, &path).await.status, StatusCode::CREATED);
+    // Replaced, free, just before it runs out: it still runs out 10 minutes after it was made.
+    t.advance(599);
+    let reply = t.call(Method::PUT, &path, &[], b"again").await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    t.advance(1);
+    assert_eq!(
+        t.call(Method::GET, &path, &[], b"").await.error(),
+        "no_slot"
+    );
+    // Keeping its digits needs a new slot, paid for again.
+    let reply = t.call(Method::PUT, &path, &[], b"again").await;
+    assert_eq!(reply.error(), "challenge_required");
+    assert_eq!(make_slot(&t, None, &path).await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn pairing_slots_per_client_address() {
+    let t = Test::with(Limits {
+        pairing_slots_per_address: 2,
+        pairing_address_seconds: 300,
+        ..test_limits()
+    })
+    .await;
+    let a = Some("203.0.113.7");
+    let slot = || format!("/v1/pairing/{}", SlotId::random());
+    let first = slot();
+    assert_eq!(make_slot(&t, a, &first).await.status, StatusCode::CREATED);
+    // Answering in a slot makes none: not counted.
+    for _ in 0..3 {
+        let reply = t.call_from(a, Method::PUT, &first, &[], b"keys").await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    }
+    t.advance(100);
+    assert_eq!(make_slot(&t, a, &slot()).await.status, StatusCode::CREATED);
+    let refused_slot = slot();
+    let refused = make_slot(&t, a, &refused_slot).await;
+    assert_eq!(
+        (refused.status, refused.error().as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+    );
+    assert_eq!(refused.headers["retry-after"], "200");
+    assert_eq!(refused.counted(Metric::PairingSlots), 0);
+    assert_eq!(
+        t.call(Method::GET, &refused_slot, &[], b"").await.error(),
+        "no_slot"
+    );
+    // Other addresses, and requests that carry none (from a front end that names no client),
+    // are not held back.
+    assert_eq!(
+        make_slot(&t, Some("203.0.113.8"), &slot()).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        make_slot(&t, None, &slot()).await.status,
+        StatusCode::CREATED
+    );
+    // Once the window has passed, the address makes slots again.
+    t.advance(200);
+    assert_eq!(
+        make_slot(&t, a, &refused_slot).await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn pairing_slots_counted_by_a_shared_storage() {
+    let t = Test::with(Limits {
+        pairing_slots_per_address: 2,
+        pairing_address_seconds: 300,
+        ..test_limits()
+    })
+    .await;
+    t.storage().shared_counts.store(true, Ordering::SeqCst);
+    let a = Some("203.0.113.7");
+    let slot = || format!("/v1/pairing/{}", SlotId::random());
+    // Windows are fixed (START is a window's start), so they're the same in every process:
+    // the address's window ends at START + 300, not 300 after its first slot.
+    t.advance(250);
+    assert_eq!(make_slot(&t, a, &slot()).await.status, StatusCode::CREATED);
+    t.advance(10);
+    assert_eq!(make_slot(&t, a, &slot()).await.status, StatusCode::CREATED);
+    t.advance(10);
+    let refused = make_slot(&t, a, &slot()).await;
+    assert_eq!(
+        (refused.status, refused.error().as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+    );
+    assert_eq!(refused.headers["retry-after"], "30");
+    // The same /64, and the address seen over IPv6, count as one.
+    let b = Some("2001:db8:0:1::1");
+    assert_eq!(make_slot(&t, b, &slot()).await.status, StatusCode::CREATED);
+    assert_eq!(
+        make_slot(&t, Some("2001:db8:0:1::2"), &slot()).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        make_slot(&t, Some("2001:db8:0:1:ffff::3"), &slot())
+            .await
+            .error(),
+        "rate_limited"
+    );
+    assert_eq!(
+        make_slot(&t, Some("::ffff:203.0.113.7"), &slot())
+            .await
+            .error(),
+        "rate_limited"
+    );
+    // Addresses of the store's own network aren't counted at all.
+    for _ in 0..3 {
+        assert_eq!(
+            make_slot(&t, Some("10.0.0.1"), &slot()).await.status,
+            StatusCode::CREATED
+        );
+    }
+    // Two addresses, one window: two keys, neither of which is the address itself.
+    let keys: Vec<[u8; 16]> = t
+        .storage()
+        .address_counts
+        .lock()
+        .unwrap()
+        .keys()
+        .copied()
+        .collect();
+    assert_eq!(keys.len(), 2);
+    let v4 = "203.0.113.7".parse::<std::net::Ipv4Addr>().unwrap();
+    assert!(!keys.contains(&v4.to_ipv6_mapped().octets()));
+    // The next window: the same address counts again, under a key of its own.
+    t.advance(30);
+    assert_eq!(make_slot(&t, a, &slot()).await.status, StatusCode::CREATED);
+    assert_eq!(t.storage().address_counts.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_shared_count_that_fails_makes_no_slot() {
+    let t = Test::with(Limits {
+        pairing_slots_per_address: 2,
+        ..test_limits()
+    })
+    .await;
+    t.storage().shared_counts.store(true, Ordering::SeqCst);
+    let (challenge, nonce) = t.solved("pairing").await;
+    let nonce = nonce.to_string();
+    let path = format!("/v1/pairing/{}", SlotId::random());
+    // The update, the challenge, then the count: the count fails.
+    t.storage().fail_in.store(2, Ordering::SeqCst);
+    let reply = t
+        .call_from(
+            Some("203.0.113.7"),
+            Method::PUT,
+            &path,
+            &[
+                ("x-sync-challenge", challenge.as_str()),
+                ("x-sync-nonce", nonce.as_str()),
+            ],
+            b"hello",
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    t.storage().fail.store(false, Ordering::SeqCst);
+    t.storage().fail_in.store(-1, Ordering::SeqCst);
+    assert_eq!(
+        t.call(Method::GET, &path, &[], b"").await.error(),
+        "no_slot"
+    );
+}
+
+#[tokio::test]
+async fn a_slot_created_by_another_pairing_meanwhile() {
+    let t = Test::new().await;
+    let path = format!("/v1/pairing/{}", SlotId::random());
+    // Two pairings pay for the same digits; the other one's slot appears just before this one's.
     t.storage().slot_race.store(true, Ordering::SeqCst);
     let (challenge, nonce) = t.solved("pairing").await;
     let nonce = nonce.to_string();
@@ -1304,10 +1551,13 @@ async fn a_slot_created_by_the_other_device_meanwhile() {
         ("x-sync-nonce", nonce.as_str()),
     ];
     let reply = t.call(Method::PUT, &path, &headers, b"mine").await;
-    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        (reply.status, reply.error().as_str()),
+        (StatusCode::CONFLICT, "slot_taken")
+    );
     assert_eq!(reply.counted(Metric::PairingSlots), 0);
     let read = t.call(Method::GET, &path, &[], b"").await;
-    assert_eq!(read.body, Bytes::from_static(b"mine"));
+    assert_eq!(read.body, Bytes::from_static(b"theirs"));
 }
 
 #[tokio::test]

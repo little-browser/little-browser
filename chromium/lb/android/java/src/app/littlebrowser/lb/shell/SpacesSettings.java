@@ -21,6 +21,7 @@ import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogManagerHolder;
 
 import app.littlebrowser.lb.profiles.Profiles;
+import app.littlebrowser.lb.spaces.ArchiveStore;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.Space;
 
@@ -31,7 +32,8 @@ import java.util.List;
  * Settings › Spaces (docs/ux.md §5), as the desktop's: every space in order, its icon, name and
  * profile; tap one for its options (rename, icon, colour, move up or down, delete when every window
  * showing it has another space to go to), and New Space at the end. Edits go to the shared store
- * and every window shows them.
+ * and every window shows them. Below, how long unused today tabs stay before they go to Archived
+ * tabs (one setting for the browser, docs/ux.md, Auto-archive).
  */
 @NullMarked
 public class SpacesSettings extends ChromeBaseSettingsFragment {
@@ -99,6 +101,13 @@ public class SpacesSettings extends ChromeBaseSettingsFragment {
     }
 
     /** A space's row: its icon and name, and its profile below. */
+    /** The label of auto-archive's setting {@code value}; the default's for one not known. */
+    static int archiveLabelOf(int value) {
+        return value >= 0 && value < AutoArchiveScreen.CHOICES.length
+                ? AutoArchiveScreen.CHOICES[value]
+                : AutoArchiveScreen.CHOICES[ArchiveStore.WEEK];
+    }
+
     static String titleOf(Space space) {
         return space.icon + "  " + space.name;
     }
@@ -160,6 +169,18 @@ public class SpacesSettings extends ChromeBaseSettingsFragment {
                     return true;
                 });
         screen.addPreference(add);
+        Preference archive = new Preference(context);
+        archive.setKey("auto_archive");
+        archive.setTitle(R.string.lb_archive_after);
+        archive.setSummary(archiveLabelOf(ArchiveStore.setting()));
+        archive.setOnPreferenceClickListener(
+                p -> {
+                    chooseAutoArchive();
+                    return true;
+                });
+        screen.addPreference(archive);
+        // Rows built again need grouping into cards again.
+        notifyPreferencesUpdated();
     }
 
     private void showOptions(Space space, int index, int count) {
@@ -246,6 +267,23 @@ public class SpacesSettings extends ChromeBaseSettingsFragment {
             default:
                 if (apply(option, space, index, shell)) show();
         }
+    }
+
+    private void chooseAutoArchive() {
+        ModalDialogManager dialogs = dialogs();
+        Context context = getContext();
+        if (dialogs == null || context == null) return;
+        List<String> labels = new ArrayList<>();
+        for (int label : AutoArchiveScreen.CHOICES) labels.add(context.getString(label));
+        ChoicePrompt.show(
+                context,
+                dialogs,
+                context.getString(R.string.lb_archive_after),
+                labels,
+                picked -> {
+                    ArchiveStore.setSetting(picked);
+                    show();
+                });
     }
 
     private void newSpace() {

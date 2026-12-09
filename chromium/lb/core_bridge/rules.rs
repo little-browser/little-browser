@@ -123,6 +123,7 @@ mod ffi {
         History,
         Address,
         Search,
+        ArchivedTab,
     }
 
     extern "Rust" {
@@ -203,6 +204,7 @@ mod ffi {
         fn command_bar_lists_space_tabs(window_profile: &str, space_profile: &str) -> bool;
         fn command_bar_max_bookmark_results() -> usize;
         fn pick_bookmark_results(scores: &[f64]) -> Vec<usize>;
+        fn pick_archived_tab_results(scores: &[f64]) -> Vec<usize>;
         fn command_bar_match_score(query: &str, text: &str) -> f64;
     }
 }
@@ -494,6 +496,7 @@ fn to_kind(kind: ffi::CommandBarResult) -> command_bar::ResultKind {
         ffi::CommandBarResult::OpenTab => command_bar::ResultKind::OpenTab,
         ffi::CommandBarResult::Command => command_bar::ResultKind::Command,
         ffi::CommandBarResult::Bookmark => command_bar::ResultKind::Bookmark,
+        ffi::CommandBarResult::ArchivedTab => command_bar::ResultKind::ArchivedTab,
         ffi::CommandBarResult::History => command_bar::ResultKind::History,
         ffi::CommandBarResult::Address => command_bar::ResultKind::Address,
         _ => command_bar::ResultKind::Search,
@@ -522,6 +525,11 @@ fn command_bar_max_bookmark_results() -> usize {
 
 fn pick_bookmark_results(scores: &[f64]) -> Vec<usize> {
     command_bar::pick_bookmark_results(scores)
+}
+
+
+fn pick_archived_tab_results(scores: &[f64]) -> Vec<usize> {
+    command_bar::pick_archived_tab_results(scores)
 }
 
 fn command_bar_match_score(query: &str, text: &str) -> f64 {

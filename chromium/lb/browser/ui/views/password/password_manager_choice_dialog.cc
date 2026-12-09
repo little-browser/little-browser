@@ -14,6 +14,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/extensions/webstore_install_with_prompt.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -23,6 +24,7 @@
 #include "extensions/browser/webstore_install_result.h"
 #include "extensions/common/extension.h"
 #include "lb/browser/password/password_manager_choice.h"
+#include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "ui/base/base_window.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
@@ -185,7 +187,10 @@ void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser) {
   Profile* profile = browser->GetProfile();
   PasswordManagerChoiceState state;
   state.off_the_record = profile->IsOffTheRecord();
-  state.offered_before = profile->GetPrefs()->GetBoolean(kPasswordManagerChoiceShownPref);
+  // A profile sync made from another device's gets its password manager when extensions sync.
+  state.offered_before = profile->GetPrefs()->GetBoolean(kPasswordManagerChoiceShownPref) ||
+                         SyncAnswersPasswordManagerChoice(*g_browser_process->local_state(),
+                                                          profile->GetBaseName().AsUTF8Unsafe());
   if (!state.off_the_record) {
     for (const auto& extension :
          extensions::ExtensionRegistry::Get(profile)->GenerateInstalledExtensionsSet()) {

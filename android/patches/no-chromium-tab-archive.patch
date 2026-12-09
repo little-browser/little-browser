@@ -1,0 +1,20 @@
+# Little Browser (Android): Chromium's own tab archive ("Inactive tabs": tabs unused for 21 days,
+# and duplicate tabs, a second tab showing the same page) is off and out of Settings › Tabs.
+# Little Browser's auto-archive is the only one (docs/ux.md §6). Chromium's archived each
+# duplicate as Android started, and open tabs sync then closed it on every device: a sent page
+# beside its tab, or two devices' tabs on one page.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java
+@@ -164,9 +164,8 @@
+ 
+     /** Returns whether archiving is forcefully disabled. */
+     public static boolean isArchiveForceDisabled() {
+-        return DeviceInfo.isDesktop()
+-                && ChromeFeatureList.sAndroidTabDeclutterArchiveOnDesktop.isEnabled()
+-                && ChromeFeatureList.sAndroidTabDeclutterArchiveOnDesktopForceDisable.getValue();
++        // Little Browser: our own auto-archive is the only one (docs/ux.md §6).
++        return true;
+     }
+ 
+     public static boolean isArchiveDisabledByDefault() {

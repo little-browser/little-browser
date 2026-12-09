@@ -12,6 +12,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/spaces/archive_store.h"
 
 namespace lb {
 
@@ -53,6 +54,10 @@ std::vector<Space> ReadSpaces(const PrefService& local_state, std::string_view f
     }
   }
   return spaces;
+}
+
+std::vector<Space> ReadSpacesWithProfiles(const PrefService& local_state) {
+  return ReadSpaces(local_state, "Default");  // chrome::kInitialProfile
 }
 
 void AppendSpace(PrefService& local_state, const Space& space) {
@@ -103,6 +108,47 @@ void RemoveSpace(PrefService& local_state, std::string_view id) {
   ScopedListPrefUpdate(local_state, kSpacesPref)->EraseIf([&](const base::Value& entry) {
     return HasId(entry, id);
   });
+}
+
+bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view new_id) {
+  if (new_id.empty() || !Exists(local_state, id) || Exists(local_state, new_id)) {
+    return false;
+  }
+  {
+    ScopedDictPrefUpdate tabs(local_state, kSpaceTabsPref);
+    if (std::optional<base::Value> saved = tabs->Extract(id)) {
+      tabs->Set(new_id, std::move(*saved));
+    }
+  }
+  {
+    ScopedListPrefUpdate spaces(local_state, kSpacesPref);
+    for (base::Value& entry : *spaces) {
+      if (IsSpace(entry) && HasId(entry, id)) {
+        entry.GetDict().Set("id", new_id);
+      }
+    }
+  }
+  // Its archived tabs are still its: they sync, show in search and restore into it.
+  std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time());
+  bool archived = false;
+  for (ArchivedTab& tab : archive) {
+    if (tab.space == id) {
+      tab.space = std::string(new_id);
+      archived = true;
+    }
+  }
+  if (archived) {
+    WriteArchive(local_state, archive);
+  }
+  return true;
+}
+
+bool FollowRenamedSpace(PrefService& profile_prefs, std::string_view id, std::string_view new_id) {
+  if (new_id.empty() || profile_prefs.GetString(kActiveSpacePref) != id) {
+    return false;
+  }
+  profile_prefs.SetString(kActiveSpacePref, new_id);
+  return true;
 }
 
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir) {

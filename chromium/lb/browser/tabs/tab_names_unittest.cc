@@ -24,6 +24,15 @@ TEST(TabNamesTest, SessionDataRoundTrips) {
 
 TEST(TabNamesTest, NothingSetIsEmptyData) {
   EXPECT_EQ(TabCustomToSessionData(TabCustom()), "");
+  // A tab with only its sync id keeps it too.
+  TabCustom id_only;
+  id_only.sync_id = "0123456789ABCDEF0123456789ABCDEF";
+  EXPECT_FALSE(id_only.empty());
+  EXPECT_EQ(TabCustomFromSessionData(TabCustomToSessionData(id_only)), id_only);
+  // One too long for an id is dropped.
+  EXPECT_EQ(TabCustomFromSessionData(R"({"name": "N", "sync_id": ")" + std::string(65, 'a') +
+                                     R"("})")->sync_id,
+            "");
   EXPECT_FALSE(TabCustomFromSessionData(""));
 }
 

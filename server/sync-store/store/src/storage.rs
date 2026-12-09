@@ -285,4 +285,20 @@ pub trait Storage: Send + Sync + 'static {
         expires: u64,
         now: u64,
     ) -> impl Future<Output = Result<bool>> + Send;
+
+    /// Counts one more pairing slot for a client address, known only by `key` (a keyed hash
+    /// that changes with each window), if fewer than `max` have been counted under it (then
+    /// `Some(true)`). The count lasts until `ends`, when the window does. A storage shared by
+    /// several processes counts here; one that answers `None` (the default) leaves the count to
+    /// the process, in memory.
+    fn count_pairing_address(
+        &self,
+        key: &[u8; 16],
+        max: u32,
+        ends: u64,
+        now: u64,
+    ) -> impl Future<Output = Result<Option<bool>>> + Send {
+        let _ = (key, max, ends, now);
+        async { Ok(None) }
+    }
 }

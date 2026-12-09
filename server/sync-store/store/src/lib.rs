@@ -12,6 +12,7 @@
 pub mod fs;
 pub mod ids;
 pub mod limits;
+pub mod rate;
 pub mod server;
 pub mod service;
 pub mod signed;

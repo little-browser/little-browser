@@ -16,6 +16,7 @@
 
 #include "lb/core_bridge/lib.rs.h"
 #include "lb/core_bridge/rules.rs.h"
+#include "lb/core_bridge/sync.rs.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace lb {
@@ -478,6 +479,331 @@ TEST(CoreBridgeTest, CommandBarRules) {
                                                core::CommandBarResult::OpenTab));
   EXPECT_DOUBLE_EQ(core::command_bar_match_score("git", "GitHub"), 3.5);
   EXPECT_EQ(core::command_bar_max_bookmark_results(), 6u);
+}
+
+// Sync's primitives are BoringSSL's: they give the standards' test vectors.
+TEST(CoreBridgeTest, SyncCryptoGivesTheKnownAnswers) {
+  EXPECT_EQ(std::string(core::sync_crypto_known_answers()), "");
+}
+
+TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  EXPECT_EQ(std::string(session->load_error()), "");
+
+  // The first check makes the group on the store: it asks for a proof-of-work challenge.
+  session->start_check();
+  core::SyncStep step = session->next_step(false, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+  ASSERT_EQ(step.kind, core::SyncStepKind::Send);
+  EXPECT_EQ(std::string(step.request.method), "GET");
+  EXPECT_EQ(std::string(step.request.path), "v1/challenge?for=group");
+  // No answer: the store can't be reached, so check again in 30 minutes.
+  step = session->next_step(true, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+  EXPECT_EQ(step.kind, core::SyncStepKind::Done);
+  EXPECT_EQ(step.next_check_ms, 30u * 60 * 1000);
+  EXPECT_TRUE(step.unreachable);
+
+  EXPECT_TRUE(session->edit("b1", "bookmark", "title", "\"Hello\"", kNow));
+  EXPECT_FALSE(session->edit("b1", "bookmark", "title", "not json", kNow));
+  EXPECT_EQ(std::string(session->records_json("bookmark")),
+            R"([{"id":"b1","fields":{"title":"Hello"}}])");
+  rust::Vec<core::SyncDevice> devices = session->devices(kNow);
+  ASSERT_EQ(devices.size(), 1u);
+  EXPECT_TRUE(devices[0].this_device);
+  EXPECT_EQ(std::string(devices[0].name), "MacBook");
+  EXPECT_EQ(devices[0].last_synced, -1);
+  EXPECT_EQ(std::string(session->remove_device("laptop", kNow)), "");
+
+  // Saved without its secrets, then loaded back with them.
+  const std::string saved(session->save());
+  core::SyncSecrets secrets = session->secrets();
+  ASSERT_EQ(secrets.token.size(), 32u);
+  ASSERT_EQ(secrets.keys.size(), 1u);
+  const std::string token(secrets.token.begin(), secrets.token.end());
+  EXPECT_EQ(saved.find(token), std::string::npos);
+  rust::Box<core::SyncSession> loaded = core::sync_load(saved, secrets);
+  EXPECT_EQ(std::string(loaded->load_error()), "");
+  EXPECT_EQ(std::string(loaded->records_json("bookmark")),
+            std::string(session->records_json("bookmark")));
+  EXPECT_TRUE(loaded->delete_record("b1", "bookmark", kNow));
+  EXPECT_EQ(std::string(loaded->records_json("bookmark")), "[]");
+  EXPECT_FALSE(loaded->take_changed());
+
+  core::SyncSecrets broken = session->secrets();
+  broken.token.clear();
+  EXPECT_EQ(std::string(core::sync_load(saved, broken)->load_error()), "secrets");
+  EXPECT_EQ(std::string(core::sync_load("nope", session->secrets())->load_error()), "not JSON");
+}
+
+TEST(CoreBridgeTest, SyncSessionRemovesTokens) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  EXPECT_TRUE(session->only_device(kNow));
+
+  // Turning sync off takes this device's own token off the store.
+  core::SyncRequest off = session->remove_token_request("");
+  EXPECT_EQ(std::string(off.method), "DELETE");
+  EXPECT_NE(std::string(off.path).find("/tokens/"), std::string::npos);
+  core::SyncRequest other = session->remove_token_request("abc");
+  EXPECT_TRUE(std::string(other.path).ends_with("/tokens/abc"));
+}
+
+rust::Slice<const uint8_t> Bytes(const std::string& s) {
+  return rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+}
+
+TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  const rust::Vec<core::SyncHeader> no_headers;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  EXPECT_FALSE(session->has_recovery());
+  // An answer with no phrase being made.
+  EXPECT_EQ(std::string(session->recovery_added(true, 204, no_headers, {}, kNow).failure),
+            "refused");
+
+  // Its token goes in first; no answer, or a refusal, makes no phrase.
+  core::SyncRequest add = session->recovery_start();
+  EXPECT_EQ(std::string(add.method), "POST");
+  EXPECT_TRUE(std::string(add.path).ends_with("/tokens"));
+  core::SyncRecovery none = session->recovery_added(false, 0, no_headers, {}, kNow);
+  EXPECT_EQ(std::string(none.failure), "unreachable");
+  EXPECT_TRUE(none.words.empty());
+  session->recovery_start();
+  EXPECT_EQ(std::string(session
+                            ->recovery_added(true, 403, no_headers,
+                                             Bytes(std::string(R"({"error":"wrong_token"})")), kNow)
+                            .failure),
+            "refused");
+  session->recovery_start();
+  EXPECT_EQ(std::string(session
+                            ->recovery_added(true, 503, no_headers,
+                                             Bytes(std::string(R"({"error":"busy"})")), kNow)
+                            .failure),
+            "unreachable");
+  EXPECT_FALSE(session->has_recovery());
+
+  // Let in: 24 words, and the group has a phrase.
+  session->recovery_start();
+  core::SyncRecovery made = session->recovery_added(true, 204, no_headers, {}, kNow);
+  EXPECT_EQ(std::string(made.failure), "");
+  ASSERT_EQ(made.words.size(), 24u);
+  EXPECT_EQ(std::string(made.remove_old.method), "");
+  EXPECT_TRUE(session->has_recovery());
+
+  // A new one takes the old one's token off.
+  session->recovery_start();
+  core::SyncRecovery again = session->recovery_added(true, 204, no_headers, {}, kNow + 1);
+  ASSERT_EQ(again.words.size(), 24u);
+  EXPECT_EQ(std::string(again.remove_old.method), "DELETE");
+  EXPECT_NE(std::string(again.remove_old.path).find("/tokens/"), std::string::npos);
+
+  // Removing it: its token comes off, once.
+  core::SyncRequest removed = session->recovery_remove(kNow + 2);
+  EXPECT_EQ(std::string(removed.method), "DELETE");
+  EXPECT_FALSE(session->has_recovery());
+  EXPECT_EQ(std::string(session->recovery_remove(kNow + 2).method), "");
+
+  // Restoring from the words: its token in with the phrase's, on the phrase's group.
+  std::string words;
+  for (const rust::String& w : again.words) {
+    words += (words.empty() ? "" : " ") + std::string(w);
+  }
+  EXPECT_EQ(std::string(core::sync_restore("not a phrase", "https://sync.example/", "p", "Pixel",
+                                           "android")
+                            ->load_error()),
+            "not_a_phrase");
+  rust::Box<core::SyncSession> back =
+      core::sync_restore(words, "https://sync.example/", "p", "Pixel", "android");
+  EXPECT_EQ(std::string(back->load_error()), "");
+  EXPECT_EQ(std::string(back->join_route()), "https://sync.example/");
+  core::SyncJoinStep step = back->join_step(false, 0, no_headers, {}, kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.method), "POST");
+  EXPECT_EQ(std::string(step.request.path), std::string(add.path));
+  // No answer: the token may have gone in, so it comes off again before restoring fails.
+  step = back->join_step(false, 0, no_headers, {}, kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.method), "DELETE");
+  EXPECT_TRUE(std::string(step.request.path).find("/tokens/") != std::string::npos);
+  step = back->join_step(false, 0, no_headers, {}, kNow);
+  EXPECT_EQ(step.kind, core::SyncJoinKind::Failed);
+  EXPECT_EQ(std::string(step.failure), "unreachable");
+  EXPECT_EQ(back->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Failed);
+
+  // Cancelled once its token was sent: the token comes off again, and restoring is over.
+  rust::Box<core::SyncSession> cancelled =
+      core::sync_restore(words, "https://sync.example/", "p", "Pixel", "android");
+  EXPECT_EQ(std::string(cancelled->restore_cancel().method), "");
+  cancelled = core::sync_restore(words, "https://sync.example/", "p", "Pixel", "android");
+  ASSERT_EQ(cancelled->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Send);
+  core::SyncRequest take_off = cancelled->restore_cancel();
+  EXPECT_EQ(std::string(take_off.method), "DELETE");
+  EXPECT_NE(std::string(take_off.path).find("/tokens/"), std::string::npos);
+  EXPECT_EQ(std::string(cancelled->restore_cancel().method), "");
+  EXPECT_EQ(cancelled->join_step(false, 0, no_headers, {}, kNow).kind,
+            core::SyncJoinKind::Failed);
+}
+
+// The Mac shows a typed code for `kStore`: answers its slot's path, the code and what the Mac wrote
+// to the slot.
+struct ShownCode {
+  std::string slot;
+  std::string code;
+  std::string offer;
+};
+
+ShownCode ShowCode(core::SyncSession& mac, const std::string& store, uint64_t now) {
+  const rust::Vec<core::SyncHeader> no_headers;
+  const std::string challenge =
+      R"({"challenge":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw",)"
+      R"("difficulty":1,"expires":1})";
+  ShownCode shown;
+  EXPECT_TRUE(mac.offer_start(store, now));
+  core::SyncJoinStep step = mac.offer_step(false, 0, no_headers, {}, now);
+  shown.slot = std::string(step.request.path);
+  mac.offer_step(true, 404, no_headers, Bytes(std::string(R"({"error":"no_slot"})")), now);
+  step = mac.offer_step(true, 200, no_headers, Bytes(challenge), now);
+  shown.offer = std::string(step.request.body.begin(), step.request.body.end());
+  step = mac.offer_step(true, 201, no_headers, Bytes(std::string("{}")), now);
+  EXPECT_EQ(step.kind, core::SyncJoinKind::Show);
+  shown.code = std::string(step.code);
+  return shown;
+}
+
+TEST(CoreBridgeTest, SyncJoinFailsWhenTheSlotIsGone) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  const std::string kStore = "https://sync.example/";
+  const rust::Vec<core::SyncHeader> no_headers;
+  rust::Box<core::SyncSession> mac = core::sync_start_group("mac", "MacBook", "macos", kNow);
+  const ShownCode shown = ShowCode(*mac, kStore, kNow);
+  rust::Box<core::SyncSession> laptop =
+      core::sync_join_typed(shown.code, kStore, "laptop", "ThinkPad", "linux", kNow);
+  laptop->join_step(false, 0, no_headers, {}, kNow);
+  laptop->join_step(true, 200, no_headers, Bytes(shown.offer), kNow);
+  ASSERT_EQ(laptop->join_step(true, 204, no_headers, {}, kNow).kind, core::SyncJoinKind::Wait);
+  ASSERT_EQ(laptop->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Send);
+  // The Mac said no, or cancelled: its slot is gone.
+  core::SyncJoinStep step =
+      laptop->join_step(true, 404, no_headers, Bytes(std::string(R"({"error":"no_slot"})")), kNow);
+  EXPECT_EQ(step.kind, core::SyncJoinKind::Failed);
+  EXPECT_EQ(std::string(step.failure), "expired");
+}
+
+// A Mac of a group shows 8 digits; a laptop's user types them and the Mac lets it in, through
+// BoringSSL's CPace, the slot's messages passed by hand between the two sessions.
+TEST(CoreBridgeTest, SyncSessionLetsInADeviceThatTypedItsCode) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  const std::string kStore = "https://sync.example/";
+  const rust::Vec<core::SyncHeader> no_headers;
+  const std::string done = "{}";
+  const std::string no_slot = R"({"error":"no_slot"})";
+  const std::string challenge =
+      R"({"challenge":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw",)"
+      R"("difficulty":1,"expires":1})";
+  rust::Box<core::SyncSession> mac = core::sync_start_group("mac", "MacBook", "macos", kNow);
+  EXPECT_EQ(std::string(core::sync_join_typed("1234", kStore, "l", "L", "linux", kNow)
+                            ->load_error()),
+            "not_a_code");
+  // Showing a code needs sync on.
+  rust::Box<core::SyncSession> off = core::sync_join_typed("1234 5678", kStore, "l", "L", "linux",
+                                                           kNow);
+  EXPECT_FALSE(off->offer_start(kStore, kNow));
+  EXPECT_EQ(std::string(off->offer_cancel().method), "");
+
+  // The Mac finds a free slot, makes it with its CPace message and shows the code.
+  ASSERT_TRUE(mac->offer_start(kStore, kNow));
+  core::SyncJoinStep step = mac->offer_step(false, 0, no_headers, {}, kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  const std::string slot(step.request.path);
+  step = mac->offer_step(true, 404, no_headers, Bytes(no_slot), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  step = mac->offer_step(true, 200, no_headers, Bytes(challenge), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.method), "PUT");
+  const std::string offer(step.request.body.begin(), step.request.body.end());
+  step = mac->offer_step(true, 201, no_headers, Bytes(done), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Show);
+  const std::string code(step.code);
+  EXPECT_EQ(code.size(), 9u);
+  EXPECT_EQ(code[4], ' ');
+
+  // The laptop's user types it: it reads the slot and answers there.
+  rust::Box<core::SyncSession> laptop =
+      core::sync_join_typed(code, kStore, "laptop", "ThinkPad", "linux", kNow);
+  ASSERT_EQ(std::string(laptop->load_error()), "");
+  EXPECT_EQ(std::string(laptop->join_route()), kStore);
+  step = laptop->join_step(false, 0, no_headers, {}, kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.path), slot);
+  step = laptop->join_step(true, 200, no_headers, Bytes(offer), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  const std::string typed(step.request.body.begin(), step.request.body.end());
+  EXPECT_EQ(laptop->join_step(true, 204, no_headers, {}, kNow).kind, core::SyncJoinKind::Wait);
+
+  // The Mac reads the answer and asks; on yes, the laptop's token, then the welcome.
+  ASSERT_EQ(mac->offer_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Send);
+  step = mac->offer_step(true, 200, no_headers, Bytes(typed), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Ask);
+  EXPECT_EQ(std::string(mac->offer_name()), "ThinkPad");
+  EXPECT_EQ(std::string(mac->offer_platform()), "linux");
+  mac->offer_approve();
+  step = mac->offer_step(false, 0, no_headers, {}, kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_TRUE(std::string(step.request.path).ends_with("/tokens"));
+  step = mac->offer_step(true, 200, no_headers, Bytes(done), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.path), slot);
+  const std::string welcome(step.request.body.begin(), step.request.body.end());
+  EXPECT_EQ(mac->offer_step(true, 204, no_headers, {}, kNow).kind, core::SyncJoinKind::Joined);
+
+  // The laptop reads the welcome, clears the slot and is in the group.
+  ASSERT_EQ(laptop->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Send);
+  step = laptop->join_step(true, 200, no_headers, Bytes(welcome), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.method), "DELETE");
+  EXPECT_EQ(laptop->join_step(true, 204, no_headers, {}, kNow).kind, core::SyncJoinKind::Joined);
+  // A device of the group now: itself among the devices, and saved with its secrets.
+  rust::Vec<core::SyncDevice> devices = laptop->devices(kNow);
+  ASSERT_EQ(devices.size(), 1u);
+  EXPECT_EQ(std::string(devices[0].name), "ThinkPad");
+  EXPECT_EQ(std::string(laptop->join_route()), kStore);
+  EXPECT_EQ(laptop->secrets().token.size(), 32u);
+  EXPECT_EQ(std::string(core::sync_load(laptop->save(), laptop->secrets())->load_error()), "");
+  // Nothing more to join.
+  EXPECT_EQ(laptop->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Failed);
+
+  // A wrong code: the Mac can't open the hello, says so in the slot and stops.
+  ASSERT_TRUE(mac->offer_start(kStore, kNow));
+  mac->offer_step(false, 0, no_headers, {}, kNow);
+  mac->offer_step(true, 404, no_headers, Bytes(no_slot), kNow);
+  step = mac->offer_step(true, 200, no_headers, Bytes(challenge), kNow);
+  const std::string offer2(step.request.body.begin(), step.request.body.end());
+  step = mac->offer_step(true, 201, no_headers, Bytes(done), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Show);
+  std::string wrong(step.code);
+  wrong.back() = wrong.back() == '0' ? '1' : '0';
+  rust::Box<core::SyncSession> guess =
+      core::sync_join_typed(wrong, kStore, "g", "Guess", "linux", kNow);
+  guess->join_step(false, 0, no_headers, {}, kNow);
+  step = guess->join_step(true, 200, no_headers, Bytes(offer2), kNow);
+  const std::string guessed(step.request.body.begin(), step.request.body.end());
+  mac->offer_step(false, 0, no_headers, {}, kNow);
+  step = mac->offer_step(true, 200, no_headers, Bytes(guessed), kNow);
+  ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
+  EXPECT_EQ(std::string(step.request.body.begin(), step.request.body.end()), "X");
+  step = mac->offer_step(true, 204, no_headers, {}, kNow);
+  EXPECT_EQ(step.kind, core::SyncJoinKind::Failed);
+  EXPECT_EQ(std::string(step.failure), "wrong_code");
+
+  // Cancelling a shown code clears its slot.
+  ASSERT_TRUE(mac->offer_start(kStore, kNow));
+  mac->offer_step(false, 0, no_headers, {}, kNow);
+  mac->offer_step(true, 404, no_headers, Bytes(no_slot), kNow);
+  mac->offer_step(true, 200, no_headers, Bytes(challenge), kNow);
+  ASSERT_EQ(mac->offer_step(true, 201, no_headers, Bytes(done), kNow).kind,
+            core::SyncJoinKind::Show);
+  EXPECT_EQ(std::string(mac->offer_cancel().method), "DELETE");
+  EXPECT_EQ(mac->offer_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Failed);
 }
 
 }  // namespace

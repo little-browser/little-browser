@@ -13,6 +13,8 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import androidx.preference.PreferenceFragmentCompat;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -23,18 +25,24 @@ import org.mockito.junit.MockitoRule;
 
 import org.chromium.base.test.BaseRobolectricTestRunner;
 
+import app.littlebrowser.lb.profiles.Profiles;
+import app.littlebrowser.lb.spaces.ArchiveStore;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.Space;
 
 import java.util.List;
 
-/** Settings › Spaces: which options a space gets, and what the moves and Delete do. */
+/**
+ * Settings › Spaces: which options a space gets, what the moves and Delete do, and its rows in
+ * cards.
+ */
 @RunWith(BaseRobolectricTestRunner.class)
 public class SpacesSettingsTest {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private SpaceStore.Natives mStore;
     @Mock private LbPhoneShell mShell;
+    @Mock private Profiles.Natives mProfiles;
 
     private final Space mWork = new Space("b", "Work", "💼", 30, "Default");
 
@@ -80,6 +88,15 @@ public class SpacesSettingsTest {
     }
 
     @Test
+    public void theArchiveRowNamesTheSetting() {
+        assertEquals(R.string.lb_archive_day, SpacesSettings.archiveLabelOf(ArchiveStore.DAY));
+        assertEquals(R.string.lb_archive_week, SpacesSettings.archiveLabelOf(ArchiveStore.WEEK));
+        assertEquals(R.string.lb_archive_month, SpacesSettings.archiveLabelOf(ArchiveStore.MONTH));
+        assertEquals(R.string.lb_archive_never, SpacesSettings.archiveLabelOf(ArchiveStore.NEVER));
+        assertEquals(R.string.lb_archive_week, SpacesSettings.archiveLabelOf(9));
+    }
+
+    @Test
     public void aRowShowsTheIconAndName() {
         assertEquals("💼  Work", SpacesSettings.titleOf(mWork));
     }
@@ -101,5 +118,34 @@ public class SpacesSettingsTest {
         assertTrue(SpacesSettings.apply(SpacesSettings.DELETE, mWork, 1, mShell));
         verify(mShell).deleteSpace("b");
         verify(mStore, never()).move(any(), anyInt());
+    }
+
+    @Test
+    public void rowsBuiltAgainAreGroupedIntoCardsAgain() {
+        Profiles.setNativesForTesting(mProfiles);
+        doReturn(new String[] {"Default"}).when(mProfiles).dirs();
+        doReturn(new String[] {""}).when(mProfiles).names();
+        doReturn(new String[] {"a", "b"}).when(mStore).ids();
+        doReturn(new String[] {"Personal", "Work"}).when(mStore).names();
+        doReturn(new String[] {"🏠", "💼"}).when(mStore).spaceIcons();
+        doReturn(new int[] {220, 30}).when(mStore).hues();
+        doReturn(new String[] {"Default", "Default"}).when(mStore).profiles();
+
+        LbPhoneShellTest.FakeArchive archive = new LbPhoneShellTest.FakeArchive();
+        archive.setting = ArchiveStore.MONTH;
+        ArchiveStore.setNativesForTesting(archive);
+
+        SpacesSettings page = new SpacesSettings();
+        List<PreferenceFragmentCompat> updates = new SettingsPageHost(page).updates;
+        assertFalse(updates.isEmpty());
+        assertEquals("💼  Work", page.findPreference("space_b").getTitle());
+        // Below the spaces, the auto-archive setting as it is.
+        assertEquals("Archive unused tabs after", page.findPreference("auto_archive").getTitle());
+        assertEquals("30 days", page.findPreference("auto_archive").getSummary());
+
+        // Back in front, it builds its rows again (a window may have changed the spaces).
+        int shown = updates.size();
+        page.onResume();
+        assertEquals(shown + 1, updates.size());
     }
 }

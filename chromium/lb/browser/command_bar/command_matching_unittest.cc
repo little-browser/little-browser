@@ -153,8 +153,11 @@ TEST(OffersResultTest, LittleWindowModeListsOnlyPagesToOpen) {
 TEST(OffersResultTest, OpenHereModeListsOnlyPagesToOpen) {
   EXPECT_FALSE(OffersResult(CommandBarMode::kOpenHere, CommandBarResult::kOpenTab));
   EXPECT_FALSE(OffersResult(CommandBarMode::kOpenHere, CommandBarResult::kCommand));
-  for (CommandBarResult kind : {CommandBarResult::kBookmark, CommandBarResult::kHistory,
-                                CommandBarResult::kAddress, CommandBarResult::kSearch}) {
+  // Nor archived tabs, which come back in their space.
+  EXPECT_FALSE(OffersResult(CommandBarMode::kOpenHere, CommandBarResult::kArchivedTab));
+  for (CommandBarResult kind :
+       {CommandBarResult::kBookmark, CommandBarResult::kHistory,
+        CommandBarResult::kAddress, CommandBarResult::kSearch}) {
     EXPECT_TRUE(OffersResult(CommandBarMode::kOpenHere, kind));
   }
 }
@@ -163,7 +166,8 @@ TEST(OffersResultTest, OtherModesListEverything) {
   for (CommandBarMode mode : {CommandBarMode::kNewTab, CommandBarMode::kEditAddress}) {
     for (CommandBarResult kind :
          {CommandBarResult::kOpenTab, CommandBarResult::kCommand, CommandBarResult::kBookmark,
-          CommandBarResult::kHistory, CommandBarResult::kAddress, CommandBarResult::kSearch}) {
+          CommandBarResult::kArchivedTab, CommandBarResult::kHistory,
+          CommandBarResult::kAddress, CommandBarResult::kSearch}) {
       EXPECT_TRUE(OffersResult(mode, kind));
     }
   }
@@ -183,16 +187,19 @@ TEST(OffersResultTest, EditingANameOrLinkListsNothing) {
        {CommandBarMode::kRenameSpace, CommandBarMode::kRenameTab, CommandBarMode::kEditPinnedUrl}) {
     for (CommandBarResult kind :
          {CommandBarResult::kOpenTab, CommandBarResult::kCommand, CommandBarResult::kBookmark,
-          CommandBarResult::kHistory, CommandBarResult::kAddress, CommandBarResult::kSearch}) {
+          CommandBarResult::kHistory, CommandBarResult::kAddress,
+          CommandBarResult::kSearch}) {
       EXPECT_FALSE(OffersResult(mode, kind));
     }
   }
 }
 
-TEST(ResultBoostTest, TabsThenCommandsThenBookmarksThenHistory) {
+TEST(ResultBoostTest, TabsThenCommandsThenBookmarksThenArchivedTabsThenHistory) {
   EXPECT_GT(ResultBoost(CommandBarResult::kOpenTab), ResultBoost(CommandBarResult::kCommand));
   EXPECT_GT(ResultBoost(CommandBarResult::kCommand), ResultBoost(CommandBarResult::kBookmark));
-  EXPECT_GT(ResultBoost(CommandBarResult::kBookmark), ResultBoost(CommandBarResult::kHistory));
+  EXPECT_GT(ResultBoost(CommandBarResult::kBookmark),
+            ResultBoost(CommandBarResult::kArchivedTab));
+  EXPECT_GT(ResultBoost(CommandBarResult::kArchivedTab), ResultBoost(CommandBarResult::kHistory));
   // A boost never lifts a gappy match over a substring one (substrings score above 2).
   EXPECT_LT(ResultBoost(CommandBarResult::kOpenTab), 1);
 }
@@ -211,6 +218,11 @@ TEST(PickBookmarkResultsTest, BestFirstAtMostSix) {
   // Eight matches: the six best are listed, the two weakest (indexes 0 and 7) are not.
   EXPECT_EQ(PickBookmarkResults({0.1, 5, 4, 3, 2.5, 2, 1.5, 0.2}),
             (std::vector<size_t>{1, 2, 3, 4, 5, 6}));
+}
+
+TEST(PickArchivedTabResultsTest, BestFirstAtMostFour) {
+  EXPECT_EQ(PickArchivedTabResults({}), std::vector<size_t>{});
+  EXPECT_EQ(PickArchivedTabResults({0.1, 5, 4, 3, 2.5, 2}), (std::vector<size_t>{1, 2, 3, 4}));
 }
 
 }  // namespace

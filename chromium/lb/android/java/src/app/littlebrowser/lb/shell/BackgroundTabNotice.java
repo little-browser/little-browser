@@ -66,6 +66,27 @@ public final class BackgroundTabNotice {
         manager.showSnackbar(notice);
     }
 
+    /**
+     * The notice for a page another device sent (Send to device, docs/ux.md §15): "From ‹from›",
+     * or "From another device" for a sender without a name. Its Show button runs `showTab`.
+     */
+    public static Snackbar makeSent(Context context, String from, Runnable showTab) {
+        String name = from.trim();
+        String text =
+                name.isEmpty()
+                        ? context.getString(R.string.lb_sent_from_another_device)
+                        : context.getString(R.string.lb_sent_from, name);
+        return Snackbar.make(text, CONTROLLER, Snackbar.TYPE_ACTION, Snackbar.UMA_UNKNOWN)
+                .setAction(context.getString(R.string.lb_show_new_tab), showTab);
+    }
+
+    /** Shows the notice for a page another device sent in `activity`. */
+    public static void showSent(Activity activity, String from, Runnable showTab) {
+        if (activity instanceof SnackbarManager.SnackbarManageable manageable) {
+            show(manageable.getSnackbarManager(), makeSent(activity, from, showTab));
+        }
+    }
+
     /** Shows the notice in `activity` for a tab added with `type`, if it announces one. */
     public static void maybeShow(Activity activity, @TabLaunchType int type, Runnable showTab) {
         Snackbar notice = make(activity, type, showTab);

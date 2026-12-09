@@ -24,6 +24,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
+#include "base/token.h"
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
@@ -97,12 +98,17 @@
 #include "lb/browser/peek/peek_demo.h"
 #include "lb/browser/privacy/tracking_params_demo.h"
 #include "lb/browser/settings/settings_demo.h"
+#include "lb/browser/spaces/archive_rules.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/spaces/spaces_menu.h"
+#include "lb/browser/sync/extension_sync.h"
+#include "lb/browser/sync/sync_demo.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
+#include "lb/browser/ui/views/archive/archived_tabs_dialog.h"
 #include "lb/browser/ui/views/importer/import_dialog.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
 #if BUILDFLAG(IS_LINUX)
@@ -124,6 +130,8 @@
 #endif
 #include "lb/browser/ui/views/sidebar/sidebar_header_view.h"
 #include "lb/browser/ui/views/sidebar/tab_search_demo.h"
+#include "lb/browser/ui/views/sync/sync_dialog.h"
+#include "lb/browser/ui/webui/spaces_settings_handler.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/base_window.h"
 #include "ui/base/models/list_selection_model.h"
@@ -138,6 +146,31 @@
 namespace lb {
 
 namespace {
+
+// First run's questions after the import offer: the search engine, then how long unused tabs
+// stay, then the password manager (which may end in Chromium's install prompt, so it is last).
+void AskSearchEngineThenTheRest(base::WeakPtr<BrowserWindowInterface> browser) {
+  if (!browser) {
+    return;
+  }
+  MaybeShowSearchChoice(
+      browser.get(),
+      base::BindOnce(
+          [](base::WeakPtr<BrowserWindowInterface> browser) {
+            if (!browser) {
+              return;
+            }
+            MaybeShowAutoArchiveChoice(
+                browser.get(), base::BindOnce(
+                                   [](base::WeakPtr<BrowserWindowInterface> browser) {
+                                     if (browser) {
+                                       MaybeShowPasswordManagerChoice(browser.get());
+                                     }
+                                   },
+                                   browser));
+          },
+          browser));
+}
 
 // A saved tab's name and link as session tab extra data, for chrome::AddRestoredTab.
 std::map<std::string, std::string> TabCustomExtraData(const SavedTab& saved) {
@@ -321,6 +354,50 @@ void NameInitialProfile(const base::FilePath& path) {
   }
 }
 
+// Runs `done` once TabGroupSyncService has loaded and made the connections asked for until then
+// (session restore connects each group it restores to its saved one), at once if there is no
+// service. A group must not change id before then. Deletes itself.
+class WhenTabGroupsReady : public tab_groups::TabGroupSyncService::Observer {
+ public:
+  static void Run(Profile* profile, base::OnceClosure done) {
+    tab_groups::TabGroupSyncService* service =
+        tab_groups::TabGroupSyncServiceFactory::GetForProfile(profile);
+    if (!service) {
+      std::move(done).Run();
+      return;
+    }
+    // AddObserver calls OnInitialized at once if the service is ready already.
+    service->AddObserver(new WhenTabGroupsReady(service, std::move(done)));
+  }
+
+  // tab_groups::TabGroupSyncService::Observer:
+  void OnInitialized() override {
+    // After the notification, as TabGroupSaver does.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&WhenTabGroupsReady::Finish, weak_factory_.GetWeakPtr(),
+                                  /*run=*/true));
+  }
+  void OnWillBeDestroyed() override { Finish(/*run=*/false); }
+
+ private:
+  WhenTabGroupsReady(tab_groups::TabGroupSyncService* service, base::OnceClosure done)
+      : service_(service), done_(std::move(done)) {}
+  ~WhenTabGroupsReady() override = default;
+
+  void Finish(bool run) {
+    service_->RemoveObserver(this);
+    base::OnceClosure done = std::move(done_);
+    delete this;
+    if (run && done) {
+      std::move(done).Run();
+    }
+  }
+
+  raw_ptr<tab_groups::TabGroupSyncService> service_;
+  base::OnceClosure done_;
+  base::WeakPtrFactory<WhenTabGroupsReady> weak_factory_{this};
+};
+
 // Saves tab groups in Chromium's saved tab groups once TabGroupSyncService is ready. A group whose
 // earlier saved entry still exists and isn't open elsewhere reconnects to it, as session restore
 // does, instead of being saved again as a new group. Deletes itself.
@@ -501,6 +578,10 @@ std::vector<tabs::TabInterface*> SidebarController::ParkedSpace::Tabs() const {
 SidebarController::SidebarController(BrowserWindowInterface* browser)
     : browser_(browser), is_private_(browser->GetProfile()->IsOffTheRecord()) {
   Registry()[browser_] = this;
+  ConnectPinnedSync();
+  ConnectSentTabs();
+  ConnectProfileSync();
+  StartExtensionSync();  // desktop only: Android has no extensions
   pinned_groups_ = std::make_unique<PinnedGroupTracker>(
       browser_, base::BindRepeating(
                     [](SidebarController* self) {
@@ -545,6 +626,9 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
     explicit_space_ = false;
   }
 
+  archive_timer_.Start(FROM_HERE, base::Minutes(10),
+                       base::BindRepeating(&SidebarController::ArchiveUnusedTabs,
+                                           base::Unretained(this)));
   local_registrar_.Init(local_state());
   local_registrar_.Add(
       kSpacesPref, base::BindRepeating(&SidebarController::NotifyChanged, base::Unretained(this)));
@@ -560,7 +644,8 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
         base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(kDemoSwitch);
     // import-first-run(-close) are the import demos that need the first-run questions asked.
     if (mode == "ad-blocker" || mode == "peek" || mode == "space-avatar" ||
-        mode == "tracking-params" || mode == "element-hiding" || mode == "update-prompt" ||
+        mode.starts_with("sync") || mode == "tracking-params" || mode == "element-hiding" ||
+        mode == "update-prompt" || mode == "archive" ||
         (mode.starts_with("import") && !mode.starts_with("import-first-run"))) {
       SkipFirstRunQuestionsForDemo(browser_->GetProfile());  // before they are asked below
     }
@@ -585,24 +670,10 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
           [](base::WeakPtr<SidebarController> self) {
             if (self) {
               // First-run questions, one after the other (docs/ux.md section 12): the import
-              // offer, the search engine, the password manager.
+              // offer, the search engine, auto-archive, the password manager.
               MaybeShowImportOffer(self->browser(),
-                                   base::BindOnce(
-                                       [](base::WeakPtr<BrowserWindowInterface> browser) {
-                                         if (!browser) {
-                                           return;
-                                         }
-                                         MaybeShowSearchChoice(
-                                             browser.get(),
-                                             base::BindOnce(
-                                                 [](base::WeakPtr<BrowserWindowInterface> browser) {
-                                                   if (browser) {
-                                                     MaybeShowPasswordManagerChoice(browser.get());
-                                                   }
-                                                 },
-                                                 browser));
-                                       },
-                                       self->browser()->GetWeakPtr()));
+                                   base::BindOnce(&AskSearchEngineThenTheRest,
+                                                  self->browser()->GetWeakPtr()));
             }
           },
           GetWeakPtr()),
@@ -1122,6 +1193,8 @@ std::vector<SavedTab> SidebarController::SavedTabsOf(const std::vector<tabs::Tab
                                                                 : contents->GetLastCommittedURL();
     SavedTab tab{url, contents->GetTitle(), strip_tab->IsPinned(), strip_tab == active};
     tab.custom = GetTabCustom(strip_tab);
+    // The later of this device's use and another's (pinned_records.h, LaterUse).
+    tab.last_used = std::max(contents->GetLastActiveTime(), tab.custom.synced_use);
     if (const std::optional<tab_groups::TabGroupId> group = strip_tab->GetGroup()) {
       tab.group_id = group->ToString();
       if (const TabGroup* tab_group = strip->group_model()->GetTabGroup(*group)) {
@@ -1157,11 +1230,33 @@ std::vector<SavedTab> SidebarController::SavedTabsOf(const std::vector<tabs::Tab
   return saved;
 }
 
+void SidebarController::GiveTodayTabsSyncIds() {
+  std::vector<tabs::TabInterface*> today;
+  std::vector<std::string> ids;
+  for (tabs::TabInterface* tab : *browser_->GetTabStripModel()) {
+    if (!tab->IsPinned() && !IsBlankTab(tab->GetContents())) {
+      today.push_back(tab);
+      ids.push_back(GetTabCustom(tab).sync_id);
+    }
+  }
+  const std::vector<bool> needs = NeedsNewSyncId(ids);
+  for (size_t i = 0; i < today.size(); ++i) {
+    if (needs[i]) {
+      TabCustom custom = GetTabCustom(today[i]);
+      custom.sync_id = base::Token::CreateRandom().ToString();
+      SetTabCustom(today[i], std::move(custom));
+    }
+  }
+}
+
 void SidebarController::SaveTabs(bool closing) {
   TabStripModel* model = browser_->GetTabStripModel();
   // A closing window empties its strip tab by tab; keep the last state instead.
   if (is_private_ || (model->closing_all() && !closing) || model->empty()) {
     return;
+  }
+  if (!model->closing_all()) {
+    GiveTodayTabsSyncIds();
   }
   // Every window sharing a space has all its tabs (docs/ux.md §5): any of them saves it whole.
   // Walk the tabs themselves: index lookups are linear in the tab tree.
@@ -1226,6 +1321,105 @@ void SidebarController::LoadSavedTabs() {
   CloseTabs(blanks);
 }
 
+void SidebarController::ArchiveUnusedTabs() {
+  if (is_private_) {
+    return;
+  }
+  const base::Time now = base::Time::Now();
+  // The spaces no window has, from their saved tabs.
+  for (const Space& space : GetSpaces()) {
+    const bool live = std::ranges::any_of(All(), [&](SidebarController* controller) {
+      return controller->active_id_ == space.id || ParkedIn(controller, space.id);
+    });
+    if (!live) {
+      ArchiveSavedTabs(*local_state(), space.id, now);
+    }
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (model->closing_all() || model->empty() || !Sharers().empty()) {
+    return;
+  }
+  tabs::TabInterface* const active = model->GetActiveTab();
+  const std::optional<split_tabs::SplitTabId> active_split =
+      active ? active->GetSplit() : std::nullopt;
+  std::vector<tabs::TabInterface*> today;
+  std::vector<TodayTabUse> uses;
+  for (tabs::TabInterface* tab : *model) {
+    content::WebContents* contents = tab->GetContents();
+    if (tab->IsPinned() || IsBlankTab(contents)) {
+      continue;
+    }
+    const bool in_use = TodayTabInUse({
+        .shown = tab == active,
+        .in_shown_split = active_split && tab->GetSplit() == active_split,
+        .audible = contents->IsCurrentlyAudible(),
+        .asks_before_leaving = contents->NeedToFireBeforeUnload(),
+    });
+    const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
+    uses.push_back({group ? group->ToString() : std::string(),
+                    std::max(contents->GetLastActiveTime(), GetTabCustom(tab).synced_use),
+                    in_use});
+    today.push_back(tab);
+  }
+  const std::vector<bool> go = TodayTabsToArchive(uses, now, AutoArchiveInEffect(*local_state()));
+  std::vector<tabs::TabInterface*> leaving;
+  for (size_t i = 0; i < go.size(); ++i) {
+    if (go[i]) {
+      leaving.push_back(today[i]);
+    }
+  }
+  if (leaving.empty()) {
+    return;
+  }
+  std::vector<ArchivedTab> archived;
+  for (const SavedTab& tab : SavedTabsOf(leaving, /*mark_active=*/false)) {
+    archived.push_back(ArchivedTabOf(tab, active_id_, now));
+  }
+  AddToArchive(*local_state(), archived, now);
+  CloseTabs(leaving);
+  ScheduleSave();
+}
+
+void SidebarController::RestoreArchived(const std::vector<std::string>& ids) {
+  if (is_private_ || ids.empty()) {
+    return;
+  }
+  std::vector<ArchivedTab> restoring;
+  for (ArchivedTab& tab : ReadArchive(*local_state(), base::Time::Now())) {
+    if (std::ranges::contains(ids, tab.id)) {
+      restoring.push_back(std::move(tab));
+    }
+  }
+  if (restoring.empty()) {
+    return;
+  }
+  // Their space, if this window's profile has it; else the shown one.
+  const std::vector<Space> spaces = GetSpaces();
+  const auto space = std::ranges::find(spaces, restoring.front().space, &Space::id);
+  if (space != spaces.end() && space->profile == GetProfileBaseName() &&
+      space->id != active_id_) {
+    SwitchTo(static_cast<size_t>(space - spaces.begin()));
+  }
+  // New sync ids, and a group stays one group (RestoredTabsOf).
+  std::vector<SavedTab> saved = RestoredTabsOf(restoring);
+  for (SavedTab& tab : saved) {
+    tab.last_used = base::Time::Now();  // used now: the next pass mustn't take it again
+  }
+  RemoveFromArchive(*local_state(), ids);
+  const std::vector<tabs::TabInterface*> added = AddSavedTabs(saved, /*show_active=*/false);
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!added.empty() && added.front()) {
+    if (const int index = model->GetIndexOfTab(added.front()); index != TabStripModel::kNoTab) {
+      model->ActivateTabAt(index);
+    }
+  }
+  ScheduleSave();
+}
+
+void SidebarController::AddTabsForDemo(const std::vector<SavedTab>& saved) {
+  AddSavedTabs(saved, /*show_active=*/false);
+}
+
 void SidebarController::CloseTabs(const std::vector<tabs::TabInterface*>& tabs) {
   TabStripModel* model = browser_->GetTabStripModel();
   for (tabs::TabInterface* tab : tabs) {
@@ -1250,12 +1444,25 @@ std::string SidebarController::FreeEmptySpace() {
 std::vector<tabs::TabInterface*> SidebarController::AddSavedTabs(const std::vector<SavedTab>& saved,
                                                                  bool show_active) {
   TabStripModel* model = browser_->GetTabStripModel();
-  // Each saved group gets a fresh id, as session restore does (crbug.com/40055647).
+  // Each saved group keeps its id, which sync knows a today group by, unless a window has a group
+  // with it already (two copies of a space's tabs); then, and for an id that isn't one, it gets a
+  // fresh id, as session restore gives each (crbug.com/40055647).
   std::vector<std::optional<tab_groups::TabGroupId>> group_of(saved.size());
   std::vector<tab_groups::TabGroupId> groups;
+  const auto in_use = [&](const tab_groups::TabGroupId& id) {
+    return std::ranges::contains(groups, id) ||
+           std::ranges::any_of(All(), [&](SidebarController* controller) {
+             const TabGroupModel* other = controller->browser_->GetTabStripModel()->group_model();
+             return other && other->ContainsTabGroup(id);
+           });
+  };
   if (model->SupportsTabGroups()) {
     for (const std::vector<size_t>& run : SavedTabGroups(saved)) {
-      const tab_groups::TabGroupId id = tab_groups::TabGroupId::GenerateNew();
+      const std::optional<base::Token> token = base::Token::FromString(saved[run[0]].group_id);
+      const tab_groups::TabGroupId id =
+          token && !in_use(tab_groups::TabGroupId::FromRawToken(*token))
+              ? tab_groups::TabGroupId::FromRawToken(*token)
+              : tab_groups::TabGroupId::GenerateNew();
       bool used = false;
       for (size_t i : run) {
         if (!saved[i].pinned) {  // Chromium can't group pinned tabs: pinned groups come below
@@ -1283,7 +1490,8 @@ std::vector<tabs::TabInterface*> SidebarController::AddSavedTabs(const std::vect
     content::WebContents* contents = chrome::AddRestoredTab(
         browser_, base::span_from_ref(entry), model->count(), /*selected_navigation=*/0,
         /*extension_app_id=*/std::string(), group_of[i], /*select=*/false, saved[i].pinned,
-        base::TimeTicks(), base::Time(), /*storage_namespace=*/nullptr,
+        // Its last use, so auto-archive counts from it.
+        base::TimeTicks(), saved[i].last_used, /*storage_namespace=*/nullptr,
         sessions::SerializedUserAgentOverride(),
         // Its name and link come back through lb::OnTabRestored, as in a session restore.
         TabCustomExtraData(saved[i]), /*from_session_restore=*/false,
@@ -1305,7 +1513,8 @@ std::vector<tabs::TabInterface*> SidebarController::AddSavedTabs(const std::vect
     to_save.emplace_back(id, saved[first].group_saved_guid);
   }
   TabGroupSaver::Start(browser_->GetProfile(), std::move(to_save));
-  // Pinned groups: runs of pinned tabs with a group, each with a fresh id.
+  // Pinned groups: runs of pinned tabs with a group, each keeping its id (sync knows the group by
+  // it) unless this window has a group with that id already.
   for (const std::vector<size_t>& run : SavedTabGroups(saved)) {
     std::vector<tabs::TabInterface*> members;
     for (size_t i : run) {
@@ -1315,7 +1524,9 @@ std::vector<tabs::TabInterface*> SidebarController::AddSavedTabs(const std::vect
     }
     if (!members.empty()) {
       const SavedTab& first = saved[run.front()];
-      pinned_groups_->Create(members, PinnedGroup{.title = first.group_title,
+      const bool taken = pinned_groups_->Find(first.group_id) != nullptr;
+      pinned_groups_->Create(members, PinnedGroup{.id = taken ? std::string() : first.group_id,
+                                                  .title = first.group_title,
                                                   .color = first.group_color,
                                                   .collapsed = first.group_collapsed});
     }
@@ -1469,6 +1680,114 @@ void SidebarController::PrepareForRestoredTabs(const std::string& space_id,
                                 old_active ? old_active->GetHandle() : tabs::TabHandle()));
 }
 
+std::vector<SidebarController::RestoredGroup> SidebarController::RestoredGroupsOf(
+    const std::vector<tabs::TabInterface*>& tabs) const {
+  const TabGroupModel* groups = browser_->GetTabStripModel()->group_model();
+  tab_groups::TabGroupSyncService* service =
+      tab_groups::TabGroupSyncServiceFactory::GetForProfile(browser_->GetProfile());
+  std::vector<RestoredGroup> found;
+  for (tabs::TabInterface* tab : tabs) {
+    const std::optional<tab_groups::TabGroupId> id = tab ? tab->GetGroup() : std::nullopt;
+    if (!id || !groups || !groups->ContainsTabGroup(*id) ||
+        std::ranges::any_of(found, [&](const RestoredGroup& g) { return g.id == *id; })) {
+      continue;
+    }
+    RestoredGroup group{*id, groups->GetTabGroup(*id)->visual_data()->title()};
+    if (const std::optional<tab_groups::SavedTabGroup> saved =
+            service ? service->GetGroup(*id) : std::nullopt) {
+      group.saved_guid = saved->saved_guid().AsLowercaseString();
+    }
+    found.push_back(std::move(group));
+  }
+  return found;
+}
+
+std::vector<SidebarController::RestoredGroup> SidebarController::SavedGroupsOf(
+    const std::string& space_id) const {
+  const std::vector<SavedTab> saved = ReadSpaceTabs(*local_state(), space_id);
+  std::vector<RestoredGroup> found;
+  for (const std::vector<size_t>& run : SavedTabGroups(saved)) {
+    const SavedTab& first = saved[run[0]];
+    const std::optional<base::Token> token = base::Token::FromString(first.group_id);
+    if (first.pinned || !token) {
+      continue;  // pinned groups aren't Chromium's groups
+    }
+    found.push_back({tab_groups::TabGroupId::FromRawToken(*token), first.group_title,
+                     first.group_saved_guid});
+  }
+  return found;
+}
+
+void SidebarController::KeepRestoredGroupIdsSoon(
+    std::vector<RestoredGroup> copies,
+    const std::vector<tabs::TabInterface*>& restored) {
+  std::vector<tabs::TabHandle> handles;
+  for (tabs::TabInterface* tab : restored) {
+    handles.push_back(tab->GetHandle());
+  }
+  WhenTabGroupsReady::Run(
+      browser_->GetProfile(),
+      base::BindOnce(
+          [](base::WeakPtr<SidebarController> self, std::vector<RestoredGroup> copies,
+             std::vector<tabs::TabHandle> handles) {
+            std::vector<tabs::TabInterface*> tabs;
+            for (const tabs::TabHandle& handle : handles) {
+              if (tabs::TabInterface* tab = handle.Get();
+                  tab && self && self->browser_->GetTabStripModel()->GetIndexOfTab(tab) !=
+                                     TabStripModel::kNoTab) {
+                tabs.push_back(tab);
+              }
+            }
+            if (self) {
+              self->KeepRestoredGroupIds(copies, tabs);
+            }
+          },
+          GetWeakPtr(), std::move(copies), std::move(handles)));
+}
+
+void SidebarController::KeepRestoredGroupIds(const std::vector<RestoredGroup>& copies,
+                                             const std::vector<tabs::TabInterface*>& restored) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  TabGroupModel* groups = model->group_model();
+  const std::vector<RestoredGroup> restored_groups = RestoredGroupsOf(restored);
+  std::vector<std::u16string> copy_titles, restored_titles;
+  for (const RestoredGroup& group : copies) {
+    copy_titles.push_back(group.title);
+  }
+  for (const RestoredGroup& group : restored_groups) {
+    restored_titles.push_back(group.title);
+  }
+  VLOG(1) << "lb: restored groups " << restored_groups.size() << ", copies' " << copies.size();
+  std::vector<TabGroupSaver::Group> to_save;
+  for (const auto& [c, r] : PairRestoredGroups(copy_titles, restored_titles)) {
+    const tab_groups::TabGroupId old_id = copies[c].id;
+    const tab_groups::TabGroupId new_id = restored_groups[r].id;
+    if (old_id == new_id) {
+      continue;
+    }
+    if (std::ranges::any_of(All(), [&](SidebarController* controller) {
+          const TabGroupModel* other = controller->browser_->GetTabStripModel()->group_model();
+          return other && other->ContainsTabGroup(old_id);
+        })) {
+      continue;  // a tab of the copy was kept, so its group stays
+    }
+    const tab_groups::TabGroupVisualData visuals = *groups->GetTabGroup(new_id)->visual_data();
+    std::vector<int> indices;
+    for (tabs::TabInterface* tab : restored) {
+      if (tab->GetGroup() == new_id) {
+        indices.push_back(model->GetIndexOfTab(tab));
+      }
+    }
+    std::ranges::sort(indices);
+    model->AddToGroupForRestore(indices, old_id);
+    if (groups->ContainsTabGroup(old_id)) {
+      model->ChangeTabGroupVisuals(old_id, visuals);
+      to_save.emplace_back(old_id, copies[c].saved_guid);
+    }
+  }
+  TabGroupSaver::Start(browser_->GetProfile(), std::move(to_save));
+}
+
 void SidebarController::FinishRestoredTabs(const std::string& space_id,
                                            int selected_tab_index,
                                            std::vector<tabs::TabHandle> old_tabs,
@@ -1484,6 +1803,8 @@ void SidebarController::FinishRestoredTabs(const std::string& space_id,
   for (tabs::TabInterface* tab : *model) {
     (old_set.contains(tab) ? old : restored).push_back(tab);
   }
+  VLOG(1) << "lb: restored " << restored.size() << " tabs into " << space_id << ", active "
+          << active_id_ << ", copies " << loaded_copies_.size();
   if (restored.empty()) {
     return;
   }
@@ -1510,7 +1831,10 @@ void SidebarController::FinishRestoredTabs(const std::string& space_id,
       }
     }
     model->ActivateTab(selected);
+    // Session restore gave its groups new ids: each takes back the id of the copy it replaces.
+    const std::vector<RestoredGroup> copy_groups = RestoredGroupsOf(copies);
     CloseTabs(copies);
+    KeepRestoredGroupIdsSoon(copy_groups, restored);
   } else if (known && !IsSpaceInUse(space_id) && !explicit_space_) {
     // Another free space: the window moves to it, and its previous space's tabs are parked (as on
     // a space switch), not closed.
@@ -1565,6 +1889,21 @@ void SidebarController::RestoreSpace(const std::string& space_id) {
                        GetWeakPtr(), space_id));
   } else if (known && !IsSpaceInUse(space_id)) {
     active_id_ = space_id;
+    // Once the window's tabs are in, its groups take back their saved ids: session restore gave
+    // each a new one, and sync knows a today group by its id.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<SidebarController> self, std::string space_id) {
+                         if (!self || self->active_id_ != space_id) {
+                           return;
+                         }
+                         std::vector<tabs::TabInterface*> tabs;
+                         for (tabs::TabInterface* tab : *self->browser_->GetTabStripModel()) {
+                           tabs.push_back(tab);
+                         }
+                         self->KeepRestoredGroupIdsSoon(self->SavedGroupsOf(space_id), tabs);
+                       },
+                       GetWeakPtr(), space_id));
   } else if (IsSpaceInUse(active_id_)) {
     // The saved space is shown or parked elsewhere, and so is the one picked for this window:
     // the restored tabs get a space of their own rather than doubling up another window's.
@@ -1712,6 +2051,9 @@ void SidebarController::SwitchTo(size_t index) {
   active_id_ = target_id;
   if (target_shared) {
     JoinSharedSpace();
+  } else {
+    ShowPinnedTabsSyncedWhileParked();
+    ArchiveUnusedTabs();
   }
   SaveWindowSpace();
   // Chromium's session file still lists the tabs we detached (it expects a detached tab to land
@@ -2294,6 +2636,50 @@ void SidebarController::SeedDemoData() {
               RunPeekDemo(self->browser());
               return;
             }
+            if (demo == "sync") {
+              RunSyncDemo(self->browser()->GetProfile());
+              return;
+            }
+            if (demo == "sync-pins") {
+              RunPinnedSyncDemo(self->browser());
+              return;
+            }
+            if (demo == "sync-profiles") {
+              RunProfileSyncDemo();
+              return;
+            }
+            if (demo == "sync-settings") {
+              RunSettingsSyncDemo(self->browser()->GetProfile());
+              return;
+            }
+            if (demo == "sync-send") {
+              RunSendSyncDemo(self->browser());
+              return;
+            }
+            if (demo == "sync-tabs") {
+              RunTabsSyncDemo(self->browser());
+              return;
+            }
+            if (demo == "sync-kinds") {
+              RunKindsSyncDemo(self->browser());
+              return;
+            }
+            if (demo == "sync-dialog" || demo == "sync-pairing" || demo == "sync-join" ||
+                demo == "sync-type" || demo == "sync-offer" || demo == "sync-phrase" ||
+                demo == "sync-restore" || demo == "sync-data" || demo == "sync-turn-on") {
+              RunSyncDialogDemo(self->browser(), demo == "sync-pairing" ? SyncDialogDemo::kAddDevice
+                                                 : demo == "sync-join"  ? SyncDialogDemo::kJoin
+                                                 : demo == "sync-type"  ? SyncDialogDemo::kType
+                                                 : demo == "sync-offer" ? SyncDialogDemo::kOffer
+                                                 : demo == "sync-phrase" ? SyncDialogDemo::kPhrase
+                                                 : demo == "sync-restore"
+                                                     ? SyncDialogDemo::kRestore
+                                                 : demo == "sync-data" ? SyncDialogDemo::kData
+                                                 : demo == "sync-turn-on"
+                                                     ? SyncDialogDemo::kTurnOn
+                                                     : SyncDialogDemo::kOpen);
+              return;
+            }
             if (MaybeRunExtensionsDemo(self->browser(), demo)) {
               return;  // Modes: lb/browser/extensions/extensions_demo.h.
             }
@@ -2308,6 +2694,10 @@ void SidebarController::SeedDemoData() {
             }
             if (MaybeRunSidebarEditsDemo(self->browser(), demo)) {
               return;  // Modes: lb/browser/ui/views/sidebar/sidebar_edits_demo.h.
+            }
+            if (demo == "archive") {
+              RunArchiveDemo(self->browser());
+              return;
             }
             if (demo == "tab-search") {
               RunTabSearchDemo(self->browser());

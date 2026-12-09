@@ -9,6 +9,7 @@ lb-browser.patch                   # chrome/browser links our browser-process co
 safe-browsing-standard-only.patch  # standard protection only, local hash-prefix DB, no reporting
 sidebar-prefs.patch                # register our prefs (spaces browser-wide, active space per profile)
 ad-blocking.patch                  # the built-in ad blocker: Chromium's subresource filter on every site, quietly
+sync-start.patch                   # sync starts with the browser, after the ad blocker
 ad-blocking-settings.patch         # Settings calls it "Ads" and describes the ad blocker as it works
 ad-blocking-page-info.patch        # an Ads switch in the site-info panel's "Cookies and site data", under third-party cookies
 tracking-params.patch              # a page navigation loses its tracking parameters (utm_*, fbclid, ...)

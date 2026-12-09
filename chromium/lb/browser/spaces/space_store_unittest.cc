@@ -10,6 +10,9 @@
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/prefs/testing_pref_service.h"
+#include "chrome/common/chrome_constants.h"
+#include "components/sync_preferences/testing_pref_service_syncable.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -135,6 +138,74 @@ TEST_F(SpaceStoreTest, RemoveTakesTheSpaceAndItsTabs) {
   EXPECT_EQ(Ids(), std::vector<std::string>{"a"});
   EXPECT_TRUE(ReadSpaceTabs(prefs_, "b").empty());
   EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
+}
+
+TEST_F(SpaceStoreTest, RenameGivesTheSpaceAndItsTabsTheNewId) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  AppendSpace(prefs_, MakeSpace("b", "Work"));
+  AppendSpace(prefs_, MakeSpace("c", "Games"));
+  WriteSpaceTabs(prefs_, "b", {{GURL("https://example.org/"), u"Example"}});
+  EXPECT_TRUE(RenameSpace(prefs_, "b", "g"));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "g", "c"}));
+  EXPECT_EQ(ReadSpaces(prefs_, "")[1].name, "Work");
+  ASSERT_EQ(ReadSpaceTabs(prefs_, "g").size(), 1u);
+  EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
+  // One without saved tabs is renamed too.
+  EXPECT_TRUE(RenameSpace(prefs_, "c", "h"));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "g", "h"}));
+}
+
+TEST_F(SpaceStoreTest, RenameTakesTheSpacesArchivedTabsAlong) {
+  // Archived tabs of the old id would never sync, drop out of search and restore elsewhere.
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  AppendSpace(prefs_, MakeSpace("b", "Work"));
+  const base::Time now = base::Time::Now();
+  ArchivedTab of_b;
+  of_b.id = "t1";
+  of_b.url = GURL("https://b.example/");
+  of_b.space = "b";
+  of_b.archived = now;
+  ArchivedTab of_a = of_b;
+  of_a.id = "t2";
+  of_a.space = "a";
+  AddToArchive(prefs_, {of_b, of_a}, now);
+  ASSERT_TRUE(RenameSpace(prefs_, "b", "g"));
+  const std::vector<ArchivedTab> archive = ReadArchive(prefs_, now);
+  ASSERT_EQ(archive.size(), 2u);
+  for (const ArchivedTab& tab : archive) {
+    EXPECT_EQ(tab.space, tab.id == "t1" ? "g" : "a") << tab.id;
+  }
+}
+
+TEST_F(SpaceStoreTest, AProfilesLastActiveSpaceFollowsARename) {
+  sync_preferences::TestingPrefServiceSyncable profile_prefs;
+  RegisterProfilePrefs(profile_prefs.registry());
+  profile_prefs.SetString(kActiveSpacePref, "b");
+  EXPECT_FALSE(FollowRenamedSpace(profile_prefs, "a", "g"));
+  EXPECT_EQ(profile_prefs.GetString(kActiveSpacePref), "b");
+  EXPECT_FALSE(FollowRenamedSpace(profile_prefs, "b", ""));
+  EXPECT_TRUE(FollowRenamedSpace(profile_prefs, "b", "g"));
+  EXPECT_EQ(profile_prefs.GetString(kActiveSpacePref), "g");
+}
+
+TEST_F(SpaceStoreTest, ASpaceSavedWithoutAProfileIsTheFirstProfilesForSync) {
+  // Sync must neither skip nor remove it: it is shown as the first profile's everywhere.
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  ScopedListPrefUpdate(prefs_, kSpacesPref)->Append(
+      base::DictValue().Set("id", "b").Set("name", "Old").Set("icon", SpaceIcons()[0]));
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(prefs_);
+  ASSERT_EQ(spaces.size(), 2u);
+  EXPECT_EQ(spaces[1].id, "b");
+  EXPECT_EQ(spaces[1].profile, chrome::kInitialProfile);
+}
+
+TEST_F(SpaceStoreTest, RenameNeedsTheSpaceAndAFreeId) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  AppendSpace(prefs_, MakeSpace("b", "Work"));
+  EXPECT_FALSE(RenameSpace(prefs_, "missing", "g"));
+  EXPECT_FALSE(RenameSpace(prefs_, "a", "b"));
+  EXPECT_FALSE(RenameSpace(prefs_, "a", ""));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "b"}));
 }
 
 TEST_F(SpaceStoreTest, RemoveSpacesOfProfileTakesOnlyItsSpaces) {

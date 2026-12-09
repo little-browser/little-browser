@@ -62,6 +62,39 @@ pub async fn run<S: Storage>(storage: &S) {
     deleting(storage).await;
     slots(storage).await;
     challenges(storage).await;
+    address_counts(storage).await;
+}
+
+/// A storage that counts pairing slots per address (`count_pairing_address`) counts each key
+/// up to `max`, apart from every other key. One that doesn't answers `None` every time.
+async fn address_counts<S: Storage>(storage: &S) {
+    let key: [u8; 16] = crate::ids::random();
+    let ends = NOW + 300;
+    let Some(first) = storage
+        .count_pairing_address(&key, 2, ends, NOW)
+        .await
+        .unwrap()
+    else {
+        assert_eq!(
+            storage
+                .count_pairing_address(&key, 2, ends, NOW)
+                .await
+                .unwrap(),
+            None
+        );
+        return;
+    };
+    assert!(first);
+    let count = |key, max, now| storage.count_pairing_address(key, max, ends, now);
+    assert_eq!(count(&key, 2, NOW + 1).await.unwrap(), Some(true));
+    assert_eq!(count(&key, 2, NOW + 2).await.unwrap(), Some(false));
+    // Refusals aren't counted: a higher limit lets exactly one more through.
+    assert_eq!(count(&key, 3, NOW + 3).await.unwrap(), Some(true));
+    assert_eq!(count(&key, 3, NOW + 4).await.unwrap(), Some(false));
+    let other: [u8; 16] = crate::ids::random();
+    assert_eq!(count(&other, 1, NOW).await.unwrap(), Some(true));
+    assert_eq!(count(&other, 1, NOW).await.unwrap(), Some(false));
+    assert_eq!(count(&key, 0, NOW).await.unwrap(), Some(false));
 }
 
 async fn groups<S: Storage>(storage: &S) {

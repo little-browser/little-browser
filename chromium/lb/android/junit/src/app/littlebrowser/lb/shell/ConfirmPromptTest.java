@@ -50,6 +50,10 @@ public class ConfirmPromptTest {
         PropertyModel model = ask();
         verify(mDialogs).showDialog(model, ModalDialogManager.ModalDialogType.APP);
         assertEquals("Delete “Work”?", model.get(ModalDialogProperties.TITLE));
+        // The action is the filled button, Cancel the outlined one beside it.
+        assertEquals(
+                ModalDialogProperties.ButtonStyles.PRIMARY_FILLED_NEGATIVE_OUTLINE,
+                model.get(ModalDialogProperties.BUTTON_STYLES));
         assertEquals("Its tabs close.", model.get(ModalDialogProperties.MESSAGE_PARAGRAPH_1));
         assertEquals("Delete", model.get(ModalDialogProperties.POSITIVE_BUTTON_TEXT));
         assertEquals(
@@ -67,5 +71,67 @@ public class ConfirmPromptTest {
         controller.onClick(model, ModalDialogProperties.ButtonType.POSITIVE);
         assertEquals(1, mConfirmed);
         verify(mDialogs).dismissDialog(model, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
+    }
+
+    @Test
+    public void closingWithoutTheActionDeclines() {
+        int[] declined = {0};
+        PropertyModel model =
+                ConfirmPrompt.show(
+                        mActivity,
+                        mDialogs,
+                        "Add Mac to sync?",
+                        "",
+                        "Add",
+                        () -> mConfirmed++,
+                        () -> declined[0]++);
+        ModalDialogProperties.Controller controller = model.get(ModalDialogProperties.CONTROLLER);
+        controller.onClick(model, ModalDialogProperties.ButtonType.NEGATIVE);
+        controller.onDismiss(model, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+        assertEquals(1, declined[0]);
+        assertEquals(0, mConfirmed);
+    }
+
+    @Test
+    public void theActionDoesNotDecline() {
+        int[] declined = {0};
+        PropertyModel model =
+                ConfirmPrompt.show(
+                        mActivity,
+                        mDialogs,
+                        "Add Mac to sync?",
+                        "",
+                        "Add",
+                        () -> mConfirmed++,
+                        () -> declined[0]++);
+        ModalDialogProperties.Controller controller = model.get(ModalDialogProperties.CONTROLLER);
+        controller.onClick(model, ModalDialogProperties.ButtonType.POSITIVE);
+        controller.onDismiss(model, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
+        assertEquals(0, declined[0]);
+        assertEquals(1, mConfirmed);
+    }
+
+    @Test
+    public void theOtherButtonCanSayBackAndStillDeclines() {
+        int[] declined = {0};
+        PropertyModel model =
+                ConfirmPrompt.show(
+                        mActivity,
+                        mDialogs,
+                        "Replace what's on this phone?",
+                        "This can't be undone.",
+                        "Replace",
+                        mActivity.getString(R.string.lb_back),
+                        () -> mConfirmed++,
+                        () -> declined[0]++);
+        assertEquals(
+                mActivity.getString(R.string.lb_back),
+                model.get(ModalDialogProperties.NEGATIVE_BUTTON_TEXT));
+        assertEquals("Replace", model.get(ModalDialogProperties.POSITIVE_BUTTON_TEXT));
+        ModalDialogProperties.Controller controller = model.get(ModalDialogProperties.CONTROLLER);
+        controller.onClick(model, ModalDialogProperties.ButtonType.NEGATIVE);
+        controller.onDismiss(model, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+        assertEquals(1, declined[0]);
+        assertEquals(0, mConfirmed);
     }
 }

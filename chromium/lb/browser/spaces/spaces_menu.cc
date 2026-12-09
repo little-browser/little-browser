@@ -30,6 +30,7 @@ std::vector<SpacesMenuEntry> SpacesMenuEntries(const std::vector<Space>& spaces,
     return entries;
   }
   entries.push_back({.kind = Kind::kSeparator});
+  entries.push_back({.kind = Kind::kArchivedTabs, .label = kArchivedTabsMenuItem});
   entries.push_back({.kind = Kind::kNewSpace, .label = kNewSpaceMenuItem});
   entries.push_back({.kind = Kind::kManageSpaces, .label = kManageSpacesMenuItem});
   return entries;

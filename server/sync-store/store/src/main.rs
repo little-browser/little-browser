@@ -6,7 +6,8 @@
 //!
 //! The store's secret comes from `SYNC_STORE_SECRET` (64 hex digits) or, without it, from
 //! `<folder>/secret`, which is made on the first start. Limits come from `SYNC_STORE_*`
-//! variables (`limits.rs`). Put it behind a reverse proxy that terminates HTTPS.
+//! variables (`limits.rs`). Put it behind a reverse proxy that terminates HTTPS; when the proxy
+//! names each request's client in a header, `SYNC_STORE_ADDRESS_HEADER` says which.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -77,6 +78,16 @@ fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+/// The header a proxy in front names the client in (`SYNC_STORE_ADDRESS_HEADER`), if any.
+fn address_header(env: Option<String>) -> Result<Option<http::HeaderName>, String> {
+    match env.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(name) => http::HeaderName::try_from(name)
+            .map(Some)
+            .map_err(|_| format!("SYNC_STORE_ADDRESS_HEADER: {name} isn't a header name")),
+    }
+}
+
 /// Ctrl-C, or SIGTERM (what systemd and Docker send to stop a service).
 async fn stop_signal() {
     #[cfg(unix)]
@@ -113,6 +124,7 @@ async fn run() -> Result<(), String> {
     std::fs::create_dir_all(&args.data).map_err(|e| format!("{}: {e}", args.data.display()))?;
     let secret = load_secret(&args.data, std::env::var("SYNC_STORE_SECRET").ok())?;
     let limits = Limits::from_env(|name| std::env::var(name).ok())?;
+    let address_header = address_header(std::env::var("SYNC_STORE_ADDRESS_HEADER").ok())?;
     let storage = FsStorage::open(&args.data)
         .await
         .map_err(|e| format!("{}: {e}", args.data.display()))?;
@@ -133,7 +145,14 @@ async fn run() -> Result<(), String> {
         }
     });
 
-    sync_store::server::serve(listener, service, Timeouts::default(), stop_signal()).await;
+    sync_store::server::serve(
+        listener,
+        service,
+        Timeouts::default(),
+        address_header,
+        stop_signal(),
+    )
+    .await;
     Ok(())
 }
 
@@ -157,6 +176,17 @@ mod tests {
         assert!(args(&["--data", "d", "--listen"]).is_err());
         assert!(args(&["--help"]).unwrap_err().starts_with("usage"));
         assert!(args(&["--port", "1"]).unwrap_err().contains("--port"));
+    }
+
+    #[test]
+    fn the_address_header() {
+        assert_eq!(address_header(None), Ok(None));
+        assert_eq!(address_header(Some(" ".into())), Ok(None));
+        assert_eq!(
+            address_header(Some("X-Real-IP".into())),
+            Ok(Some(http::HeaderName::from_static("x-real-ip")))
+        );
+        assert!(address_header(Some("not a header".into())).is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "base/functional/function_ref.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "components/tab_groups/tab_group_color.h"
 #include "lb/browser/tabs/tab_names.h"
@@ -153,6 +154,8 @@ struct SavedTab {
   // The user's name for the tab and a pinned tab's link, with what goes with it
   // (lb/browser/tabs/tab_names.h).
   TabCustom custom;
+  // When it was last shown (auto-archive, archive_store.h); null if not known.
+  base::Time last_used;
 };
 
 // Whether a space no window shows, with these saved tabs, is still empty for import and for reuse:
@@ -175,6 +178,20 @@ size_t ActiveSavedTab(const std::vector<SavedTab>& tabs);
 // The tab groups among `tabs`: for each, the indexes of its tabs (neighbours with the same
 // group id), in order.
 std::vector<std::vector<size_t>> SavedTabGroups(const std::vector<SavedTab>& tabs);
+
+// Sync knows a today tab by its own id (TabCustom::sync_id). Given the ids of a window's today
+// tabs, in order: which need a new one, because they have none or an earlier tab has theirs (a
+// copy of a tab); lb-core's today::needs_new_ids.
+std::vector<bool> NeedsNewSyncId(const std::vector<std::string>& ids);
+
+// Session restore gives each group it restores a new id (crbug.com/40055647); a group keeps its
+// id, which sync knows a today group by, by taking it back from the saved copy it replaces. Given
+// the titles of the copies' groups and of the restored ones, each in window order: which restored
+// group (second) takes which copy's id (first). In order, each restored group pairs with the next
+// copy group with its title; one with no such copy group keeps its new id.
+std::vector<std::pair<size_t, size_t>> PairRestoredGroups(
+    const std::vector<std::u16string>& copies,
+    const std::vector<std::u16string>& restored);
 
 // The split views among `tabs`: for each, the indexes of its two tabs (neighbours with the same
 // split id). Runs that aren't exactly two tabs are left out.

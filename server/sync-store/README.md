@@ -10,7 +10,11 @@ build, so not limited to the crates Chromium vendors.
 | `aws/` (`sync-store-aws`) | Storage on DynamoDB and S3 (`lib.rs`, with the table layout), and Little Browser's two Lambda functions: `store` behind CloudFront, `cleanup` on the table's stream |
 
 How Little Browser runs it on AWS (CloudFront, WAF, budgets and the breaker) lives in the
-infrastructure repository; CI deploys the code (`scripts/deploy.sh`, `.gitlab-ci.yml`). The
+infrastructure repository; CI deploys the code (`scripts/deploy.sh`, `.gitlab-ci.yml`). The store
+function counts the pairing slots each address makes in the table, since its instances share
+nothing else: it reads the address from `CloudFront-Viewer-Address`, which the distribution's
+origin request policy must forward, and counts under a keyed hash of the address and the
+5-minute window (`A#…` items, which expire with the window). The
 cleanup function answers which stream record failed (`batchItemFailures`), so its event source
 mapping needs `ReportBatchItemFailures`. A daily schedule invokes it too: any event that isn't a
 batch of stream records makes it sweep, purging every gone group the stream left (one whose
@@ -26,7 +30,9 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 `cargo test` runs the protocol's tests, the folder storage against the conformance checks, a
 whole sync and pairing round over HTTP against a standalone server it starts
-(`store/tests/live.rs`). The AWS storage's tests (`aws/tests/local_aws.rs`) need DynamoDB Local
+(`store/tests/live.rs`), and Little Browser's own client (`lb_core::sync::store` in
+`core/lb-core`) against the service: each request (`store/tests/lb_core_client.rs`), and two
+devices pairing, syncing and parting with real encryption (`store/tests/lb_core_driver.rs`). The AWS storage's tests (`aws/tests/local_aws.rs`) need DynamoDB Local
 and an S3-compatible server, as CI provides:
 
 ```bash
@@ -52,9 +58,19 @@ Plain HTTP: put it behind a reverse proxy that terminates HTTPS, and point Littl
 settings at the proxy's address. It keeps everything in the `--data` folder, including its secret
 (`secret`, made on the first start; or set `SYNC_STORE_SECRET` to 64 hex digits). Limits come from
 `SYNC_STORE_GROUP_BYTES`, `SYNC_STORE_INLINE_UPLOAD_BYTES`, `SYNC_STORE_UPLOADS_PER_HOUR`,
-`SYNC_STORE_DOWNLOAD_BYTES_PER_DAY`, `SYNC_STORE_RETENTION_DAYS`, `SYNC_STORE_GROUP_POW_BITS` and
-`SYNC_STORE_PAIRING_POW_BITS` (defaults in `store/src/limits.rs`). One process per folder. It logs
-nothing about requests; rate limits per address are the proxy's job.
+`SYNC_STORE_DOWNLOAD_BYTES_PER_DAY`, `SYNC_STORE_RETENTION_DAYS`, `SYNC_STORE_GROUP_POW_BITS`,
+`SYNC_STORE_PAIRING_POW_BITS` and `SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS` (defaults in
+`store/src/limits.rs`). One process per folder. It logs nothing about requests.
+
+Pairing slots are shared by every group on a store, so it lets each client address make at most
+30 of them in 5 minutes (`SYNC_STORE_PAIRING_SLOTS_PER_ADDRESS`; 0 turns it off), counted in
+memory and never written down; an IPv6 address counts by its /64. Addresses of the machine itself
+and of private networks aren't counted: behind a proxy, the store sees only the proxy's. If the
+proxy names each request's client in a header that clients can't set themselves (nginx:
+`proxy_set_header X-Real-IP $remote_addr;`), set `SYNC_STORE_ADDRESS_HEADER` to that header
+(`X-Real-IP`) and the store counts by it; it reads the header's last address. Without that, limit
+`PUT /v1/pairing/…` per address at the proxy. Any other rate limit per address is the proxy's
+job.
 
 ## Protocol
 
@@ -87,11 +103,13 @@ SHA-256(challenge bytes ‖ nonce as 8 bytes big-endian) starts with `difficulty
 | `POST /v1/groups/{g}/tokens` | `{"token"}`: another device's | 201 `{}`; one the group has, 200 `{}` |
 | `DELETE /v1/groups/{g}/tokens/{hash}` | | 204, also when the group has no such token: `hash` is the token's SHA-256 (base64url). The group's last token going deletes the group |
 | `DELETE /v1/groups/{g}` | | 204 |
-| `PUT /v1/pairing/{slot}` | the message, up to 4 KB | 201 created (needs `X-Sync-Challenge` and `X-Sync-Nonce` with a solved pairing challenge), 204 replaced |
+| `PUT /v1/pairing/{slot}` | the message, up to 4 KB | 201 created (needs `X-Sync-Challenge` and `X-Sync-Nonce` with a solved pairing challenge; 409 `slot_taken` if the slot exists), 204 replaced (without them) |
 | `GET /v1/pairing/{slot}` | | 200 the message |
 | `DELETE /v1/pairing/{slot}` | | 204 |
 
-A pairing slot can be read and written for 10 minutes after it was created. A group is deleted a
+A pairing slot can be read and written for 10 minutes after it was created; replacing its message
+doesn't make it last longer. A client address can create 30 slots in 5 minutes; more are refused
+with 429 `rate_limited` and `Retry-After`. A group is deleted a
 year after a device last connected (30 days on the dev store).
 
 **Errors** are `{"error": "<code>"}`:
@@ -104,9 +122,9 @@ year after a device last connected (30 days on the dev store).
 | 404 | `no_group` (gone: make it again and upload a snapshot), `no_file`, `no_upload`, `no_slot`, `not_found` |
 | 405 | `method_not_allowed` |
 | 408 | `timeout`: the request's body took too long to arrive (the standalone store) |
-| 409 | `group_exists`, `file_exists`, `challenge_spent`, `too_many_tokens` |
+| 409 | `group_exists`, `file_exists`, `challenge_spent`, `too_many_tokens`, `slot_taken` (another pairing has these digits) |
 | 413 | `too_large` |
-| 429 | `too_many_uploads`, `download_limit`, with `Retry-After` when the store knows it; `rate_limited` comes from a proxy or firewall in front of the store that limits requests per address (the store itself never sends it) |
+| 429 | `too_many_uploads`, `download_limit`, `rate_limited`, with `Retry-After` when the store knows it; `rate_limited` is a limit per address: on creating pairing slots from the store or its firewall, on other requests from a proxy or firewall in front of the store |
 | 503 | `storage_unavailable`, `busy` |
 | 507 | `group_full`: the upload doesn't fit in the group's `max_bytes` |
 

@@ -20,11 +20,12 @@ namespace lb {
 // managed in Settings.
 
 inline constexpr char16_t kSpacesMenuTitle[] = u"Spaces";
+inline constexpr char16_t kArchivedTabsMenuItem[] = u"Archived Tabs…";
 inline constexpr char16_t kNewSpaceMenuItem[] = u"New Space…";
 inline constexpr char16_t kManageSpacesMenuItem[] = u"Manage Spaces…";
 
 struct SpacesMenuEntry {
-  enum class Kind { kSpace, kSeparator, kNewSpace, kManageSpaces };
+  enum class Kind { kSpace, kSeparator, kArchivedTabs, kNewSpace, kManageSpaces };
   Kind kind = Kind::kSpace;
   std::string space;  // kSpace: its id, found again when chosen (the spaces may change meanwhile)
   std::u16string label;
@@ -35,7 +36,8 @@ struct SpacesMenuEntry {
 
 // The menu for a window showing space `active` of `spaces` (with their profile names filled in):
 // every space in order, its icon and name (and its profile's name, outside the default profile),
-// the shown one ticked and the first nine with their keys; then New Space… and Manage Spaces….
+// the shown one ticked and the first nine with their keys; then Archived Tabs… (docs/ux.md §6),
+// New Space… and Manage Spaces….
 // A private window has its one space and nothing to change about it.
 std::vector<SpacesMenuEntry> SpacesMenuEntries(const std::vector<Space>& spaces,
                                                size_t active,

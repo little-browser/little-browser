@@ -5,6 +5,8 @@
 #ifndef LB_BROWSER_IMPORTER_EXTENSION_INSTALL_H_
 #define LB_BROWSER_IMPORTER_EXTENSION_INSTALL_H_
 
+#include <set>
+#include <string>
 #include <vector>
 
 #include "base/functional/callback_forward.h"
@@ -17,6 +19,10 @@ namespace lb {
 // (docs/ux.md §13). One that fails, or whose profile went away or is shutting down, doesn't stop
 // the others. `then` runs once the last one is over.
 void InstallImportedExtensions(std::vector<ExtensionToInstall> extensions, base::OnceClosure then);
+
+// The same, with `then` given the ids that installed (the others failed).
+void InstallExtensions(std::vector<ExtensionToInstall> extensions,
+                       base::OnceCallback<void(std::set<std::string>)> then);
 
 }  // namespace lb
 

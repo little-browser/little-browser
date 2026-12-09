@@ -10,10 +10,13 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 > ([downloads](https://littlebrowser.app/downloads)): sidebar with spaces and profiles, pinned tabs
 > and groups, split view, command bar, Peek, the little window, Chrome Web Store extensions (MV3),
 > the built-in ad blocker, tracking-parameter stripping, Safe Browsing in standard mode, import from
-> other browsers and built-in updates. Android builds and has the ad blocker, spaces, Peek and the
+> other browsers, auto-archive and built-in updates. Android builds and has the ad blocker, spaces, Peek and the
 > little window, and is catching up with macOS ([what's left](docs/android-ui.md)). Linux builds in
-> CI but hasn't been run as a browser yet. Windows and iOS don't exist yet. Sync is designed but not
-> built.
+> CI but hasn't been run as a browser yet. Windows and iOS don't exist yet. Sync is built on macOS
+> and Android, through Little Browser's servers, end-to-end encrypted: a device joins by typing an
+> 8-digit code another device shows, and they sync profiles, bookmarks, spaces with their pinned
+> and open tabs, the archive, settings, addresses, history and the extensions list, and send pages
+> to each other; it isn't in a release yet.
 
 ## Documents
 
@@ -31,6 +34,7 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 | `chromium/` | Shared by every Chromium platform: our source tree (`lb/`), linked into Chromium as `src/lb`, the engine patches they all apply and the Chromium version pins |
 | `desktop/` | Desktop Chromium fork: build args, the desktop patch series, branding, scripts |
 | `core/` | `lb-core`, the shared Rust library (data model, the rules every platform shares, import readers, sync transport trait) |
+| `server/sync-store/` | The sync store: Little Browser's servers for sync, which can't read what they keep, and a standalone store you can run yourself |
 | `branding/` | Logo masters and the icon export |
 | `site/` | The static website |
 | `android/` | Android build of the Chromium fork: GN args, patches (privacy and the hooks for our shell), fetch/build scripts |

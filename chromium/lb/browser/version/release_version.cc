@@ -27,4 +27,8 @@ std::string ReleaseVersion() {
   return FormatReleaseVersion(version_info::GetVersionNumber(), ReleaseRevision());
 }
 
+std::string_view DefaultSyncStoreUrl(int revision) {
+  return revision > 0 ? "https://sync.littlebrowser.app/" : "https://sync-dev.littlebrowser.app/";
+}
+
 }  // namespace lb

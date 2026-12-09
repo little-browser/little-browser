@@ -729,7 +729,7 @@
 +customElements.define(SettingsLbProfilesListElement.is, SettingsLbProfilesListElement);
 --- /dev/null
 +++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_browser_proxy.ts
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,103 @@
 +// This Source Code Form is subject to the terms of the Mozilla Public
 +// License, v. 2.0. If a copy of the MPL was not distributed with this
 +// file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -762,6 +762,8 @@
 +  spaces: LbSpace[];
 +  icons: string[];
 +  colours: LbSpaceColour[];
++  // How long unused today tabs stay (docs/ux.md §6): 0 a day, 1 a week, 2 a month, 3 never.
++  autoArchive: number;
 +}
 +
 +export interface LbProfile {
@@ -797,6 +799,9 @@
 +  newSpace() {
 +    chrome.send('lbNewSpace');
 +  }
++  setAutoArchive(value: number) {
++    chrome.send('lbSetAutoArchive', [value]);
++  }
 +  getProfiles(): Promise<LbProfile[]> {
 +    return sendWithPromise('lbGetProfiles');
 +  }
@@ -830,7 +835,7 @@
 +let instance: LbSpacesBrowserProxy|null = null;
 --- /dev/null
 +++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.css
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,119 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -935,9 +940,24 @@
 +.icon-select {
 +  width: 72px;
 +}
++
++.archive {
++  align-items: center;
++  display: flex;
++  gap: 16px;
++  padding-block: 12px;
++}
++
++.archive-text {
++  flex: 1;
++}
++
++.secondary {
++  color: var(--cr-secondary-text-color);
++}
 --- /dev/null
 +++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.html.ts
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,83 @@
 +// This Source Code Form is subject to the terms of the Mozilla Public
 +// License, v. 2.0. If a copy of the MPL was not distributed with this
 +// file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -992,6 +1012,21 @@
 +  <div class="cr-row">
 +    <cr-button id="new" @click="${this.onNewSpaceClick_}">New space</cr-button>
 +  </div>
++  <div class="cr-row archive">
++    <div class="archive-text">
++      <div>Archive unused tabs after</div>
++      <div class="secondary">
++        Today tabs you haven’t used go to Archived tabs, where they stay for 30 days. Pinned tabs
++        never do.
++      </div>
++    </div>
++    <select class="md-select" id="autoArchive" aria-label="Archive unused tabs after"
++        @change="${this.onAutoArchiveChange_}">
++      ${this.autoArchiveChoices_.map((label, i) => html`
++        <option value="${i}" ?selected="${i === this.autoArchive_}">${label}</option>
++      `)}
++    </select>
++  </div>
 +</settings-section>
 +<cr-dialog id="confirmDelete">
 +  <div slot="title">Delete “${this.deletingName_()}”?</div>
@@ -1008,7 +1043,7 @@
 +}
 --- /dev/null
 +++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_page.ts
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,255 @@
 +// This Source Code Form is subject to the terms of the Mozilla Public
 +// License, v. 2.0. If a copy of the MPL was not distributed with this
 +// file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -1016,7 +1051,8 @@
 +// Little Browser: Settings › Spaces (docs/ux.md §5). Every space in order, under a header row:
 +// drag a row by its handle to move it (or focus the handle and press up or down); its icon, name
 +// and colour (real swatches) change in place; its profile is shown; Delete, in its own column, when
-+// every window showing it has another space to go to. New space opens the new-space dialog.
++// every window showing it has another space to go to. New space opens the new-space dialog. Below,
++// how long unused today tabs stay before they go to Archived tabs (one setting for the browser).
 +
 +import 'chrome://resources/cr_elements/cr_button/cr_button.js';
 +import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
@@ -1065,6 +1101,7 @@
 +      colours_: {type: Array},
 +      dragging_: {type: String},
 +      deleting_: {type: Object},
++      autoArchive_: {type: Number},
 +    };
 +  }
 +
@@ -1073,6 +1110,8 @@
 +  protected accessor colours_: LbSpaceColour[] = [];
 +  protected accessor dragging_: string = '';
 +  protected accessor deleting_: LbSpace|null = null;
++  protected accessor autoArchive_: number = 1;
++  protected autoArchiveChoices_: string[] = ['24 hours', '7 days', '30 days', 'Never'];
 +  private proxy_ = LbSpacesBrowserProxy.getInstance();
 +  private listener_: WebUiListener|null = null;
 +  // The space whose handle had the keyboard when it moved, to focus again once the list follows.
@@ -1097,6 +1136,11 @@
 +    this.spaces_ = info.spaces;
 +    this.icons_ = info.icons;
 +    this.colours_ = info.colours;
++    this.autoArchive_ = info.autoArchive;
++  }
++
++  protected onAutoArchiveChange_(e: Event) {
++    this.proxy_.setAutoArchive(Number((e.target as HTMLSelectElement).value));
 +  }
 +
 +  protected rowClass_(space: LbSpace): string {

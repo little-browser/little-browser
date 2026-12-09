@@ -36,19 +36,18 @@
 #include "chrome/common/chrome_switches.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
-#include "components/vector_icons/vector_icons.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/web_contents.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/little_window/little_window_rules.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
+#include "lb/browser/ui/views/copy_icon.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
 #include "ui/base/base_window.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/page_transition_types.h"
-#include "ui/base/ui_base_features.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
@@ -130,11 +129,6 @@ std::string SpaceNameFor(Profile* profile) {
   const std::vector<Space> spaces = controller->GetSpaces();
   const size_t active = controller->GetActiveIndex();
   return active < spaces.size() ? spaces[active].name : std::string();
-}
-
-const gfx::VectorIcon& CopyIcon() {
-  return features::IsRoundedIconsEnabled() ? vector_icons::kContentCopyIcon
-                                           : vector_icons::kContentCopyOldIcon;
 }
 
 // "Copy URL" and "Open in <space>" at the end of a little window's toolbar row. The space's name

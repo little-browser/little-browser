@@ -95,4 +95,5 @@ lb/pinned-split-two-tabs-ui.patch     # a pinned split view in the list is drawn
 lb/shared-space-split-focus-ui.patch  # a page that moved to another window sharing the space doesn't crash its old window's split view on focus
 lb/linux-window-buttons-ui.patch     # [linux] the window buttons are in the sidebar's title row and hide with it (UI)
 lb/split-page-replaced-ui.patch       # the shown split view's other half shows its tab's new page when a window sharing the space hands it over
+lb/sync-settings-row-ui.patch        # Settings: Sync in the menu opens our sync dialog
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it

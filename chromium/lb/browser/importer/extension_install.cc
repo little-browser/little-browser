@@ -6,6 +6,7 @@
 
 #include <deque>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -42,13 +43,15 @@ class InstallWithoutPrompt : public extensions::WebstoreInstallWithPrompt {
 // Goes through the list one install at a time; deletes itself when the list is done.
 class Installer {
  public:
-  Installer(std::vector<ExtensionToInstall> extensions, base::OnceClosure then)
+  Installer(std::vector<ExtensionToInstall> extensions,
+            base::OnceCallback<void(std::set<std::string>)> then)
       : queue_(extensions.begin(), extensions.end()), then_(std::move(then)) {}
 
   void Next() {
     while (!queue_.empty()) {
       ExtensionToInstall next = queue_.front();
       queue_.pop_front();
+      current_ = next.id;
       // A profile on its way out takes no install: its process can't start any more.
       if (!next.profile || next.profile->ShutdownStarted()) {
         continue;
@@ -61,10 +64,11 @@ class Installer {
           ->BeginInstall();
       return;
     }
-    base::OnceClosure then = std::move(then_);
+    base::OnceCallback<void(std::set<std::string>)> then = std::move(then_);
+    std::set<std::string> installed = std::move(installed_);
     delete this;
     if (then) {
-      std::move(then).Run();
+      std::move(then).Run(std::move(installed));
     }
   }
 
@@ -72,6 +76,9 @@ class Installer {
   void Installed(bool success,
                  const std::string& error,
                  extensions::webstore_install::Result result) {
+    if (success) {
+      installed_.insert(current_);
+    }
     // A failed install doesn't stop the others. Not from inside this callback: it can run while
     // the profile is being destroyed (WebstoreStandaloneInstaller::OnProfileWillBeDestroyed).
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -79,12 +86,27 @@ class Installer {
   }
 
   std::deque<ExtensionToInstall> queue_;
-  base::OnceClosure then_;
+  base::OnceCallback<void(std::set<std::string>)> then_;
+  // The one being installed, and those that installed.
+  std::string current_;
+  std::set<std::string> installed_;
 };
 
 }  // namespace
 
 void InstallImportedExtensions(std::vector<ExtensionToInstall> extensions, base::OnceClosure then) {
+  InstallExtensions(std::move(extensions),
+                    base::BindOnce(
+                        [](base::OnceClosure then, std::set<std::string>) {
+                          if (then) {
+                            std::move(then).Run();
+                          }
+                        },
+                        std::move(then)));
+}
+
+void InstallExtensions(std::vector<ExtensionToInstall> extensions,
+                       base::OnceCallback<void(std::set<std::string>)> then) {
   (new Installer(std::move(extensions), std::move(then)))->Next();
 }
 

@@ -24,6 +24,11 @@ namespace lb {
 // `fallback_profile`; profile_name is left empty.
 std::vector<Space> ReadSpaces(const PrefService& local_state, std::string_view fallback_profile);
 
+// The spaces, in order, each with its profile's directory: one saved without a profile is the
+// first profile's ("Default", Chromium's chrome::kInitialProfile), as wherever spaces are shown.
+// What sync reads, so such a space syncs like the others.
+std::vector<Space> ReadSpacesWithProfiles(const PrefService& local_state);
+
 // Adds `space` after the others.
 void AppendSpace(PrefService& local_state, const Space& space);
 
@@ -39,6 +44,16 @@ void MoveSpace(PrefService& local_state, std::string_view id, size_t index);
 
 // Removes the space with `id` and its saved tabs.
 void RemoveSpace(PrefService& local_state, std::string_view id);
+
+// Gives the space with `id` the id `new_id`, its saved tabs and its archived tabs going with it,
+// in its place in the order (when it meets another device's space, docs/design.md §8.3).
+// Nothing, and false, if there is no such space or `new_id` is empty or another space's.
+bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view new_id);
+
+// A profile's last active space (its prefs' lb.active_space) follows the space with `id` to
+// `new_id` (RenameSpace): true when it was that space. `profile_prefs` has lb_prefs.h's profile
+// prefs registered.
+bool FollowRenamedSpace(PrefService& profile_prefs, std::string_view id, std::string_view new_id);
 
 // Removes every space of profile `dir` (as RemoveSpace), when that profile is deleted.
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir);

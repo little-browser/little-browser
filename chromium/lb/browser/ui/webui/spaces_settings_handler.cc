@@ -31,9 +31,12 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/sync/profile_sync.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
+#include "lb/browser/ui/views/sync/sync_dialog.h"
 
 namespace lb {
 
@@ -142,6 +145,56 @@ void DeleteProfileWithSpaces(const std::string& dir) {
       ProfileMetrics::DELETE_PROFILE_SETTINGS);
 }
 
+namespace {
+
+class ProfileSyncHooks : public ProfileSyncShell {
+ public:
+  std::string CreateProfile(const std::u16string& name) override {
+    ProfileManager* manager = g_browser_process->profile_manager();
+    if (!manager || name.empty()) {
+      return std::string();
+    }
+    // Chromium adds the profile's entry before it returns: the new one is the entry not listed
+    // before.
+    ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
+    std::set<base::FilePath> before;
+    for (const ProfileAttributesEntry* entry : storage.GetAllProfilesAttributes()) {
+      before.insert(entry->GetPath());
+    }
+    ProfileManager::CreateMultiProfileAsync(name, storage.ChooseAvatarIconIndexForNewProfile(),
+                                            /*is_hidden=*/false, base::DoNothing());
+    for (const ProfileAttributesEntry* entry : storage.GetAllProfilesAttributes()) {
+      if (!before.contains(entry->GetPath())) {
+        return DirOf(*entry);
+      }
+    }
+    return std::string();
+  }
+
+  bool DeleteProfile(const std::string& dir) override {
+    const ProfileAttributesEntry* entry = ProfileEntry(dir);
+    if (!entry) {
+      return true;  // gone already, or on its way
+    }
+    if (!CanDeleteProfile(dir, ProfileDirs(), ReadSpaces(LocalState(), chrome::kInitialProfile))) {
+      return false;
+    }
+    DeleteProfileWithSpaces(dir);
+    return true;
+  }
+};
+
+}  // namespace
+
+void ConnectProfileSync() {
+  static base::NoDestructor<ProfileSyncHooks> hooks;
+  static bool connected = false;
+  if (!connected) {
+    connected = true;
+    SetProfileSyncShell(hooks.get());
+  }
+}
+
 SpacesSettingsHandler::SpacesSettingsHandler() = default;
 SpacesSettingsHandler::~SpacesSettingsHandler() = default;
 
@@ -151,6 +204,7 @@ void SpacesSettingsHandler::RegisterMessages() {
     web_ui()->RegisterMessageCallback(name, base::BindRepeating(handler, base::Unretained(this)));
   };
   add("lbGetSpaces", &SpacesSettingsHandler::HandleGetSpaces);
+  add("lbSetAutoArchive", &SpacesSettingsHandler::HandleSetAutoArchive);
   add("lbRenameSpace", &SpacesSettingsHandler::HandleRenameSpace);
   add("lbSetSpaceIcon", &SpacesSettingsHandler::HandleSetSpaceIcon);
   add("lbSetSpaceHue", &SpacesSettingsHandler::HandleSetSpaceHue);
@@ -162,6 +216,7 @@ void SpacesSettingsHandler::RegisterMessages() {
   add("lbRenameProfile", &SpacesSettingsHandler::HandleRenameProfile);
   add("lbDeleteProfile", &SpacesSettingsHandler::HandleDeleteProfile);
   add("lbOpenProfileSettings", &SpacesSettingsHandler::HandleOpenProfileSettings);
+  add("lbShowSyncDialog", &SpacesSettingsHandler::HandleShowSyncDialog);
   add("lbImportIntoProfile", &SpacesSettingsHandler::HandleImportIntoProfile);
   add("lbNewProfile", &SpacesSettingsHandler::HandleNewProfile);
 }
@@ -170,6 +225,10 @@ void SpacesSettingsHandler::OnJavascriptAllowed() {
   local_state_registrar_.Init(&LocalState());
   local_state_registrar_.Add(kSpacesPref, base::BindRepeating(&SpacesSettingsHandler::NotifyChanged,
                                                               base::Unretained(this)));
+  // The setting can change from sync.
+  local_state_registrar_.Add(kAutoArchivePref,
+                             base::BindRepeating(&SpacesSettingsHandler::NotifyChanged,
+                                                 base::Unretained(this)));
   if (ProfileManager* manager = g_browser_process->profile_manager()) {
     storage_observation_.Observe(&manager->GetProfileAttributesStorage());
   }
@@ -197,6 +256,13 @@ void SpacesSettingsHandler::OnProfileNameChanged(const base::FilePath& profile_p
 void SpacesSettingsHandler::NotifyChanged() {
   if (IsJavascriptAllowed()) {
     FireWebUIListener("lb-spaces-changed");
+  }
+}
+
+void SpacesSettingsHandler::HandleShowSyncDialog(const base::ListValue& args) {
+  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(web_ui()->GetWebContents());
+  if (BrowserWindowInterface* browser = tab ? tab->GetBrowserWindowInterface() : nullptr) {
+    ShowSyncDialog(browser);
   }
 }
 
@@ -251,7 +317,8 @@ base::DictValue SpacesSettingsHandler::SpacesInfo() {
   return base::DictValue()
       .Set("spaces", std::move(spaces))
       .Set("icons", std::move(icons))
-      .Set("colours", std::move(colours));
+      .Set("colours", std::move(colours))
+      .Set("autoArchive", static_cast<int>(GetAutoArchive(LocalState())));
 }
 
 base::ListValue SpacesSettingsHandler::ProfilesInfo() {
@@ -277,6 +344,14 @@ base::ListValue SpacesSettingsHandler::ProfilesInfo() {
                         .Set("canDelete", CanDeleteProfile(dir, dirs, spaces)));
   }
   return profiles;
+}
+
+void SpacesSettingsHandler::HandleSetAutoArchive(const base::ListValue& args) {
+  // One of the four choices; anything else is ignored.
+  if (args.size() == 1 && args[0].is_int() && args[0].GetInt() >= 0 &&
+      args[0].GetInt() <= static_cast<int>(AutoArchive::kNever)) {
+    SetAutoArchive(LocalState(), static_cast<AutoArchive>(args[0].GetInt()));
+  }
 }
 
 void SpacesSettingsHandler::HandleGetSpaces(const base::ListValue& args) {

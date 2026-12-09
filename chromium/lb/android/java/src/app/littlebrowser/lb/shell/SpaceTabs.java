@@ -4,7 +4,9 @@
 
 package app.littlebrowser.lb.shell;
 
+import org.chromium.base.Token;
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
 
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.SavedTab;
@@ -38,6 +40,8 @@ public final class SpaceTabs {
             record.pinnedUrl = tab.custom.pinnedUrl;
             record.wakesAtLink = tab.custom.wakesAtLink;
             record.pinnedTitle = tab.custom.pinnedTitle;
+            record.syncId = tab.syncId;
+            record.lastUsedMs = tab.lastUsedMs;
             saved.add(record);
         }
         return saved;
@@ -57,6 +61,8 @@ public final class SpaceTabs {
             tab.custom =
                     new TabNames.Custom(
                             record.name, record.pinnedUrl, record.wakesAtLink, record.pinnedTitle);
+            tab.syncId = record.syncId;
+            tab.lastUsedMs = record.lastUsedMs;
             tabs.add(tab);
         }
         return tabs;
@@ -132,5 +138,48 @@ public final class SpaceTabs {
             if (tabs.get(i).url.equals(url)) return i;
         }
         return -1;
+    }
+
+    /** The link a pinned tab is synced by: its pinned link, else its address. */
+    public static String pinnedLink(String url, TabNames.Custom custom) {
+        return custom.pinnedUrl.isEmpty() ? url : custom.pinnedUrl;
+    }
+
+    /** {@link #pinnedLink} of a saved tab. */
+    public static String pinnedLink(SavedTab tab) {
+        return tab.pinnedUrl.isEmpty() ? tab.url : tab.pinnedUrl;
+    }
+
+    /**
+     * The tab group id {@code id} names (Chromium's token as 32 hex digits, as {@link
+     * Token#toString} and the desktop write it), or null for anything else: a today group keeps
+     * its id on every device and across restarts, as sync knows it by it.
+     */
+    public static @Nullable Token groupToken(String id) {
+        if (id.length() != 32) return null;
+        try {
+            return new Token(
+                    Long.parseUnsignedLong(id.substring(0, 16), 16),
+                    Long.parseUnsignedLong(id.substring(16), 16));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Which of a window's {@code liveCount} pinned tabs close when sync's arrive: those none of
+     * them is ({@code match}, for each synced tab the index of the live tab it is or -1, from
+     * lb-core's pinned::matching), in order.
+     */
+    public static List<Integer> closedBySync(int liveCount, int[] match) {
+        boolean[] kept = new boolean[liveCount];
+        for (int m : match) {
+            if (m >= 0 && m < liveCount) kept[m] = true;
+        }
+        List<Integer> closed = new ArrayList<>();
+        for (int i = 0; i < liveCount; i++) {
+            if (!kept[i]) closed.add(i);
+        }
+        return closed;
     }
 }

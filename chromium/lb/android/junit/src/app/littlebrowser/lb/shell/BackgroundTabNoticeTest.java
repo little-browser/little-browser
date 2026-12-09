@@ -49,6 +49,22 @@ public class BackgroundTabNoticeTest {
         assertEquals(1, shown[0]);
     }
 
+    // A page another device sent: its notice names the device, or says another device.
+    @Test
+    public void aSentPagesNoticeNamesItsDevice() {
+        int[] shown = {0};
+        Snackbar notice = BackgroundTabNotice.makeSent(mContext, " MacBook ", () -> shown[0]++);
+        assertEquals("From MacBook", notice.getTextForTesting().toString());
+        assertEquals("Show", notice.getActionText());
+        notice.getController().onAction(notice.getActionData());
+        assertEquals(1, shown[0]);
+        assertEquals(
+                "From another device",
+                BackgroundTabNotice.makeSent(mContext, "", () -> {})
+                        .getTextForTesting()
+                        .toString());
+    }
+
     @Test
     public void theNoticeIsThePlainSnackbar() {
         Runnable showTab = () -> {};

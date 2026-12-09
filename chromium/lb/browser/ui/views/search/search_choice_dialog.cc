@@ -19,12 +19,14 @@
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
 #include "lb/browser/search/search_engine_choice.h"
+#include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "lb/core_bridge/rules.rs.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -248,7 +250,10 @@ void MaybeShowSearchChoice(BrowserWindowInterface* browser, base::OnceClosure th
   const core::SearchChoiceState state =
       SearchChoiceStateFor(service, profile->IsOffTheRecord(),
                            open != OpenDialogs().end() && open->second && open->second->GetWidget(),
-                           profile->GetPrefs()->GetBoolean(kSearchChoiceShownPref));
+                           profile->GetPrefs()->GetBoolean(kSearchChoiceShownPref) ||
+                               // A profile sync made from another device's gets its engine.
+                               SyncAnswersSearchChoice(*g_browser_process->local_state(),
+                                                       profile->GetBaseName().AsUTF8Unsafe()));
   // The rule is lb-core's (lb_core::search_choice::next_step).
   switch (core::search_choice_step(state)) {
     case core::SearchChoiceStep::Ask:

@@ -42,6 +42,8 @@ pub enum ResultKind {
     OpenTab,
     Command,
     Bookmark,
+    /// A tab in the archive (docs/ux.md §6): picking it restores it.
+    ArchivedTab,
     History,
     Address,
     Search,
@@ -49,13 +51,17 @@ pub enum ResultKind {
 
 /// Whether the bar in `mode` lists results of `kind`. Where everything chosen opens a page (a new
 /// little window, or a New Tab Group's first tab: [`Mode::opens_pages_only`]) it lists no open
-/// tabs (they'd switch to that tab instead, a pinned one say) and no commands (they'd act on the
-/// window). A bar editing a name or a link lists none.
+/// tabs (they'd switch to that tab instead, a pinned one say), no commands (they'd act on the
+/// window) and no archived tabs (they'd come back in their space). A bar editing a name or a link lists none.
 pub fn offers_result(mode: Mode, kind: ResultKind) -> bool {
     if mode.is_editing() {
         return false;
     }
-    !mode.opens_pages_only() || !matches!(kind, ResultKind::OpenTab | ResultKind::Command)
+    !mode.opens_pages_only()
+        || !matches!(
+            kind,
+            ResultKind::OpenTab | ResultKind::Command | ResultKind::ArchivedTab
+        )
 }
 
 /// Whether the bar of a window in profile `window_profile` lists the open tabs of a space in
@@ -66,13 +72,14 @@ pub fn lists_space_tabs(window_profile: &str, space_profile: &str) -> bool {
 }
 
 /// What is added to a result's match score for its kind, so that among equally good matches
-/// open tabs come first, then commands, then bookmarks, then history. The boost is small, so a
-/// better match of any kind still comes first.
+/// open tabs come first, then commands, then bookmarks, then archived tabs, then history.
+/// The boost is small, so a better match of any kind still comes first.
 pub fn result_boost(kind: ResultKind) -> f64 {
     match kind {
         ResultKind::OpenTab => 0.3,
         ResultKind::Command => 0.2,
         ResultKind::Bookmark => 0.1,
+        ResultKind::ArchivedTab => 0.04,
         ResultKind::History | ResultKind::Address | ResultKind::Search => 0.0,
     }
 }
@@ -100,10 +107,24 @@ pub const MAX_BOOKMARK_RESULTS: usize = 6;
 /// [`MAX_BOOKMARK_RESULTS`], best first (equal scores keep their order). Only these count as
 /// listed, so a page left out here can still come from history.
 pub fn pick_bookmark_results(scores: &[f64]) -> Vec<usize> {
+    best(scores, MAX_BOOKMARK_RESULTS)
+}
+
+/// How many archived tabs the bar lists at most, the best matches.
+pub const MAX_ARCHIVED_TAB_RESULTS: usize = 4;
+
+/// Which matches among the archived tabs the bar lists, given their scores: the indexes of the
+/// best [`MAX_ARCHIVED_TAB_RESULTS`], best first (equal scores keep their order).
+pub fn pick_archived_tab_results(scores: &[f64]) -> Vec<usize> {
+    best(scores, MAX_ARCHIVED_TAB_RESULTS)
+}
+
+/// The indexes of the `max` best `scores`, best first; equal scores keep their order.
+fn best(scores: &[f64], max: usize) -> Vec<usize> {
     let mut picked: Vec<usize> = (0..scores.len()).collect();
     // Stable: equal scores keep their order.
     picked.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
-    picked.truncate(MAX_BOOKMARK_RESULTS);
+    picked.truncate(max);
     picked
 }
 
@@ -176,10 +197,11 @@ mod tests {
         Mode::RenameTab,
         Mode::EditPinnedUrl,
     ];
-    const KINDS: [ResultKind; 6] = [
+    const KINDS: [ResultKind; 7] = [
         ResultKind::OpenTab,
         ResultKind::Command,
         ResultKind::Bookmark,
+        ResultKind::ArchivedTab,
         ResultKind::History,
         ResultKind::Address,
         ResultKind::Search,
@@ -192,7 +214,10 @@ mod tests {
         for mode in [Mode::LittleWindow, Mode::OpenHere] {
             assert!(mode.opens_pages_only(), "{mode:?}");
             for kind in KINDS {
-                let expected = !matches!(kind, ResultKind::OpenTab | ResultKind::Command);
+                let expected = !matches!(
+                    kind,
+                    ResultKind::OpenTab | ResultKind::Command | ResultKind::ArchivedTab
+                );
                 assert_eq!(offers_result(mode, kind), expected, "{mode:?} {kind:?}");
             }
         }
@@ -237,7 +262,8 @@ mod tests {
         let b = result_boost;
         assert!(b(ResultKind::OpenTab) > b(ResultKind::Command));
         assert!(b(ResultKind::Command) > b(ResultKind::Bookmark));
-        assert!(b(ResultKind::Bookmark) > b(ResultKind::History));
+        assert!(b(ResultKind::Bookmark) > b(ResultKind::ArchivedTab));
+        assert!(b(ResultKind::ArchivedTab) > b(ResultKind::History));
         assert_eq!(b(ResultKind::History), 0.0);
         assert_eq!(b(ResultKind::Address), 0.0);
         assert_eq!(b(ResultKind::Search), 0.0);
@@ -253,6 +279,13 @@ mod tests {
         let many: Vec<f64> = (0..10).map(f64::from).collect();
         assert_eq!(pick_bookmark_results(&many), [9, 8, 7, 6, 5, 4]);
         assert!(pick_bookmark_results(&[]).is_empty());
+    }
+
+    #[test]
+    fn archived_tab_picks() {
+        assert_eq!(pick_archived_tab_results(&[1.0, 3.0, 3.0]), [1, 2, 0]);
+        let many: Vec<f64> = (0..10).map(f64::from).collect();
+        assert_eq!(pick_archived_tab_results(&many), [9, 8, 7, 6]);
     }
 
     #[test]

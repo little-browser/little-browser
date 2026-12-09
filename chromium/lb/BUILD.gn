@@ -47,6 +47,7 @@ rust_static_library("lb_core") {
   edition = "2021"
   sources = [
     "//lb_core/src/adblock.rs",
+    "//lb_core/src/archive.rs",
     "//lb_core/src/command_bar.rs",
     "//lb_core/src/element_hiding.rs",
     "//lb_core/src/import/addresses.rs",
@@ -70,11 +71,40 @@ rust_static_library("lb_core") {
     "//lb_core/src/password_manager.rs",
     "//lb_core/src/pinned_groups.rs",
     "//lb_core/src/search_choice.rs",
+    "//lb_core/src/setting_question.rs",
     "//lb_core/src/spaces.rs",
-    "//lb_core/src/sync.rs",
+    "//lb_core/src/sync/clock.rs",
+    "//lb_core/src/sync/crypto.rs",
+    "//lb_core/src/sync/driver.rs",
+    "//lb_core/src/sync/engine.rs",
+    "//lb_core/src/sync/fake_store.rs",
+    "//lb_core/src/sync/file.rs",
+    "//lb_core/src/sync/history.rs",
+    "//lb_core/src/sync/join.rs",
+    "//lb_core/src/sync/keyed.rs",
+    "//lb_core/src/sync/keys.rs",
+    "//lb_core/src/sync/mirror.rs",
+    "//lb_core/src/sync/own_copy.rs",
+    "//lb_core/src/sync/pairing.rs",
+    "//lb_core/src/sync/mod.rs",
+    "//lb_core/src/sync/pinned.rs",
+    "//lb_core/src/sync/position.rs",
+    "//lb_core/src/sync/profiles.rs",
+    "//lb_core/src/sync/records.rs",
+    "//lb_core/src/sync/recovery.rs",
+    "//lb_core/src/sync/restore.rs",
+    "//lb_core/src/sync/schedule.rs",
+    "//lb_core/src/sync/sent.rs",
+    "//lb_core/src/sync/settings.rs",
+    "//lb_core/src/sync/spaces.rs",
+    "//lb_core/src/sync/store.rs",
+    "//lb_core/src/sync/today.rs",
+    "//lb_core/src/sync/tree.rs",
+    "//lb_core/src/sync/typed.rs",
     "//lb_core/src/tabs.rs",
     "//lb_core/src/tracking_params.rs",
   ]
+  inputs = [ "//lb_core/src/sync/bip39_english.txt" ]  # include_str! in sync/recovery.rs
   deps = [ "//third_party/rust/serde_json/v1:lib" ]
   build_native_rust_unit_tests = true
 }
@@ -82,7 +112,8 @@ rust_static_library("lb_core") {
 # The C++ binding of lb-core (namespace lb::core): include "lb/core_bridge/lib.rs.h" for import,
 # "lb/core_bridge/rules.rs.h" for the browser rules (spaces, command bar, filter lists, search
 # choice), "lb/core_bridge/tabs.rs.h" for the tab rules (pinned close, tab names and links, pinned
-# groups, the load progress line) and the password manager list.
+# groups, the load progress line) and the password manager list, "lb/core_bridge/sync.rs.h" for
+# sync.
 rust_static_library("core_bridge") {
   crate_name = "lb_core_bridge"
   crate_root = "core_bridge/lib.rs"
@@ -91,14 +122,20 @@ rust_static_library("core_bridge") {
   sources = [
     "core_bridge/lib.rs",
     "core_bridge/rules.rs",
+    "core_bridge/sync.rs",
     "core_bridge/tabs.rs",
   ]
   cxx_bindings = [
     "core_bridge/lib.rs",
     "core_bridge/rules.rs",
+    "core_bridge/sync.rs",
     "core_bridge/tabs.rs",
   ]
-  deps = [ ":lb_core" ]
+  deps = [
+    ":lb_core",
+    "//third_party/boringssl:bssl_crypto",  # sync's primitives (core_bridge/sync.rs)
+    "//third_party/rust/serde_json/v1:lib",
+  ]
 }
 
 # Element hiding between a page and the browser (common/element_hiding.mojom).
@@ -181,9 +218,9 @@ buildflag_header("release_buildflags") {
 # Engine logic every Chromium platform builds, with no views and no browser window: the ad
 # blocker's filter lists and per-site rule, merging imported bookmarks into the bookmark model
 # (the desktop's importers and Android's bookmarks file), tracking parameters, the text helpers
-# element hiding uses, spaces and their saved tabs (Local State lb.spaces, lb.space_tabs), tab names and pinned
-# links, the load progress line's state, command matching, the search engine choice on Chromium's
-# engines, and the release
+# element hiding uses, spaces and their saved tabs (Local State lb.spaces, lb.space_tabs) and
+# those tabs' pinned ones as sync records, tab names and pinned links, the load progress line's
+# state, command matching, the search engine choice on Chromium's engines, and the release
 # version the About page and chrome://version show (desktop/patches/lb/release-version-ui.patch,
 # android/patches/release-version.patch). Unit tested by lb_unittests.
 source_set("engine") {
@@ -205,16 +242,42 @@ source_set("engine") {
     "browser/rust_strings.h",
     "browser/search/search_engine_choice.cc",
     "browser/search/search_engine_choice.h",
+    "browser/spaces/archive_rules.cc",
+    "browser/spaces/archive_rules.h",
+    "browser/spaces/archive_store.cc",
+    "browser/spaces/archive_store.h",
     "browser/spaces/space_model.cc",
     "browser/spaces/space_model.h",
     "browser/spaces/space_store.cc",
     "browser/spaces/space_store.h",
+    "browser/sync/address_records.cc",
+    "browser/sync/address_records.h",
+    "browser/sync/device_platform.cc",
+    "browser/sync/device_platform.h",
+    "browser/sync/mirror_rules.cc",
+    "browser/sync/mirror_rules.h",
+    "browser/sync/pinned_records.cc",
+    "browser/sync/pinned_records.h",
+    "browser/sync/send_to_device.cc",
+    "browser/sync/send_to_device.h",
+    "browser/sync/sync_data.cc",
+    "browser/sync/sync_data.h",
+    "browser/sync/sync_profiles.cc",
+    "browser/sync/sync_profiles.h",
+    "browser/sync/sync_rules.cc",
+    "browser/sync/sync_rules.h",
+    "browser/sync/sync_secrets.cc",
+    "browser/sync/sync_secrets.h",
+    "browser/sync/sync_start.cc",
+    "browser/sync/sync_start.h",
     "browser/tabs/load_progress.cc",
     "browser/tabs/load_progress.h",
     "browser/tabs/pinned_groups.cc",
     "browser/tabs/pinned_groups.h",
     "browser/tabs/tab_names.cc",
     "browser/tabs/tab_names.h",
+    "browser/tabs/tab_sync_ids.cc",
+    "browser/tabs/tab_sync_ids.h",
     "browser/version/release_version.cc",
     "browser/version/release_version.h",
   ]
@@ -231,6 +294,7 @@ source_set("engine") {
     ":release_buildflags",
     "//base",
     "//base/version_info",  # the release version: the Chromium version it extends
+    "//components/autofill/core/browser",  # sync: addresses as records
     "//components/bookmarks/browser",  # merging imported bookmarks
     "//components/search_engines",  # the search engine choice
     "//components/subresource_filter/core/common",
@@ -253,6 +317,28 @@ source_set("browser") {
     "browser/adblock/ad_blocker.h",
     "browser/adblock/element_hiding_host.cc",
     "browser/adblock/element_hiding_host.h",
+    "browser/sync/address_sync.cc",
+    "browser/sync/address_sync.h",
+    "browser/sync/archive_sync.cc",
+    "browser/sync/archive_sync.h",
+    "browser/sync/bookmark_sync.cc",
+    "browser/sync/bookmark_sync.h",
+    "browser/sync/history_sync.cc",
+    "browser/sync/history_sync.h",
+    "browser/sync/keyed_sync.cc",
+    "browser/sync/keyed_sync.h",
+    "browser/sync/pinned_sync.cc",
+    "browser/sync/pinned_sync.h",
+    "browser/sync/profile_sync.cc",
+    "browser/sync/profile_sync.h",
+    "browser/sync/sent_tabs.cc",
+    "browser/sync/sent_tabs.h",
+    "browser/sync/settings_sync.cc",
+    "browser/sync/settings_sync.h",
+    "browser/sync/space_sync.cc",
+    "browser/sync/space_sync.h",
+    "browser/sync/sync_service.cc",
+    "browser/sync/sync_service.h",
   ]
   public_deps = [
     ":engine",
@@ -263,13 +349,25 @@ source_set("browser") {
     ":page_names",
     "//base",
     "//chrome/browser:browser_process",
+    "//chrome/browser/autofill",  # sync: each profile's addresses
+    "//chrome/browser/bookmarks",  # sync: each profile's bookmark model
+    "//chrome/browser/history",  # sync: each profile's history
+    "//components/autofill/core/browser",
+    "//components/history/core/browser",
+    "//components/keyed_service/core",
     "//chrome/browser/content_settings:content_settings_factory",
     "//components/bookmarks/browser",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",  # sync: every profile's bookmarks
+    "//chrome/browser/profiles:profile_util",  # sync: the profiles' names
+    "//chrome/browser/search_engines",  # sync: the default search engine; Android's choice
     "//chrome/common:constants",
     "//components/content_settings/core/browser",
     "//components/content_settings/core/common",
+    "//components/os_crypt/async/browser",  # sync: its secrets, encrypted
+    "//components/os_crypt/async/common",
     "//components/prefs",
+    "//components/search_engines",
     "//components/subresource_filter/content/browser",
     "//components/subresource_filter/core/browser",
     "//components/subresource_filter/core/common",
@@ -289,19 +387,20 @@ source_set("browser") {
       "android/profiles/profiles_android.cc",
       "android/search/matching_android.cc",
       "android/search/search_engines_android.cc",
+      "android/spaces/archive_store_android.cc",
       "android/spaces/space_store_android.cc",
+      "android/sync/sync_android.cc",
       "android/tabs/load_progress_android.cc",
       "android/tabs/pinned_groups_android.cc",
       "android/tabs/tab_names_android.cc",
       "android/tabs/tab_rules_android.cc",
     ]
     deps += [
-      "//chrome/browser/profiles:profile_manager",
-      "//chrome/browser/search_engines",  # the search engine choice
       "//components/performance_manager",  # tab_rules_android.cc's page nodes
-      "//components/search_engines",
       "//lb/android:jni_headers",
     ]
+  } else {
+    deps += [ "//ui/base/idle" ]  # sync: checks slow down while the browser is idle
   }
 }
 
@@ -368,7 +467,15 @@ if (!is_android) {
       "browser/ui/lb_command_ids.h",  # also in the sidebar's views target, which includes it
       "browser/update/update_reminder.cc",
       "browser/update/update_reminder.h",
+      "browser/sync/device_name.cc",  # sync: a computer's name in its group
+      "browser/sync/device_name.h",
+      "browser/sync/sync_dialog_rules.cc",  # sync: the Sync dialog's rules
+      "browser/sync/sync_dialog_rules.h",
     ]
+    if (is_mac) {
+      sources += [ "browser/sync/device_name_mac.mm" ]
+      frameworks = [ "SystemConfiguration.framework" ]  # device_name_mac: the Computer Name
+    }
     public_deps = [
       ":core_bridge",  # import: lb-core's types in the readers' results
       ":engine",
@@ -485,10 +592,24 @@ if (!is_android) {
       "browser/rust_strings_unittest.cc",
       "browser/search/search_engine_choice_unittest.cc",
       "browser/spaces/space_model_unittest.cc",
+      "browser/spaces/archive_rules_unittest.cc",
+      "browser/spaces/archive_store_unittest.cc",
       "browser/spaces/space_store_unittest.cc",
       "browser/spaces/space_keys_unittest.cc",
       "browser/spaces/spaces_menu_unittest.cc",
       "browser/spaces/swipe_tracker_unittest.cc",
+      "browser/sync/address_records_unittest.cc",
+      "browser/sync/device_name_unittest.cc",
+      "browser/sync/device_platform_unittest.cc",
+      "browser/sync/mirror_rules_unittest.cc",
+      "browser/sync/pinned_records_unittest.cc",
+      "browser/sync/send_to_device_unittest.cc",
+      "browser/sync/sync_data_unittest.cc",
+      "browser/sync/sync_dialog_rules_unittest.cc",
+      "browser/sync/sync_profiles_unittest.cc",
+      "browser/sync/sync_rules_unittest.cc",
+      "browser/sync/sync_secrets_unittest.cc",
+      "browser/sync/sync_start_unittest.cc",
       "browser/tabs/pinned_close_unittest.cc",
       "browser/tabs/pinned_groups_unittest.cc",
       "browser/tabs/restore_order_unittest.cc",
@@ -498,6 +619,7 @@ if (!is_android) {
       "browser/tabs/tab_mirror_unittest.cc",
       "browser/tabs/tab_drop_split_unittest.cc",
       "browser/tabs/tab_names_unittest.cc",
+      "browser/tabs/tab_sync_ids_unittest.cc",
       "browser/tabs/tab_to_show_unittest.cc",
       "browser/tabs/toolbar_place_unittest.cc",
       "browser/tabs/window_buttons_row_unittest.cc",
@@ -527,6 +649,7 @@ if (!is_android) {
       "//components/password_manager/core/common",  # pref defaults: passwords
       "//components/payments/core",  # pref defaults: payment methods
       "//components/component_updater",
+      "//components/autofill/core/browser",  # sync: addresses as records
       "//components/autofill/core/common",
       "//components/prefs:test_support",
       "//components/search_engines",

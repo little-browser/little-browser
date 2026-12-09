@@ -8,7 +8,9 @@
 
 #include <jni.h>
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "base/android/jni_string.h"
 #include "lb/android/jni_headers/Matching_jni.h"
@@ -24,6 +26,16 @@ static double JNI_Matching_Score(JNIEnv* env,
 
 static double JNI_Matching_OpenTabBoost(JNIEnv* env) {
   return ResultBoost(CommandBarResult::kOpenTab);
+}
+
+static std::vector<int32_t> JNI_Matching_PickArchivedTabResults(
+    JNIEnv* env,
+    const std::vector<double>& scores) {
+  std::vector<int32_t> picked;
+  for (size_t i : PickArchivedTabResults(scores)) {
+    picked.push_back(static_cast<int32_t>(i));
+  }
+  return picked;
 }
 
 static bool JNI_Matching_ListsSpaceTabs(JNIEnv* env,

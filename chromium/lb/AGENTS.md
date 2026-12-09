@@ -25,6 +25,14 @@ build is in `../../desktop/AGENTS.md`.
   | Whether the first-run password manager choice was offered (per profile) | profile prefs `lb.password_manager_choice_shown` |
   | Whether the first-run import offer was made (browser-wide) | Local State `lb.import_offered` |
   | When the ad blocker's filter lists were last downloaded (browser-wide) | Local State `lb.filter_lists_updated` |
+  | Auto-archive's setting and the archive (browser-wide; `browser/spaces/archive_store.*`, watched by the Archived tabs list, the archive's sync mirror and Android's `ArchiveStore` bridge) | Local State `lb.auto_archive`, `lb.archive` |
+  | Whether first run asked how long unused tabs stay, set once it is answered (browser-wide) | Local State `lb.auto_archive_asked` |
+  | Profiles deleted while loaded, wiped at the next start before anything loads them (browser-wide) | Local State `lb.deleted_profiles` |
+  | Each profile's id in sync records, by profile directory (browser-wide) | Local State `lb.sync_profiles` |
+  | While this device replaces its copy with the group's it joined, which mirrors did (lb-core's `own_copy.rs` `Replacing`, as JSON; browser-wide) | Local State `lb.sync_replacing` |
+  | The kinds of data this device doesn't sync (every kind syncs until turned off), and when it last synced (browser-wide) | Local State `lb.sync_off`, `lb.sync_last_synced` |
+  | The profiles sync made here from another device's, whose first-run questions sync answers (browser-wide) | Local State `lb.sync_made_profiles` |
+  | Sync's state (browser-wide; no secrets) and its secrets (device key, store token, epoch keys), encrypted with Chromium's OS crypt | `<user data>/Sync/state.json`, `<user data>/Sync/secrets` |
   | The last "Later" on the update prompt (per app, next to Sparkle's own settings) | macOS user defaults `LBUpdateLaterVersion`, `LBUpdateLaterTime` |
   | The downloaded filter rules (browser-wide), before Chromium indexes them | `<user data>/Filter Lists/<version>/` |
   | Sites where ads are allowed or blocked (per profile) | Chromium's "ads" content setting |
@@ -73,9 +81,12 @@ build is in `../../desktop/AGENTS.md`.
   (`browser/privacy/`), the text helpers element hiding uses (`browser/importer/import_text.*`),
   spaces and their saved tabs (`browser/spaces/space_model.*`, and `space_store.*`, which reads and
   writes them in Local State for the desktop's sidebar and Android's `SpaceStore` alike), tab names
-  and pinned links (`browser/tabs/tab_names.*`), the load progress line's state
-  (`browser/tabs/load_progress.*`, which the desktop's line and Android's `LoadProgress` share) and
-  command matching (`browser/command_bar/command_matching.*`).
+  and pinned links (`browser/tabs/tab_names.*`), tabs' sync ids (`browser/tabs/tab_sync_ids.*`),
+  the load progress line's state (`browser/tabs/load_progress.*`, which the desktop's line and
+  Android's `LoadProgress` share), auto-archive's rules over saved tabs
+  (`browser/spaces/archive_rules.*`), the sync service's decisions (`browser/sync/sync_rules.*`),
+  what the mirrors of kinds kept by key keep around their models (`browser/sync/mirror_rules.*`),
+  a device's platform as people say it and its row's line (`browser/sync/device_platform.*`) and command matching (`browser/command_bar/command_matching.*`).
 - **`//lb:prefs`**, the prefs every platform keeps and their registration
   (`browser/prefs/lb_prefs.*`), and our defaults for Chromium's profile prefs: third-party
   cookies, search suggestions, pings, autofill, password saving, payment-method queries
@@ -101,8 +112,9 @@ build is in `../../desktop/AGENTS.md`.
 - **`//lb:model`**, a `source_set` for desktop logic that needs no views or browser window (the
   swipe tracker and the space keys in `browser/spaces/`, the rest of `browser/tabs/` (with the
   window buttons' title row), `browser/password/`, `browser/peek/`, `browser/little_window/`,
-  `browser/lifetime/` (the quit warning and its `lb.warn_before_quitting` pref, in Local State)
-  and the rules and readers of `browser/importer/`), on top of `:engine` and `:prefs`. Rules every platform needs are lb-core's; the C++ files keep the
+  `browser/lifetime/` (the quit warning and its `lb.warn_before_quitting` pref, in Local State),
+  the Sync dialog's rules (`browser/sync/sync_dialog_rules.*`) and the rules and readers of
+  `browser/importer/`), on top of `:engine` and `:prefs`. Rules every platform needs are lb-core's; the C++ files keep the
   saved forms and Chromium's types around them and call lb-core for the rules, as `:engine`'s
   filter lists do. The sidebar's views target depends on it through
   `desktop/patches/lb/sidebar-hooks.patch`.

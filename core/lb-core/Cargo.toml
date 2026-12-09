@@ -6,8 +6,18 @@ license.workspace = true
 version.workspace = true
 
 # Only crates Chromium vendors, at its versions and features, so the desktop build compiles the
-# same code (docs/design.md §4.4). Not added yet: uniffi (Swift/Kotlin bindings), rusqlite, a CRDT
-# library (Loro or Automerge), iroh (P2P).
+# same code (docs/design.md §4.4). Not added yet: uniffi (Swift/Kotlin bindings), rusqlite. Sync
+# needs no crate here: its crypto comes from the platform through a trait (docs/design.md §8.5).
 [dependencies]
 # Reads other browsers' JSON files for import.
 serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+
+# The real primitives behind the `Crypto` trait, for tests/crypto.rs only: the browser gets them
+# from the platform (docs/design.md §8.5). An integration test, because the Chromium build compiles
+# the unit tests too, without these crates.
+[dev-dependencies]
+chacha20poly1305 = "0.10"
+getrandom = "0.2"
+hkdf = "0.12"
+sha2 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }

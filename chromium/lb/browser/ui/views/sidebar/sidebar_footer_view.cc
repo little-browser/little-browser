@@ -30,6 +30,7 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/ui/views/archive/archived_tabs_dialog.h"
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -63,6 +64,7 @@ constexpr int kCmdRenameSpace = 2;
 constexpr int kCmdIconBase = 100;
 constexpr int kCmdColourBase = 200;
 constexpr int kCmdNewSpace = 301;
+constexpr int kCmdArchivedTabs = 302;
 
 // UI strings.
 constexpr char16_t kNewButtonText[] = u"+";
@@ -72,6 +74,7 @@ constexpr char16_t kNewTab[] = u"New Tab";
 constexpr char16_t kNewSplitView[] = u"New Split View";
 constexpr char16_t kNewTabGroup[] = u"New Tab Group";
 constexpr char16_t kRenameSpace[] = u"Rename…";
+constexpr char16_t kArchivedTabs[] = u"Archived Tabs…";
 constexpr char16_t kSpaceIcon[] = u"Icon";
 constexpr char16_t kSpaceColour[] = u"Colour";
 constexpr char16_t kDeleteSpaceText[] =
@@ -358,6 +361,8 @@ void SidebarFooterView::ShowContextMenuForViewImpl(views::View* source,
   menu_model_->AddItem(kCmdRenameSpace, kRenameSpace);
   menu_model_->AddSubMenu(0, kSpaceIcon, icon_menu_.get());
   menu_model_->AddSubMenu(0, kSpaceColour, colour_menu_.get());
+  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  menu_model_->AddItem(kCmdArchivedTabs, kArchivedTabs);
   if (controller_->CanDeleteSpace(context_index_)) {
     menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
     menu_model_->AddItem(kCmdDeleteSpace, DeleteSpaceLabel(name));
@@ -382,6 +387,9 @@ void SidebarFooterView::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kCmdNewSpace:
       controller_->NewSpace();
+      return;
+    case kCmdArchivedTabs:
+      ShowArchivedTabs(browser);
       return;
     case IDC_NEW_SPLIT_TAB:
       chrome::NewSplitTab(browser, split_tabs::SplitTabLayout::kSideBySide,

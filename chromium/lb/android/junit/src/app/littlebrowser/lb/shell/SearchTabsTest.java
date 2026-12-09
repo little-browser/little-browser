@@ -5,6 +5,7 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -20,6 +21,7 @@ import org.mockito.junit.MockitoRule;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 
 import app.littlebrowser.lb.search.Matching;
+import app.littlebrowser.lb.spaces.ArchiveStore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,6 +50,45 @@ public class SearchTabsTest {
                 .when(mMatching)
                 .score(anyString(), anyString());
         doReturn(10.0).when(mMatching).openTabBoost();
+        // lb-core's pick: best first, at most two here.
+        doAnswer(
+                        i -> {
+                            double[] scores = i.getArgument(0);
+                            List<Integer> order = new ArrayList<>();
+                            for (int k = 0; k < scores.length; k++) order.add(k);
+                            order.sort((a, b) -> Double.compare(scores[b], scores[a]));
+                            int n = Math.min(2, order.size());
+                            int[] picked = new int[n];
+                            for (int k = 0; k < n; k++) picked[k] = order.get(k);
+                            return picked;
+                        })
+                .when(mMatching)
+                .pickArchivedTabResults(any());
+    }
+
+    private static ArchiveStore.Entry archived(String space, String title, String url) {
+        ArchiveStore.Entry entry = new ArchiveStore.Entry();
+        entry.space = space;
+        entry.title = title;
+        entry.displayTitle = title;
+        entry.url = url;
+        return entry;
+    }
+
+    // Typed: the best archived matches of the archive the window lists; nothing typed, none.
+    @Test
+    public void archivedTabsBestFirst() {
+        List<ArchiveStore.Entry> archive =
+                Arrays.asList(
+                        archived("s1", "recipes", "https://a.example/"),
+                        archived("s1", "recipes recipes", "https://b.example/"),
+                        archived("s1", "docs", "https://d.example/"));
+        List<ArchiveStore.Entry> picked = SearchTabs.pickArchived("recipes", archive);
+        assertEquals(2, picked.size());
+        assertEquals("https://b.example/", picked.get(0).url);
+        assertEquals("https://a.example/", picked.get(1).url);
+        assertEquals(0, SearchTabs.pickArchived(" ", archive).size());
+        assertEquals(0, SearchTabs.pickArchived("nothing", archive).size());
     }
 
     private static SearchTabs.Entry entry(String space, int index, String title, String url) {
