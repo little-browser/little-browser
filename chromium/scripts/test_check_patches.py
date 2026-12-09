@@ -48,8 +48,11 @@ class CheckPatchesTest(unittest.TestCase):
             setattr(check_patches, name, value)
             self.addCleanup(setattr, check_patches, name, old)
 
-        write(os.path.join(self.chromium, "VERSIONS"), f"CHROMIUM_VERSION={VERSION}\n")
-        write(os.path.join(self.desktop, "platforms", "test.sh"), 'PLATFORM_REPO="ug-test"\n')
+        # The platform repo is behind the release (1.0.0.0-2), so its patches may be carried.
+        write(os.path.join(self.chromium, "VERSIONS"),
+              f"CHROMIUM_VERSION={VERSION}\nUNGOOGLED_TAG=1.0.0.0-2\nUNGOOGLED_TEST_TAG=1.0.0.0-1.1\n")
+        write(os.path.join(self.desktop, "platforms", "test.sh"),
+              'PLATFORM_REPO="ug-test"\nPLATFORM_TAG="$UNGOOGLED_TEST_TAG"\n')
         write(os.path.join(self.desktop, "patches", "ungoogled-exclude.txt"), "")
         # The tarball: a file only the platform's patches touch, and one ours touch.
         files = {"build/tool.gn": "one\ntwo\nthree\n", "chrome/page.cc": "a\nb\nc\n"}
@@ -58,6 +61,8 @@ class CheckPatchesTest(unittest.TestCase):
         write(os.path.join(self.desktop, "third_party", "ungoogled-chromium", "patches", "series"), "")
         self.platform = os.path.join(self.desktop, "third_party", "ug-test", "patches")
         self.carried = os.path.join(self.desktop, "carried", "test", "patches")
+        # Our copies, when a test makes some, are for the pinned platform tag.
+        write(os.path.join(self.desktop, "carried", "test", "TAG"), "1.0.0.0-1.1\n")
         # Ours: one patch on chrome/page.cc.
         write(os.path.join(self.chromium, "patches", "series"), "")
         write(os.path.join(self.desktop, "patches", "series"), "lb/page.patch\n")
@@ -123,6 +128,72 @@ class CheckPatchesTest(unittest.TestCase):
         write(os.path.join(self.carried, "series"), "p/tool.patch\n")
         write(os.path.join(self.carried, "p/tool.patch"),
               patch("build/tool.gn", ["one", "two", "three"], "TWO"))
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def stale_tag(self):
+        write(os.path.join(self.desktop, "carried", "test", "TAG"), "0.9.0.0-1.1\n")
+
+    def test_carried_copies_made_for_another_platform_tag_fail_it(self):
+        # The pin moved to a newer tag, still behind the release: the copies may miss its changes.
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "two", "three"], "TWO")})
+        write(os.path.join(self.carried, "series"), "p/tool.patch\n")
+        self.stale_tag()
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("desktop/carried/test holds copies of test's patches made for its tag "
+                      "0.9.0.0-1.1, not 1.0.0.0-1.1 (chromium/VERSIONS)", out)
+        self.assertIn("write 1.0.0.0-1.1 to ", out)
+        self.assertIn("1 problem(s)", out)
+
+    def test_a_stale_tag_still_names_the_platform_patches_that_fail(self):
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "old", "three"], "TWO")})
+        self.stale_tag()
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("p/tool.patch -> build/tool.gn", out)
+        self.assertIn("made for its tag 0.9.0.0-1.1", out)
+        self.assertIn("the pinned tag in desktop/carried/test/TAG", out)
+
+    def test_a_stale_tag_still_refreshes_ours(self):
+        self.moved()
+        self.stale_tag()
+        code, out = self.run_check("--refresh")
+        self.assertEqual(code, 1)
+        self.assertIn("refreshed lb/page.patch -> chrome/page.cc", out)
+        self.assertIn("made for its tag 0.9.0.0-1.1", out)
+
+    def test_carried_copies_without_a_tag_fail_it(self):
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "two", "three"], "TWO")})
+        os.remove(os.path.join(self.desktop, "carried", "test", "TAG"))
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("made for its tag (none: no TAG file)", out)
+
+    def test_carried_copies_of_a_repo_that_caught_up_are_to_delete(self):
+        # As fetch.sh says: the repo has tagged the release, so the copies go, TAG or not.
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "two", "three"], "TWO")})
+        write(os.path.join(self.chromium, "VERSIONS"),
+              f"CHROMIUM_VERSION={VERSION}\nUNGOOGLED_TAG=1.0.0.0-1\nUNGOOGLED_TEST_TAG=1.0.0.0-1.1\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("test's repo has tagged ungoogled-chromium 1.0.0.0-1 (1.0.0.0-1.1): delete ", out)
+
+    def test_pins_are_read_as_the_build_reads_them(self):
+        # Quotes and a comment, as sourcing VERSIONS allows, and an entry without quotes.
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "two", "three"], "TWO")})
+        write(os.path.join(self.chromium, "VERSIONS"),
+              f'CHROMIUM_VERSION={VERSION}\nUNGOOGLED_TAG="1.0.0.0-2"\n'
+              'UNGOOGLED_TEST_TAG=1.0.0.0-1.1  # behind\n')
+        write(os.path.join(self.desktop, "platforms", "test.sh"),
+              'PLATFORM_REPO="ug-test"\nPLATFORM_TAG=$UNGOOGLED_TEST_TAG\n')
+        write(os.path.join(self.desktop, "carried", "test", "TAG"), " 1.0.0.0-1.1\r\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def test_no_carried_copies_need_no_tag(self):
+        self.platform_series({"p/tool.patch": patch("build/tool.gn", ["one", "two", "three"], "TWO")})
+        shutil.rmtree(os.path.join(self.desktop, "carried"))
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
 
@@ -241,6 +312,15 @@ class CheckPatchesTest(unittest.TestCase):
         self.assertEqual(check_patches.patch_path([a, b], "x.patch"), os.path.join(b, "x.patch"))
         self.assertEqual(check_patches.patch_path([a, b], "y.patch"), os.path.join(a, "y.patch"))
         self.assertEqual(check_patches.patch_path([a, b], "z.patch"), os.path.join(b, "z.patch"))
+
+
+class RepositoryTest(unittest.TestCase):
+    def test_our_platforms_pinned_tags_and_carried_copies_agree(self):
+        # The check fetch.sh runs, through check_patches.py, on our own entries and carried copies.
+        platforms = os.path.join(check_patches.DESKTOP, "platforms")
+        for name in sorted(n[:-3] for n in os.listdir(platforms) if n.endswith(".sh")):
+            with self.subTest(platform=name):
+                self.assertIsNone(check_patches.platform_tag_problem(name))
 
 
 if __name__ == "__main__":

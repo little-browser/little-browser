@@ -3,11 +3,14 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Tests for check_series.py, and for check_patches.py's series reading."""
 
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_patches  # noqa: E402
@@ -24,6 +27,7 @@ class Tree:
 
     def __init__(self, series, patches):
         self.dir = tempfile.mkdtemp(prefix="lb-series-")
+        atexit.register(shutil.rmtree, self.dir, True)
         with open(os.path.join(self.dir, "series"), "w") as f:
             f.write(textwrap.dedent(series))
         for name, text in patches.items():
@@ -216,6 +220,95 @@ class SharedSeriesTest(unittest.TestCase):
     def test_platform_files_still_tagged(self):
         tree = Tree("a.patch\n", {"a.patch": patch_for("chrome/browser/x_mac.mm")})
         self.assertIn("touches mac-only files", tree.shared()[0])
+
+
+class OrderTest(unittest.TestCase):
+    """check_order: a file reaches each patch with the same earlier patches on every platform."""
+
+    def order(self, series, patches):
+        tree = Tree(series, patches)
+        return check_series.check_order(check_series.platform_order(
+            {p: [("d", tree.dir)] for p in ("mac", "linux")}))
+
+    def test_a_platform_patch_before_a_shared_one_on_its_file(self):
+        errors = self.order("a.patch # [mac] x\nb.patch\n",
+                            {"a.patch": patch_for("chrome/x.cc"), "b.patch": patch_for("chrome/x.cc")})
+        self.assertEqual(errors, ["d/b.patch: chrome/x.cc reaches it with other patches on each "
+                                  "platform (linux: after none; mac: after d/a.patch); "
+                                  "move d/a.patch after it"])
+
+    def test_a_platform_patch_after_the_shared_ones(self):
+        self.assertEqual(self.order("b.patch\na.patch # [mac] x\n",
+                                    {"a.patch": patch_for("chrome/x.cc"),
+                                     "b.patch": patch_for("chrome/x.cc")}), [])
+
+    def test_a_platform_patch_on_other_files(self):
+        self.assertEqual(self.order("a.patch # [mac] x\nb.patch\n",
+                                    {"a.patch": patch_for("chrome/x.cc"),
+                                     "b.patch": patch_for("chrome/y.cc")}), [])
+
+    def test_two_platforms_patches_on_one_file(self):
+        # No platform applies both, so each sees only the shared one before it.
+        self.assertEqual(self.order("s.patch\na.patch # [mac] x\nb.patch # [linux] y\n",
+                                    {"s.patch": patch_for("chrome/x.cc"),
+                                     "a.patch": patch_for("chrome/x.cc"),
+                                     "b.patch": patch_for("chrome/x.cc")}), [])
+
+    def test_a_platform_patch_before_its_own_platforms_patch(self):
+        self.assertEqual(self.order("a.patch # [mac] x\nb.patch # [mac] y\n",
+                                    {"a.patch": patch_for("chrome/x.cc"),
+                                     "b.patch": patch_for("chrome/x.cc")}), [])
+
+    def test_a_file_in_two_sections_of_one_patch(self):
+        # Two concatenated diffs of one file apply fine; the patch isn't an earlier patch of its own.
+        self.assertEqual(self.order("a.patch # [mac] x\nb.patch\n",
+                                    {"a.patch": patch_for("chrome/y.cc"),
+                                     "b.patch": patch_for("chrome/x.cc", "chrome/x.cc")}), [])
+        self.assertEqual(len(self.order("a.patch # [mac] x\nb.patch\n",
+                                        {"a.patch": patch_for("chrome/x.cc"),
+                                         "b.patch": patch_for("chrome/x.cc", "chrome/x.cc")})), 1)
+
+    def test_a_missing_entry_is_left_to_check_tree(self):
+        self.assertEqual(self.order("gone.patch # [mac] x\nb.patch\n",
+                                    {"b.patch": patch_for("chrome/x.cc")}), [])
+
+    def test_desktop_tags_pick_the_platforms(self):
+        # [desktop] is every desktop platform, [android] Android alone, as the builds read them.
+        shared = Tree("a.patch # [desktop] x\nb.patch # [android] y\nc.patch # [mac] z\nd.patch\n",
+                      {n: patch_for("chrome/x.cc") for n in ("a.patch", "b.patch", "c.patch", "d.patch")})
+        applied = check_series.platform_order(
+            {p: [("s", shared.dir)] for p in ("mac", "linux", "android")})
+        names = {p: [n for _, n, _ in patches] for p, patches in applied.items()}
+        self.assertEqual(names, {"mac": ["a.patch", "c.patch", "d.patch"],
+                                 "linux": ["a.patch", "d.patch"],
+                                 "android": ["b.patch", "d.patch"]})
+
+    def test_a_shared_series_patch_for_one_desktop_platform_before_a_desktop_patch(self):
+        # The shared series always applies first, so its patch moves into the desktop series.
+        shared = Tree("a.patch # [mac] x\n", {"a.patch": patch_for("chrome/x.cc")})
+        desktop = Tree("b.patch\n", {"b.patch": patch_for("chrome/x.cc")})
+        trees = {p: [("s", shared.dir), ("d", desktop.dir)] for p in ("mac", "linux")}
+        errors = check_series.check_order(check_series.platform_order(trees))
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith("d/b.patch: "), errors[0])
+        self.assertTrue(errors[0].endswith("; move s/a.patch into d after it"), errors[0])
+
+    def test_our_trees_are_every_desktop_platform_shared_series_first(self):
+        trees = check_series.our_platform_trees()
+        self.assertEqual(sorted(trees), check_series.desktop_platforms())
+        self.assertIn("linux", trees)
+        self.assertIn("mac", trees)
+        for folders in trees.values():
+            self.assertEqual([label for label, _ in folders], ["chromium/patches", "desktop/patches"])
+
+    def test_the_repository_check_reports_the_order(self):
+        tree = Tree("a.patch # [mac] x\nb.patch\n",
+                    {"a.patch": patch_for("chrome/x.cc"), "b.patch": patch_for("chrome/x.cc")})
+        trees = {p: [("d", tree.dir)] for p in ("mac", "linux")}
+        with mock.patch.object(check_series, "our_platform_trees", return_value=trees):
+            errors = check_series.check_repository()
+        self.assertEqual([e for e in errors if e.startswith("d/b.patch: ")], errors)
+        self.assertEqual(len(errors), 1)
 
 
 class RepositoryTest(unittest.TestCase):

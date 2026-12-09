@@ -59,10 +59,12 @@ Workflow for a patch:
 4. **Add it to the series.** List it in `patches/series` (or `../chromium/patches/series`) with a
    one-line reason, starting with
    `[mac]` (or another platform's tag) when it is for one platform only; a patch that touches a
-   platform's own files (`.mm`, `*_mac.*`, `cocoa/`) must be. Order matters: a patch must come
-   after any patch that touches the same file, and is then diffed from the state after that patch
-   (`$T/patched` holds every file after the whole series). `../chromium/scripts/check_series.py` checks the
-   layers and tags on every push.
+   platform's own files (`.mm`, `*_mac.*`, `cocoa/`) must be. Order matters: a patch comes after
+   the patches for every platform that touch the same file, and is diffed from the state after
+   them (`$T/patched` holds every file after the whole series); a patch for every platform comes
+   before those tagged for one platform that touch its files, so its line numbers are the same on
+   each (`patches/README.md`), and a tagged one goes last. `../chromium/scripts/check_series.py`
+   checks the layers, the tags and this order on every push.
 5. **Check it applies to a clean tree:** `../chromium/scripts/check_patches.py` (`--platform <name>` for
    another platform's series). It fails on any rejected
    hunk, fuzz or offset. `git apply --check -R` against `build/src` is not enough: `build/src`

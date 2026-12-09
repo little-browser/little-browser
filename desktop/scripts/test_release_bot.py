@@ -25,6 +25,17 @@ PINS = ("CHROMIUM_VERSION=1.2.3.4\nUNGOOGLED_TAG=1.2.3.4-1\nUNGOOGLED_MACOS_TAG=
         "UNGOOGLED_LINUX_TAG=1.2.3.4-1\n")
 
 
+# Two desktop platform entries as load_platform reads them: each repo and its pin, the rest filled.
+PLATFORM_ENTRIES = {
+    f"desktop/platforms/{platform}.sh":
+        f'PLATFORM_REPO="{repo}"\nPLATFORM_TAG="${pin}"\n'
+        f'PLATFORM_REPO_URL="https://github.com/ungoogled-software/{repo}"\n'
+        + 'for v in "${LB_PLATFORM_VARS[@]}"; do [ -n "${!v:-}" ] || printf -v "$v" x; done\n'
+        + 'for f in "${LB_PLATFORM_HOOKS[@]}"; do eval "$f() { :; }"; done\n'
+    for platform, repo, pin in (("mac", "ug-mac", "UNGOOGLED_MACOS_TAG"),
+                                ("linux", "ug-linux", "UNGOOGLED_LINUX_TAG"))}
+
+
 class TagTest(unittest.TestCase):
     """A repository with release-bot.sh and lib.sh where they live, and a local `origin`."""
 
@@ -187,6 +198,117 @@ class BumpTest(TagTest):
                          "desktop: Chromium 1.2.3.5 (macOS repo still at 1.2.3.4-1.1, "
                          "Linux repo still at 1.2.3.4-1)")
 
+    def test_a_platform_repo_moving_on_the_same_chromium_names_its_tags(self):
+        # Chromium 1.2.3.5 is pinned with macOS still on 1.2.3.3; macOS then tags 1.2.3.4, not yet
+        # 1.2.3.5. The title is about the macOS repo's tags, not a Chromium version already built.
+        self.commit({"chromium/VERSIONS": PINS.replace("1.2.3.4", "1.2.3.5").replace(
+            "MACOS_TAG=1.2.3.5-1.1", "MACOS_TAG=1.2.3.3-1.1")})
+        self.upstream(["1.2.3.5-1"], ["1.2.3.3-1.1", "1.2.3.4-1.1"], ["1.2.3.5-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        title = "macOS repo 1.2.3.3-1.1 to 1.2.3.4-1.1, on Chromium 1.2.3.5 (macOS repo still behind)"
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"), "desktop: " + title)
+        self.assertIn(f"merge_request.title={title} ", result.stdout)
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn("Merging it tags the next release of Chromium 1.2.3.5.", body)
+        self.assertIn("Not tagged by its platform's repo yet: macOS.", body)
+
+    def carried_bump(self, pins, carried, mac, linux):
+        """A bump from <pins>, with carried folders {platform: TAG text, or None for none}."""
+        files = {"chromium/VERSIONS": pins, **PLATFORM_ENTRIES}
+        for platform, tag in carried.items():
+            files[f"desktop/carried/{platform}/patches/series"] = "a.patch\n"
+            if tag is not None:
+                files[f"desktop/carried/{platform}/TAG"] = tag
+        self.commit(files)
+        self.upstream(["1.2.3.4-1"], mac, linux)
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dry run: git push", result.stdout)
+        self.assertNotIn("No such file", result.stderr)
+        return git(self.repo, "log", "-1", "--format=%b")
+
+    def test_carried_copies_for_the_old_tag_are_named_for_checking(self):
+        # macOS moves to a newer tag, still behind: our copies were made for its old one.
+        body = self.carried_bump(PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.2-1.1"),
+                                 {"mac": " 1.2.3.2-1.1\r\n"}, ["1.2.3.2-1.1", "1.2.3.3-1.1"],
+                                 ["1.2.3.4-1"])
+        self.assertIn("desktop/carried/mac was made for its repo's tag 1.2.3.2-1.1, not 1.2.3.3-1.1:\n"
+                      "check its copies and series against 1.2.3.3-1.1, rebase what changed, then write "
+                      "1.2.3.3-1.1 to\ndesktop/carried/mac/TAG.", body)
+
+    def test_carried_copies_without_a_tag_are_named_for_checking(self):
+        body = self.carried_bump(PINS.replace("LINUX_TAG=1.2.3.4-1", "LINUX_TAG=1.2.3.2-1"),
+                                 {"linux": None}, ["1.2.3.4-1.1"], ["1.2.3.2-1", "1.2.3.3-1"])
+        self.assertIn("desktop/carried/linux was made for its repo's tag (none: no TAG file), not "
+                      "1.2.3.3-1:", body)
+        self.assertNotIn("desktop/carried/mac", body)
+
+    def test_carried_copies_for_the_pinned_tag_need_no_checking(self):
+        # Only Linux moves: the macOS copies are still for macOS's pinned tag.
+        body = self.carried_bump(PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.2-1.1")
+                                 .replace("LINUX_TAG=1.2.3.4-1", "LINUX_TAG=1.2.3.3-1"),
+                                 {"mac": "1.2.3.2-1.1\n"}, ["1.2.3.2-1.1"], ["1.2.3.3-1", "1.2.3.4-1"])
+        self.assertNotIn("was made for its repo's tag", body)
+
+    def test_no_carried_copies_name_none(self):
+        body = self.carried_bump(PINS.replace("LINUX_TAG=1.2.3.4-1", "LINUX_TAG=1.2.3.3-1"), {},
+                                 ["1.2.3.4-1.1"], ["1.2.3.3-1", "1.2.3.4-1"])
+        self.assertNotIn("was made for its repo's tag", body)
+
+    def test_a_new_chromium_tags_its_release(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.4-1.1", "1.2.3.5-1.1"], ["1.2.3.4-1", "1.2.3.5-1"])
+        self.assertEqual(self.bump().returncode, 0)
+        self.assertTrue(git(self.repo, "log", "-1", "--format=%b").startswith(
+            "Opened by the upstream-watch job. Merging it tags the release.\n"))
+
+    def test_only_an_unreleased_platform_moving_tags_no_release(self):
+        # Linux catches up on the same Chromium: its pin makes no release (RELEASED_PINS), and
+        # merging the bump tags none.
+        self.commit({"chromium/VERSIONS": PINS.replace("LINUX_TAG=1.2.3.4-1", "LINUX_TAG=1.2.3.3-1")})
+        self.upstream(["1.2.3.4-1"], ["1.2.3.4-1.1"], ["1.2.3.3-1", "1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: Linux repo 1.2.3.3-1 to 1.2.3.4-1, on Chromium 1.2.3.4")
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn("Merging it tags no release: only pins of platforms with no releases yet move.",
+                      body)
+        merged = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+        tagged = self.tag(git(self.repo, "rev-parse", merged + "~1"))
+        self.assertIn("no release", tagged.stdout)
+
+    def test_old_pins_are_read_as_the_build_reads_them(self):
+        # Quotes and a comment on the old pins, as sourcing VERSIONS allows: the Chromium version
+        # still reads as unchanged, and only the pin that moved is named.
+        self.commit({"chromium/VERSIONS": 'CHROMIUM_VERSION="1.2.3.4"  # pinned\n'
+                     'UNGOOGLED_TAG="1.2.3.4-1"\nUNGOOGLED_MACOS_TAG=1.2.3.3-1.1 # behind\n'
+                     "UNGOOGLED_LINUX_TAG=1.2.3.4-1\n"})
+        self.upstream(["1.2.3.4-1"], ["1.2.3.3-1.1", "1.2.3.4-1.1"], ["1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: macOS repo 1.2.3.3-1.1 to 1.2.3.4-1.1, on Chromium 1.2.3.4")
+
+    def test_a_platform_joining_on_the_same_chromium_is_named_at_its_tag(self):
+        self.commit({"chromium/VERSIONS": PINS.replace("UNGOOGLED_LINUX_TAG=1.2.3.4-1\n", "")})
+        self.upstream(["1.2.3.4-1"], ["1.2.3.4-1.1"], ["1.2.3.4-1"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: Linux repo at 1.2.3.4-1, on Chromium 1.2.3.4")
+
+    def test_a_new_ungoogled_revision_names_every_tag_that_moved(self):
+        self.commit({"chromium/VERSIONS": PINS})
+        self.upstream(["1.2.3.4-1", "1.2.3.4-2"], ["1.2.3.4-1.1", "1.2.3.4-2.1"], ["1.2.3.4-1", "1.2.3.4-2"])
+        result = self.bump()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "desktop: ungoogled-chromium 1.2.3.4-1 to 1.2.3.4-2, macOS repo 1.2.3.4-1.1 "
+                         "to 1.2.3.4-2.1, Linux repo 1.2.3.4-1 to 1.2.3.4-2, on Chromium 1.2.3.4")
+
     def test_every_platform_caught_up_names_none(self):
         self.commit({"chromium/VERSIONS": PINS})
         self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.5-1.1"], ["1.2.3.5-1"])
@@ -249,13 +371,7 @@ class BumpTest(TagTest):
                      "assert os.path.exists(root + '/desktop/build/download_cache/" + name + "')\n"
                      "open(root + '/chromium/patches/a.patch', 'a').write(' '.join(args) + '\\n')\n"
                      f"sys.exit(subprocess.call(['sh', '-c', '[ {checks} ]', 'sh', *args]))\n"}
-        for platform, repo, pin in (("mac", "ug-mac", "UNGOOGLED_MACOS_TAG"),
-                                    ("linux", "ug-linux", "UNGOOGLED_LINUX_TAG")):
-            files[f"desktop/platforms/{platform}.sh"] = (
-                f'PLATFORM_REPO="{repo}"\nPLATFORM_TAG="${pin}"\n'
-                f'PLATFORM_REPO_URL="https://github.com/ungoogled-software/{repo}"\n'
-                + 'for v in "${LB_PLATFORM_VARS[@]}"; do [ -n "${!v:-}" ] || printf -v "$v" x; done\n'
-                + 'for f in "${LB_PLATFORM_HOOKS[@]}"; do eval "$f() { :; }"; done\n')
+        files.update(PLATFORM_ENTRIES)
         self.commit(files)
         self.upstream(["1.2.3.4-1", "1.2.3.5-1"], ["1.2.3.5-1.1"], ["1.2.3.5-1"])
         return self.bump()

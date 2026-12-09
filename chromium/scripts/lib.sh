@@ -478,15 +478,28 @@ load_platform() {
 # repo's tag is for that ungoogled-chromium release, "<tag>" or "<tag>.<platform revision>", or,
 # while that repo hasn't tagged it yet, for an older release. Then its patches go on a newer tree
 # than they were made for, and the ones that no longer apply are our rebased copies in the carried
-# dir (desktop/carried/<platform>; check_patches.py checks they apply). Once the repo has tagged
-# the release, the carried copies are stale and have to go.
+# dir (desktop/carried/<platform>; check_patches.py checks they apply). The carried dir's TAG names
+# the platform tag its copies were made for: another tag's patches and series may differ, so the
+# copies are checked against it and the file rewritten before that tag is used. Once the repo has
+# tagged the release, the carried copies are stale and have to go.
 check_platform_tag() {
   if tag_is_for "$1" "$2"; then
     [ ! -e "$4" ] ||
       die "$3's repo has tagged ungoogled-chromium $2 ($1): delete $4, our copies of its patches for the release it hadn't tagged"
   elif [ -z "$1" ] || ! release_older "$1" "$2"; then
     die "$3's ungoogled-chromium tag ${1:-(none)} is for neither ungoogled-chromium $2 (chromium/VERSIONS) nor an older release"
+  elif [ -e "$4" ]; then
+    local made_for
+    made_for="$(carried_tag "$4")"
+    [ "$made_for" = "$1" ] ||
+      die "$4 holds copies of $3's patches made for its tag ${made_for:-(none: no TAG file)}, not $1 (chromium/VERSIONS): check them and its series against $1, rebase what changed, then write $1 to $4/TAG"
   fi
+}
+
+# carried_tag <carried dir>: the platform tag its copies were made for, from its TAG file (spaces
+# and line ends don't count), or nothing when it has none.
+carried_tag() {
+  [ ! -f "$1/TAG" ] || tr -d '[:space:]' <"$1/TAG"
 }
 
 # release_older <tag> <tag>: whether both are ungoogled-chromium tags ("<chromium version>-<rev>",

@@ -14,7 +14,10 @@ with our carried copies of the platform's patches (desktop/carried/<platform>/pa
 its own. Fails if a platform patch doesn't apply: when the platform's repo is pinned to an older
 release than the core's, that is a patch to rebase into the carried folder. Then applies our two
 series for that platform (default mac; desktop/platforms/) with the same `patch` flags as
-ungoogled's patches.py and fails on any rejected hunk, fuzz or offset.
+ungoogled's patches.py and fails on any rejected hunk, fuzz or offset. Last, fails on what lib.sh's
+check_platform_tag (fetch.sh's check) says of the platform's pinned tag and our carried copies:
+copies made for another tag than the pinned one (their TAG file), or kept once its repo has
+tagged the release; the patches are still checked, and ours refreshed, first.
 
 This is the check for a new or regenerated patch: `git apply --check -R` against build/src can't
 catch a patch made from the wrong base, because build/src already has every patch in it.
@@ -86,6 +89,27 @@ def platform_repo(platform):
     if not match:
         sys.exit(f"{path} doesn't set PLATFORM_REPO")
     return match.group(1)
+
+
+LIB_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib.sh")
+
+
+def platform_tag_problem(platform):
+    """What lib.sh's check_platform_tag, which fetch.sh runs, says about the platform's pinned tag
+    and our carried copies of its patches (a tag for neither the release nor an older one, copies
+    made for another tag, or copies of a repo that has caught up), or None. Its own rule, on the
+    pins as the build reads them (sourced), so the two can't disagree."""
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1" && source "$2" && source "$3" && '
+         'check_platform_tag "${PLATFORM_TAG:-}" "${UNGOOGLED_TAG:-}" "${PLATFORM_LABEL:-$4}" "$5"',
+         "check_platform_tag", LIB_SH, os.path.join(CHROMIUM, "VERSIONS"),
+         os.path.join(DESKTOP, "platforms", f"{platform}.sh"), platform,
+         os.path.join(DESKTOP, "carried", platform)],
+        capture_output=True, text=True)
+    if result.returncode == 0:
+        return None
+    return (result.stderr.strip() or result.stdout.strip()
+            or f"check_platform_tag failed for {platform}").removeprefix("error: ")
 
 
 def versions():
@@ -255,6 +279,9 @@ def main():
             for patches_dir in (os.path.join(CHROMIUM, "patches"), os.path.join(DESKTOP, "patches"))
             for name, _ in read_series(os.path.join(patches_dir, "series"), args.platform)]
     repo = platform_repo(args.platform)
+    # Reported with the rest at the end: the platform's patches are still checked, and ours
+    # refreshed, so a bump whose platform tag moved gets both.
+    tag_problem = platform_tag_problem(args.platform)
     wanted = set()
     for patches_dir, name in ours:
         wanted.update(t for t, _ in file_chunks(open(os.path.join(patches_dir, name)).read()))
@@ -273,7 +300,7 @@ def main():
 
     work = args.keep or tempfile.mkdtemp(prefix="lb-check-patches-")
     try:
-        check(work, ours, wanted, tarball, version, args.platform, repo, args.refresh)
+        check(work, ours, wanted, tarball, version, args.platform, repo, args.refresh, tag_problem)
     finally:
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)
@@ -299,7 +326,7 @@ def tar_members(tarball):
 
 
 def check(work, ours, wanted, tarball, version, platform, platform_repo_name,
-          refresh=False):
+          refresh=False, tag_problem=None):
     base = os.path.join(work, "base")
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
@@ -327,7 +354,8 @@ def check(work, ours, wanted, tarball, version, platform, platform_repo_name,
     if errors:
         sys.exit(f"{platform_repo_name}'s patches failed. Its repo pinned to an older release than "
                  f"ungoogled-chromium's (chromium/VERSIONS)? Then put a copy rebased for this one in "
-                 f"desktop/carried/{platform}/patches, at the same path:\n" + "\n".join(errors))
+                 f"desktop/carried/{platform}/patches, at the same path, and the pinned tag in "
+                 f"desktop/carried/{platform}/TAG:\n" + "\n".join(errors + ([tag_problem] if tag_problem else [])))
 
     # 3. Our series, strictly.
     patched = os.path.join(work, "patched")
@@ -340,7 +368,11 @@ def check(work, ours, wanted, tarball, version, platform, platform_repo_name,
                                refresh=refresh)
     if errors:
         print("\n".join(errors), file=sys.stderr)
-        sys.exit(f"{len(errors)} problem(s) in chromium/patches/series and desktop/patches/series")
+    if tag_problem:
+        print(tag_problem, file=sys.stderr)
+    if errors or tag_problem:
+        sys.exit(f"{len(errors) + bool(tag_problem)} problem(s) in chromium/patches/series, "
+                 f"desktop/patches/series and the platform's pinned tag")
     print(f"OK: {len(ours)} patches apply cleanly to {len(wanted)} files")
 
 

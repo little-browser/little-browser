@@ -70,9 +70,39 @@ refresh_patches() {
   done
 }
 
+# pin_value <key> <pins>: the key's value in version_pins' output.
+pin_value() {
+  sed -n "s/^$1=//p" <<<"$2"
+}
+
+# moved_pins <old pins>: the ungoogled-chromium and platform repo tags that differ from the old
+# pins' (version_pins' output), as "<repo> <old> to <new>", or "<repo> at <new>" for a pin the old
+# file didn't have, comma-separated. For a bump that keeps the Chromium version, whose title names
+# these rather than a Chromium version every platform already builds.
+moved_pins() {
+  local old="$1" pin key name was joined=""
+  for pin in UNGOOGLED_TAG:ungoogled-chromium UNGOOGLED_MACOS_TAG:"macOS repo" \
+      UNGOOGLED_LINUX_TAG:"Linux repo"; do
+    key="${pin%%:*}" name="${pin#*:}"
+    was="$(pin_value "$key" "$old")"
+    if [ -z "$was" ]; then
+      joined+="$name at ${!key}, "
+    elif [ "$was" != "${!key}" ]; then
+      joined+="$name $was to ${!key}, "
+    fi
+  done
+  printf '%s' "${joined%, }"
+}
+
 bump() {
+  # The pins before the bump, read as the build scripts read them.
+  local old_pins
+  old_pins="$(version_pins "$CHROMIUM/VERSIONS")"
   "$DESKTOP/scripts/upstream.sh" --write
   if git diff --quiet -- "$CHROMIUM/VERSIONS"; then return 0; fi
+  local old_chromium old_released
+  old_chromium="$(pin_value CHROMIUM_VERSION "$old_pins")"
+  old_released="$(grep -E "$RELEASED_PINS" <<<"$old_pins" || true)"
   # shellcheck source=../../chromium/VERSIONS
   source "$CHROMIUM/VERSIONS"
   local branch="bump/$UNGOOGLED_TAG-macos-$UNGOOGLED_MACOS_TAG-linux-$UNGOOGLED_LINUX_TAG" behind=""
@@ -84,13 +114,21 @@ bump() {
   refresh_patches
   # A platform repo that hasn't tagged the release yet: its patches that no longer apply need our
   # rebased copies in desktop/carried/<platform> before this merges (its patch check says which).
-  # The title leads with the Chromium version every platform builds, then names each such repo
-  # and the older tag it stays on, so that tag doesn't read as the platform's Chromium version.
-  local title="Chromium $CHROMIUM_VERSION" stale=() joined
+  # A new Chromium version: the title leads with it, then names each such repo and the older tag
+  # it stays on, so that tag doesn't read as the platform's Chromium version. Any other bump keeps
+  # the Chromium version (a new ungoogled-chromium revision, or a platform repo tagging a newer
+  # release or catching up): the title names the tags that move, the Chromium version only as what
+  # stays, and the repos still behind it.
+  local title="Chromium $CHROMIUM_VERSION" stale=() joined same="" mac_at="at $UNGOOGLED_MACOS_TAG"
+  local linux_at="at $UNGOOGLED_LINUX_TAG"
+  if [ "$old_chromium" = "$CHROMIUM_VERSION" ]; then
+    same=1 mac_at=behind linux_at=behind
+    title="$(moved_pins "$old_pins"), on Chromium $CHROMIUM_VERSION"
+  fi
   tag_is_for "$UNGOOGLED_MACOS_TAG" "$UNGOOGLED_TAG" ||
-    { behind+=" macOS"; stale+=("macOS repo still at $UNGOOGLED_MACOS_TAG"); }
+    { behind+=" macOS"; stale+=("macOS repo still $mac_at"); }
   tag_is_for "$UNGOOGLED_LINUX_TAG" "$UNGOOGLED_TAG" ||
-    { behind+=" Linux"; stale+=("Linux repo still at $UNGOOGLED_LINUX_TAG"); }
+    { behind+=" Linux"; stale+=("Linux repo still $linux_at"); }
   if [ ${#stale[@]} -gt 0 ]; then
     printf -v joined '%s, ' "${stale[@]}"
     title+=" (${joined%, })"
@@ -100,7 +138,14 @@ bump() {
   if git ls-files --error-unmatch -- "$DESKTOP/carried" >/dev/null 2>&1; then
     git add -A -- "$DESKTOP/carried"
   fi
+  # Merging tags a release when a released pin moves (as `tag` decides): a new Chromium version
+  # tags its first release, any other its next one; a bump of unreleased platforms' pins tags none.
   local note="Opened by the upstream-watch job. Merging it tags the release."
+  if [ "$old_released" = "$(released_pins "$CHROMIUM/VERSIONS")" ]; then
+    note="Opened by the upstream-watch job. Merging it tags no release: only pins of platforms with no releases yet move."
+  elif [ -n "$same" ]; then
+    note="Opened by the upstream-watch job. Merging it tags the next release of Chromium $CHROMIUM_VERSION."
+  fi
   note+=$'\n\n'"Chromium $CHROMIUM_VERSION, built on every platform with ungoogled-chromium $UNGOOGLED_TAG."
   note+=$'\n'"Platform repos (build scripts and platform patches): macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG."
   if ! git diff --quiet -- "$CHROMIUM/patches" "$DESKTOP/patches"; then
@@ -110,9 +155,22 @@ bump() {
   fi
   if [ -n "$behind" ]; then
     note+=$'\n\n'"Not tagged by its platform's repo yet:$behind. Rebase that platform's patches that"
-    note+=$'\n'"no longer apply into desktop/carried/<platform> (chromium/scripts/check_patches.py"
-    note+=$'\n'"--platform <name> says which)."
+    note+=$'\n'"no longer apply into desktop/carried/<platform>/patches (chromium/scripts/check_patches.py"
+    note+=$'\n'"--platform <name> says which), with its pinned tag in desktop/carried/<platform>/TAG."
   fi
+  # Carried copies made for another tag than the one this bump pins (a repo still behind moved to
+  # a newer tag): its patches and series may have changed, and fetch.sh stops until they're checked.
+  local entry platform tag made_for
+  for entry in "$DESKTOP"/platforms/*.sh; do
+    platform="$(basename "$entry" .sh)"
+    [ -e "$DESKTOP/carried/$platform" ] || continue
+    tag="$(load_platform "$DESKTOP/platforms" "$platform" && printf '%s' "$PLATFORM_TAG")"
+    made_for="$(carried_tag "$DESKTOP/carried/$platform")"
+    [ "$made_for" != "$tag" ] || continue
+    note+=$'\n\n'"desktop/carried/$platform was made for its repo's tag ${made_for:-(none: no TAG file)}, not $tag:"
+    note+=$'\n'"check its copies and series against $tag, rebase what changed, then write $tag to"
+    note+=$'\n'"desktop/carried/$platform/TAG."
+  done
   git commit -s -q -m "desktop: $title" -m "$note"
   push "HEAD:refs/heads/$branch" \
     -o merge_request.create \

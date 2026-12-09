@@ -19,7 +19,7 @@
  - (void)willPowerOff:(NSNotification*)inNotification;
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -736,6 +736,9 @@
+@@ -737,6 +737,9 @@
  
    // This will be true after receiving a NSWorkspaceWillPowerOffNotification.
    BOOL _isPoweringOff;
@@ -29,7 +29,7 @@
  
    // This will be true after receiving a |-applicationWillTerminate:| event.
    BOOL _isShuttingDown;
-@@ -1020,30 +1023,48 @@
+@@ -1021,30 +1024,48 @@
      return ConfirmQuitResultNotPrompted;
    }
  
@@ -97,7 +97,7 @@
  }
  
  // Handles the NSApplicationWillTerminateNotification notification. (Note to
-@@ -1987,11 +2008,8 @@
+@@ -1988,11 +2009,8 @@
  // the app menu right above the Quit menu item. This method will refresh the
  // display of that item depending on the preference state.
  - (void)updateConfirmToQuitPrefMenuItem:(NSMenuItem*)item {
