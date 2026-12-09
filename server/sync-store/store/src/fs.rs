@@ -658,16 +658,17 @@ mod tests {
         assert_eq!(std::fs::read_dir(&groups).unwrap().count(), 0);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn a_change_that_cant_be_saved_is_undone() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let storage = FsStorage::open(dir.path()).await.unwrap();
         let group = Group::new(GroupId::random(), [1; 32], 0, 1_000);
         assert!(storage.create_group(&group, 0).await.unwrap());
-        let folder = storage.dir(&group.id);
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // A folder with something in it where meta.json goes, so no save can rename onto it:
+        // unlike a read-only folder, that stops root too, which CI's tests run as.
+        let meta = storage.dir(&group.id).join("meta.json");
+        std::fs::remove_file(&meta).unwrap();
+        std::fs::create_dir_all(meta.join("in-the-way")).unwrap();
         assert!(storage.add_token(&group.id, &[2; 32], 16, 0).await.is_err());
         assert!(storage.remove_token(&group.id, &[1; 32], 0).await.is_err());
         assert!(storage.touch_group(&group.id, 5, 2_000, 0).await.is_err());
@@ -677,7 +678,6 @@ mod tests {
                 .await
                 .is_err()
         );
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(storage.group(&group.id, 0).await.unwrap(), Some(group));
     }
 
