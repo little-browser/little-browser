@@ -46,11 +46,19 @@ so it may span layers. When a change needs a platform's files and shared ones th
 platforms need too, the shared part is its own patch: `no-reopen-closed.patch` (engine),
 `no-reopen-closed-ui.patch` (Views, WebUI) and `no-reopen-closed-mac.patch` (`[mac]`, Cocoa).
 
+A patch has one set of line numbers, so every desktop platform that applies it must have applied
+the same earlier patches of ours to its files. A tagged patch therefore comes after the untagged
+patches that touch the same files, and a tagged one in the shared series moves here when a patch
+here touches its files; otherwise the lines it adds move the later patch's hunks on its platform
+only. Android is left out of this: its tree has none of ungoogled-chromium's patches, so its line
+numbers differ anyway, and `git apply` takes a hunk at an offset.
+
 ## Checks
 
 - `../../chromium/scripts/check_series.py` (CI `patch-layers`, every push): every entry exists and every patch
   is listed, tags name a platform in `../platforms/`, platform files are tagged, and no untagged
-  patch mixes layers. It checks `android/patches` too, where Java and native code are the layers.
+  patch mixes layers, and that each patch's files reach it with the same earlier patches of ours on
+  every desktop platform (the ungoogled-chromium repos' patches are `check_patches.py`'s to check). It checks `android/patches` too, where Java and native code are the layers.
 - `../../chromium/scripts/check_patches.py [--platform <name>]`: the platform repo's whole series
   applies, with our carried copies (`../carried/<name>/patches`, `../README.md`) in place of its
   own, and then ours to that clean tree with no fuzz or offset. CI's `patch-check` runs `fetch.sh --patches-only` and then this,
