@@ -33,7 +33,16 @@ enum class CommandBarMode {
 };
 
 // The kinds of result the command bar lists.
-enum class CommandBarResult { kOpenTab, kCommand, kBookmark, kHistory, kAddress, kSearch };
+// kArchivedTab: a tab in the archive, which it restores.
+enum class CommandBarResult {
+  kOpenTab,
+  kCommand,
+  kBookmark,
+  kArchivedTab,
+  kHistory,
+  kAddress,
+  kSearch
+};
 
 // Whether the bar in `mode` lists results of `kind`. In the little-window mode everything chosen
 // opens a page in a new little window, so it lists no open tabs (they'd switch the window behind)
@@ -46,7 +55,7 @@ bool OffersResult(CommandBarMode mode, CommandBarResult kind);
 bool SearchGoesFirst(CommandBarMode mode, std::optional<double> top_score);
 
 // What is added to a result's match score for its kind, so that among equally good matches open
-// tabs come first, then commands, then bookmarks, then history. The boost is small, so a better
+// tabs come first, then commands, then bookmarks, then archived tabs, then history. The boost is small, so a better
 // match of any kind still comes first (docs/ux.md §4 ranks by fuzzy match).
 double ResultBoost(CommandBarResult kind);
 // Whether a window in profile `window_profile` (a directory name) lists the open tabs of a space in
@@ -64,6 +73,10 @@ std::vector<size_t> PickBookmarkResults(const std::vector<double>& scores);
 // A bookmark result's subtitle: "Bookmark · <its folder> · <host>", without the folder when it
 // has none.
 std::u16string BookmarkSubtitle(std::u16string_view folder, const GURL& url);
+
+// Which matches among the archived tabs the bar lists, given their scores: the indexes of the
+// best few, best first (lb-core's pick_archived_tab_results).
+std::vector<size_t> PickArchivedTabResults(const std::vector<double>& scores);
 
 // How well `query` matches `text`, case-insensitively; 0 means no match. A substring scores
 // above 2 (more at the start of the text or of a word); letters in order with gaps score

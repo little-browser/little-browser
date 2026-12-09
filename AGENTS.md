@@ -41,6 +41,11 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
   add the feature there; where a platform can't have it, mark it ❌ there with the reason, in the
   same change. Android is still catching up with what macOS already has, in the order
   `docs/android-ui.md` gives; a new feature doesn't wait for that, it is built on both.
+- **A new setting is asked, not defaulted.** A feature that adds a setting the user should choose
+  asks it once in a first-run question (`docs/ux.md` §12), with the default chosen and "Not now"
+  keeping it, on every platform. Existing installs get the same question on the first window
+  after the update: gate it only on its own "asked" pref through lb-core's
+  `setting_question::should_ask`, never on first run, and test the updated-install case.
 - **Keep the feature set small.** Check `docs/design.md` and `docs/ux.md` before adding a feature.
   For optional features, the answer is usually "an extension can do it".
 

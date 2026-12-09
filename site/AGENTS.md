@@ -13,6 +13,7 @@ step, no cookies, no analytics.
 | `/arc-alternative` | Landing page for people leaving Arc; links to the feature pages |
 | `/downloads` | Pick and install a build, with each file's SHA-256 |
 | `/releases` | Release notes, one anchor per version (`#v<version>`), drawn from `releases.json` |
+| `/pair` | Where a sync code's QR link (`/pair#LBPAIR1:…`) lands without Little Browser: how to add a phone or computer with it. The code after `#` never reaches the site (`docs/design.md` §8.6) |
 | `/privacy` | The privacy policy |
 | `/terms` | The terms of use; the Android welcome screen links to it (`android/patches/welcome-terms.patch`) |
 

@@ -9,6 +9,7 @@
 //! a failure is a non-empty `error` string. An absent optional value is an empty string.
 
 mod rules;
+mod sync;
 mod tabs;
 
 use lb_core::import::{

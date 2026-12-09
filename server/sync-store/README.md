@@ -26,7 +26,9 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 `cargo test` runs the protocol's tests, the folder storage against the conformance checks, a
 whole sync and pairing round over HTTP against a standalone server it starts
-(`store/tests/live.rs`). The AWS storage's tests (`aws/tests/local_aws.rs`) need DynamoDB Local
+(`store/tests/live.rs`), and Little Browser's own client (`lb_core::sync::store` in
+`core/lb-core`) against the service: each request (`store/tests/lb_core_client.rs`), and two
+devices pairing, syncing and parting with real encryption (`store/tests/lb_core_driver.rs`). The AWS storage's tests (`aws/tests/local_aws.rs`) need DynamoDB Local
 and an S3-compatible server, as CI provides:
 
 ```bash

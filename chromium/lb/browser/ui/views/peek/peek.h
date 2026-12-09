@@ -66,6 +66,14 @@ content::WebContents* ShowNewContentsInPeek(BrowserWindowInterface* browser,
 void NoticeNewContents(BrowserWindowInterface* browser,
                        WindowOpenDisposition disposition,
                        bool user_gesture);
+// The same notice with other words (`text`; `action`, what a click does, for the tooltip and
+// screen readers), at the page's top right of `browser`'s window: a click on it runs `show`
+// (Send to device's "From ‹device›", lb/browser/sync/sent_tabs.h).
+void ShowNotice(BrowserWindowInterface* browser,
+                const std::u16string& text,
+                const std::u16string& action,
+                base::OnceClosure show);
+
 // The notice's text while it shows in `browser`'s window, the page of the tab it announces, and a
 // click on it, as the mouse does (false if it isn't showing). For --lb-sidebar-demo=peek.
 std::optional<std::u16string> BackgroundTabNoticeForTesting(BrowserWindowInterface* browser);

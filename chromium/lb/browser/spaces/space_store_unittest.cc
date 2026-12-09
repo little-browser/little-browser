@@ -137,6 +137,30 @@ TEST_F(SpaceStoreTest, RemoveTakesTheSpaceAndItsTabs) {
   EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
 }
 
+TEST_F(SpaceStoreTest, RenameGivesTheSpaceAndItsTabsTheNewId) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  AppendSpace(prefs_, MakeSpace("b", "Work"));
+  AppendSpace(prefs_, MakeSpace("c", "Games"));
+  WriteSpaceTabs(prefs_, "b", {{GURL("https://example.org/"), u"Example"}});
+  EXPECT_TRUE(RenameSpace(prefs_, "b", "g"));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "g", "c"}));
+  EXPECT_EQ(ReadSpaces(prefs_, "")[1].name, "Work");
+  ASSERT_EQ(ReadSpaceTabs(prefs_, "g").size(), 1u);
+  EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
+  // One without saved tabs is renamed too.
+  EXPECT_TRUE(RenameSpace(prefs_, "c", "h"));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "g", "h"}));
+}
+
+TEST_F(SpaceStoreTest, RenameNeedsTheSpaceAndAFreeId) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  AppendSpace(prefs_, MakeSpace("b", "Work"));
+  EXPECT_FALSE(RenameSpace(prefs_, "missing", "g"));
+  EXPECT_FALSE(RenameSpace(prefs_, "a", "b"));
+  EXPECT_FALSE(RenameSpace(prefs_, "a", ""));
+  EXPECT_EQ(Ids(), (std::vector<std::string>{"a", "b"}));
+}
+
 TEST_F(SpaceStoreTest, RemoveSpacesOfProfileTakesOnlyItsSpaces) {
   AppendSpace(prefs_, MakeSpace("a", "Personal"));
   Space work = MakeSpace("b", "Work");

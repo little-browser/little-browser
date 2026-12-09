@@ -17,6 +17,10 @@
 #include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/token.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/profiles/profile.h"
@@ -38,12 +42,19 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/base/base_window.h"
 #include "lb/browser/spaces/space_model.h"
+#include "lb/browser/spaces/space_store.h"
+#include "lb/browser/sync/pinned_records.h"
+#include "lb/browser/sync/pinned_sync.h"
+#include "lb/browser/sync/send_to_device.h"
+#include "lb/browser/sync/sent_tabs.h"
 #include "lb/browser/tabs/tab_mirror.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/tabs/pinned_group_tracker.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
+#include "lb/browser/ui/views/peek/peek.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 
 namespace lb {
@@ -785,6 +796,514 @@ void SidebarController::NoteMirrorPage(tabs::TabInterface* tab, bool has_page) {
   } else {
     Copies().insert(tab->GetHandle());
   }
+}
+
+
+// Spaces parked in some window whose saved pinned tabs sync changed: they take them when shown.
+std::set<std::string>& SyncedParkedSpaces() {
+  static base::NoDestructor<std::set<std::string>> spaces;
+  return *spaces;
+}
+
+// The same for today tabs.
+std::set<std::string>& SyncedParkedTodaySpaces() {
+  static base::NoDestructor<std::set<std::string>> spaces;
+  return *spaces;
+}
+
+class SidebarController::PinnedSyncHooks : public PinnedSyncShell {
+ public:
+  void SaveShownSpaces() override {
+    for (SidebarController* controller : SidebarController::All()) {
+      if (controller->save_timer_.IsRunning()) {
+        controller->save_timer_.Stop();
+        controller->SaveActiveTabs();
+      }
+    }
+  }
+
+  void ShowSyncedPinnedTabs(const std::string& space_id) override {
+    Show(space_id, &SidebarController::ShowSyncedPinnedTabs, SyncedParkedSpaces());
+  }
+
+  void ShowSyncedTodayTabs(const std::string& space_id) override {
+    Show(space_id, &SidebarController::ShowSyncedTodayTabs, SyncedParkedTodaySpaces());
+  }
+
+  // The window showing `space_id` shows what sync changed (the windows sharing it follow it);
+  // a window keeping it parked shows it when it shows the space again.
+  static void Show(const std::string& space_id,
+                   void (SidebarController::*show)(),
+                   std::set<std::string>& parked) {
+    const std::vector<SidebarController*> all = SidebarController::All();
+    for (SidebarController* controller : all) {
+      if (!controller->is_private_ && controller->active_id_ == space_id) {
+        (controller->*show)();
+        return;
+      }
+    }
+    if (std::ranges::any_of(all, [&](const SidebarController* controller) {
+          return ParkedIn(controller, space_id) != nullptr;
+        })) {
+      parked.insert(space_id);
+    }
+  }
+
+  void FollowSpace(const std::string& space_id, const std::string& new_id) override {
+    for (SidebarController* controller : SidebarController::All()) {
+      controller->FollowSpace(space_id, new_id);
+    }
+    for (std::set<std::string>* parked : {&SyncedParkedSpaces(), &SyncedParkedTodaySpaces()}) {
+      if (parked->erase(space_id)) {
+        parked->insert(new_id);
+      }
+    }
+  }
+};
+
+// static
+void SidebarController::ConnectPinnedSync() {
+  static base::NoDestructor<PinnedSyncHooks> hooks;
+  SetPinnedSyncShell(hooks.get());
+}
+
+// What a click on a sent page's notice does, for the tooltip and screen readers.
+constexpr char16_t kShowSentTab[] = u"Show the tab";
+
+class SidebarController::SentTabsHooks : public SentTabsShell {
+ public:
+  void OpenSentTab(const SyncSentTab& sent) override {
+    const GURL url(sent.url);
+    if (!url.is_valid()) {
+      return;
+    }
+    SidebarController* front = Front();
+    std::string sync_id = sent.tab;
+    // A tab here that mirrors the one it was sent from, showing that page, only comes up from the
+    // notice.
+    if (sync_id.empty() || !SentPageHasItsTab(MirrorUrl(sync_id), url)) {
+      SavedTab saved;
+      saved.url = url;
+      saved.title = base::UTF8ToUTF16(sent.title);
+      saved.custom.sync_id = sync_id = base::Token::CreateRandom().ToString();
+      const std::string space = SpaceFor(sent.space, front);
+      if (space.empty()) {
+        return;
+      }
+      // At the end of the space's today tabs, asleep: in the window showing it, or in its saved
+      // tabs for when one does.
+      AddImportedTabs(space, {saved});
+    }
+    if (front) {
+      ShowNotice(front->browser_, SentFromNotice(sent.from), kShowSentTab,
+                 base::BindOnce(
+                     [](base::WeakPtr<SidebarController> front, const std::string& sync_id) {
+                       if (front) {
+                         front->ShowTabWithSyncId(sync_id);
+                       }
+                     },
+                     front->GetWeakPtr(), sync_id));
+    }
+  }
+
+ private:
+  // The window the notice shows in: the last one used, else any, with spaces.
+  static SidebarController* Front() {
+    SidebarController* front =
+        FromBrowser(GetLastActiveBrowserWindowInterfaceWithAnyProfile());
+    if (front && !front->is_private_) {
+      return front;
+    }
+    for (SidebarController* controller : All()) {
+      if (!controller->is_private_) {
+        return controller;
+      }
+    }
+    return nullptr;
+  }
+
+  // The page the tab here with `sync_id` shows, open in a window or saved in a space, if there is
+  // one.
+  static std::optional<GURL> MirrorUrl(const std::string& sync_id) {
+    for (SidebarController* controller : All()) {
+      for (tabs::TabInterface* tab : *controller->browser_->GetTabStripModel()) {
+        if (GetTabCustom(tab).sync_id == sync_id) {
+          return tab->GetContents()->GetVisibleURL();
+        }
+      }
+    }
+    const PrefService& local_state = *g_browser_process->local_state();
+    for (const Space& space : ReadSpaces(local_state, std::string())) {
+      for (const SavedTab& tab : ReadSpaceTabs(local_state, space.id)) {
+        if (tab.custom.sync_id == sync_id) {
+          return tab.url;
+        }
+      }
+    }
+    return std::nullopt;
+  }
+
+  // The space it was sent from, if this device has it; else the one the front window shows.
+  static std::string SpaceFor(const std::string& sent_space, SidebarController* front) {
+    for (const Space& space : ReadSpaces(*g_browser_process->local_state(), std::string())) {
+      if (space.id == sent_space) {
+        return space.id;
+      }
+    }
+    return front ? front->GetActiveSpaceId() : std::string();
+  }
+};
+
+void SidebarController::ConnectSentTabs() {
+  static base::NoDestructor<SentTabsHooks> hooks;
+  SetSentTabsShell(hooks.get());
+}
+
+bool SidebarController::ShowTabWithSyncId(const std::string& sync_id) {
+  if (sync_id.empty() || is_private_) {
+    return false;
+  }
+  // Open in a window: that one comes up on it.
+  for (SidebarController* controller : All()) {
+    if (controller->is_private_) {
+      continue;
+    }
+    TabStripModel* model = controller->browser_->GetTabStripModel();
+    for (tabs::TabInterface* tab : *model) {
+      if (GetTabCustom(tab).sync_id == sync_id) {
+        model->ActivateTab(tab);
+        controller->browser_->GetWindow()->Activate();
+        return true;
+      }
+    }
+  }
+  // Saved in a space no window shows: this window switches to it.
+  const std::vector<Space> spaces = GetSpaces();
+  for (size_t i = 0; i < spaces.size(); ++i) {
+    const std::vector<SavedTab> saved = ReadSpaceTabs(*local_state(), spaces[i].id);
+    if (std::ranges::none_of(saved,
+                             [&](const SavedTab& t) { return t.custom.sync_id == sync_id; })) {
+      continue;
+    }
+    SwitchTo(i);
+    for (SidebarController* controller : All()) {
+      if (controller->active_id_ == spaces[i].id && !controller->is_private_) {
+        TabStripModel* model = controller->browser_->GetTabStripModel();
+        for (tabs::TabInterface* tab : *model) {
+          if (GetTabCustom(tab).sync_id == sync_id) {
+            model->ActivateTab(tab);
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+void SidebarController::FollowSpace(const std::string& id, const std::string& new_id) {
+  if (is_private_) {
+    return;
+  }
+  if (auto parked = detached_.extract(id)) {
+    parked.key() = new_id;
+    detached_.insert(std::move(parked));
+  }
+  if (active_id_ == id) {
+    active_id_ = new_id;
+    SaveWindowSpace();
+  }
+}
+
+void SidebarController::ShowPinnedTabsSyncedWhileParked() {
+  if (SyncedParkedSpaces().contains(active_id_)) {
+    ShowSyncedPinnedTabs();
+  }
+  if (SyncedParkedTodaySpaces().contains(active_id_)) {
+    ShowSyncedTodayTabs();
+  }
+}
+
+void SidebarController::ShowSyncedTodayTabs() {
+  SyncedParkedTodaySpaces().erase(active_id_);
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (is_private_ || model->closing_all()) {
+    return;
+  }
+  std::vector<SavedTab> wanted;
+  std::vector<std::string> wanted_ids;
+  for (SavedTab& tab : ReadSpaceTabs(*local_state(), active_id_)) {
+    if (!tab.pinned && !tab.custom.sync_id.empty()) {
+      wanted_ids.push_back(tab.custom.sync_id);
+      wanted.push_back(std::move(tab));
+    }
+  }
+  // The today tabs here, by the ids sync knows them by: whatever page a tab shows, it is the same
+  // tab. A blank tab, or one without its id yet, isn't synced and stays.
+  std::vector<tabs::TabInterface*> live;
+  std::vector<std::string> live_ids;
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    const std::string id = GetTabCustom(tab).sync_id;
+    if (!id.empty() && !SavedTabsOf({tab}, /*mark_active=*/false).empty()) {
+      live.push_back(tab);
+      live_ids.push_back(id);
+    }
+  }
+  const std::vector<int> match = MatchTodayTabs(live_ids, wanted_ids);
+
+  // New tabs first, so the window never runs out of tabs: asleep, at the end, without groups
+  // (below).
+  std::vector<SavedTab> to_add;
+  for (size_t i = 0; i < wanted.size(); ++i) {
+    if (match[i] < 0) {
+      SavedTab tab = wanted[i];
+      tab.active = false;
+      tab.group_id.clear();
+      tab.split_id.clear();
+      to_add.push_back(std::move(tab));
+    }
+  }
+  const std::vector<tabs::TabInterface*> added =
+      to_add.empty() ? std::vector<tabs::TabInterface*>()
+                     : AddSavedTabs(to_add, /*show_active=*/false);
+  // Each synced tab here, in order, with the record it is.
+  std::vector<tabs::TabInterface*> slots;
+  std::vector<const SavedTab*> wanted_of;
+  size_t next_added = 0;
+  for (size_t i = 0; i < wanted.size(); ++i) {
+    tabs::TabInterface* tab =
+        match[i] >= 0 ? live[match[i]] : (next_added < added.size() ? added[next_added++] : nullptr);
+    if (tab) {
+      slots.push_back(tab);
+      wanted_of.push_back(&wanted[i]);
+    }
+  }
+  for (tabs::TabInterface* tab : live) {
+    if (std::ranges::find(slots, tab) == slots.end()) {
+      CloseKeepingWindow(model, tab);
+    }
+  }
+  const auto index_of = [&](tabs::TabInterface* tab) { return model->GetIndexOfTab(tab); };
+  const auto group_of = [](tabs::TabInterface* tab) {
+    const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
+    return group ? group->ToString() : std::string();
+  };
+
+  // Groups: a tab in another group than its record's leaves it first, then each synced group
+  // takes its tabs. A group keeps its id on every device, as long as no other window here has a
+  // group with it; while one does, its tabs stay in none.
+  TabGroupModel* groups = model->group_model();
+  if (groups) {
+    std::vector<int> leaving;
+    for (size_t k = 0; k < slots.size(); ++k) {
+      if (slots[k]->GetGroup() && group_of(slots[k]) != wanted_of[k]->group_id) {
+        leaving.push_back(index_of(slots[k]));
+      }
+    }
+    if (!leaving.empty()) {
+      std::ranges::sort(leaving);
+      model->RemoveFromGroup(leaving);
+    }
+    std::vector<std::string> group_order;
+    std::map<std::string, std::vector<tabs::TabInterface*>> members;
+    for (size_t k = 0; k < slots.size(); ++k) {
+      const std::string& id = wanted_of[k]->group_id;
+      if (id.empty()) {
+        continue;
+      }
+      if (!members.contains(id)) {
+        group_order.push_back(id);
+      }
+      members[id].push_back(slots[k]);
+    }
+    for (const std::string& id : group_order) {
+      const std::optional<base::Token> token = base::Token::FromString(id);
+      if (!token) {
+        continue;
+      }
+      const tab_groups::TabGroupId group = tab_groups::TabGroupId::FromRawToken(*token);
+      const bool here = groups->ContainsTabGroup(group);
+      if (!here && std::ranges::any_of(SidebarController::All(), [&](SidebarController* other) {
+            return other != this &&
+                   other->browser_->GetTabStripModel()->group_model()->ContainsTabGroup(group);
+          })) {
+        continue;
+      }
+      std::vector<int> joining;
+      for (tabs::TabInterface* tab : members[id]) {
+        const int index = index_of(tab);
+        if (index != TabStripModel::kNoTab && tab->GetGroup() != group) {
+          joining.push_back(index);
+        }
+      }
+      if (joining.empty()) {
+        continue;
+      }
+      std::ranges::sort(joining);
+      if (here) {
+        model->AddToExistingGroup(joining, group);
+      } else {
+        model->AddToGroupForRestore(joining, group);
+      }
+    }
+  }
+
+  // In the synced order, after the pinned tabs, a group at a time: everything before `pos` is in
+  // place, so each move goes left, to the edge between two tabs or groups. A split view comes
+  // apart when its tabs move apart (Chromium's MaybeRemoveSplitsForMove).
+  int pos = model->IndexOfFirstNonPinnedTab();
+  std::set<tab_groups::TabGroupId> placed;
+  for (size_t k = 0; k < slots.size(); ++k) {
+    tabs::TabInterface* tab = slots[k];
+    const int index = index_of(tab);
+    if (index == TabStripModel::kNoTab) {
+      continue;
+    }
+    const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
+    if (!group) {
+      if (index != pos) {
+        model->MoveWebContentsAt(index, pos, /*select_after_move=*/false, std::nullopt);
+      }
+      ++pos;
+      continue;
+    }
+    if (!placed.insert(*group).second || !groups) {
+      continue;
+    }
+    if (static_cast<int>(groups->GetTabGroup(*group)->ListTabs().start()) != pos) {
+      model->MoveGroupTo(*group, pos);
+    }
+    int in_group = pos;
+    for (size_t j = k; j < slots.size(); ++j) {
+      if (slots[j]->GetGroup() != group) {
+        continue;
+      }
+      const int at = index_of(slots[j]);
+      if (at != TabStripModel::kNoTab && at != in_group) {
+        model->MoveWebContentsAt(at, in_group, /*select_after_move=*/false, *group);
+      }
+      ++in_group;
+    }
+    pos += static_cast<int>(groups->GetTabGroup(*group)->ListTabs().length());
+  }
+
+  // Names, ids, when another device last used a tab, and the groups' names and colours (whether
+  // a group is collapsed stays).
+  for (size_t k = 0; k < slots.size(); ++k) {
+    TabCustom custom = wanted_of[k]->custom;
+    custom.synced_use = wanted_of[k]->last_used;
+    SetTabCustom(slots[k], std::move(custom));
+    const std::optional<tab_groups::TabGroupId> group = slots[k]->GetGroup();
+    if (group && groups && group_of(slots[k]) == wanted_of[k]->group_id) {
+      const bool collapsed = groups->GetTabGroup(*group)->visual_data()->is_collapsed();
+      // The uint32_t constructor maps an unknown colour (e.g. from a newer build) to grey.
+      model->ChangeTabGroupVisuals(
+          *group, tab_groups::TabGroupVisualData(wanted_of[k]->group_title,
+                                                 static_cast<uint32_t>(wanted_of[k]->group_color),
+                                                 collapsed));
+    }
+  }
+  ScheduleSave();
+  ScheduleMirror();
+}
+
+void SidebarController::ShowSyncedPinnedTabs() {
+  SyncedParkedSpaces().erase(active_id_);
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (is_private_ || model->closing_all()) {
+    return;
+  }
+  std::vector<SavedTab> wanted;
+  std::vector<GURL> wanted_links;
+  for (SavedTab& tab : ReadSpaceTabs(*local_state(), active_id_)) {
+    if (tab.pinned) {
+      wanted_links.push_back(PinnedLinkOf(tab));
+      wanted.push_back(std::move(tab));
+    }
+  }
+  // The pinned tabs here, as they are saved (a blank one isn't, and stays as it is).
+  std::vector<tabs::TabInterface*> live;
+  std::vector<GURL> live_links;
+  for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+    tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    const std::vector<SavedTab> saved = SavedTabsOf({tab}, /*mark_active=*/false);
+    if (!saved.empty()) {
+      live.push_back(tab);
+      live_links.push_back(PinnedLinkOf(saved.front()));
+    }
+  }
+  const std::vector<int> match = MatchPinnedTabs(live_links, wanted_links);
+
+  // New tabs first, so the window never runs out of tabs: asleep, without groups (below).
+  std::vector<SavedTab> to_add;
+  for (size_t i = 0; i < wanted.size(); ++i) {
+    if (match[i] < 0) {
+      SavedTab tab = wanted[i];
+      tab.active = false;
+      tab.group_id.clear();
+      tab.split_id.clear();
+      to_add.push_back(std::move(tab));
+    }
+  }
+  const std::vector<tabs::TabInterface*> added =
+      to_add.empty() ? std::vector<tabs::TabInterface*>()
+                     : AddSavedTabs(to_add, /*show_active=*/false);
+  std::vector<tabs::TabInterface*> slots;
+  std::vector<const SavedTab*> wanted_of;  // for each of `slots`
+  size_t next_added = 0;
+  for (size_t i = 0; i < wanted.size(); ++i) {
+    tabs::TabInterface* tab =
+        match[i] >= 0 ? live[match[i]] : (next_added < added.size() ? added[next_added++] : nullptr);
+    if (tab) {
+      slots.push_back(tab);
+      wanted_of.push_back(&wanted[i]);
+    }
+  }
+  for (tabs::TabInterface* tab : live) {
+    if (std::ranges::find(slots, tab) == slots.end()) {
+      CloseKeepingWindow(model, tab);
+    }
+  }
+  // In the synced order, at the start of the pinned tabs. A split view comes apart when its tabs
+  // move (they move together).
+  const auto index_of = [&](tabs::TabInterface* tab) { return model->GetIndexOfTab(tab); };
+  bool reorders = false;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    reorders |= index_of(slots[i]) != static_cast<int>(i);
+  }
+  if (reorders) {
+    for (tabs::TabInterface* tab : slots) {
+      if (const std::optional<split_tabs::SplitTabId> split = tab->GetSplit();
+          split && model->ContainsSplit(*split)) {
+        model->RemoveSplit(*split);
+      }
+    }
+  }
+  for (size_t i = 0; i < slots.size(); ++i) {
+    const int index = index_of(slots[i]);
+    if (index != TabStripModel::kNoTab && index != static_cast<int>(i)) {
+      model->MoveWebContentsAt(index, static_cast<int>(i), /*select_after_move=*/false);
+    }
+  }
+  // Names, links and pinned groups.
+  std::vector<std::pair<tabs::TabInterface*, std::optional<PinnedGroup>>> groups;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    const SavedTab& tab = *wanted_of[i];
+    SetTabCustom(slots[i], tab.custom);
+    std::optional<PinnedGroup> group;
+    if (!tab.group_id.empty()) {
+      group = PinnedGroup{.id = tab.group_id,
+                          .title = tab.group_title,
+                          .color = tab.group_color,
+                          .collapsed = tab.group_collapsed};
+    }
+    groups.emplace_back(slots[i], std::move(group));
+  }
+  pinned_groups_->Mirror(groups);
+  ScheduleSave();
+  ScheduleMirror();
 }
 
 }  // namespace lb

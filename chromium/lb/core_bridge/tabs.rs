@@ -3,15 +3,42 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The C++ binding of lb-core's tab rules (pinned close, the tab to show, restore order, tab
-//! names and pinned links, pinned groups, the load progress line) and the password manager list,
+//! names and pinned links, pinned groups, the load progress line, auto-archive), the password
+//! manager list and when a setting's question is asked,
 //! in `namespace lb::core`: include `lb/core_bridge/tabs.rs.h`. The rules live in lb-core and are
 //! tested there; this module only converts types. An absent optional value is -1; a missing link
 //! or group is empty.
 
-use lb_core::{load_progress, password_manager, pinned_groups, tabs};
+use lb_core::{archive, load_progress, password_manager, pinned_groups, setting_question, tabs};
 
 #[cxx::bridge(namespace = "lb::core")]
 mod ffi {
+    // Auto-archive (lb_core::archive). Times are milliseconds since the Unix epoch.
+    struct ArchiveTodayTab {
+        group: String,
+        last_used_ms: i64,
+        in_use: bool,
+    }
+
+    /// A tab in the archive; an empty `group_id` for none.
+    struct ArchivedTab {
+        id: String,
+        url: String,
+        title: String,
+        name: String,
+        space: String,
+        group_id: String,
+        group_title: String,
+        group_color: i32,
+        archived_ms: i64,
+    }
+
+    /// A row of the Archived tabs list: the indexes of its tabs, and how many days ago.
+    struct ArchiveRow {
+        tabs: Vec<i64>,
+        days_ago: i64,
+    }
+
     // Pinned close (lb_core::tabs).
     struct PinnedCloseState {
         user_gesture: bool,
@@ -135,6 +162,25 @@ mod ffi {
     }
 
     extern "Rust" {
+        /// Whether to ask a setting's question now (lb_core::setting_question): once, in a
+        /// normal window, never tied to the first run.
+        fn ask_setting_question(off_the_record: bool, asked: bool) -> bool;
+        /// The setting's value as the shells keep it: an unknown one is the default's.
+        fn archive_setting(value: i64) -> i32;
+        fn archive_to_archive(tabs: &Vec<ArchiveTodayTab>, now_ms: i64, setting: i32) -> Vec<bool>;
+        fn archive_now(tabs: &Vec<ArchiveTodayTab>) -> Vec<bool>;
+        /// The archive in `json`, newest first, without what is no longer kept at `now_ms`.
+        fn archive_read(json: &str, now_ms: i64) -> Vec<ArchivedTab>;
+        fn archive_write(archive: &Vec<ArchivedTab>) -> String;
+        fn archive_rows(
+            archive: &Vec<ArchivedTab>,
+            now_ms: i64,
+            utc_offset_ms: i64,
+        ) -> Vec<ArchiveRow>;
+        /// The archive as sync's items (one JSON object, tab id to value), and back, newest first.
+        fn archive_items(archive: &Vec<ArchivedTab>) -> String;
+        fn archive_from_items(items_json: &str) -> Vec<ArchivedTab>;
+
         fn may_hold_unsaved_input(state: &PinnedCloseState) -> bool;
         fn decide_pinned_close(state: &PinnedCloseState) -> PinnedCloseOutcome;
         /// The index in `others`, or -1 when it is empty.
@@ -528,4 +574,124 @@ fn load_progress_update(
 
 fn load_progress_faded_out(line: &ffi::LoadProgressLine) -> ffi::LoadProgressLine {
     to_line(load_progress::faded_out(from_line(line)))
+}
+
+fn ms(value: i64) -> u64 {
+    value.max(0) as u64
+}
+
+fn ask_setting_question(off_the_record: bool, asked: bool) -> bool {
+    setting_question::should_ask(&setting_question::State {
+        off_the_record,
+        asked,
+    })
+}
+
+fn archive_setting(value: i64) -> i32 {
+    archive::AutoArchive::from_value(value) as i32
+}
+
+fn today_tabs(tabs: &[ffi::ArchiveTodayTab]) -> Vec<archive::TodayTab> {
+    tabs.iter()
+        .map(|t| archive::TodayTab {
+            group: t.group.clone(),
+            last_used_ms: ms(t.last_used_ms),
+            in_use: t.in_use,
+        })
+        .collect()
+}
+
+fn archive_to_archive(tabs: &Vec<ffi::ArchiveTodayTab>, now_ms: i64, setting: i32) -> Vec<bool> {
+    archive::to_archive(
+        &today_tabs(tabs),
+        ms(now_ms),
+        archive::AutoArchive::from_value(setting.into()),
+    )
+}
+
+fn archive_now(tabs: &Vec<ffi::ArchiveTodayTab>) -> Vec<bool> {
+    archive::archive_now(&today_tabs(tabs))
+}
+
+fn to_ffi_archived(t: archive::ArchivedTab) -> ffi::ArchivedTab {
+    let group = t.group.unwrap_or_default();
+    ffi::ArchivedTab {
+        id: t.id,
+        url: t.url,
+        title: t.title,
+        name: t.name,
+        space: t.space,
+        group_id: group.id,
+        group_title: group.title,
+        group_color: group.color.clamp(0, i32::MAX.into()) as i32,
+        archived_ms: t.archived_ms.min(i64::MAX as u64) as i64,
+    }
+}
+
+fn from_ffi_archived(t: &ffi::ArchivedTab) -> archive::ArchivedTab {
+    archive::ArchivedTab {
+        id: t.id.clone(),
+        url: t.url.clone(),
+        title: t.title.clone(),
+        name: t.name.clone(),
+        space: t.space.clone(),
+        group: (!t.group_id.is_empty()).then(|| archive::ArchivedGroup {
+            id: t.group_id.clone(),
+            title: t.group_title.clone(),
+            color: t.group_color.into(),
+        }),
+        archived_ms: ms(t.archived_ms),
+    }
+}
+
+fn from_ffi_archive(archive: &[ffi::ArchivedTab]) -> Vec<archive::ArchivedTab> {
+    archive.iter().map(from_ffi_archived).collect()
+}
+
+fn archive_read(json: &str, now_ms: i64) -> Vec<ffi::ArchivedTab> {
+    let all = archive::sorted(archive::from_json(json));
+    let kept = archive::kept(&all, ms(now_ms));
+    all.into_iter()
+        .zip(kept)
+        .filter(|(_, keep)| *keep)
+        .map(|(t, _)| to_ffi_archived(t))
+        .collect()
+}
+
+fn archive_write(archive: &Vec<ffi::ArchivedTab>) -> String {
+    archive::to_json(&from_ffi_archive(archive))
+}
+
+fn archive_rows(
+    archive: &Vec<ffi::ArchivedTab>,
+    now_ms: i64,
+    utc_offset_ms: i64,
+) -> Vec<ffi::ArchiveRow> {
+    archive::rows(&from_ffi_archive(archive), ms(now_ms), utc_offset_ms)
+        .into_iter()
+        .map(|r| ffi::ArchiveRow {
+            tabs: r.tabs.into_iter().map(|i| i as i64).collect(),
+            days_ago: r.days_ago,
+        })
+        .collect()
+}
+
+fn archive_items(archive: &Vec<ffi::ArchivedTab>) -> String {
+    serde_json::Value::Object(
+        archive::to_items(&from_ffi_archive(archive))
+            .into_iter()
+            .collect(),
+    )
+    .to_string()
+}
+
+fn archive_from_items(items_json: &str) -> Vec<ffi::ArchivedTab> {
+    let items = match serde_json::from_str::<serde_json::Value>(items_json) {
+        Ok(serde_json::Value::Object(map)) => map.into_iter().collect(),
+        _ => Default::default(),
+    };
+    archive::from_items(&items)
+        .into_iter()
+        .map(to_ffi_archived)
+        .collect()
 }

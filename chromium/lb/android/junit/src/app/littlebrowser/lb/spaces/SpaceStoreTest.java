@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -56,12 +57,12 @@ public class SpaceStoreTest {
         doReturn(new int[] {220, 30}).when(mNatives).hues();
         doReturn(new String[] {"Default", "Profile 1"}).when(mNatives).profiles();
         doAnswer(i -> {
-                    mTabs.put(i.getArgument(0), Arrays.copyOfRange(i.getArguments(), 1, 13));
+                    mTabs.put(i.getArgument(0), Arrays.copyOfRange(i.getArguments(), 1, 15));
                     return null;
                 })
                 .when(mNatives)
                 .writeTabs(anyString(), any(), any(), any(), any(), any(), any(), any(), any(),
-                        any(), any(), any(), any());
+                        any(), any(), any(), any(), any(), any());
         doAnswer(i -> field(i.getArgument(0), 0, new String[0])).when(mNatives).tabUrls(anyString());
         doAnswer(i -> field(i.getArgument(0), 1, new String[0])).when(mNatives).tabTitles(anyString());
         doAnswer(i -> field(i.getArgument(0), 2, new boolean[0])).when(mNatives).tabPinned(anyString());
@@ -84,6 +85,10 @@ public class SpaceStoreTest {
         doAnswer(i -> field(i.getArgument(0), 11, new String[0]))
                 .when(mNatives)
                 .tabPinnedTitles(anyString());
+        doAnswer(i -> field(i.getArgument(0), 12, new String[0]))
+                .when(mNatives)
+                .tabSyncIds(anyString());
+        doAnswer(i -> field(i.getArgument(0), 13, new long[0])).when(mNatives).tabLastUsed(anyString());
     }
 
     private Object field(String spaceId, int index, Object empty) {
@@ -154,6 +159,8 @@ public class SpaceStoreTest {
         grouped.groupTitle = "Project";
         grouped.groupColor = 3;
         grouped.groupCollapsed = true;
+        grouped.syncId = "0123456789ABCDEF0123456789ABCDEF";
+        grouped.lastUsedMs = 1_700_000_000_000L;
         SpaceStore.writeTabs("a", Arrays.asList(pinned, grouped));
         assertEquals(Arrays.asList(pinned, grouped), SpaceStore.tabs("a"));
         assertEquals(0, SpaceStore.tabs("b").size());
@@ -166,6 +173,20 @@ public class SpaceStoreTest {
         assertEquals(a, b);
         b.name = "Renamed";
         assertNotEquals(a, b);
+        SavedTab c = new SavedTab("https://a.example/", "A", false);
+        c.syncId = "t1";
+        assertNotEquals(a, c);
+        SavedTab d = new SavedTab("https://a.example/", "A", false);
+        d.lastUsedMs = 1;
+        assertNotEquals(a, d);
+    }
+
+    @Test
+    public void whichTabsNeedNewSyncIdsIsTheNativeSidesRule() {
+        String[] ids = {"t1", "", "t1"};
+        boolean[] needs = {false, true, true};
+        doReturn(needs).when(mNatives).needsNewSyncIds(ids);
+        assertSame(needs, SpaceStore.needsNewSyncIds(ids));
     }
 
     @Test

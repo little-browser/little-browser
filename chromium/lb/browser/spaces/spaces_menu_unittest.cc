@@ -25,17 +25,19 @@ Space MakeSpace(std::string name,
   return space;
 }
 
-TEST(SpacesMenuTest, EverySpaceThenNewAndManage) {
+TEST(SpacesMenuTest, EverySpaceThenArchivedTabsNewAndManage) {
   const std::vector<SpacesMenuEntry> entries =
       SpacesMenuEntries({MakeSpace("Personal", "🏠"), MakeSpace("Work", "💼")}, 1, false);
-  ASSERT_EQ(entries.size(), 5u);
+  ASSERT_EQ(entries.size(), 6u);
   EXPECT_EQ(entries[0], (SpacesMenuEntry{Kind::kSpace, "Personal", u"🏠  Personal", false, 1}));
   EXPECT_EQ(entries[1], (SpacesMenuEntry{Kind::kSpace, "Work", u"💼  Work", true, 2}));
   EXPECT_EQ(entries[2].kind, Kind::kSeparator);
-  EXPECT_EQ(entries[3].kind, Kind::kNewSpace);
-  EXPECT_EQ(entries[3].label, u"New Space…");
-  EXPECT_EQ(entries[4].kind, Kind::kManageSpaces);
-  EXPECT_EQ(entries[4].label, u"Manage Spaces…");
+  EXPECT_EQ(entries[3].kind, Kind::kArchivedTabs);
+  EXPECT_EQ(entries[3].label, u"Archived Tabs…");
+  EXPECT_EQ(entries[4].kind, Kind::kNewSpace);
+  EXPECT_EQ(entries[4].label, u"New Space…");
+  EXPECT_EQ(entries[5].kind, Kind::kManageSpaces);
+  EXPECT_EQ(entries[5].label, u"Manage Spaces…");
 }
 
 TEST(SpacesMenuTest, AnotherProfilesSpaceNamesItsProfile) {

@@ -9,7 +9,10 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 <resources>
     <item name="lb_menu_pin" type="id" />
     <item name="lb_menu_move_to_space" type="id" />
+    <item name="lb_menu_send_to_device" type="id" />
     <item name="lb_menu_import_bookmarks" type="id" />
+    <item name="lb_menu_archived_tabs" type="id" />
+    <item name="lb_menu_archive_now" type="id" />
     <item name="lb_menu_delete_space" type="id" />
     <!-- On a window's decor view: its SidebarSpaces, which go with the window. -->
     <item name="lb_sidebar_spaces" type="id" />

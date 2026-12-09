@@ -16,6 +16,7 @@
 #include "lb/browser/rust_strings.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/core_bridge/rules.rs.h"
+#include "lb/core_bridge/sync.rs.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -271,6 +272,9 @@ base::DictValue SavedTabToDict(const SavedTab& tab) {
                           .Set("ratio", tab.split_ratio));
   }
   WriteTabCustom(tab.custom, dict);
+  if (!tab.last_used.is_null()) {
+    dict.Set("used", tab.last_used.InMillisecondsFSinceUnixEpoch());
+  }
   return dict;
 }
 
@@ -309,6 +313,9 @@ std::vector<SavedTab> SavedTabsFromList(const base::ListValue& list) {
       }
     }
     tab.custom = ReadTabCustom(dict);
+    if (const std::optional<double> used = dict.FindDouble("used"); used && *used > 0) {
+      tab.last_used = base::Time::FromMillisecondsSinceUnixEpoch(*used);
+    }
     tabs.push_back(std::move(tab));
   }
   return tabs;
@@ -316,6 +323,32 @@ std::vector<SavedTab> SavedTabsFromList(const base::ListValue& list) {
 
 std::vector<std::vector<size_t>> SavedTabGroups(const std::vector<SavedTab>& tabs) {
   return ToRuns(core::tab_runs(Ids(tabs, &SavedTab::group_id)));
+}
+
+std::vector<bool> NeedsNewSyncId(const std::vector<std::string>& ids) {
+  rust::Vec<rust::String> rust_ids;
+  for (const std::string& id : ids) {
+    rust_ids.push_back(rust::String(id));
+  }
+  const rust::Vec<bool> needs = core::sync_today_needs_new_ids(rust_ids);
+  return std::vector<bool>(needs.begin(), needs.end());
+}
+
+std::vector<std::pair<size_t, size_t>> PairRestoredGroups(
+    const std::vector<std::u16string>& copies,
+    const std::vector<std::u16string>& restored) {
+  std::vector<std::pair<size_t, size_t>> pairs;
+  size_t next = 0;
+  for (size_t r = 0; r < restored.size(); ++r) {
+    for (size_t c = next; c < copies.size(); ++c) {
+      if (copies[c] == restored[r]) {
+        pairs.emplace_back(c, r);
+        next = c + 1;
+        break;
+      }
+    }
+  }
+  return pairs;
 }
 
 std::vector<std::vector<size_t>> SavedTabSplits(const std::vector<SavedTab>& tabs) {

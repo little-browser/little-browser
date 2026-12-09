@@ -40,6 +40,11 @@ void MoveSpace(PrefService& local_state, std::string_view id, size_t index);
 // Removes the space with `id` and its saved tabs.
 void RemoveSpace(PrefService& local_state, std::string_view id);
 
+// Gives the space with `id` the id `new_id`, its saved tabs going with it, in its place in the
+// order (when it meets another device's space, docs/design.md §8.3). Nothing, and false, if
+// there is no such space or `new_id` is empty or another space's.
+bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view new_id);
+
 // Removes every space of profile `dir` (as RemoveSpace), when that profile is deleted.
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir);
 

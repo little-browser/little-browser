@@ -31,6 +31,14 @@ public final class Matching {
     }
 
     /**
+     * Which of the archived tabs that match, given their scores, are listed: the indexes of the
+     * best few, best first (lb-core's pick_archived_tab_results).
+     */
+    public static int[] pickArchivedTabResults(double[] scores) {
+        return MatchingJni.get().pickArchivedTabResults(scores);
+    }
+
+    /**
      * Whether a window of profile {@code windowProfile} lists the tabs of a space in
      * {@code spaceProfile}: only its own profile's, as the desktop's command bar.
      */
@@ -49,6 +57,9 @@ public final class Matching {
                 @JniType("std::u16string") String query, @JniType("std::u16string") String text);
 
         double openTabBoost();
+
+        @JniType("std::vector<int32_t>")
+        int[] pickArchivedTabResults(@JniType("std::vector<double>") double[] scores);
 
         boolean listsSpaceTabs(
                 @JniType("std::string") String windowProfile,

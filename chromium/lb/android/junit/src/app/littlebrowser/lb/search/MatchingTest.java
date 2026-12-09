@@ -4,6 +4,7 @@
 
 package app.littlebrowser.lb.search;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -40,5 +41,12 @@ public class MatchingTest {
         doReturn(true).when(mNatives).listsSpaceTabs("Default", "Default");
         assertTrue(Matching.listsSpaceTabs("Default", "Default"));
         assertFalse(Matching.listsSpaceTabs("Default", "Profile 2"));
+    }
+
+    @Test
+    public void theArchivedTabsPickComesFromTheNativeSide() {
+        double[] scores = {2.0, 1.0};
+        doReturn(new int[] {0}).when(mNatives).pickArchivedTabResults(scores);
+        assertArrayEquals(new int[] {0}, Matching.pickArchivedTabResults(scores));
     }
 }

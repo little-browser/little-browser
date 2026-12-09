@@ -18,16 +18,37 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
   behaviour change comes with a test, including edge cases (empty lists, unknown ids,
   ordering).
 - **Model.** `model.rs` mirrors `docs/ux.md` §5 and §6: profiles, browser-wide spaces,
-  pinned and today tabs, and auto-archive. Change the spec and the model
-  together.
-- **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `load_progress.rs`, `command_bar.rs`,
-  `adblock.rs`, `search_choice.rs` and `password_manager.rs` hold the rules every shell needs (docs/ux.md §4–§6,
+  pinned and today tabs. Change the spec and the model together.
+- **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `archive.rs`, `load_progress.rs`,
+  `command_bar.rs`, `adblock.rs`, `search_choice.rs` and `password_manager.rs` hold the rules every shell needs (docs/ux.md §4–§6,
   §12; docs/design.md §5), as plain functions over plain data: ids, flags, hues, text, URL specs.
   A shell keeps its saved form and its own types around them (the Chromium builds' are in
   `chromium/lb`, through `core_bridge/rules.rs` and `core_bridge/tabs.rs`). A rule that only one shell has
   stays in that shell.
-- **Sync.** `sync.rs` has the `Transport` trait plus an in-memory transport for tests. Real
-  transports implement the trait; they don't change callers.
+- **Sync.** `sync/` has the (`docs/design.md` §8.3): clock stamps (`clock.rs`), records and their merge
+  (`records.rs`), reading parents and order from them (`tree.rs`) and position keys
+  (`position.rs`); and encryption (§8.5): the platform's primitives as the `Crypto` trait with
+  the known-answer vectors every implementation runs (`crypto.rs`), keys and the epoch's key file
+  (`keys.rs`) and the encrypted file (`file.rs`); one device's side of a route (§8.4, §8.7:
+  `engine.rs`, with change files, read markers, snapshots, device records, leaving, removing,
+  new epochs and the state the shell saves) and when
+  it checks again (`schedule.rs`); a whole check of the sync store, request by request, for the
+  shells to send (`driver.rs`, run against the real store by
+  `server/sync-store/store/tests/lb_core_driver.rs`); pairing codes and the pairing slot's two messages
+  (`pairing.rs`, §8.6), the new device's side of joining, from a scanned code or one it shows
+  (`join.rs`), and a group device letting in the device whose code it scanned (`admit.rs`), and pairing two computers by an 8-digit code the new one types, over CPace (`typed.rs`, the platform's through `Crypto::pake`); mirroring a platform's own ordered tree (bookmarks, pinned groups)
+  into records and back (`mirror.rs`), with a space's pinned tabs and pinned groups as such a tree (`pinned.rs`); the profiles as records, and how a device's profiles meet the group's (`profiles.rs`) and its spaces the group's spaces with their names (`sync/spaces.rs`); each profile's synced settings and what goes up or comes down (`settings.rs`); a space's today tabs and today groups as a tree, with their last use (`today.rs`); a page sent to another device, and taking those sent to this one (`sent.rs`); restoring a group from it on a new device (`restore.rs`); the recovery phrase (`recovery.rs`, §8.7, on the BIP-39 English word
+  list in `bip39_english.txt`, which the `lb_core` target lists as an input); and the sync
+  store's client (`store.rs`, §8.8),
+  which builds requests and reads answers for the shell to send, and which
+  `server/sync-store/store/tests/lb_core_client.rs` runs against the store itself. The driver's and restoring's tests run against an in-memory store (`fake_store.rs`, tests only). Unit tests use a stand-in `Crypto` that
+  protects nothing, since the Chromium build compiles them without RustCrypto; the real
+  primitives and the format's own vectors are in `tests/crypto.rs`. A change to the format, a
+  key label or the padding changes those vectors: that breaks every existing group, so it needs a
+  new format version instead. The core is sans-IO: the shell passes in the time and carries out what the
+  engine asks of the route (our sync store, the user's own storage). Merging is our own record
+  merge, not a CRDT library; any change to it keeps the merge commutative, associative and
+  idempotent, with a test for each merge order.
 - **Import.** `import/` mirrors `docs/ux.md` §13: it parses other browsers' files from their text
   and their SQLite rows as plain structs, and decides what comes along and where it goes. It does
   no file or SQLite access, so tests use inline strings; never put real browser data in a test.
@@ -41,7 +62,9 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
 - **Dependencies.** Only `serde_json`, pinned to the version and features Chromium vendors,
   because the desktop build compiles the core with Chromium's crates. Any other crate (uniffi,
   adblock-rust, rusqlite, a CRDT library, iroh) needs a justification in `docs/design.md` before
-  it goes into `Cargo.toml`, and for desktop it must be one Chromium vendors.
+  it goes into `Cargo.toml`, and for desktop it must be one Chromium vendors. Crypto comes from
+  the platform through a trait (`docs/design.md` §8.5); RustCrypto crates are dev-dependencies for
+  `tests/crypto.rs`, never normal dependencies, and no unit test in `src/` may use them.
 - **Bindings.** Desktop and Android link lb-core through `chromium/lb/core_bridge` (`cxx` bridges:
   `lib.rs` for import, `rules.rs` and `tabs.rs` for the rules; built with Chromium's toolchain,
   which also runs these tests as `lb_core_unittests`), Android's Java through Chromium's JNI on

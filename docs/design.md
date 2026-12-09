@@ -22,9 +22,10 @@
 - **Privacy:** block third-party cookies, a **built-in native ad/tracker blocker** (not an extension:
   Manifest V2 is now gone from Chrome, and extensions don't exist on mobile), tracking-parameter
   stripping, no telemetry, no Google services, HTTPS-First.
-- **Sync without storing user data:** local-first, **end-to-end encrypted**, with two transports:
-  (1) direct device-to-device and (2) the user's own cloud storage (iCloud / Google Drive / Dropbox /
-  WebDAV / any synced folder). We run no sync server. No accounts, no emails, no passwords: devices
+- **Sync without readable user data:** local-first, **end-to-end encrypted**. Devices sync
+  through Little Browser's servers, which only ever hold ciphertext, or through the user's own
+  cloud storage (iCloud Drive / Google Drive / Dropbox / OneDrive / WebDAV / any synced folder);
+  they never need to be online at the same time. No accounts, no emails, no passwords: devices
   pair by QR code.
 - **Screen layout & interaction** follow Arc's sidebar-first approach — see [ux.md](ux.md); how the
   desktop sidebar is built is in [desktop-ui.md](desktop-ui.md).
@@ -87,9 +88,9 @@ same UI concepts, the same Rust core and the same sync.
 │                     │  profiles,             │                        │
 │                     │  tabs,                 │                        │
 │                     │  settings, addresses   │                        │
-│                     │ sync engine (CRDT+E2EE)│                        │
-│                     │ transports: P2P, BYO   │                        │
-│                     │  storage, file export  │                        │
+│                     │ sync engine (records,  │                        │
+│                     │  E2EE); routes: sync   │                        │
+│                     │  store, own storage    │                        │
 │                     │ filter lists →         │                        │
 │                     │  WKContentRuleList     │                        │
 │                     │  (iOS content          │                        │
@@ -198,6 +199,9 @@ Safari Web Inspector.
   through `chromium/lb/core_bridge/rules.rs` and `tabs.rs`, and Android's Java through JNI on top
   (`chromium/lb/android`).
 - Storage: SQLite per profile.
+- Crypto for sync (§8.5) comes from the platform through a small `Crypto` trait: BoringSSL on
+  desktop and Android, CryptoKit on iOS. lb-core's cargo tests implement it with RustCrypto
+  crates, which are dev-dependencies only and never reach the browser.
 - **In the desktop build** the core is compiled by Chromium's own Rust toolchain as a GN
   `rust_static_library` (`fetch.sh` links `src/lb_core` to `core/lb-core`, as it links `src/lb`).
   The C++ binding is a separate small crate in `chromium/lb` with a `cxx` bridge of plain structs,
@@ -289,6 +293,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Picture-in-Picture | ✅ | ✅ | ✅ |
 | Streaming-site compatibility | ✅ | ✅ | ✅ |
 | Update check and prompt | ✅ | 🟡 via the app store | 🟡 via the App Store |
+| Sync (§8) | ✅ shows a group's QR code and 8 digits to add a device; types a group's 8 digits to join | 🟡 shows a group's QR code and 8 digits to add a device; scans a group's code with the system camera to join, or types its 8 digits | 🟡 scans pairing codes with the camera |
 
 ### 7.1 Spaces and profiles
 - A **space** = name, icon/colour, its own pinned and today tabs, and the **profile** it runs in.
@@ -354,7 +359,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
   among the today tabs are Chromium's own tab groups. Chromium can't group pinned tabs, so groups
   among the pinned tabs (pinned groups, ux.md §6.1) are our own, over Chromium's pinned tabs: the
   tabs stay pinned for Chromium and extensions, and the sidebar draws the group.
-- Pinned tabs and groups are saved with the space (Local State, section 8 for sync).
+- Pinned tabs and groups are saved with the space (Local State; sync in section 8).
 
 ### 7.6 Import
 - What the user sees, and what comes from which browser: [ux.md](ux.md) §13. Desktop imports from
@@ -477,102 +482,367 @@ leave updates to the app stores.
 
 ---
 
-## 8. Sync without storing user data
+## 8. Sync without readable user data
 
 ### 8.1 The problem
-Chromium's sync talks to Google; our iOS app isn't Chromium anyway. We need our own sync, and we
-don't want a server that holds user data.
+Chromium's sync talks to Google; our iOS app isn't Chromium anyway. We need our own sync, and no
+server may be able to read what it carries. What the user sees: [ux.md](ux.md) §15.
 
-### 8.2 Transports
-**Local-first, end-to-end encrypted, transport-agnostic.** The Rust core keeps an encrypted change
-log; a transport just moves opaque encrypted blobs. We run no server that stores user data.
+### 8.2 Routes
+A **sync group** is the set of one user's paired devices. It covers the whole browser: every
+profile, its spaces, bookmarks and the other data in §8.9. Each device uploads its own changes as
+encrypted files to one shared place and reads the other devices' files whenever it runs, so
+**devices never need to be online at the same time**. A group uses one of two routes:
 
-| Transport | Our servers | Works when devices are never online together | Cross-ecosystem (iPhone ↔ Windows) |
+| Route | Where the files are | Setup on each device | Speed |
 |---|---|---|---|
-| **A. Device-to-device** (LAN discovery + internet hole-punching, relayed if needed) | Only a relay that forwards encrypted bytes and stores nothing | ❌ | ✅ |
-| **B. User's own cloud storage** (iCloud Drive, Google Drive, Dropbox, OneDrive, WebDAV/Nextcloud, any synced folder) | None | ✅ | ✅ if the user has a common provider |
-| **E. Export/import file** (manual fallback) | None | ✅ | ✅ |
+| **Little Browser's servers** | Our sync store (§8.8): ciphertext only | Nothing beyond pairing | Seconds |
+| **Your own storage**: iCloud Drive, Google Drive, Dropbox, OneDrive, WebDAV (Nextcloud, a NAS), any synced folder | The user's provider | Pick the same folder, or enter the WebDAV details | As fast as the provider syncs its folder, often minutes |
 
-- **A** gives instant sync when devices are online together.
-- **B** serves devices that are never online at the same time (most phones).
-- Known gap: a user with no shared cloud storage whose devices are never online together only
-  syncs when both are open; the UI says so and suggests B.
-- Connecting devices across the internet usually needs a relay that forwards encrypted bytes
-  (stores nothing). We use the public relays of the P2P library we pick (e.g. iroh) as a fallback
-  and let users set their own; LAN-only works with no relay at all.
+- Turning sync on asks which route, with neither preselected (ux.md, Not built yet). Settings can
+  switch it later: the switching device writes a snapshot to the new route and leaves a note on
+  the old one that sends the other devices there (an own-storage route asks each of them for the
+  folder).
+- Both routes are plain outbound HTTPS (or the provider's own client), so they work wherever
+  browsing works, behind NAT, VPNs and most corporate firewalls. Where our servers' domain is
+  blocked, own storage is the answer, and the reverse.
+- There are no direct device-to-device connections. Phones are rarely open at the same moment,
+  connecting across the internet needs hole punching plus relay servers anyway, and Chromium
+  vendors no P2P library.
+- The core is sans-IO: it builds and reads the files and decides what to upload, fetch and
+  delete (`core/lb-core/src/sync/engine.rs`); the shell moves them (Chromium's network stack and
+  file APIs on desktop and Android, URLSession and the Files APIs on iOS). A route only lists,
+  fetches, uploads and deletes files, each listed with a cursor that grows as files are added.
 
-### 8.3 How it works
-- **Pairing:** the first device generates a random sync key. Adding a device: show a QR code on one
-  device, scan with the other; a short-code fallback for desktop↔desktop. Pairing uses an
-  authenticated key exchange, so the relay never learns the key.
-- **Recovery:** optional recovery phrase (24 words). If you lose every device and the phrase, the
-  synced data is gone — that's the price of us holding nothing, and the UI must say so clearly.
-- **Removing a device:** rotate the key and re-share it with the remaining devices.
-- **Merging:** a CRDT so devices can edit offline and merge without conflicts. Bookmarks
-  need a *movable tree*. The CRDT library is not chosen yet: candidates are **Loro** (has a
-  movable-tree type) and **Automerge** (both Rust), with simple last-writer-wins records with hybrid logical clocks for flat data as the fallback.
-- **Encryption:** XChaCha20-Poly1305 for payloads, keys derived per data type; metadata (sizes,
-  timings) padded/batched to leak less.
+### 8.3 Records and merging
+Synced data is **records**, not documents: a bookmark has a parent, a position, a title and a
+URL; a setting has a value. Nobody types into the same field on two devices at once, so we need
+no general CRDT library (and Chromium vendors none); lb-core has its own small merge.
+
+- **Records.** Each has a random id, a type and fields: bookmark and bookmark folder (profile,
+  parent, position, title, URL), profile (name), space (name, icon, colour, profile), pinned tab
+  (space, parent, position, link, the title at it, name) and pinned group (space, parent,
+  position, title, colour), setting (key, value), address, history visit, device (name,
+  platform, public key), today tab and today group, archived tab, and sent tab. A pinned tab's id is the exception: it comes
+  from its space, its link and which tab with that link it is in the space (the first, the
+  second…), so no platform keeps an id of its own and two devices that pin the same link in a
+  space have one tab (`core/lb-core/src/sync/pinned.rs`). What a pinned tab shows now, whether it
+  sleeps, the active tab and whether a pinned group is collapsed stay on each device.
+- **Profiles.** A profile's record id is the one its bookmarks and spaces name in their `profile`
+  field; each device keeps its profiles' ids (on Chromium platforms in Local State,
+  `lb.sync_profiles`). A device that joins a group, or starts one, first reads the group's files
+  once; then each of its profiles that the group doesn't have takes the id of the group's profile
+  with the same name, so the "Personal" every device starts with is one profile, and the others go
+  up as new profiles (`core/lb-core/src/sync/profiles.rs`). Its spaces meet the group's the same
+  way: each one the records have never had takes the id of the group's space with its name in its
+  profile, its saved tabs and the windows showing it following, so the two are one space and their
+  pinned tabs merge (`core/lb-core/src/sync/spaces.rs`); one the records have had keeps its id.
+  Only then do the other mirrors run, so their records name the group's profiles and spaces.
+  A joining device with data of its own chooses to keep it or to replace it with the group's
+  (ux.md §15; `core/lb-core/src/sync/own_copy.rs`). Keeping is the meeting above: each mirror's
+  copy goes up, then the group's comes back. Replacing skips that once per mirror, in the profiles
+  the group had when the device joined: the mirror's first sync takes the group's copy as it is,
+  which removes what only this device had (Local State `lb.sync_replacing` keeps which mirrors
+  did, so a mirror that starts later replaces too). A profile the group didn't have is kept whole
+  and goes up. Settings meet the same way either way. A profile made, renamed or deleted on one device is
+  made, renamed or deleted on the others, its spaces with it; a device that can't delete one
+  (Android always keeps its first profile) keeps it and sends it up again under a new id.
+- **Settings.** Each profile's default search engine, whether sites can show ads, and the sites
+  where the user allowed or blocked ads, on Chromium platforms Chromium's own
+  (`TemplateURLService`, the "ads" content setting); one the policy or an extension sets stays
+  out. A setting's record id comes from its profile and its key, so every device writes the same
+  record (`core/lb-core/src/sync/settings.rs`). Each time sync starts, a setting the records have
+  takes their value and only the others go up, so a device that joins takes the group's search
+  engine; after that only a setting changed on this device since it last went up or came down
+  goes up, so one unchanged here never writes over a newer value that hasn't arrived yet. Other
+  settings stay on each device.
+- **Stamps.** Every field carries a hybrid logical clock stamp: wall-clock milliseconds, a
+  counter, and the device id as the tie-break. Merging keeps, per field, the value with the
+  higher stamp. The merge is commutative, associative and idempotent, so any delivery order and
+  any duplicates give the same result, and a snapshot merges exactly like a change file.
+- **Same field on two devices:** the later stamp wins. Different fields of one record both
+  survive (rename on the phone, move on the laptop).
+- **Order** among siblings is a fractional position key, a string that sorts between its two
+  neighbours, so inserting never renumbers anything. Equal keys sort by record id.
+- **Moves.** The parent is a field like any other. If concurrent moves make a cycle (A into B on
+  one device, B into A on another), reading the tree breaks it the same way on every device: the
+  record in the cycle with the newest parent stamp goes to its profile's top-level bookmarks (for
+  pinned groups, the top of its space).
+- **Deletes** leave a tombstone with a stamp, and a delete beats every edit of that record,
+  whatever the stamps. Deleting a folder deletes what is inside it, except records created in it
+  or moved into it with a stamp later than the delete: those go to the nearest folder that still
+  exists, so nothing newly saved disappears.
+- **Clocks.** A device's clock never moves its stamps more than a day past its own wall clock. A
+  device whose stamps are further ahead than that is shown in sync settings as having a wrong
+  clock.
+- **What mirrors.** Spaces, pinned tabs and pinned groups are shared records with a parent and a
+  position, so they sit in the same place on every device. Today tabs and today groups mirror the
+  same way (`today_tab` and `today_group` records, `sync/today.rs`: a tab's link, title, name and
+  last use, in the space's order, a grouped one under its group, and a group's name and colour).
+  A group's record is under the group's id, which a group keeps on every device and across
+  restarts: saved tabs reopen in their group's id, and a group session restore brings back takes
+  its saved id back once Chromium's saved tab groups have connected it, since session restore
+  gives each group a new one. A tab's record is under the tab's own id, which a device gives it
+  when it first saves the tab (a copy of a tab gets a new one; a saved tab of a space no window
+  shows gets one before it goes up) and keeps while the tab is open, in the session and the
+  space's saved tabs (`TabCustom::sync_id`); a tab from another device takes its record's id.
+  Following a link changes the record's link, never which tab it is, so a tab stays open on
+  every device; the page it shows stays on each. Closing a tab deletes its record, and a device
+  whose record went closes the tab as a close of its own would; archiving one moves it to the
+  archive's records. A record's last use is the tab's on any device, to the hour (so using tabs
+  doesn't rewrite records all the time), and each device goes by the later of its own and the
+  record's, so auto-archive doesn't take a tab another device uses. A window applies the synced
+  tabs a group at a time: a tab leaves a group it isn't in any more, joins its synced group, then
+  moves into place, each move to the left, so no move splits a group; a split view comes apart
+  only when its tabs stop being neighbours.
+- **The archive** (auto-archive, ux.md §6) is one record per archived tab, kept by profile and
+  tab id (`archived_tab`, `sync/keyed.rs`, as addresses are), under *Open tabs and groups*: a tab belongs to
+  the profile of the space it was archived from (one from a space this device doesn't have, to the
+  profile whose records brought it). Its record carries its link, title, name, space, group and
+  when it was archived; lb-core drops a tab after 30 days, and its record with it. Restoring or
+  removing a tab deletes its record. The auto-archive setting is a `setting` record
+  (`auto_archive`) in every profile, applied to the whole browser.
+- **Send to device** (ux.md §15) is a `sent_tab` record (`sync/sent.rs`) addressed to one device
+  by its id: the page's link and title, the sender's name, the space it was sent from and the
+  tab's sync id. Any device of the group can write one for any other, whatever their switches.
+  The device it is for takes its own at each check, oldest first, and deletes them; a record for
+  a device no longer in the group is deleted by the next device that takes its own. The shared
+  layer (`sent_tabs.*`) keeps the group's other devices at hand for the menus and hands each page
+  to the platform's shell, which opens it in its space, unless a tab there has that sync id
+  already and shows that page (`SentPageHasItsTab`), and shows the notice.
+- **Addresses, history and the extensions list** are one record per item (`sync/keyed.rs`: an
+  address by its id, a visit by its time and link, an extension by its id), mirrored both ways
+  while their switch is on. Their first sync after turning on meets the records as a union;
+  after that an item removed on one device is removed on the others. Addresses mirror only while
+  the profile saves and fills them (off by default, §7.8). History keeps the last 30 days: older
+  visits are deleted from the records, and a device removes a visit only when it is well inside
+  the 30 days, so a device whose clock is behind never removes a newer one. An extension from
+  another device installs from the Chrome Web Store; one uninstalled there is uninstalled here.
+- On desktop, Chromium stays the source of truth for its own models (§4.4): observers turn
+  `BookmarkModel`, prefs and each space's saved pinned tabs into records, and merged records
+  back into them; a window showing a space takes its synced pinned tabs at once, and one that
+  keeps the space's tabs while showing another takes them when it shows it again
+  (`chromium/lb/browser/sync/pinned_sync.h`). Profiles mirror from Chromium's
+  `ProfileAttributesStorage`, and each shell makes and deletes them as its Settings do
+  (`chromium/lb/browser/sync/profile_sync.h`).
+  Each time sync turns on (the first time, again after it was off, or when joining a group), a
+  model's own copy goes up before the merged records come back, so what only this device had is
+  kept (`chromium/lb/browser/sync/sync_start.h`). The merged records a model takes always have
+  what its copy last sent up: ones worked out before that are asked for again, so a change made
+  here meanwhile, such as a tab a page sent here opened, isn't undone (`MirrorTargets`).
+
+### 8.4 Files
+- **Change files.** A device uploads the records it changed locally since its last upload. It
+  never uploads records it got from other devices.
+- **Read markers.** Each device keeps one small file saying, per device, up to which change file
+  it has merged, and when it wrote it. It renews it when what it merged changed (at most every 10
+  minutes) and at least daily, so the others see it is active.
+- **Snapshots.** Once every active device has merged a set of change files (20 not yet in a
+  snapshot), any device may write a snapshot of the merged state covering them; the change files it covers and older snapshots
+  are deleted 7 days later. A device reading the route merges the snapshots there and then the
+  change files after them.
+- **Inactive devices.** A device that hasn't synced for 90 days is inactive: the others stop
+  waiting for it before writing snapshots. When it comes back it merges the latest snapshot and
+  uploads its offline changes as usual.
+- **Tombstones** are kept for a year, then dropped from snapshots. An edit made on a device that
+  was away longer than that can bring the deleted record back.
+- File names are random, and whether a file is a change file, a snapshot or a read marker is
+  inside its encryption. The route sees how many files there are, their padded sizes and when
+  they change, nothing else. An epoch's key file starts with its own mark byte, so a device tells
+  it apart before opening anything.
+- **A route that lost its files** (the sync store answers `no_group`): the device makes the group
+  again, uploads a snapshot first and reads the route from the start; every device does the same
+  when it notices.
+
+### 8.5 Encryption
+- **Sync key.** The first device makes a random 256-bit sync key. It never leaves the group's
+  devices except sealed to one of them (§8.6, §8.7). The key belongs to a numbered **epoch**; a
+  new epoch, with a new key, starts whenever a device is removed (§8.7).
+- **Key schedule.** HKDF-SHA256 derives a content key from the sync key. The group id is random
+  and stays the same across epochs. On the sync store each device has a random write token of its
+  own (§8.8), which no epoch changes.
+- **File format.** A header (format version, epoch, a random 32-byte salt), then the body
+  encrypted with ChaCha20-Poly1305 under a per-file key, HKDF(content key, salt). A key used for
+  one file only can't repeat a nonce. The header is authenticated with the body. The plaintext
+  is the sending device's id and sequence number and the records as JSON, padded to the next
+  size bucket (powers of two from 4 KB).
+- **Device keys.** Each device has an X25519 key pair; the public half is in its device record.
+- **Device names.** A device record's name is a field like any other: any device of the group can
+  change it (Rename), and the newest write wins. Names are cleaned before they are kept: control
+  characters out, spaces collapsed and trimmed, at most 40 characters (lb-core's
+  `engine::clean_device_name`).
+  A new epoch's key is sealed to each remaining device's public key (X25519, HKDF,
+  ChaCha20-Poly1305) and to the recovery key if there is one, and stored in the route as the
+  epoch's key file. Its entries don't say whom they are for: a device tries each.
+- **Primitives:** ChaCha20-Poly1305 (IETF, 96-bit nonce), HKDF-SHA256, X25519, SHA-256 and the
+  system's random generator. BoringSSL and CryptoKit both have all of them. XChaCha20 is avoided
+  because CryptoKit lacks it; per-file keys make it unnecessary.
+- **Where the code is.** lb-core defines a small `Crypto` trait. Desktop and Android implement it
+  with BoringSSL through the `cxx` bridge, iOS with CryptoKit, and lb-core's cargo tests with
+  RustCrypto crates as dev-dependencies, which never reach the browser (§4.4). One set of test
+  vectors runs against every implementation: the standards' own (`sync::crypto::known_answers`)
+  and the format's (the derived keys and a sealed file, in `core/lb-core/tests/crypto.rs`).
+- **What a route sees:** the group id, file count, padded sizes and times; our sync store also
+  sees IP addresses (§8.8). Never record contents, types or counts.
+
+### 8.6 Pairing
+- **Starting.** Turning sync on makes the group on that device: group id, sync key, device key.
+- **Adding a device.** Pairing goes one way: the device that already syncs shows the codes, and
+  the new device scans the QR code or types its digits (a computer, which has no camera, types
+  them). The QR code holds a link,
+  `https://littlebrowser.app/pair#LBPAIR1:…`: a phone's own camera app opens it in Little Browser
+  (Android's App Links, iOS's universal links), so the app needs no QR scanner, and the code after
+  `#` never leaves the device, since browsers don't send a link's fragment. Without the app, the
+  link's page says how to get it. The site doesn't serve Android's `assetlinks.json` for the
+  release key yet, so on Android the link opens in Little Browser when it is the default browser
+  or is picked to open it; Little Browser takes a pairing link to Settings → Sync and never loads
+  it as a page. The code holds a single-use pairing secret, the group id and route, and expires
+  after 10 minutes.
+  1. The new device sends its name, platform and public key, encrypted with a key derived from
+     the pairing secret, to the group's **pairing slot**.
+  2. The existing device asks "Add ‹device›?".
+  3. On yes, it writes the current epoch's keys sealed to the new device's public key into the
+     slot, and on the sync store lets the new device's own write token in. The new device reads
+     them and clears the slot, and the secret is used up. Until then it checks the slot every 2
+     seconds, and gives up when the code expires (`core/lb-core/src/sync/join.rs`).
+  A device that already syncs refuses a scanned code: it says it already syncs. The slot's id and
+  both messages' keys derive from the pairing secret, and the keys inside are also sealed to the
+  new device, so a photo of the code opens nothing (`core/lb-core/src/sync/pairing.rs`).
+- **Typing a code** (a computer has no camera, and a phone's may be unusable): *Add a device*
+  shows an 8-digit code under the QR code, and the new device's user types it. Both codes run at
+  once; the first one a device answers stops the other, and saying no, or a wrong or expired
+  code, stops both (`core/lb-core/src/sync/add_device.rs`). The first 3 digits pick the pairing slot; all 8 are the password of CPace
+  (CPACE-X25519-SHA512, in BoringSSL on both ends, through `Crypto::pake`), a
+  password-authenticated key exchange. The group's device puts its CPace message in the slot; the
+  new device answers with its own and its hello, sealed with a key derived from the key the two
+  now share, which takes the pairing secret's place; then "Add ‹device›?" and step 3 as above. A
+  wrong code gives the two devices different keys: the hello doesn't open, the group's device
+  says so in the slot and the code is spent, so each code allows one guess, and someone watching
+  the slot can't test guesses against it. The group's device picks other digits when their slot
+  is in use (`core/lb-core/src/sync/typed.rs`). iOS's CryptoKit has no CPace, so an iPhone or iPad
+  can't pair this way (it has a camera).
+- **Where the pairing slot is.** With Little Browser's servers, on the sync store (§8.8), which
+  deletes it when pairing finishes. With own storage, a file in the shared folder by default, so the group never
+  touches our servers. The new device first asks for the folder. Each step then takes as long as
+  the provider takes to sync, often a few minutes, and the screen says so. The user can pick
+  *Pair through Little Browser's servers instead*. The screen explains exactly what that sends:
+  two encrypted messages of about 2 KB, deleted when pairing finishes (unreadable after 10
+  minutes if it doesn't). Our servers see the two
+  devices' IP addresses and never any sync data.
+
+### 8.7 Removing a device, recovery
+- **Leaving.** *Turn off sync on this device* stops syncing and keeps everything on the device.
+  The device marks itself as left and takes its token off the sync store, and the next remaining
+  device to sync starts a new epoch, since the leaving device still knows the key. On the group's
+  last device it also deletes the group from the sync store.
+- **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That
+  takes the removed device's token off the sync store, so it can't reach the group's files any
+  more, and starts a new epoch: a new sync key sealed to the remaining devices (and the recovery
+  key) and a new snapshot under the new key; files of the old epoch are deleted once every active
+  device has moved on. The other devices keep their tokens and read the new key from the epoch's
+  key file. The removed device keeps what it already downloaded and can read nothing newer.
+- **Who starts the epoch.** An epoch record lists the devices its key went to, one field each,
+  so two devices let in at the same time on two devices both count. The first remaining device
+  to sync after one of them left or was removed starts the next epoch. When two do it at once,
+  the epoch gets two keys: files under either stay readable, and every device writes with the one
+  that sorts first.
+- **A removed device coming back** finds the sync store refusing its token, or a key file not
+  sealed to it, so it knows it was removed. It says so, stops syncing and keeps its data. There is
+  no remote erase: a thief can keep the device offline, and the operating system's own erase
+  (Find My, Find My Device) wipes it reliably. Leaving and removing never delete anything on the
+  devices that still sync.
+- **Recovery phrase.** Optional: offered when sync is turned on, skippable, and available later
+  in Settings. It is 24 words from the BIP-39 English list, encoded as BIP-39 encodes 256 bits
+  with a checksum: the group's id (128 bits) and a random recovery secret (128 bits). The secret
+  derives a recovery X25519 key pair and, on the sync store, a write token of its own; devices
+  keep only the public half and the token's hash, and every epoch's key is also sealed to the
+  recovery key. So a stolen device can't use it, the phrase stays valid through every removal,
+  and a new device finds the group, reads its key files and joins with the phrase and the route
+  alone. Making a new phrase, or removing it, starts a new epoch and takes the old token off the
+  store, so the old phrase opens nothing newer (`core/lb-core/src/sync/recovery.rs`).
+- **Losing devices.** Losing some devices loses nothing: each device holds the full data and the
+  keys. Losing every device without a phrase loses the synced data; that's the price of us
+  holding nothing readable, and the UI says so plainly.
 - **Mobile background limits:** iOS gives apps little background time, so phones sync mainly when
-  the app opens; that's why B matters for phones.
+  the app opens.
 
-### 8.4 Firewalls, NAT and VPNs
+### 8.8 The sync store (Little Browser's servers)
+- **What it is.** An open-source HTTPS service, `server/sync-store/` in this repo (Rust, not
+  part of the browser build, so not limited to Chromium's crates). It keeps each group's
+  encrypted files and pairing slots, and nothing else. The protocol logic sits over a storage
+  trait with two front ends: a standalone binary that keeps files on disk, for anyone running
+  their own store, and the AWS Lambda build Little Browser runs. Little Browser's store keeps
+  its data in the EU (AWS, Ireland) and is reached through Amazon CloudFront, with AWS WAF in
+  front, at `sync.littlebrowser.app`, which release builds use; every other build (local, CI,
+  tests) uses the dev store, `sync-dev.littlebrowser.app` (`DefaultSyncStoreUrl`, from the
+  build's `lb_release_revision`).
+- **Protocol** (`/v1`, JSON; every group call carries the device's own write token in
+  `X-Sync-Token`, of which the store keeps only the SHA-256; the full reference is
+  `server/sync-store/README.md`):
+  - `GET /v1/challenge`, then `POST /v1/groups`: a group is created by solving a proof-of-work
+    puzzle the store issued (a few seconds on a phone, once per group). That makes creating
+    groups in bulk expensive without the store recording anything about who asks.
+  - `GET /v1/groups/{id}/head`: the group's latest cursor; the cheap check devices repeat.
+  - `GET /v1/groups/{id}/files?after={cursor}`: files added since a cursor.
+  - Requests with a body carry its SHA-256 in `x-amz-content-sha256`, which Little Browser's
+    store needs (CloudFront signs requests to the function with it) and other stores ignore.
+  - `PUT /v1/groups/{id}/files/{file}` uploads a file of up to 4 MB in the request; a larger one
+    first asks for an upload address (`POST …/files/{file}/upload`), sends it there and then
+    commits it (`POST …/files/{file}/commit`). `GET …/files/{file}` answers with the file or
+    redirects to where it can be fetched. `DELETE …/files/{file}`.
+  - `POST /v1/groups/{id}/tokens` lets another device in with its own token (pairing, up to 16
+    per group); `DELETE …/tokens/{hash}` shuts one out (removing a device, or one leaving), and
+    the last one going deletes the group. `DELETE /v1/groups/{id}` deletes the group.
+  - `PUT`, `GET` and `DELETE /v1/pairing/{slot}`: a pairing slot holding one message of up to
+    4 KB, which either device replaces; creating it needs a lighter puzzle. The device that reads the last message deletes it; an unfinished
+    slot can't be read after 10 minutes and is erased within two days.
+- **When devices check.** On opening and coming to the front, on opening Settings → Sync, right
+  after uploading, then every 2 minutes while the browser is in use and every 30 minutes while it
+  is idle or in the background. For a minute after letting a new device in, a device checks every
+  5 seconds, so the new one shows in its list as soon as it has synced. Phones check when opened
+  and brought forward. A check is one `head` request; the
+  file list is only fetched when the cursor moved.
+- **Limits.** 50 MB stored per group; uploads per hour and downloaded bytes per day (1 GB) per
+  group; requests per IP address, counted by the firewall in memory and never stored (a device
+  sends a few every 5 minutes; creating groups and pairing slots also costs a proof of work); a
+  ceiling on requests for the whole service. Turning sync off on a group's last device deletes
+  the group, and so does a year in which no device connects (30 days on the dev store).
+- **Spending cap.** Little Browser's store has a monthly cost ceiling. If it is reached, or
+  requests jump far above normal, the store stops answering until we have looked and restarted
+  it. Devices then say our servers can't be reached, check every 30 minutes, and keep their data;
+  nothing is lost.
+- **What it sees.** IP addresses, group ids, how many files, their padded sizes and when. **No
+  request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
+  are off), only aggregate metrics (requests, bytes, groups, blocked requests). Deleted files and groups are really deleted (no versioning). The
+  privacy policy describes exactly this.
+- **Losing its data loses nothing.** Devices notice and upload a fresh snapshot, so the store
+  needs no backups.
+- **Own store.** Settings take another sync store's address; the standalone binary is the same
+  code.
 
-| Transport | Behind firewall / NAT / VPN | Why |
-|---|---|---|
-| **B — own cloud storage** | Works on almost any network | Each device only makes normal outbound HTTPS to the provider; devices never connect to each other |
-| **A — device-to-device**, tried in order: | | |
-| 1. Same LAN (mDNS discovery) | Works unless a VPN blocks local traffic (common with corporate VPNs) | Direct local connection |
-| 2. Direct over the internet (hole punching) | Works through most home/mobile routers; often fails on strict corporate NAT, carrier-grade NAT, some VPNs | Both devices dial out at the same moment |
-| 3. Relay fallback | Works almost everywhere | Both devices make outbound HTTPS to the relay, which forwards ciphertext only and stores nothing |
+### 8.9 What syncs
 
-Where sync can still fail:
-- **Locked-down corporate networks** (allow-lists, TLS interception that rejects non-browser
-  traffic): relay/provider may be blocked → recommend B with an allowed provider.
-- **Censored networks** blocking relay or provider domains → user-configured relay or WebDAV server.
-- **Devices never online together** → only B helps.
-
-**Do we run servers for this? No.**
-- **WebDAV:** never ours. It's one option for users who already have one (Nextcloud, NAS, hosting
-  provider). Most users pick iCloud / Google Drive / Dropbox / OneDrive.
-- **Relay: we host our own** as the default, with the library's public relays as a fallback and a
-  user-configurable relay URL. The relay stores nothing and only forwards end-to-end-encrypted
-  bytes.
-  - What it is: a single open-source binary (e.g. iroh's relay) behind HTTPS on port 443, plus STUN
-    for hole punching. Stateless, so instances can be added or replaced freely.
-  - Deployment: 2–3 small cloud VMs in different regions (e.g. EU, US, Asia), DNS per region,
-    automatic TLS certificates, health checks. Only *relayed* sessions cost bandwidth; most syncs are
-    direct or via cloud storage, and sync payloads are small.
-  - Privacy: the relay sees IP addresses, timing and sizes of encrypted traffic. Policy: **no
-    request logging**, only aggregate metrics (connections, bytes); publish this in the privacy policy.
-  - Abuse: per-device rate and bandwidth limits; only paired devices (authenticated keys) can open
-    relayed connections, so it can't be used as a general-purpose proxy.
-  - Ops: a small but permanent cost (VMs + bandwidth + on-call for outages). Config and deployment
-    scripts live in this repo so others can run identical relays.
-- Risk: relay outage → sync falls back to public relays, direct connections, or cloud storage.
-
-UX: sync settings show the route in use per device (**Local · Direct · Relayed · Cloud**) and a
-clear message when no route works, suggesting cloud storage.
-
-The chosen P2P library must be tested behind a corporate VPN, on hotel/captive Wi-Fi, and on mobile
-carrier networks.
-
-### 8.5 What syncs
+Each kind has a switch in Settings → Sync, on each device (`chromium/lb/browser/sync/sync_data.h`):
+every kind is on until turned off; a kind turned off stops syncing on that device only, and its
+mirror starts again as when sync is turned on. Profiles have none, since every other kind is kept
+by profile. A profile sync makes on a device was set up on another, so its first-run questions
+whose answers sync brings (the search engine with Settings, the password manager with
+Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_profiles`).
 
 | Data | Default | Note |
 |---|---|---|
 | Bookmarks | On | |
-| Spaces, profiles & pinned tabs | On | Space layout only on desktop; logins don't sync |
-| Open tabs | On | "Send tab to device" for free |
+| Spaces and pinned tabs | On | Spaces (and profiles, which always sync), pinned tabs and pinned groups; same place and order on every device; space layout only on desktop; logins don't sync |
+| Open tabs and groups | On | Today tabs, today groups and the archive; same place and order on every device; the page a tab shows, the shown tab, split views and whether a group is collapsed stay on each device |
 | Settings | On | Platform-specific settings stay local |
-| Autofill addresses | Opt-in | |
-| History | **Off** | Large and sensitive; opt-in, last 30 days |
-| Extensions list | Desktop only, opt-in | Re-installs from Chrome Web Store |
+| Autofill addresses | On | While the profile saves and fills addresses |
+| History | On | The last 30 days |
+| Extensions list | On, desktop only | Installs from the Chrome Web Store; Android has no extensions |
 | Passwords, cards | **Never** | That's the password manager's job |
 
 ---
 
-## 9. Servers we still need (none hold user data)
+## 9. Servers we still need (none can read user data)
 
 | Purpose | What it is | Sees |
 |---|---|---|
@@ -583,7 +853,7 @@ carrier networks.
 | Safe Browsing | Google's update API (hash prefixes only) | Hash prefixes, IP |
 | Extensions (desktop) | The Chrome Web Store: its pages, the extension download, update checks to `update.googleapis.com` every few hours while extensions are installed, and `chromewebstore.googleapis.com` for the details of an extension being installed from the first-run password manager choice or an import, one another program installed, or one being repaired | IP, the update check's contents (§5): installed extensions' ids, versions, state and install dates, browser version, OS, language; the store page also sees which extensions are installed |
 | Crash reports | **Opt-in** only, self-hosted | Crash dump |
-| P2P relay for device-to-device sync — **ours by default** (2–3 regions), public/user relays as fallback | Forwards encrypted bytes, stores nothing, no request logs | IP, timing/size of encrypted traffic |
+| Sync store, for groups that sync through Little Browser's servers (§8.8): `sync.littlebrowser.app`, data in the EU (AWS, Ireland), reached through CloudFront and AWS WAF | Each group's end-to-end-encrypted files and pairing slots; a group unused for a year is deleted; no request logs | IP, group id, number, padded size and timing of files |
 
 ---
 
@@ -607,9 +877,11 @@ carrier networks.
 | Linux (x64, arm64) desktop | Builds in CI, with its unit tests, but hasn't been run as a browser yet: its platform entry (on ungoogled-chromium-portablelinux), its data folder and keyring name, the CI jobs that build both architectures on the x64 build runners (arm64's tests run on an arm64 runner), and the Linux halves of the macOS features (import, the window buttons in the title row, the hidden sidebar's edge, the little window's menu item and shortcut, the space keys, the quit warning) |
 | Windows desktop | Not built: its platform recipe isn't wired up |
 | Auto-PiP, on-demand Widevine | Specified, not built |
-| `lb-core` | Data model, the sync `Transport` trait with an in-memory transport, the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
+| `lb-core` | Data model, sync records with their merge and tree reading (§8.3), the sync file format and keys over a platform `Crypto` trait (§8.5), the sync store client and a whole check of it for the shells to send (§8.8), one device's side of a route: change files, read markers, snapshots, devices and epochs, and when to check (§8.4, §8.7, §8.8), pairing by QR code (§8.6), the recovery phrase (§8.7), the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs and bookmarks file import; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
-| Sync, iOS | Not started |
+| Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores are set up on AWS and wait for the first deploy |
+| Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, and each profile's search engine and ads settings mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings` and `=sync-tabs` with two Macs); on macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"): turning sync on and off, the devices and removing one, and adding a device with a QR code and 8 digits, and joining a group by typing a device's 8 digits; on both, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs); on Android, Settings → Sync: the same, and joining a group from a code scanned with the phone's camera, in the shared service. Any device joining can type Add a device's 8 digits instead of scanning. Not yet: own storage |
+| iOS | Not started |
 
 The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS and sync.
 Android comes first because it shares the engine and the Chromium layer with desktop, so each
@@ -627,6 +899,7 @@ platform supported at the time (AGENTS.md).
 | Widevine licence slow or refused | Netflix/Spotify don't work on desktop | Apply early; desktop can ship without it if needed |
 | Sync UX too hard without accounts | Low adoption of sync | QR pairing, clear recovery story, guided own-cloud-storage setup |
 | Multi-profile on Android | Chromium's Android Java mostly assumes one profile | Each window's profile provider gives its own profile, and the window in front is the last used profile, so what asks for "the" profile follows it, as on the desktop (android-ui.md, Multi-profile) |
+| Sync store outage or data loss | Sync through our servers pauses | Devices keep full copies and upload a fresh snapshot; own storage is the other route |
 | iOS feature parity limits | Different behaviour across platforms | Document differences, same concepts not identical behaviour |
 
 ---
@@ -655,6 +928,7 @@ Little Browser is open source. What that means in practice:
 | Job | Runs on | When |
 |---|---|---|
 | Fast checks: Rust core, script lint, `patch-check` and `android-patch-check`, release bot | `lb-linux`: small AWS Linux spot | Every push and merge request |
+| Sync store: checks (with DynamoDB Local and an S3-compatible server as services), the Lambda build, deploy and an end-to-end test | `lb-linux`; deploys on `lb-linux-protected` | Checks when `server/sync-store/` changes; `main` deploys the dev store and tests it, `sync-store-v*` tags deploy the prod store |
 | Chromium build, macOS arm64 and x64 | Macs of our own, one per architecture, each building natively: `lb-macos-arm64` (Apple silicon) and `lb-macos-x64` (Intel), shell runners with a local compiler cache. The Apple silicon Mac signs both architectures' builds (§14, step 5), through a GitLab ID token (`LB_MACOS_SIGNING_ROLE_ARN`). Or, with `LB_MACOS_HOST` `ec2`, arm64 on an EC2 Mac host (mac2-m2pro) allocated per release by the `macos-arm64-host` job | **Release tags only**: hours per version bump; the x64 build is started by hand, as an Intel Mac's cold build takes over 15 hours |
 | Chromium build, Linux x64 and arm64 / Windows | 64 vCPU AWS **spot** instances (300–400 GB disk), one job per host. Linux builds both architectures on the x64 runners, because Chromium's clang and Rust exist for x64 hosts only: arm64 is cross-compiled against Chromium's arm64 sysroot, as Google builds Chrome for arm64 Linux. Its unit tests run natively on a Graviton runner (`lb-linux-arm64-build`, the `linux-arm64-tests` job), from the build job's test binaries. `lb-linux-build` / `lb-windows-build` for merge requests, `lb-linux-release` / `lb-windows-release` for protected refs | Linux (`linux-x64`, `linux-arm64`, `linux-arm64-tests`): every merge request that touches the browser, otherwise manual; release tags join with the Linux packages. Windows: once its recipe exists |
 | Chromium build, Android arm64 and x64 (`android-arm64`, `android-x64`: x64 for Intel and AMD Chromebooks) | `lb-linux-build`, through the `.linux-chromium` CI template the Linux desktop builds use as well: a fresh `ubuntu:26.04` per job, prepared by `desktop/scripts/linux-build-host.sh` (fetch tools, sccache) | `android-arm64`: every merge request that touches the browser, otherwise manual. `android-x64`: **manual**, until the APK ships |

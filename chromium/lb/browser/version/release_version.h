@@ -23,6 +23,10 @@ int ReleaseRevision();
 // (the user agent, client hints, extensions' update checks) keeps the Chromium version alone.
 std::string ReleaseVersion();
 
+// The sync store a device uses until it joins a group on another (docs/design.md §8.8): Little
+// Browser's store for a release (a revision above 0), its dev store for every other build.
+std::string_view DefaultSyncStoreUrl(int revision);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_VERSION_RELEASE_VERSION_H_

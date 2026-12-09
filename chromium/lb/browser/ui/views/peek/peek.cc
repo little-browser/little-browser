@@ -279,12 +279,17 @@ class NoticeButton : public views::Button {
     SetBackground(
         views::CreateRoundedRectBackground(ui::kColorSysSurfaceContainerHigh, kNoticeCorners));
     SetBorder(views::CreateRoundedRectBorder(1, kNoticeCorners, ui::kColorSysDivider));
-    SetTooltipText(kBackgroundTabNoticeAction);
-    GetViewAccessibility().SetName(std::u16string(kBackgroundTabNotice) + u". " +
-                                   kBackgroundTabNoticeAction);
+    SetText(kBackgroundTabNotice, kBackgroundTabNoticeAction);
   }
 
   std::u16string text() const { return std::u16string(label_->GetText()); }
+
+  // Its words, and what a click does as the tooltip and screen readers say it.
+  void SetText(const std::u16string& text, const std::u16string& action) {
+    label_->SetText(text);
+    SetTooltipText(action);
+    GetViewAccessibility().SetName(text + u". " + action);
+  }
 
   // views::Button:
   ui::Cursor GetCursor(const ui::MouseEvent& event) override {
@@ -325,6 +330,8 @@ class Notice : public TabStripModelObserver {
     return widget_ ? views::AsViewClass<NoticeButton>(widget_->GetContentsView()) : nullptr;
   }
   tabs::TabInterface* tab() { return tab_.Get(); }
+  // What a click on a notice ShowNotice put up does; null for a background tab's notice.
+  base::OnceClosure TakeShow() { return std::move(show_); }
 
   // Going: no more timer, tabs or window (it may close before this is deleted).
   void Stop() {
@@ -337,7 +344,17 @@ class Notice : public TabStripModelObserver {
     }
   }
 
-  void Show(content::WebContents* new_contents) {
+  // A notice with other words, whose click runs `show`.
+  void ShowText(const std::u16string& text, const std::u16string& action, base::OnceClosure show) {
+    Show(nullptr, /*awaits_tab=*/false);
+    show_ = std::move(show);
+    if (button()) {
+      button()->SetText(text, action);
+      widget_->SetBounds(Bounds());  // sized for its words
+    }
+  }
+
+  void Show(content::WebContents* new_contents, bool awaits_tab = true) {
     BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
     views::Widget* browser_widget = browser_view ? browser_view->GetWidget() : nullptr;
     if (!browser_widget || !browser_view->contents_container()) {
@@ -346,9 +363,11 @@ class Notice : public TabStripModelObserver {
     tabs::TabInterface* given =
         new_contents ? tabs::TabInterface::MaybeGetFromContents(new_contents) : nullptr;
     tab_ = given ? given->GetHandle() : tabs::TabHandle();
-    awaiting_tab_ = !given;
-    if (!given) {
-      WatchTabsOf(TabsOpenIn());
+    show_.Reset();
+    awaiting_tab_ = !given && awaits_tab;
+    WatchTabsOf(awaiting_tab_ ? TabsOpenIn() : nullptr);
+    if (widget_ && button()) {
+      button()->SetText(kBackgroundTabNotice, kBackgroundTabNoticeAction);
     }
     const bool shown = widget_ && widget_->IsVisible();
     if (!widget_) {
@@ -366,10 +385,7 @@ class Notice : public TabStripModelObserver {
           base::BindRepeating(&ShowNoticedTab, base::Unretained(browser)),
           base::BindRepeating(&Notice::OnHovered, base::Unretained(this))));
     }
-    // Clear of an open Peek's buttons, which it is stacked above.
-    widget_->SetBounds(BackgroundTabNoticeBounds(
-        browser_view->contents_container()->GetBoundsInScreen(),
-        widget_->GetContentsView()->GetPreferredSize(), PeekControlsInScreen(browser_)));
+    widget_->SetBounds(Bounds());
     widget_->ShowInactive();
     MaybeScheduleUiSnapshot(widget_.get(), "lb-ui-snapshot-notice");
     if (shown) {
@@ -400,6 +416,17 @@ class Notice : public TabStripModelObserver {
   }
 
  private:
+  // At the page's top right, clear of an open Peek's buttons, which it is stacked above.
+  gfx::Rect Bounds() {
+    BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
+    if (!browser_view || !browser_view->contents_container()) {
+      return widget_->GetWindowBoundsInScreen();
+    }
+    return BackgroundTabNoticeBounds(browser_view->contents_container()->GetBoundsInScreen(),
+                                     widget_->GetContentsView()->GetPreferredSize(),
+                                     PeekControlsInScreen(browser_));
+  }
+
   // The window a background tab opened from this one goes to: this one, or for a window
   // without tabs of its own (a little window) the profile's tabbed window, as Chromium's
   // navigator picks it (GetOrCreateBrowser).
@@ -442,6 +469,7 @@ class Notice : public TabStripModelObserver {
   std::unique_ptr<views::Widget> widget_;
   base::OneShotTimer timer_;
   tabs::TabHandle tab_;
+  base::OnceClosure show_;
   raw_ptr<TabStripModel> watched_ = nullptr;
   bool awaiting_tab_ = false;
   bool hovered_ = false;
@@ -475,6 +503,11 @@ void HideBackgroundTabNotice(BrowserWindowInterface* browser) {
 // the space's window), if it is still open.
 void ShowNoticedTab(BrowserWindowInterface* browser) {
   Notice* notice = NoticeFor(browser);
+  if (base::OnceClosure show = notice ? notice->TakeShow() : base::OnceClosure()) {
+    HideBackgroundTabNotice(browser);
+    std::move(show).Run();
+    return;
+  }
   tabs::TabInterface* tab = notice ? notice->tab() : nullptr;
   BrowserWindowInterface* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
   TabStripModel* model = window ? window->GetTabStripModel() : nullptr;
@@ -1668,6 +1701,17 @@ void NoticeNewContents(BrowserWindowInterface* browser,
     MaybeNoticeBackgroundTab(
         browser, {disposition, /*renderer_initiated=*/true, user_gesture, WindowKindOf(browser)});
   }
+}
+
+void ShowNotice(BrowserWindowInterface* browser,
+                const std::u16string& text,
+                const std::u16string& action,
+                base::OnceClosure show) {
+  std::unique_ptr<Notice>& notice = Notices()[browser];
+  if (!notice) {
+    notice = std::make_unique<Notice>(browser);
+  }
+  notice->ShowText(text, action, std::move(show));
 }
 
 std::optional<std::u16string> BackgroundTabNoticeForTesting(BrowserWindowInterface* browser) {

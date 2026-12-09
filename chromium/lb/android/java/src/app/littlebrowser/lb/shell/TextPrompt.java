@@ -88,6 +88,9 @@ final class TextPrompt {
                         .with(
                                 ModalDialogProperties.NEGATIVE_BUTTON_TEXT,
                                 context.getString(R.string.lb_cancel))
+                        .with(
+                                ModalDialogProperties.BUTTON_STYLES,
+                                ModalDialogProperties.ButtonStyles.PRIMARY_FILLED_NEGATIVE_OUTLINE)
                         .build();
         dialogs.showDialog(model[0], ModalDialogType.APP);
         field.requestFocus();

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/time/time.h"
 #include "base/values.h"
 #include "url/gurl.h"
 
@@ -25,12 +26,22 @@ struct TabCustom {
   bool wakes_at_link = false;
   // The title of a pinned tab's page at its link, which its row keeps while it shows other pages.
   std::u16string pinned_title;
+  // The id sync knows a today tab by (lb-core's sync/today.rs): given when its space is first
+  // saved, kept while the tab is open, and the record's for a tab from another device.
+  std::string sync_id;
+  // When another device last used the tab, as its sync record says (to the hour): a live tab
+  // goes by the later of this and its own use. Not written: a restored tab takes its saved last
+  // use, which has it.
+  base::Time synced_use;
 
-  bool empty() const { return name.empty() && !pinned_url.is_valid(); }
+  bool empty() const {
+    return name.empty() && !pinned_url.is_valid() && sync_id.empty() && synced_use.is_null();
+  }
   bool operator==(const TabCustom&) const = default;
 };
 
-// A TabCustom as fields of a record ("name", "pinned_url", "wakes_at_link", "pinned_title"), as
+// A TabCustom as fields of a record ("name", "pinned_url", "wakes_at_link", "pinned_title",
+// "sync_id"), as
 // both the session's data and the space's saved tabs keep it: nothing is written for what isn't
 // set. Reading cleans the name (CleanTabName) and drops an invalid link, and wakes_at_link and
 // pinned_title without a link.

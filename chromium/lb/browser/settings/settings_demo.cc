@@ -39,10 +39,12 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "lb/browser/demo/demo_log.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
+#include "lb/browser/ui/views/sync/sync_dialog.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
@@ -169,7 +171,9 @@ class SettingsDemo {
       checks_["profile_title"] = Has(text, "Profiles");
       checks_["no_you_and_google"] = !Has(text, "You and Google");
       checks_["no_google"] = !Has(text, "Google");
-      checks_["no_sync"] = !Has(text, "Sync");
+      // Chromium's sync rows; Settings' menu has Little Browser's Sync.
+      checks_["no_chromium_sync"] =
+          !Has(text, "Sync and Google services") && !Has(text, "Turn on sync");
       url_ = kAutofillPage;
       reads_ = 0;
       tab_->GetController().LoadURL(GURL(kAutofillPage), content::Referrer(),
@@ -222,6 +226,9 @@ constexpr char16_t kDeepFind[] =
     u"window.lbIn = (host, sel) => lbAll(host).flatMap("
     u"    (h) => [...h.shadowRoot.querySelectorAll(sel)]);";
 
+// --lb-sidebar-demo=settings-sync: Sync in Settings' menu opens the sync dialog.
+constexpr char kSyncMode[] = "settings-sync";
+
 // --lb-sidebar-demo=profiles: several profiles, managed from Settings › Profiles.
 constexpr char kProfilesMode[] = "profiles";
 constexpr char kSettingsRoot[] = "chrome://settings/";
@@ -235,6 +242,11 @@ class SpacesSettingsDemo {
         browser, GURL(profiles ? kSettingsRoot : kSpacesPage), -1, /*foreground=*/true);
     tab_ = tab ? tab->GetWeakPtr() : nullptr;
     original_ = ReadSpaces(*g_browser_process->local_state(), chrome::kInitialProfile);
+    if (mode_ == kSyncMode) {
+      Run(u"lbAll('#lbSync .menu-label').map(n => n.textContent.trim()).join()",
+          &SpacesSettingsDemo::OnSyncItem);
+      return;
+    }
     if (profiles) {
       Run(u"lbAll('a#people').map(a => a.hasAttribute('selected')).join() + '|' +"
           u" lbIn('settings-lb-profiles-list', '.profile:not(.new)').length",
@@ -314,9 +326,64 @@ class SpacesSettingsDemo {
       return Finish("needs two spaces");
     }
     Snapshot("lb-ui-snapshot-spaces-settings");
+    Run(u"lbIn('settings-lb-spaces-page', '#autoArchive')[0].value",
+        &SpacesSettingsDemo::OnAutoArchiveShown);
+  }
+
+  // Archive unused tabs after: 7 days to start with; choosing 30 days sets the setting.
+  void OnAutoArchiveShown(const std::string& result) {
+    if (Waiting(result, result == "1")) {
+      return;
+    }
+    Expect(result == "1", "archive_shows_7_days");
+    Run(u"(s => (s.value = '2', s.dispatchEvent(new Event('change')), s.value))("
+        u"lbIn('settings-lb-spaces-page', '#autoArchive')[0])",
+        &SpacesSettingsDemo::OnAutoArchiveChosen);
+  }
+
+  void OnAutoArchiveChosen(const std::string& result) {
+    PrefService& local_state = *g_browser_process->local_state();
+    if (Waiting(result, GetAutoArchive(local_state) == AutoArchive::kMonth)) {
+      return;
+    }
+    Expect(GetAutoArchive(local_state) == AutoArchive::kMonth, "archive_set_30_days");
+    SetAutoArchive(local_state, AutoArchive::kWeek);
     Run(u"lbIn('settings-lb-spaces-page', '.handle')[0].dispatchEvent("
         u"new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})), 'pressed'",
         &SpacesSettingsDemo::OnMovedDown);
+  }
+
+  // ---- --lb-sidebar-demo=settings-sync
+
+  // The menu has Sync, after Spaces; clicking it opens the sync dialog and Settings stays where it
+  // was.
+  void OnSyncItem(const std::string& result) {
+    if (Waiting(result, result == "Sync")) {
+      return;
+    }
+    Expect(result == "Sync", "menu_has_sync");
+    if (result != "Sync") {
+      return Finish("(menu: " + result + ")");
+    }
+    Snapshot("lb-ui-snapshot-spaces-settings");
+    Run(u"lbAll('a#lbSync')[0].click(), 'clicked'", &SpacesSettingsDemo::OnSyncClicked);
+  }
+
+  void OnSyncClicked(const std::string&) {
+    Run(u"location.pathname", &SpacesSettingsDemo::CheckSyncOpened);
+  }
+
+  void CheckSyncOpened(const std::string& result) {
+    const bool open = IsSyncDialogOpen();
+    if (Waiting(result, open && result == "/spaces")) {
+      return;
+    }
+    Expect(open, "sync_dialog_opens");
+    Expect(result == "/spaces", "settings_stays_on_spaces");
+    if (result != "/spaces") {
+      detail_ += " (path: " + result + ")";
+    }
+    Finish(std::string());
   }
 
   // Down on the first space's focused handle moves it below the second.
@@ -697,8 +764,10 @@ class SpacesSettingsDemo {
 }  // namespace
 
 bool MaybeRunSettingsDemo(BrowserWindowInterface* browser, const std::string& mode) {
-  if (mode == kSpacesMode || mode == kProfilesMode) {
-    const char* name = mode == kSpacesMode ? kSpacesMode : kProfilesMode;
+  if (mode == kSpacesMode || mode == kProfilesMode || mode == kSyncMode) {
+    const char* name = mode == kSpacesMode    ? kSpacesMode
+                       : mode == kSyncMode    ? kSyncMode
+                                              : kProfilesMode;
     FailDemoAfter(name, base::Seconds(90));
     new SpacesSettingsDemo(browser, name);  // deletes itself once it has reported
     return true;

@@ -1,0 +1,31 @@
+# Little Browser: a sync pairing code's link, which the phone's camera opens when it scans another
+# device's QR code, opens Settings → Sync to join that device's group instead of a page (before
+# the little window, which would take it as another app's link). docs/ux.md §15.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
+@@ -45,6 +45,8 @@
+ import org.chromium.webapk.lib.common.WebApkConstants;
+ 
+ import app.littlebrowser.lb.shell.LittleWindow;
++import app.littlebrowser.lb.shell.SyncSettings;
++import app.littlebrowser.lb.sync.Sync;
+ 
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+@@ -139,6 +141,16 @@
+         // Check if we should push the user through First Run.
+         if (FirstRunFlowSequencer.launch(this, intent)) return;
+ 
++        // Little Browser: a sync pairing code's link (the phone's camera scanned another device's
++        // QR code) joins that device's group in Settings → Sync; it is never a page to open.
++        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
++            String link = IntentHandler.getUrlFromIntent(intent);
++            if (Sync.isPairingLink(link)) {
++                SyncSettings.openToJoin(this, link);
++                return;
++            }
++        }
++
+         // Little Browser: a web link from another app opens in a little window. The browser's
+         // own launches don't: its windows' and "open in browser"'s, and a site's home-screen
+         // shortcut, which carries no sender token (ShortcutHelper, WebappLauncherActivity).

@@ -16,6 +16,7 @@
 #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
+#include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/ui/views/importer/import_dialog.h"
 #include "lb/browser/ui/views/password/password_manager_choice_dialog.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
@@ -44,6 +45,7 @@ void SkipFirstRunQuestionsForDemo(Profile* profile) {
   g_browser_process->local_state()->SetBoolean(kImportOfferedPref, true);
   profile->GetPrefs()->SetBoolean(kSearchChoiceShownPref, true);
   profile->GetPrefs()->SetBoolean(kPasswordManagerChoiceShownPref, true);
+  MarkAutoArchiveAsked(*g_browser_process->local_state());
 }
 
 void ClickViewForDemo(views::View* view, std::optional<gfx::Point> point) {

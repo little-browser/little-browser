@@ -1,0 +1,44 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "lb/browser/sync/send_to_device.h"
+
+#include "testing/gtest/include/gtest/gtest.h"
+#include "url/gurl.h"
+
+namespace lb {
+namespace {
+
+TEST(SendToDeviceTest, OnlyWebPagesGo) {
+  EXPECT_TRUE(CanSendToDevice(GURL("https://example.com/a?b#c")));
+  EXPECT_TRUE(CanSendToDevice(GURL("http://192.168.1.2:8080/")));
+  EXPECT_FALSE(CanSendToDevice(GURL("chrome://newtab/")));
+  EXPECT_FALSE(CanSendToDevice(GURL("about:blank")));
+  EXPECT_FALSE(CanSendToDevice(GURL("file:///Users/me/a.html")));
+  EXPECT_FALSE(CanSendToDevice(GURL()));
+}
+
+// The tab it was sent from comes up only when this device has it showing that page; otherwise
+// the page opens in a tab of its own.
+TEST(SendToDeviceTest, OnlyAMirrorShowingThePageIsItsTab) {
+  const GURL sent("https://example.com/a");
+  EXPECT_TRUE(SentPageHasItsTab(GURL("https://example.com/a"), sent));
+  EXPECT_FALSE(SentPageHasItsTab(GURL("https://example.org/"), sent));
+  EXPECT_FALSE(SentPageHasItsTab(GURL("https://example.com/a#b"), sent));
+  EXPECT_FALSE(SentPageHasItsTab(std::nullopt, sent));
+}
+
+TEST(SendToDeviceTest, TheMenuNamesTheDevice) {
+  EXPECT_EQ(SendToDeviceLabel("Pixel 9"), u"Send to Pixel 9");
+  EXPECT_EQ(SendToDeviceLabel("Ева’s Mac"), u"Send to Ева’s Mac");
+}
+
+TEST(SendToDeviceTest, TheNoticeNamesTheSenderOrAnotherDevice) {
+  EXPECT_EQ(SentFromNotice("MacBook"), u"From MacBook");
+  EXPECT_EQ(SentFromNotice(""), u"From another device");
+  EXPECT_EQ(SentFromNotice("  "), u"From another device");
+}
+
+}  // namespace
+}  // namespace lb

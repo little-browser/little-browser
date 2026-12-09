@@ -15,6 +15,7 @@ custom window frame, so the 4-weekly Chromium rebase touches as little as possib
 | Tab Search always in the strip: no Pin/Unpin in its button's menu or the window menu, no Settings switch, the toggle command does nothing, and a stored "unpinned" (an older profile) cleared when a window opens | `patches/lb/tab-search-always.patch`, `lb::SidebarController` |
 | Sidebar header (the space name, under the toolbar) in the vertical tab strip | `lb/browser/ui/views/sidebar/sidebar_header_view.*`, hooked by `patches/lb/sidebar-hooks.patch` |
 | Settings › Spaces, and every profile on Settings › Profiles | `chrome/browser/resources/settings/lb_spaces/*` (`spaces-settings-ui.patch`), `lb/browser/ui/webui/spaces_settings_handler.*` |
+| Settings › Sync: the menu item and chrome://settings/syncSetup open the sync dialog | `sync-settings-row-ui.patch`, `lb/browser/ui/webui/spaces_settings_handler.*`, `lb/browser/ui/views/sync/sync_dialog.*` |
 | Spaces menu: the macOS menu bar's (in place of Profiles) and the ⋮ menu's submenu (in place of Profile); its entries are `lb/browser/spaces/spaces_menu.*` | `lb/browser/ui/views/sidebar/spaces_menu_model.*`, `spaces_menu_mac.*`; `spaces-menu.patch`, `spaces-menu-mac.patch` |
 | Footer: space switcher (drag an icon to reorder the spaces) and the "+" menu (new space; new tab, split view, tab group), below the strip | `lb/browser/ui/views/sidebar/sidebar_footer_view.*` |
 | "+ New Tab" between pinned and today's tabs, replacing Chromium's new-tab button | `lb/browser/ui/views/sidebar/new_tab_row_view.*`, in a slot added by `patches/lb/new-tab-row.patch` |
@@ -134,6 +135,22 @@ Chromium's "delete this saved group?" questions (the `kTabGroupsDeletionSkipDial
 **No reopening.** Reopen Closed Tab (File menu and the window's right-click menu), Cmd+Shift+T, and
 the recently closed lists in the History menu, the app menu's History submenu and Tab Search are
 removed (`patches/lb/no-reopen-closed.patch`).
+
+**Auto-archive.** `SidebarController::ArchiveUnusedTabs` runs every 10 minutes and on each space
+switch. It first archives the spaces no window shows or keeps parked, from their saved tabs
+(`ArchiveSavedTabs`, `spaces/archive_store.h`: a tab with no known last use is stamped with now
+and kept); a parked space waits until it is shown. Then, unless the window's space is shown in a
+second window too, it gathers the window's today tabs with `WebContents::GetLastActiveTime()`,
+counting the active tab, its split partner and audible tabs as in use, asks lb-core which go
+(`TodayTabsToArchive`, a group only whole), adds them to the `lb.archive` Local State list and
+closes them without history. Saved tabs carry their last use (`"used"`), and restoring a tab or a
+session passes it back to `AddRestoredTab`, so a restart doesn't make old tabs look fresh.
+`RestoreArchived` switches to the archived tab's space if this profile has it, reopens the tabs
+(a group as the group) stamped as used now, and removes them from the archive. The list is
+`views/archive/archived_tabs_dialog.*`, a browser-modal dialog that follows `lb.archive`; the
+first-run question is in the same file, asked once per browser (`lb.auto_archive_asked`) between
+the search engine and password manager questions. `--lb-sidebar-demo=archive` checks archiving,
+the list and restoring a group.
 
 The footer's "+" menu runs Chromium's own commands: `IDC_NEW_TAB` (the command bar),
 `chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. The tabs scroll as a whole
@@ -338,7 +355,8 @@ vertical tabs are new upstream. The page-card patch there stays a few lines; all
 
 Cmd+T, the new-tab buttons and Cmd+L open the command bar. It lists open tabs
 across spaces, commands, bookmarks (the best six, from `BookmarkModel`, with their folder; a page
-listed as a bookmark isn't listed again from history), history and the address or search entry;
+listed as a bookmark isn't listed again from history), archived tabs, history and the address
+or search entry;
 the ranking boosts per kind are in `command_matching.*`. It has a
 rename-space mode. Two hooks in `patches/lb/command-hooks.patch` route into it: the command
 controller's entry point (keyboard and menus) and the `kActionNewTab` action in
@@ -379,6 +397,14 @@ sidebar switches space, once per gesture and without wrap-around.
   (unloaded), as a switch to it and back would. They are also written into its saved tabs
   (`AddSpaceTabs`, through lb-core's `merge_order`), and the session is rebuilt, so a restart keeps
   them there. Nothing closes, so a page that asks before it is left can't keep a copy behind.
+- **Send to device** (ux.md §15). The tab menu's "Send to ‹device›" items (`tab_custom_data.cc`,
+  command ids from 950, through the same hooks as Rename Tab…) and the command bar's commands of
+  the same name list `lb::SendTargets()` and call `lb::SendTabToDevice`, for a web page. A page
+  another device sent comes to `SidebarController::SentTabsHooks` (`sidebar_shared_space.cc`):
+  unless a tab has its sync id already, it is added asleep at the end of its space
+  (`AddImportedTabs`), and the last used window shows the notice with the sender's name
+  (`lb::ShowNotice` in `peek.cc`, the "Opened in a new tab" notice with other words), whose click
+  runs `ShowTabWithSyncId`.
 - **Shared spaces** (ux.md §5). A window opened from another window of its profile opens on that
   window's space (lb-core's `choose_space_for_window` takes the space of the window used last,
   outside session restore), and `SwitchTo` a space another window of the profile shows shares it
@@ -445,8 +471,11 @@ sidebar switches space, once per gesture and without wrap-around.
   `closing_all()`). Closing every tab of a window instead leaves its space's list empty. The pref is separate from `lb.spaces`,
   which sidebars observe, so saving doesn't redraw every window.
 - Saved records keep each tab's active flag, tab group (including its saved-group id) and split
-  view. `AddSavedTabs` rebuilds groups first, then splits with `RestoreSplit`, keeping layout and
-  ratio.
+  view. `AddSavedTabs` rebuilds groups first, each under its saved id unless a window has a group
+  with it, then splits with `RestoreSplit`, keeping layout and ratio. Session restore gives each
+  group it restores a new id (crbug.com/40055647); once Chromium's saved tab groups have
+  connected them, each takes back the id of the saved group it replaces (`KeepRestoredGroupIds`,
+  paired by `PairRestoredGroups`), since sync knows a today group by its id.
 - Saved tabs open lazily, as in session restore: `chrome::AddRestoredTab` with one navigation
   entry per tab. Only the space's active tab loads; the others load when first shown. Inactive
   spaces' tabs come back as fresh pages, without back/forward history.

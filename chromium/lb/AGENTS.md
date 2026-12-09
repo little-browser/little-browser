@@ -25,6 +25,11 @@ build is in `../../desktop/AGENTS.md`.
   | Whether the first-run password manager choice was offered (per profile) | profile prefs `lb.password_manager_choice_shown` |
   | Whether the first-run import offer was made (browser-wide) | Local State `lb.import_offered` |
   | When the ad blocker's filter lists were last downloaded (browser-wide) | Local State `lb.filter_lists_updated` |
+  | Another sync store's address, if the user chose one (browser-wide) | Local State `lb.sync_store_url` |
+  | Each profile's id in sync records, by profile directory (browser-wide) | Local State `lb.sync_profiles` |
+  | The kinds of data this device doesn't sync (every kind syncs until turned off), and when it last synced (browser-wide) | Local State `lb.sync_off`, `lb.sync_last_synced` |
+  | The profiles sync made here from another device's, whose first-run questions sync answers (browser-wide) | Local State `lb.sync_made_profiles` |
+  | Sync's state (browser-wide; no secrets) and its secrets (device key, store token, epoch keys), encrypted with Chromium's OS crypt | `<user data>/Sync/state.json`, `<user data>/Sync/secrets` |
   | The last "Later" on the update prompt (per app, next to Sparkle's own settings) | macOS user defaults `LBUpdateLaterVersion`, `LBUpdateLaterTime` |
   | The downloaded filter rules (browser-wide), before Chromium indexes them | `<user data>/Filter Lists/<version>/` |
   | Sites where ads are allowed or blocked (per profile) | Chromium's "ads" content setting |

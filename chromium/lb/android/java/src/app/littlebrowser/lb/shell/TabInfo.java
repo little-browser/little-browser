@@ -54,6 +54,12 @@ public final class TabInfo {
     /** Its name and pinned link. */
     public TabNames.Custom custom = TabNames.Custom.NONE;
 
+    /** The id sync knows a today tab in a group by; empty: none yet. */
+    public String syncId = "";
+
+    /** When it was last shown, in milliseconds since the Unix epoch; 0 if not known. */
+    public long lastUsedMs;
+
     public TabInfo() {}
 
     public TabInfo(int id, String url, String title, boolean pinned) {

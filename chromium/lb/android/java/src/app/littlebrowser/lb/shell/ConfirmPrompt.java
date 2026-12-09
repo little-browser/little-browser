@@ -28,11 +28,26 @@ final class ConfirmPrompt {
             String message,
             String action,
             Runnable confirmed) {
+        return show(context, dialogs, title, message, action, confirmed, () -> {});
+    }
+
+    /** As above; {@code declined} runs when it closes any other way than the action. */
+    static PropertyModel show(
+            Context context,
+            ModalDialogManager dialogs,
+            String title,
+            String message,
+            String action,
+            Runnable confirmed,
+            Runnable declined) {
         ModalDialogProperties.Controller controller =
                 new ModalDialogProperties.Controller() {
+                    private boolean mConfirmed;
+
                     @Override
                     public void onClick(PropertyModel m, int buttonType) {
                         boolean yes = buttonType == ModalDialogProperties.ButtonType.POSITIVE;
+                        mConfirmed = yes;
                         dialogs.dismissDialog(
                                 m,
                                 yes
@@ -42,7 +57,9 @@ final class ConfirmPrompt {
                     }
 
                     @Override
-                    public void onDismiss(PropertyModel m, int dismissalCause) {}
+                    public void onDismiss(PropertyModel m, int dismissalCause) {
+                        if (!mConfirmed) declined.run();
+                    }
                 };
         PropertyModel model =
                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
@@ -53,6 +70,9 @@ final class ConfirmPrompt {
                         .with(
                                 ModalDialogProperties.NEGATIVE_BUTTON_TEXT,
                                 context.getString(R.string.lb_cancel))
+                        .with(
+                                ModalDialogProperties.BUTTON_STYLES,
+                                ModalDialogProperties.ButtonStyles.PRIMARY_FILLED_NEGATIVE_OUTLINE)
                         .build();
         dialogs.showDialog(model, ModalDialogType.APP);
         return model;

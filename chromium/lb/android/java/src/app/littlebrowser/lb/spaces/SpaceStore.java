@@ -97,6 +97,15 @@ public final class SpaceStore {
         /** The title of the page at a pinned tab's link, which its row keeps. */
         public String pinnedTitle = "";
 
+        /** The id sync knows a today tab in a group by (lb-core's sync/today.rs); empty: none. */
+        public String syncId = "";
+
+        /**
+         * When it was last shown, in milliseconds since the Unix epoch (auto-archive,
+         * ArchiveStore); 0 if not known.
+         */
+        public long lastUsedMs;
+
         public SavedTab() {}
 
         public SavedTab(String url, String title, boolean pinned) {
@@ -120,7 +129,9 @@ public final class SpaceStore {
                     && name.equals(tab.name)
                     && pinnedUrl.equals(tab.pinnedUrl)
                     && wakesAtLink == tab.wakesAtLink
-                    && pinnedTitle.equals(tab.pinnedTitle);
+                    && pinnedTitle.equals(tab.pinnedTitle)
+                    && syncId.equals(tab.syncId)
+                    && lastUsedMs == tab.lastUsedMs;
         }
 
         @Override
@@ -225,6 +236,8 @@ public final class SpaceStore {
         String[] pinnedUrls = n.tabPinnedUrls(spaceId);
         boolean[] wakesAtLink = n.tabWakesAtLink(spaceId);
         String[] pinnedTitles = n.tabPinnedTitles(spaceId);
+        String[] syncIds = n.tabSyncIds(spaceId);
+        long[] lastUsed = n.tabLastUsed(spaceId);
         List<SavedTab> tabs = new ArrayList<>(urls.length);
         for (int i = 0; i < urls.length; i++) {
             SavedTab tab = new SavedTab(urls[i], titles[i], pinned[i]);
@@ -237,6 +250,8 @@ public final class SpaceStore {
             tab.pinnedUrl = pinnedUrls[i];
             tab.wakesAtLink = wakesAtLink[i];
             tab.pinnedTitle = pinnedTitles[i];
+            tab.syncId = i < syncIds.length ? syncIds[i] : "";
+            tab.lastUsedMs = i < lastUsed.length ? lastUsed[i] : 0;
             tabs.add(tab);
         }
         return tabs;
@@ -257,6 +272,8 @@ public final class SpaceStore {
         String[] pinnedUrls = new String[n];
         boolean[] wakesAtLink = new boolean[n];
         String[] pinnedTitles = new String[n];
+        String[] syncIds = new String[n];
+        long[] lastUsed = new long[n];
         for (int i = 0; i < n; i++) {
             SavedTab tab = tabs.get(i);
             urls[i] = tab.url;
@@ -271,6 +288,8 @@ public final class SpaceStore {
             pinnedUrls[i] = tab.pinnedUrl;
             wakesAtLink[i] = tab.wakesAtLink;
             pinnedTitles[i] = tab.pinnedTitle;
+            syncIds[i] = tab.syncId;
+            lastUsed[i] = tab.lastUsedMs;
         }
         SpaceStoreJni.get()
                 .writeTabs(
@@ -286,7 +305,17 @@ public final class SpaceStore {
                         names,
                         pinnedUrls,
                         wakesAtLink,
-                        pinnedTitles);
+                        pinnedTitles,
+                        syncIds,
+                        lastUsed);
+    }
+
+    /**
+     * Which of a window's today tabs in groups (their sync ids, in order) need a new id: none, or
+     * an earlier tab's (lb-core's today::needs_new_ids).
+     */
+    public static boolean[] needsNewSyncIds(String[] ids) {
+        return SpaceStoreJni.get().needsNewSyncIds(ids);
     }
 
     /** A page nobody has used yet (blank, or the new-tab page): a space doesn't save it. */
@@ -410,6 +439,13 @@ public final class SpaceStore {
         @JniType("std::vector<std::string>")
         String[] tabPinnedTitles(@JniType("std::string") String spaceId);
 
+        @JniType("std::vector<std::string>")
+        String[] tabSyncIds(@JniType("std::string") String spaceId);
+
+        long[] tabLastUsed(@JniType("std::string") String spaceId);
+
+        boolean[] needsNewSyncIds(@JniType("std::vector<std::string>") String[] ids);
+
         void writeTabs(
                 @JniType("std::string") String spaceId,
                 @JniType("std::vector<std::string>") String[] urls,
@@ -423,7 +459,9 @@ public final class SpaceStore {
                 @JniType("std::vector<std::string>") String[] names,
                 @JniType("std::vector<std::string>") String[] pinnedUrls,
                 boolean[] wakesAtLink,
-                @JniType("std::vector<std::string>") String[] pinnedTitles);
+                @JniType("std::vector<std::string>") String[] pinnedTitles,
+                @JniType("std::vector<std::string>") String[] syncIds,
+                long[] lastUsed);
 
         boolean isBlankUrl(@JniType("std::string") String url);
 

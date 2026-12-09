@@ -40,6 +40,7 @@ last-used-profile-loaded.patch      # the last used profile is never loaded sync
 profile-windows.patch               # a window per profile: its profile from its intent; opening another profile's window
 no-reopen-closed.patch              # closing is final: no Undo bar, no Recently closed, no Ctrl+Shift+T
 no-thumbnails-on-disk.patch         # tab previews stay in memory: the thumbnail cache writes no files
+no-chromium-tab-archive.patch       # Chromium's archive of inactive and duplicate tabs is off: auto-archive is ours
 little-window.patch                 # links from other apps open in a little window (Custom Tab) with Copy URL and Open in ‹space›
 peek-open-as-tab-native.patch       # the tab doesn't type the page again, which Peek's sheet typed (native half of the next)
 peek-open-as-tab.patch              # Peek's open as tab keeps the page: the sheet hands its WebContents to the tab
@@ -57,6 +58,8 @@ suggestions-grow-upward.patch       # with the bar at the bottom, results grow u
 search-tabs-deps.patch              # the omnibox builds the tab rows and depends on ours (native half of the next)
 search-tabs.patch                   # the search screen shows recent and matching tabs nearest the input
 spaces-profiles-settings.patch      # Settings has Profiles and Spaces, each managed there as on the desktop
+sync-settings.patch                 # Settings has Sync (app.littlebrowser.lb.shell.SyncSettings)
+sync-pair-link.patch                # a scanned pairing code's link opens Settings → Sync to join, not a page
 #
 # No promos (docs/ux.md §1, Calm):
 no-home-modules.patch               # the new tab page has no home modules (tips, Safety Hub, price tracking, ...)

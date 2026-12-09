@@ -58,12 +58,18 @@ std::u16string TabRowTitle(const tabs::TabInterface* tab, std::u16string page_ti
 bool HasTabName(const tabs::TabInterface* tab);
 // The title the row shows when the tab has no name: what renaming it back to starts from.
 std::u16string TabTitleWithoutName(const tabs::TabInterface* tab, std::u16string page_title);
-// The tab menu (TabMenuModel) of the tab at `index`: adds Rename Tab… and the pinned link items.
+// The tab menu (TabMenuModel) of the tab at `index`: adds Rename Tab…, the pinned link items and,
+// with sync on, Send to ‹device› for each other device of the group (sent_tabs.h).
 void AddTabNameMenuItems(ui::SimpleMenuModel* menu, TabStripModel* model, int index);
-// Whether `command_id` is one of those items: whether it is enabled, or nullopt if it isn't one.
+// Whether `command_id` is one of those items: whether it is enabled (a send item: for a web page), or nullopt if it isn't one.
 std::optional<bool> IsTabNameCommandEnabled(TabStripModel* model, int index, int command_id);
 // Runs it, if it is one of those items; false otherwise.
 bool ExecuteTabNameCommand(TabStripModel* model, int index, int command_id);
+
+// Send to device (lb/browser/sync/sent_tabs.h): whether `tab` can be sent (a web page, in a window
+// with spaces), and sending it to the group's device `device_id`.
+bool CanSendTabToDevice(const tabs::TabInterface* tab);
+void SendTabToDevice(tabs::TabInterface* tab, const std::string& device_id);
 // The session's tab extra data for `contents`'s tab (kTabCustomSessionKey); empty when nothing
 // is set.
 std::string GetTabCustomSessionData(content::WebContents* contents);

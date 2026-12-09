@@ -4,15 +4,12 @@
 
 package app.littlebrowser.lb.shell;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
@@ -169,11 +166,6 @@ public final class LittleWindow {
     }
 
     static void copyUrl(Context context, String url) {
-        if (url.isEmpty()) return;
-        ClipboardManager clipboard =
-                (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (clipboard == null) return;
-        clipboard.setPrimaryClip(ClipData.newPlainText(url, url));
-        Toast.makeText(context, R.string.lb_link_copied, Toast.LENGTH_SHORT).show();
+        CopyText.copy(context, url, R.string.lb_link_copied);
     }
 }

@@ -22,11 +22,30 @@ namespace lb {
 // apart from lb.spaces so saving tabs doesn't notify every window that observes the spaces).
 inline constexpr char kSpacesPref[] = "lb.spaces";
 inline constexpr char kSpaceTabsPref[] = "lb.space_tabs";
+// Local State: auto-archive's setting (spaces/archive_store.h's AutoArchive) and the archive.
+inline constexpr char kAutoArchivePref[] = "lb.auto_archive";
+inline constexpr char kArchivePref[] = "lb.archive";
+// Local State: whether first run asked how long unused tabs stay (once per browser).
+inline constexpr char kAutoArchiveAskedPref[] = "lb.auto_archive_asked";
 // Local State: the directories (base names) of profiles deleted while loaded, wiped at the next
 // start before anything loads them (Android: Chromium's deletion helper is the desktop's only).
 inline constexpr char kDeletedProfilesPref[] = "lb.deleted_profiles";
 // Local State: when the ad blocker's filter lists were last downloaded.
 inline constexpr char kFilterListsUpdatedPref[] = "lb.filter_lists_updated";
+// Local State: another sync store's address (Settings → Sync); empty for Little Browser's.
+inline constexpr char kSyncStoreUrlPref[] = "lb.sync_store_url";
+// Local State: each profile's id in sync records, by profile directory (sync/sync_profiles.h).
+inline constexpr char kSyncProfilesPref[] = "lb.sync_profiles";
+// Local State: while this device replaces its copy with the group's it joined (lb-core's
+// sync/own_copy.rs `Replacing`, as JSON); empty otherwise.
+inline constexpr char kSyncReplacingPref[] = "lb.sync_replacing";
+// Local State: the kinds of data this device doesn't sync (sync/sync_data.h), by name, and when it
+// last synced.
+inline constexpr char kSyncOffPref[] = "lb.sync_off";
+inline constexpr char kSyncLastSyncedPref[] = "lb.sync_last_synced";
+// Local State: the directories of the profiles sync made here, from another device's
+// (sync/sync_profiles.h).
+inline constexpr char kSyncMadeProfilesPref[] = "lb.sync_made_profiles";
 
 // Profile prefs: the profile's last active space, and whether first run's search engine and
 // password manager questions were asked in it.

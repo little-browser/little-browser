@@ -1,0 +1,161 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>デバイスを同期に追加 — Little Browser</title>
+  <meta name="description" content="Little Browser の同期コードを開きました。このコードでスマートフォンやコンピュータを同期に追加する方法と、コードがこのサイトに届かない理由を説明します。">
+  <link rel="canonical" href="https://littlebrowser.app/ja/pair">
+  <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/brand/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script>try { const t = localStorage.getItem('lb-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+  <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://littlebrowser.app/pair">
+  <link rel="alternate" hreflang="es" href="https://littlebrowser.app/es/pair">
+  <link rel="alternate" hreflang="fr" href="https://littlebrowser.app/fr/pair">
+  <link rel="alternate" hreflang="de" href="https://littlebrowser.app/de/pair">
+  <link rel="alternate" hreflang="pt-BR" href="https://littlebrowser.app/pt-br/pair">
+  <link rel="alternate" hreflang="ja" href="https://littlebrowser.app/ja/pair">
+  <link rel="alternate" hreflang="zh-Hans" href="https://littlebrowser.app/zh/pair">
+  <link rel="alternate" hreflang="ru" href="https://littlebrowser.app/ru/pair">
+  <link rel="alternate" hreflang="uk" href="https://littlebrowser.app/uk/pair">
+  <link rel="alternate" hreflang="be" href="https://littlebrowser.app/be/pair">
+  <link rel="alternate" hreflang="el" href="https://littlebrowser.app/el/pair">
+  <link rel="alternate" hreflang="vi" href="https://littlebrowser.app/vi/pair">
+  <link rel="alternate" hreflang="hi" href="https://littlebrowser.app/hi/pair">
+  <link rel="alternate" hreflang="x-default" href="https://littlebrowser.app/pair">
+  <script>(() => { try {
+    if (document.documentElement.lang !== 'en') return;
+    const alt = {};
+    for (const l of document.querySelectorAll('link[rel=alternate][hreflang]')) alt[l.hreflang.toLowerCase()] = new URL(l.href).pathname;
+    const pick = (raw) => {
+      const t = raw.toLowerCase(), p = t.split('-')[0];
+      if (p === 'en') return 'en';
+      if (p === 'zh') return /^zh(-hans|-cn|-sg)?$/.test(t) ? 'zh-hans' : null;
+      if (p === 'pt') return 'pt-br';
+      return alt[t] ? t : alt[p] ? p : null;
+    };
+    let c = null;
+    try { c = localStorage.getItem('lb-lang'); } catch {}
+    if (!c) for (const raw of navigator.languages || [navigator.language]) { c = pick(raw); if (c) break; }
+    if (c && c !== 'en' && alt[c]) location.replace(alt[c] + location.hash);
+  } catch {} })();</script>
+  <!-- /i18n:alternates -->
+  <link rel="stylesheet" href="/styles.css">
+  <script>window.LB_STRINGS = {"iPhone and iPad": "iPhone と iPad", "Copy SHA-256": "SHA-256 をコピー", "Copied": "コピーしました", "latest": "最新", "What's new": "新機能", "Version {0}": "バージョン {0}", "Chromium {0}": "Chromium {0}", "No changes you would notice in this release.": "このリリースには、気づくような変更はありません。", "Download for {0}": "{0} 版をダウンロード", "The first build is on its way.": "最初のビルドを準備中です。", "{0} download": "ダウンロード数 {0}", "{0} downloads": "ダウンロード数 {0}", "{0} update": "アップデート {0} 件", "{0} updates": "アップデート {0} 件", "Apple silicon": "Apple シリコン", "Not available for {0} yet.": "{0} 版はまだ提供されていません。", "Download": "ダウンロード", "Version {0} isn't out for {1} yet.": "バージョン {0} の {1} 版はまだ公開されていません。"};</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wm" viewBox="-4 0 324 46">
+    <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 4V40"/><path d="M10.5 16V40"/><path d="M24.5 6V34q0 6 6 6M38.5 6V34q0 6 6 6M19.5 16H45.5"/><path d="M56 4V40"/>
+      <path d="M66 28H90A12 12 0 1 0 86.5 36.5"/><path d="M108.5 4V40"/><circle cx="120.5" cy="28" r="12"/>
+      <path d="M143 40V16M143 28A12 12 0 0 1 155 16"/><circle cx="176" cy="28" r="12"/><path d="M198 16L205 40L213 22L221 40L228 16"/>
+      <path d="M255.5 19C253.5 16.5 250.5 16 247.5 16C242.5 16 239.5 18.5 239.5 22C239.5 26 243.5 27 247.5 28C251.5 29 256.5 30 256.5 34C256.5 37.5 252.5 40 247.5 40C244.5 40 240.5 39 238.5 36"/>
+      <path d="M267 28H291A12 12 0 1 0 287.5 36.5"/><path d="M301.5 40V16M301.5 28A12 12 0 0 1 313.5 16"/>
+    </g>
+    <circle cx="10.5" cy="6.5" r="3.4" fill="currentColor"/>
+  </symbol>
+</svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/ja/" aria-label="Little Browser ホーム">
+      <img src="/assets/brand/icon.svg" alt="">
+      <svg viewBox="-4 0 324 46" width="140" height="20"><use href="#wm"/></svg>
+    </a>
+    <nav aria-label="セクション">
+      <a href="/ja/features">機能</a>
+      <a href="/ja/#privacy">プライバシー</a>
+      <a href="/ja/downloads">ダウンロード</a>
+      <a href="/ja/arc-alternative">Arc から移行</a>
+    </nav>
+    <a class="gh" href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener" aria-label="GitHub のソースコード" title="GitHub のソースコード"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+    <!-- i18n:switcher -->
+    <details class="lang">
+      <summary aria-label="言語" title="言語"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.7 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.7-4-9s1.4-6.4 4-9z"/></svg></summary>
+      <ul>
+        <li><a href="/pair" lang="en" hreflang="en" data-lang="en">English</a></li>
+        <li><a href="/es/pair" lang="es" hreflang="es" data-lang="es">Español</a></li>
+        <li><a href="/fr/pair" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+        <li><a href="/de/pair" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+        <li><a href="/pt-br/pair" lang="pt-BR" hreflang="pt-BR" data-lang="pt-br">Português (Brasil)</a></li>
+        <li><a href="/ja/pair" lang="ja" hreflang="ja" data-lang="ja" aria-current="true">日本語</a></li>
+        <li><a href="/zh/pair" lang="zh-Hans" hreflang="zh-Hans" data-lang="zh-hans">简体中文</a></li>
+        <li><a href="/ru/pair" lang="ru" hreflang="ru" data-lang="ru">Русский</a></li>
+        <li><a href="/uk/pair" lang="uk" hreflang="uk" data-lang="uk">Українська</a></li>
+        <li><a href="/be/pair" lang="be" hreflang="be" data-lang="be">Беларуская</a></li>
+        <li><a href="/el/pair" lang="el" hreflang="el" data-lang="el">Ελληνικά</a></li>
+        <li><a href="/vi/pair" lang="vi" hreflang="vi" data-lang="vi">Tiếng Việt</a></li>
+        <li><a href="/hi/pair" lang="hi" hreflang="hi" data-lang="hi">हिन्दी</a></li>
+      </ul>
+    </details>
+    <!-- /i18n:switcher -->
+    <div class="theme" role="group" aria-label="カラーテーマ">
+      <button data-t="auto" aria-pressed="true" aria-label="システムに合わせる" title="システムに合わせる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg></button>
+      <button data-t="light" aria-pressed="false" aria-label="ライト" title="ライト"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
+      <button data-t="dark" aria-pressed="false" aria-label="ダーク" title="ダーク"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7z"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="legal">
+    <div class="wrap">
+      <span class="eyebrow">同期</span>
+      <h1>デバイスを同期に追加</h1>
+      <p class="lead">このリンクは Little Browser の同期コードです。すでに同期しているデバイスに新しいデバイスを加えるもので、使えるのは Little Browser だけです。</p>
+
+      <h2>スマートフォンの場合</h2>
+      <ol>
+        <li><a href="/ja/downloads">ダウンロードページ</a>から Little Browser をインストールします。新しいコードは不要です。スキャンしたコードは 10 分間使えます。</li>
+        <li>同じコードをスマートフォンのカメラでもう一度スキャンし、リンクを Little Browser で開きます。別のブラウザで開いた場合は、使うアプリを聞かれたときに Little Browser を選ぶか、既定のブラウザにしてください。</li>
+        <li>スキャンできない場合は、Little Browser で Settings → Sync を開き、<em>Type a code instead</em> を選んで QR コードの下に表示された 8 桁の数字を入力します。</li>
+      </ol>
+      <p>コードが使えなくなった場合は、同期しているデバイスでもう一度 <em>Add a device</em> を選ぶと新しいコードが表示されます。</p>
+
+      <h2>コンピュータの場合</h2>
+      <p>コンピュータで Settings → Sync を開き、<em>Join with another device</em> を選びます。同期しているデバイスの QR コードの下に表示された 8 桁の数字を入力します。</p>
+
+      <h2>コードはお使いのデバイスから出ません</h2>
+      <p>コードはリンクの # より後ろの部分です。ブラウザはこの部分をウェブサイトに送らないため、このサイトにも私たちのサーバーにも届きません。同期する内容はエンドツーエンドで暗号化されており、私たちのサーバーでは読めません。 <a href="/ja/features/sync">同期の仕組み</a>。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/ja/" aria-label="Little Browser ホーム">
+      <img src="/assets/brand/icon-small.svg" alt="">
+      <svg viewBox="-4 0 324 46" width="112" height="16"><use href="#wm"/></svg>
+    </a>
+    <nav aria-label="フッター">
+      <a href="/ja/downloads">ダウンロード</a>
+      <a href="/ja/releases">リリースノート</a>
+      <a href="/privacy">プライバシーポリシー</a>
+      <a href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener">ソースコード</a>
+    </nav>
+    <nav class="topics" aria-label="Little Browser について">
+      <b>機能</b>
+      <a href="/ja/features">すべての機能</a>
+      <a href="/ja/features/spaces">スペース</a>
+      <a href="/ja/features/peek">Peek</a>
+      <a href="/ja/features/tab-groups">タブグループ</a>
+      <a href="/ja/features/command-bar">コマンドバー</a>
+      <a href="/ja/features/ad-blocker">広告ブロック</a>
+      <a href="/ja/features/import">インポート</a>
+      <a href="/ja/arc-alternative">Arc の代替</a>
+    </nav>
+    <span>© The Little Browser Team · <a href="mailto:hello@littlebrowser.app">hello@littlebrowser.app</a> · このサイトは Cookie も解析ツールも使用していません。</span>
+  </div>
+</footer>
+<script src="/site.js"></script>
+</body>
+</html>

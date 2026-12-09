@@ -15,13 +15,16 @@
 
 #include "base/android/jni_array.h"
 #include "base/android/jni_string.h"
+#include "base/files/file_path.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/search/search_engine_choice.h"
+#include "lb/browser/sync/sync_profiles.h"
 #include "lb/core_bridge/rules.rs.h"
 
 // Must come after all headers that specialize FromJniType() / ToJniType().
@@ -44,7 +47,10 @@ static int32_t JNI_SearchEngines_NextStep(JNIEnv* env, Profile* profile, bool op
       profile->IsOffTheRecord() ? nullptr : TemplateURLServiceFactory::GetForProfile(profile);
   const core::SearchChoiceState state =
       SearchChoiceStateFor(service, profile->IsOffTheRecord(), open,
-                           profile->GetPrefs()->GetBoolean(kSearchChoiceShownPref));
+                           profile->GetPrefs()->GetBoolean(kSearchChoiceShownPref) ||
+                               // A profile sync made from another device's gets its engine.
+                               SyncAnswersSearchChoice(*g_browser_process->local_state(),
+                                                       profile->GetBaseName().AsUTF8Unsafe()));
   // SearchEngines.Step's values, by name: the bridge's enum may be reordered.
   switch (core::search_choice_step(state)) {
     case core::SearchChoiceStep::Ask:

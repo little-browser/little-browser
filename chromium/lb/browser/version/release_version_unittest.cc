@@ -33,5 +33,13 @@ TEST(ReleaseVersionTest, ThisBuildsVersion) {
   }
 }
 
+// Releases sync through Little Browser's store; every other build through the dev store.
+TEST(ReleaseVersionTest, OnlyAReleaseUsesTheProdSyncStore) {
+  EXPECT_EQ(DefaultSyncStoreUrl(1), "https://sync.littlebrowser.app/");
+  EXPECT_EQ(DefaultSyncStoreUrl(12), "https://sync.littlebrowser.app/");
+  EXPECT_EQ(DefaultSyncStoreUrl(0), "https://sync-dev.littlebrowser.app/");
+  EXPECT_EQ(DefaultSyncStoreUrl(-1), "https://sync-dev.littlebrowser.app/");
+}
+
 }  // namespace
 }  // namespace lb

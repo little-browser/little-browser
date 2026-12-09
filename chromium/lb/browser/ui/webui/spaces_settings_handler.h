@@ -20,7 +20,8 @@ class SidebarController;
 // chrome/browser/resources/settings/lb_spaces, desktop/patches/lb/spaces-settings-ui.patch).
 // The spaces in order, each renamed, given an icon or colour, moved or deleted from there, and a
 // new space; every profile, renamed, its spaces named, its own Settings opened and deleted with
-// its spaces. Tells the page when spaces or profiles change, wherever they changed.
+// its spaces. Tells the page when spaces or profiles change, wherever they changed. Settings' Sync
+// opens the sync dialog through it.
 class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
                               public ProfileAttributesStorageObserver {
  public:
@@ -51,6 +52,8 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
   void NotifyChanged();
 
   void HandleGetSpaces(const base::ListValue& args);
+  // How long unused today tabs stay (spaces/archive_store.h's AutoArchive value).
+  void HandleSetAutoArchive(const base::ListValue& args);
   void HandleRenameSpace(const base::ListValue& args);
   void HandleSetSpaceIcon(const base::ListValue& args);
   void HandleSetSpaceHue(const base::ListValue& args);
@@ -62,6 +65,9 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
   void HandleRenameProfile(const base::ListValue& args);
   void HandleDeleteProfile(const base::ListValue& args);
   void HandleOpenProfileSettings(const base::ListValue& args);
+  // Settings' Sync (desktop/patches/lb/sync-settings-row-ui.patch): the sync dialog, over the
+  // page's window.
+  void HandleShowSyncDialog(const base::ListValue& args);
   void HandleImportIntoProfile(const base::ListValue& args);
   void HandleNewProfile(const base::ListValue& args);
   // Loads the profile in `dir` and opens its own Settings at `sub_page` (its window's).
@@ -79,6 +85,10 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
 // and their saved tabs (docs/ux.md §5). Its windows close first, as Chromium closes them.
 // Nothing if CanDeleteProfile says no.
 void DeleteProfileWithSpaces(const std::string& dir);
+
+// Makes and deletes profiles as profile sync says (lb/browser/sync/profile_sync.h), as Settings
+// does. Safe to call more than once.
+void ConnectProfileSync();
 
 }  // namespace lb
 

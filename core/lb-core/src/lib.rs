@@ -12,6 +12,7 @@
 //! top); iOS will through UniFFI → Swift, not built yet. See `docs/design.md` §4.4, §5, §7.6 and §8.
 
 pub mod adblock;
+pub mod archive;
 pub mod command_bar;
 pub mod element_hiding;
 pub mod import;
@@ -20,6 +21,7 @@ pub mod model;
 pub mod password_manager;
 pub mod pinned_groups;
 pub mod search_choice;
+pub mod setting_question;
 pub mod spaces;
 pub mod sync;
 pub mod tabs;

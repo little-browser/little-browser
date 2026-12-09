@@ -10,6 +10,7 @@
 #include "chrome/browser/ui/chrome_pages.h"
 #include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/ui/lb_command_ids.h"
+#include "lb/browser/ui/views/archive/archived_tabs_dialog.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/models/menu_separator_types.h"
@@ -80,6 +81,9 @@ void SpacesMenuModel::ExecuteCommand(int command_id, int event_flags) {
               SpaceIndex(controller_->GetSpaces(), entries_[i].space)) {
         controller_->SwitchTo(*index);
       }
+      return;
+    case SpacesMenuEntry::Kind::kArchivedTabs:
+      ShowArchivedTabs(browser_.get());
       return;
     case SpacesMenuEntry::Kind::kNewSpace:
       controller_->NewSpace();

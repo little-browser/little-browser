@@ -13,6 +13,8 @@ lb/BUILD.gn                         //lb:engine, :prefs, :browser (every Chromiu
                                     //lb:model (the desktop's view-free logic) + lb_unittests;
                                     lb_core (core/lb-core) + core_bridge, and lb_core_unittests
 lb/core_bridge/lib.rs               lb-core's C++ binding (cxx, namespace lb::core)
+lb/core_bridge/sync.rs              sync's binding: BoringSSL (bssl_crypto) behind lb-core's Crypto, a
+                                    sync session's requests, records and mirrors
 lb/core_bridge/core_bridge_unittest.cc  the bridge carries lb-core's values across
 lb/android/                         the Android shell (docs/android-ui.md): its Java in java/src,
                                     Robolectric tests in junit/src (lb_junit_tests), and the native
@@ -47,7 +49,45 @@ lb/browser/importer/                import from other browsers (docs/desktop-ui.
   import_text.*                     makes other browsers' bytes valid UTF-8 for lb-core (unit tested)
   import_demo.*                     --lb-sidebar-demo=import-* (below)
 lb/browser/lifetime/quit_warning.*  Linux: the quit warning's pref and what a quit does (unit tested)
-lb/browser/prefs/lb_prefs.*         our prefs every platform keeps (spaces, first run, filter lists)
+lb/browser/prefs/lb_prefs.*         our prefs every platform keeps (spaces, first run, filter lists,
+                                    sync)
+lb/browser/sync/sync_service.*      browser-wide sync: the session on a background sequence, its files
+                                    (secrets through OS crypt), the store's requests, the check timer;
+                                    started by chromium/patches/sync-start.patch
+lb/browser/sync/sync_secrets.*      the secrets' plaintext form, before OS crypt (unit tested)
+lb/browser/sync/sync_data.*         the kinds of data this device syncs, and when it last synced, in
+                                    Local State (unit tested)
+lb/browser/sync/sync_profiles.*     each profile's id in sync records, in Local State (unit tested)
+lb/browser/sync/bookmark_sync.*     each profile's bookmarks mirrored into records and back
+lb/browser/sync/space_sync.*        the spaces mirrored into records and back
+lb/browser/sync/pinned_records.*    a space's saved pinned and today tabs as sync records and back
+                                    (unit tested)
+lb/browser/sync/pinned_sync.*       each space's pinned and today tabs and groups mirrored into
+                                    records and back, and the shell's side (PinnedSyncShell)
+lb/browser/sync/profile_sync.*      the profiles mirrored into records and back, meeting the group's
+                                    first; the shell's side (ProfileSyncShell)
+lb/browser/sync/settings_sync.*     each profile's search engine and ads settings, and the
+                                    browser's auto-archive setting, mirrored into records and back
+lb/browser/sync/keyed_sync.*        a profile's items of one kind (one record each) mirrored both
+                                    ways while its switch is on: the base of the three below
+lb/browser/sync/address_records.*   an autofill address as a record's value and back (unit tested)
+lb/browser/sync/address_sync.*      each profile's addresses, while it saves and fills them
+lb/browser/sync/history_sync.*      each profile's visits of the last 30 days
+lb/browser/sync/archive_sync.*      each profile's archived tabs (those of its spaces)
+lb/browser/sync/extension_sync.*    each profile's Chrome Web Store extensions (desktop only)
+lb/browser/sync/sent_tabs.*         Send to device: the group's other devices, sending a page, and
+                                    the pages sent here for the shell (SentTabsShell)
+lb/browser/sync/send_to_device.*    which pages can be sent, and its words (unit tested)
+lb/browser/sync/sync_demo.*         --lb-sidebar-demo=sync, =sync-pins, =sync-profiles,
+                                    =sync-settings, =sync-tabs, =sync-send, =sync-kinds (below)
+lb/browser/ui/views/sync/sync_dialog.*  Settings → Sync (the command bar's "Sync"): turn on, the
+                                    devices (remove one), add a device with a QR code or a code
+                                    to type, join by typing the code, the recovery phrase and
+                                    restoring from it, when this device last synced, a switch
+                                    per kind of data, turn off;
+                                    --lb-sidebar-demo=sync-dialog, =sync-pairing, =sync-join,
+                                    =sync-offer, =sync-type, =sync-phrase, =sync-restore,
+                                    =sync-data, =sync-turn-on (below)
 lb/browser/prefs/pref_defaults.*    our defaults for Chromium's profile prefs, every platform (unit tested)
 lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose their tracking
                                     parameters (lb-core's list), through a loader throttle
@@ -56,6 +96,8 @@ lb/test/data/import/home/           a made-up Application Support (Chrome, Arc, 
                                     file)
 lb/browser/spaces/space_model.*     Space type, saved form, new-space defaults, which space a window opens on
 lb/browser/spaces/space_keys.*      the keys that switch spaces: macOS's, and Linux's with Shift
+lb/browser/spaces/archive_store.*   auto-archive: the setting and the archive in Local State, which
+                                    tabs go (lb-core's rules), saved-only spaces archived
                                     (unit tested)
 lb/browser/spaces/swipe_tracker.*   two-finger swipe → one space switch per gesture
 lb/browser/command_bar/command_matching.*  command bar scoring and "is this an address?"
@@ -143,7 +185,8 @@ lb/browser/extensions/
   extensions_demo.*                 --lb-sidebar-demo=<extension modes> (below)
   extension_icons.*                 which extensions' icons to pin, once per profile (unit tested)
 lb/browser/settings/
-  settings_demo.*                   --lb-sidebar-demo=settings-pages, =spaces-settings and =profiles (below)
+  settings_demo.*                   --lb-sidebar-demo=settings-pages, =spaces-settings, =settings-sync and
+                                    =profiles (below)
 lb/browser/ui/
   lb_ui_snapshot.*                  --lb-ui-snapshot=<png>: save the window's UI and quit (dev tool)
   tabs/pinned_tab_sleep.*           closing a pinned tab puts it to sleep instead
@@ -167,6 +210,8 @@ lb/browser/ui/
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
+  views/archive/archived_tabs_dialog.* the Archived tabs list, the first-run auto-archive question;
+                                       --lb-sidebar-demo=archive (below)
   views/sidebar/sidebar_shared_space.cc  windows sharing a space: their tabs kept alike, a page moving
                                        to the window that shows it (SidebarController)
   views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll
@@ -256,6 +301,13 @@ a collapsed today group and back, and closes it (the split must stay whole, no g
 every tab must sleep); the three log `lb demo: <mode> PASS` or `FAIL`; `--lb-demo-url=<url>` makes the slept tab a new one showing <url>, such as a page playing
 audio (add `--autoplay-policy=no-user-gesture-required`); all logged with
 `--vmodule=sidebar_controller=1,pinned_tab_sleep=1`, with each pinned row's button;
+`=archive` opens today tabs last used 8 days ago (one alone, a group of two) and one used yesterday,
+and saves a space no window shows with an old today tab and a pinned one; with the setting at 7
+days it archives (the old tabs and the group go, the fresh and pinned ones stay), opens Archived
+tabs (three rows, the group as "Trip · 2 tabs"), clicks the group's row (it must come back whole
+and the list close) and archives again (the restored tabs must stay), then checks first run's
+question has only Use this and that Escape uses the choice shown; `--lb-ui-snapshot-archive=<png>`
+captures the list instead;
 `=tab-search` saves Tab Search as unpinned, opens a second window (it must clear that and show the
 button), runs the pin toggle (it must stay pinned), checks the window menu has no toggle and
 right-clicks the button (no menu may open);
@@ -352,7 +404,7 @@ its link), checks the space's saved tabs, and shows it again (it must load its l
 `--lb-ui-snapshot-sidebar=<png>` the first captures the slid-in sidebar after the drag (and stops
 there, leaving its tabs, pinned ones too, in the profile: use a throwaway one), the second the named rows at the end;
 `=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profiles"
-with nothing about Google or sync, and "Autofill" with no passwords, Password Manager or Related
+with nothing about Google or Chromium's sync, and "Autofill" with no passwords, Password Manager or Related
 services, then the About page, whose "Check for Updates…" button must be there and shown exactly
 when the updater runs (the page's `lbCanCheckForUpdates`);
 `=spaces-settings` opens Settings › Spaces: a row per space, Spaces and Profiles in Settings'
@@ -360,6 +412,9 @@ menu; through the page, the first space's down button moves it, a typed name ren
 colour colours (checked in Local State); Settings › Profiles lists the one profile as this
 window's, without Delete; the spaces are put back (`--lb-ui-snapshot-spaces-settings=<png>` and
 `--lb-ui-snapshot-profiles-settings=<png>` capture the two pages);
+`=settings-sync` opens Settings › Spaces, where the menu must have Sync; clicking it must open the
+sync dialog while Settings stays on Spaces (`--lb-ui-snapshot-spaces-settings=<png>` captures the
+page, `--lb-ui-snapshot-dialog=<png>` the dialog);
 `=profiles` opens Settings at its top, where Profiles must show and be selected in the menu; then,
 through the page, New profile ("Clients") must make a profile with a space of its own, the list must
 show both (this window's marked), the new one's page must offer import, all of its settings and
@@ -422,6 +477,68 @@ rules (with no class or id, by class, by id) must hide theirs, an exception must
 page's paragraph and an element no rule names must show, and an example.org iframe must get
 example.org's rule, not example.com's; after allowing ads on the site and adding them again,
 nothing may be hidden;
+`=sync`, on a fresh profile, with `--lb-sync-store=<url>` pointing at a sync store (a standalone
+`server/sync-store` on this machine: `sync-store --data <dir> --listen 127.0.0.1:8099`, with
+`SYNC_STORE_GROUP_POW_BITS=8` so the group's proof of work is quick), turns sync on, adds a
+bookmark to the bookmarks bar and must find it in the sync records with this device the only one,
+after two checks that reached the store (the store's folder then holds the group and its
+encrypted files); `=sync-pins`, on two devices of one group with `--lb-sync-space=<id>` (a space
+both have), `--lb-sync-pin=<url>` and `--lb-sync-expect=<url>` (each the other's pin), shows that
+space, pins its page and logs PASS with the window's pinned tabs once the other device's page is
+among them; `=sync-profiles`, on two devices of one group with `--lb-sync-profile=<name>` and
+`--lb-sync-expect=<name>` (each the other's), makes that profile once this device's profiles met
+the group's and logs PASS with every profile's name, sync id and spaces once the other device's
+profile is here too, and that sync answers the other device's profile's first-run questions while
+this device's own is asked; `=sync-settings`, on two devices of one group with `--lb-sync-ads-site=<url>`
+and `--lb-sync-expect=<url>` (each the other's), allows ads on that site, and with
+`--lb-sync-search=<keyword>` on one device and `--lb-sync-expect-search=<keyword>` on the other
+makes that engine the default (adding it if the profile has none with that keyword) and sets
+auto-archive to 30 days, then logs PASS with the default engine, the sites where ads are allowed
+and auto-archive once the other device's site, engine and setting are here too (four minutes, since a change from the other device comes at a check);
+`=sync-tabs`, on two devices of one group with `--lb-sync-space=<id>`, `--lb-sync-tab=<url>` and
+`--lb-sync-expect=<url>` (each the other's), opens that page as a today tab in the space and
+waits for the other device's to come; then the device given `--lb-sync-close` closes the other's
+tab and logs PASS with its today tabs, and the other logs PASS once its own tab has closed by
+sync (four minutes; each asks for a check every few seconds);
+`=sync-send`, on two devices of one group with `--lb-sync-space=<id>`, `--lb-sync-tab=<url>` and
+`--lb-sync-expect=<url>` (each the other's), opens that page in the space and sends it to the
+other device as the tab menu's Send to ‹device› does, then clicks the "From ‹device›" notice of
+the other device's page and logs PASS once it brought up a tab showing it (four minutes);
+`=sync-kinds`, on two devices of one group with `--lb-sync-space=<id>`, `--lb-sync-name=<name>`,
+`--lb-sync-tab=<url>` and `--lb-sync-group=<title>`, and the other device's as
+`--lb-sync-expect-name`, `--lb-sync-expect` and `--lb-sync-expect-group`, turns on Addresses and
+History (and the profile's address autofill), adds an address with that first name, visits that
+page, makes a today group with that title in that space and archives a tab titled "Archived by
+<name>", then logs PASS with the addresses, the visit, the today groups and the archive once the
+other device's four are here (four minutes);
+`=sync-dialog` opens Settings → Sync and `=sync-pairing` also presses "Add a device", so its QR
+code shows (run `=sync` in the profile first): with `--lb-ui-snapshot-dialog=<png>` the dialog is
+captured; `=sync-join`, on a fresh profile, presses "Join with another device" and logs whether
+it asks for the code a device that syncs shows, with a field, Join and Cancel and no QR code of
+its own ("lb demo sync-join: PASS …"); `=sync-offer`, in a profile where sync is on (run `=sync`
+first), opens Add a device and logs its code to type ("lb demo
+sync-offer: code 1234 5678"), clicks its copy button and logs whether the clipboard then holds it
+("copy PASS"), says yes to the computer that types it and logs PASS once it is added, then whether its own
+device list has the new one within 20 seconds ("lists the new device PASS"); `=sync-type` with
+`--lb-sync-code=<the code>`, in another user data directory with sync off, types it and logs
+whether this device then synced in a group of two, and whether "Joining…" says to choose Add on
+the other device (both with the same `--lb-sync-store`); with `--lb-sync-own-copy=keep` or
+`=replace` it first adds a bookmark of its own, logs whether joining asks what happens to it
+("asks what to keep PASS"), answers, and once in the group logs whether the bookmark stayed or
+went ("own bookmark kept PASS", "own bookmark replaced PASS");
+`=sync-phrase` turns sync on if it is off, makes a recovery phrase once the group is on the store
+and logs its words ("lb demo sync-phrase: PASS: words …"); `=sync-restore` with
+`--lb-sync-code="<the words>"`, in another user data directory with sync off, restores the group
+from them and logs whether this device then synced in a group of two; `=sync-data` turns sync on
+if it is off, clicks the Open tabs and groups switch once the dialog shows it and logs whether it
+turned off and the other kinds stayed on ("lb demo sync-data: PASS: …"); `=sync-turn-on`, in a
+user data directory with sync off, presses Turn on sync and logs whether the Sync page then
+shows, with the recovery phrase offered at its top and this device named after the Mac's Computer
+Name ("lb demo sync-turn-on: PASS …"), then names
+this device through Rename from the What syncs tab and logs whether the list and the page
+have the name, the tab stays chosen, Rename's question had no Done under its Save and Cancel and Save was the
+prominent one, right of Cancel on one row, as Join another group's Leave and join is
+("rename PASS");
 `=ad-blocker`, on a fresh profile (it counts the first-run questions as answered), waits for the
 filter lists, then on example.com an ad script must be blocked and a CDN script load, no per-site
 record may be kept and the console must show none of Chrome's abusive-ads messages; with a

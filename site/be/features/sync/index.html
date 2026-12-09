@@ -1,0 +1,297 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="be">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сінхранізацыя са скразным шыфраваннем без уліковага запісу — Little Browser</title>
+  <meta name="description" content="Як Little Browser сінхранізуе закладкі, прасторы і замацаваныя ўкладкі паміж вашымі прыладамі: без уліковага запісу, спалучэнне праз QR-код, усё шыфруецца на вашай прыладзе, а серверы не могуць гэта прачытаць.">
+  <link rel="canonical" href="https://littlebrowser.app/be/features/sync">
+  <meta property="og:url" content="https://littlebrowser.app/be/features/sync">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="be">
+  <meta property="og:site_name" content="Little Browser">
+  <meta property="og:title" content="Сінхранізацыя са скразным шыфраваннем без уліковага запісу — Little Browser">
+  <meta property="og:description" content="Як Little Browser сінхранізуе закладкі, прасторы і замацаваныя ўкладкі паміж вашымі прыладамі: без уліковага запісу, спалучэнне праз QR-код, усё шыфруецца на вашай прыладзе, а серверы не могуць гэта прачытаць.">
+  <meta property="og:image" content="https://littlebrowser.app/assets/brand/icon-512.png">
+  <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/brand/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Little Browser",
+      "applicationCategory": "BrowserApplication",
+      "operatingSystem": "macOS",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "license": "https://mozilla.org/MPL/2.0/",
+      "url": "https://littlebrowser.app/"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "\u0413\u0430\u043b\u043e\u045e\u043d\u0430\u044f",
+          "item": "https://littlebrowser.app/be/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "\u041c\u0430\u0433\u0447\u044b\u043c\u0430\u0441\u0446\u0456",
+          "item": "https://littlebrowser.app/be/features"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "\u0421\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0430\u0446\u044b\u044f",
+          "item": "https://littlebrowser.app/be/features/sync"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "\u0426\u0456 \u043c\u043e\u0436\u0430 Little Browser \u043f\u0440\u0430\u0447\u044b\u0442\u0430\u0446\u044c \u0442\u043e\u0435, \u0448\u0442\u043e \u044f \u0441\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0443\u044e?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "\u041d\u0435. \u0423\u0441\u0451 \u0448\u044b\u0444\u0440\u0443\u0435\u0446\u0446\u0430 \u043d\u0430 \u0432\u0430\u0448\u044b\u0445 \u043f\u0440\u044b\u043b\u0430\u0434\u0430\u0445 \u043a\u043b\u044e\u0447\u043e\u043c, \u044f\u043a\u0456 \u0451\u0441\u0446\u044c \u0442\u043e\u043b\u044c\u043a\u0456 \u045e \u0456\u0445. \u041d\u0430\u0448\u044b \u0441\u0435\u0440\u0432\u0435\u0440\u044b \u0437\u0430\u0445\u043e\u045e\u0432\u0430\u044e\u0446\u044c \u0437\u0430\u0448\u044b\u0444\u0440\u0430\u0432\u0430\u043d\u044b\u044f \u0444\u0430\u0439\u043b\u044b \u0456 \u043d\u0435 \u043c\u043e\u0433\u0443\u0446\u044c \u0456\u0445 \u0430\u0434\u043a\u0440\u044b\u0446\u044c."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "\u0426\u0456 \u043f\u0430\u0442\u0440\u044d\u0431\u043d\u044b \u045e\u043b\u0456\u043a\u043e\u0432\u044b \u0437\u0430\u043f\u0456\u0441 \u0434\u043b\u044f \u0441\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0430\u0446\u044b\u0456?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "\u041d\u0435. \u041f\u0440\u044b\u043b\u0430\u0434\u0430 \u0434\u0430\u043b\u0443\u0447\u0430\u0435\u0446\u0446\u0430, \u0441\u043a\u0430\u043d\u0443\u044e\u0447\u044b QR-\u043a\u043e\u0434, \u044f\u043a\u0456 \u043f\u0430\u043a\u0430\u0437\u0432\u0430\u0435 \u043f\u0440\u044b\u043b\u0430\u0434\u0430, \u0448\u0442\u043e \u045e\u0436\u043e \u0441\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0443\u0435\u0446\u0446\u0430, \u0430 \u043d\u0430 \u0434\u0432\u0443\u0445 \u043a\u0430\u043c\u043f\u2019\u044e\u0442\u0430\u0440\u0430\u0445 \u043c\u043e\u0436\u043d\u0430 \u0437\u0430\u043c\u0435\u0441\u0442 \u0433\u044d\u0442\u0430\u0433\u0430 \u045e\u0432\u0435\u0441\u0446\u0456 8-\u0437\u043d\u0430\u0447\u043d\u044b \u043a\u043e\u0434."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "\u0426\u0456 \u0441\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0443\u044e\u0446\u0446\u0430 \u043f\u0430\u0440\u043e\u043b\u0456?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "\u041d\u0435. \u041f\u0430\u0440\u043e\u043b\u0456 \u0456 \u043f\u043b\u0430\u0446\u0435\u0436\u043d\u044b\u044f \u043a\u0430\u0440\u0442\u043a\u0456 \u043d\u0456\u043a\u043e\u043b\u0456 \u043d\u0435 \u0441\u0456\u043d\u0445\u0440\u0430\u043d\u0456\u0437\u0443\u044e\u0446\u0446\u0430. \u041c\u0435\u043d\u0435\u0434\u0436\u0430\u0440 \u043f\u0430\u0440\u043e\u043b\u044f\u045e, \u043d\u0430\u043f\u0440\u044b\u043a\u043b\u0430\u0434 1Password, Bitwarden \u0430\u0431\u043e Proton Pass, \u0437\u0430\u0445\u043e\u045e\u0432\u0430\u0435 \u0456\u0445 \u043d\u0430 \u045e\u0441\u0456\u0445 \u0432\u0430\u0448\u044b\u0445 \u043f\u0440\u044b\u043b\u0430\u0434\u0430\u0445."
+          }
+        }
+      ]
+    }
+  ]
+}</script>
+  <script>try { const t = localStorage.getItem('lb-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+  <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://littlebrowser.app/features/sync">
+  <link rel="alternate" hreflang="es" href="https://littlebrowser.app/es/features/sync">
+  <link rel="alternate" hreflang="fr" href="https://littlebrowser.app/fr/features/sync">
+  <link rel="alternate" hreflang="de" href="https://littlebrowser.app/de/features/sync">
+  <link rel="alternate" hreflang="pt-BR" href="https://littlebrowser.app/pt-br/features/sync">
+  <link rel="alternate" hreflang="ja" href="https://littlebrowser.app/ja/features/sync">
+  <link rel="alternate" hreflang="zh-Hans" href="https://littlebrowser.app/zh/features/sync">
+  <link rel="alternate" hreflang="ru" href="https://littlebrowser.app/ru/features/sync">
+  <link rel="alternate" hreflang="uk" href="https://littlebrowser.app/uk/features/sync">
+  <link rel="alternate" hreflang="be" href="https://littlebrowser.app/be/features/sync">
+  <link rel="alternate" hreflang="el" href="https://littlebrowser.app/el/features/sync">
+  <link rel="alternate" hreflang="vi" href="https://littlebrowser.app/vi/features/sync">
+  <link rel="alternate" hreflang="hi" href="https://littlebrowser.app/hi/features/sync">
+  <link rel="alternate" hreflang="x-default" href="https://littlebrowser.app/features/sync">
+  <script>(() => { try {
+    if (document.documentElement.lang !== 'en') return;
+    const alt = {};
+    for (const l of document.querySelectorAll('link[rel=alternate][hreflang]')) alt[l.hreflang.toLowerCase()] = new URL(l.href).pathname;
+    const pick = (raw) => {
+      const t = raw.toLowerCase(), p = t.split('-')[0];
+      if (p === 'en') return 'en';
+      if (p === 'zh') return /^zh(-hans|-cn|-sg)?$/.test(t) ? 'zh-hans' : null;
+      if (p === 'pt') return 'pt-br';
+      return alt[t] ? t : alt[p] ? p : null;
+    };
+    let c = null;
+    try { c = localStorage.getItem('lb-lang'); } catch {}
+    if (!c) for (const raw of navigator.languages || [navigator.language]) { c = pick(raw); if (c) break; }
+    if (c && c !== 'en' && alt[c]) location.replace(alt[c] + location.hash);
+  } catch {} })();</script>
+  <!-- /i18n:alternates -->
+  <link rel="stylesheet" href="/styles.css">
+  <script>window.LB_STRINGS = {"iPhone and iPad": "iPhone і iPad", "Copy SHA-256": "Скапіяваць SHA-256", "Copied": "Скапіявана", "latest": "апошні", "What's new": "Што новага", "Version {0}": "Версія {0}", "Chromium {0}": "Chromium {0}", "No changes you would notice in this release.": "У гэтым выпуску няма змен, якія вы заўважылі б.", "Download for {0}": "Спампаваць для {0}", "The first build is on its way.": "Першая зборка ўжо ў дарозе.", "{0} download": "Спампоўак: {0}", "{0} downloads": "Спампоўак: {0}", "{0} update": "Абнаўленняў: {0}", "{0} updates": "Абнаўленняў: {0}", "Apple silicon": "Apple silicon", "Not available for {0} yet.": "Для {0} пакуль недаступна.", "Download": "Спампаваць", "Version {0} isn't out for {1} yet.": "Версія {0} для {1} яшчэ не выйшла."};</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wm" viewBox="-4 0 324 46">
+    <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 4V40"/><path d="M10.5 16V40"/><path d="M24.5 6V34q0 6 6 6M38.5 6V34q0 6 6 6M19.5 16H45.5"/><path d="M56 4V40"/>
+      <path d="M66 28H90A12 12 0 1 0 86.5 36.5"/><path d="M108.5 4V40"/><circle cx="120.5" cy="28" r="12"/>
+      <path d="M143 40V16M143 28A12 12 0 0 1 155 16"/><circle cx="176" cy="28" r="12"/><path d="M198 16L205 40L213 22L221 40L228 16"/>
+      <path d="M255.5 19C253.5 16.5 250.5 16 247.5 16C242.5 16 239.5 18.5 239.5 22C239.5 26 243.5 27 247.5 28C251.5 29 256.5 30 256.5 34C256.5 37.5 252.5 40 247.5 40C244.5 40 240.5 39 238.5 36"/>
+      <path d="M267 28H291A12 12 0 1 0 287.5 36.5"/><path d="M301.5 40V16M301.5 28A12 12 0 0 1 313.5 16"/>
+    </g>
+    <circle cx="10.5" cy="6.5" r="3.4" fill="currentColor"/>
+  </symbol>
+</svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/be/" aria-label="Галоўная старонка Little Browser">
+      <img src="/assets/brand/icon.svg" alt="">
+      <svg viewBox="-4 0 324 46" width="140" height="20"><use href="#wm"/></svg>
+    </a>
+    <nav aria-label="Раздзелы">
+      <a href="/be/features">Магчымасці</a>
+      <a href="/be/#privacy">Прыватнасць</a>
+      <a href="/be/downloads">Спампаваць</a>
+      <a href="/be/arc-alternative">З Arc</a>
+    </nav>
+    <a class="gh" href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener" aria-label="Зыходны код на GitHub" title="Зыходны код на GitHub"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+    <!-- i18n:switcher -->
+    <details class="lang">
+      <summary aria-label="Мова" title="Мова"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.7 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.7-4-9s1.4-6.4 4-9z"/></svg></summary>
+      <ul>
+        <li><a href="/features/sync" lang="en" hreflang="en" data-lang="en">English</a></li>
+        <li><a href="/es/features/sync" lang="es" hreflang="es" data-lang="es">Español</a></li>
+        <li><a href="/fr/features/sync" lang="fr" hreflang="fr" data-lang="fr">Français</a></li>
+        <li><a href="/de/features/sync" lang="de" hreflang="de" data-lang="de">Deutsch</a></li>
+        <li><a href="/pt-br/features/sync" lang="pt-BR" hreflang="pt-BR" data-lang="pt-br">Português (Brasil)</a></li>
+        <li><a href="/ja/features/sync" lang="ja" hreflang="ja" data-lang="ja">日本語</a></li>
+        <li><a href="/zh/features/sync" lang="zh-Hans" hreflang="zh-Hans" data-lang="zh-hans">简体中文</a></li>
+        <li><a href="/ru/features/sync" lang="ru" hreflang="ru" data-lang="ru">Русский</a></li>
+        <li><a href="/uk/features/sync" lang="uk" hreflang="uk" data-lang="uk">Українська</a></li>
+        <li><a href="/be/features/sync" lang="be" hreflang="be" data-lang="be" aria-current="true">Беларуская</a></li>
+        <li><a href="/el/features/sync" lang="el" hreflang="el" data-lang="el">Ελληνικά</a></li>
+        <li><a href="/vi/features/sync" lang="vi" hreflang="vi" data-lang="vi">Tiếng Việt</a></li>
+        <li><a href="/hi/features/sync" lang="hi" hreflang="hi" data-lang="hi">हिन्दी</a></li>
+      </ul>
+    </details>
+    <!-- /i18n:switcher -->
+    <div class="theme" role="group" aria-label="Каляровая тэма">
+      <button data-t="auto" aria-pressed="true" aria-label="Як у сістэмы" title="Як у сістэмы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg></button>
+      <button data-t="light" aria-pressed="false" aria-label="Светлая" title="Светлая"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
+      <button data-t="dark" aria-pressed="false" aria-label="Цёмная" title="Цёмная"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7z"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="legal feature">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Навігацыйны ланцужок"><a href="/be/features">Магчымасці</a> <span aria-hidden="true">/</span> <span>Сінхранізацыя</span></nav>
+      <h1>Сінхранізацыя са скразным шыфраваннем без уліковага запісу</h1>
+      <p class="lead">Вашы закладкі, прасторы і замацаваныя ўкладкі на кожнай прыладзе, і нідзе не трэба рэгістравацца. Усё шыфруецца на вашай прыладзе, перш чым яе пакінуць, таму нашы серверы не могуць гэта прачытаць.</p>
+      <p>Сінхранізацыя хутка з’явіцца. Гэтая старонка тлумачыць, як яна працуе і чаму мы не можам прачытаць тое, што вы сінхранізуеце.</p>
+
+      <h2>Што сінхранізуецца</h2>
+      <ul>
+        <li><b>Профілі</b>, а ў кожным з іх — яго <b>закладкі</b> і <b>прасторы</b>, у аднолькавым парадку на кожнай прыладзе.</li>
+        <li><b>Замацаваныя ўкладкі і замацаваныя групы</b> — на тым жа месцы ў кожнай прасторы, з назвамі і спасылкамі. Што замацаваная ўкладка паказвае цяпер і ці спіць яна, у кожнай прылады сваё.</li>
+        <li><b>Пошукавік і рэклама.</b> Пошукавік кожнага профілю, ці могуць сайты паказваць рэкламу, і сайты, дзе вы яе дазволілі або заблакавалі.</li>
+        <li><b>Адкрытыя ўкладкі</b> застаюцца на сваёй прыладзе, але камандны радок знаходзіць укладкі, адкрытыя на іншых вашых прыладах, так што старонку можна працягнуць з таго месца, дзе вы спыніліся.</li>
+      </ul>
+      <p>Паролі і плацежныя карткі ніколі не сінхранізуюцца: гэта справа вашага менеджара пароляў. Гісторыя і іншыя налады застаюцца на кожнай прыладзе.</p>
+
+      <h2>Без уліковага запісу</h2>
+      <p>Калі ўключыць сінхранізацыю ў Settings → Sync, на гэтай прыладзе ствараецца група сінхранізацыі: выпадковы ідэнтыфікатар групы, выпадковы 256-бітны ключ, якім шыфруецца ўсё, і пара ключоў для прылады. Ні электроннай пошты, ні пароля, нічога, што паказвае, хто вы. Іншыя вашы прылады далучаюцца да групы, спалучаючыся з прыладай, якая ўжо ў ёй.</p>
+
+      <h2>Даданне прылады</h2>
+      <p>Адна прылада паказвае QR-код, а другая скануе яго камерай. Код працуе адзін раз і 10 хвілін. Прылада, якая ўжо ў групе, пытаецца, ці дадаць новую, называючы яе па імені, і толькі пасля «так» перадае ключ групы, запячатаны так, што адкрыць яго можа толькі новая прылада. Адно фота кода нічога не адкрывае.</p>
+      <p>У двух камп’ютараў няма камеры, каб сканаваць, таму адзін паказвае 8-значны код, а вы ўводзіце яго на другім. Код служыць паролем для абмену ключамі з аўтэнтыфікацыяй па паролі (CPace): няправільная спроба спальвае код, а той, хто назірае за абменам, не можа правяраць на ім здагадкі.</p>
+      <p>QR-код змяшчае спасылку на <a href="/be/pair">littlebrowser.app/pair</a>, таму ўбудаваная камера тэлефона адкрывае яе ў Little Browser. Сам код — гэта частка пасля #, якую браўзеры ніколі не адпраўляюць сайтам.</p>
+
+      <h2>Як усё шыфруецца</h2>
+      <ul>
+        <li><b>На вашай прыладзе, перш чым што-небудзь яе пакіне.</b> Кожны файл шыфруецца ChaCha20-Poly1305 уласным ключом, атрыманым праз HKDF-SHA256 з ключа групы і выпадковай солі.</li>
+        <li><b>Ключ групы застаецца на вашых прыладах.</b> Калі прылада далучаецца, яна атрымлівае ключ, запячатаны пад яе ўласны публічны ключ X25519; больш нішто і ніколі яго не перадае.</li>
+        <li><b>Файлы кажуць як мага менш.</b> Іх назвы выпадковыя, памеры дапоўнены да фіксаваных крокаў, і нават тое, што гэта за файл (змена, здымак або адзнака пра тое, што прылада ўжо прачытала), схавана пад шыфраваннем.</li>
+        <li><b>Стандартныя будаўнічыя блокі.</b> Крыптаграфія ўзятая з BoringSSL, бібліятэкі, якой карыстаецца Chrome, і правераная на тэставых вектарах саміх стандартаў.</li>
+      </ul>
+
+      <h2>Што бачаць нашы серверы</h2>
+      <p>Вашы прылады сустракаюцца праз сховішча сінхранізацыі Little Browser, якое захоўвае іх зашыфраваныя файлы і больш нічога. Яно працуе на Amazon Web Services, а вашы файлы захоўваюцца ў ЕС (Ірландыя).</p>
+      <ul>
+        <li><b>Яно бачыць</b> IP-адрасы вашых прылад, выпадковы ідэнтыфікатар вашай групы, колькі ёсць файлаў, іх дапоўненыя памеры і калі яны змяняюцца.</li>
+        <li><b>Яно ніколі не бачыць</b>, што ў іх: ні вашых закладак, укладак ці налад, ні таго, якія даныя ў файле, ні колькі ў вас закладак ці ўкладак.</li>
+        <li><b>Без журналаў запытаў.</b> Нішто не запісвае IP-адрасы або ідэнтыфікатары груп. Замест уліковага запісу стварэнне групы каштуе прыладзе некалькі секунд вылічэнняў, і таму масавае стварэнне груп выходзіць дарагім.</li>
+        <li><b>Выдаленне — гэта выдаленне.</b> Калі выключыць сінхранізацыю на апошняй прыладзе, файлы вашай групы выдаляюцца; тое ж адбываецца, калі цэлы год ніводная ваша прылада не падключаецца.</li>
+      </ul>
+      <p>Сховішча сінхранізацыі мае адкрыты зыходны код і ляжыць у тым жа рэпазіторыі, што і браўзер, так што можна прачытаць, што менавіта яно робіць.</p>
+
+      <h2>Прыладам не трэба быць у сетцы адначасова</h2>
+      <p>Кожная прылада загружае свае змены як зашыфраваныя файлы і чытае файлы іншых, калі працуе: пры адкрыцці, неўзабаве пасля змены, кожныя 2 хвіліны, пакуль вы ёю карыстаецеся, і кожныя 30 хвілін, калі яна прастойвае; тэлефон правярае, калі вы адкрываеце праграму. Калі дзве прылады змяняюць адно і тое ж, перамагае пазнейшая змена, а розныя змены адной закладкі захоўваюцца абедзве: перайменуйце яе на тэлефоне, перамясціце на ноўтбуку — і яна апынецца і перайменаванай, і перамешчанай.</p>
+
+      <h2>Выдаленне прылады</h2>
+      <p>Любая прылада ў групе можа выдаліць іншую, напрыклад згублены тэлефон. Гэтая прылада адразу губляе доступ да файлаў групы, а астатнія пераходзяць на новы ключ, таму яна не зможа прачытаць нічога, што сінхранізуецца пасля гэтага. Тое, што на ёй ужо было, застаецца, таму сатрыце згубленую прыладу праз Find My або Find My Device. Калі выключыць сінхранізацыю на прыладзе, яна перастае сінхранізавацца, а ўсё на ёй застаецца.</p>
+
+      <h2>Калі вы страціце ўсе прылады</h2>
+      <p>Кожная прылада захоўвае ўсе сінхранізаваныя даныя і ключы, таму страта адной нічога не адбірае. На выпадак, калі страціце ўсе, зрабіце фразу аднаўлення, калі ўключаеце сінхранізацыю, або пазней у Налады → Сінхранізацыя: 24 словы, якія трэба запісаць і захоўваць у надзейным месцы. Увядзіце іх на новай прыладзе, і яна верне ўсё, што вы сінхранізавалі. Хто мае гэтыя словы, можа прачытаць даныя, таму нікому іх не паказвайце. Без фразы страта ўсіх прылад азначае страту сінхранізаваных даных: мы ніколі не захоўваем нічога, з чаго можна было б іх аднавіць.</p>
+
+      <h2>Даступнасць</h2>
+      <p>Кожная магчымасць павінна трапіць на кожную платформу. Вось як з сінхранізацыяй сёння.</p>
+      <table class="avail"><caption class="visually-hidden">Даступнасць па платформах</caption><tbody>
+          <tr><th scope="row">macOS</th><td><span class="state plan">Хутка</span></td></tr>
+          <tr><th scope="row">Windows</th><td><span class="state plan">Запланавана</span></td></tr>
+          <tr><th scope="row">Linux</th><td><span class="state plan">Запланавана</span></td></tr>
+          <tr><th scope="row">iPhone і iPad</th><td><span class="state plan">Запланавана</span></td></tr>
+          <tr><th scope="row">Android</th><td><span class="state plan">Запланавана</span></td></tr>
+        </tbody></table>
+
+      <h2>Звязанае</h2>
+      <div class="related">
+        <a class="rel" href="/be/features/spaces"><b>Прасторы</b><span>Асабістае, праца, хобі: у кожнай прасторы свае ўкладкі, назва і колер, і яна вяртаецца пасля перазапуску.</span></a>
+        <a class="rel" href="/be/features/tabs"><b>Замацаваныя ўкладкі і назвы ўкладак</b><span>Замацаваныя ўкладкі, якія застаюцца і памятаюць сваю старонку, і назвы на ваш выбар для любой укладкі.</span></a>
+        <a class="rel" href="/be/features/command-bar"><b>Камандны радок</b><span>Адна палітра пасярод акна для адкрытых укладак, закладак, гісторыі, каманд і пошуку — усё з клавіятуры.</span></a>
+      </div>
+
+      <h2>Пытанні</h2>
+      <details class="faq"><summary>Ці можа Little Browser прачытаць тое, што я сінхранізую?</summary><p>Не. Усё шыфруецца на вашых прыладах ключом, які ёсць толькі ў іх. Нашы серверы захоўваюць зашыфраваныя файлы і не могуць іх адкрыць.</p></details>
+      <details class="faq"><summary>Ці патрэбны ўліковы запіс для сінхранізацыі?</summary><p>Не. Прылада далучаецца, скануючы QR-код, які паказвае прылада, што ўжо сінхранізуецца, а на двух камп’ютарах можна замест гэтага ўвесці 8-значны код.</p></details>
+      <details class="faq"><summary>Ці сінхранізуюцца паролі?</summary><p>Не. Паролі і плацежныя карткі ніколі не сінхранізуюцца. Менеджар пароляў, напрыклад 1Password, Bitwarden або Proton Pass, захоўвае іх на ўсіх вашых прыладах.</p></details>
+
+      <div class="ctas">
+        <a class="btn primary" href="/be/downloads">Спампаваць Little Browser</a>
+        <a class="btn ghost" href="/be/features">Усе магчымасці</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/be/" aria-label="Галоўная старонка Little Browser">
+      <img src="/assets/brand/icon-small.svg" alt="">
+      <svg viewBox="-4 0 324 46" width="112" height="16"><use href="#wm"/></svg>
+    </a>
+    <nav aria-label="Ніжні калантытул">
+      <a href="/be/downloads">Спампаваць</a>
+      <a href="/be/releases">Нататкі да выпускаў</a>
+      <a href="/privacy">Палітыка прыватнасці</a>
+      <a href="/terms">Умовы выкарыстання</a>
+      <a href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener">Зыходны код</a>
+    </nav>
+    <nav class="topics" aria-label="Пра Little Browser">
+      <b>Магчымасці</b>
+      <a href="/be/features">Усе магчымасці</a>
+      <a href="/be/features/spaces">Прасторы</a>
+      <a href="/be/features/peek">Peek</a>
+      <a href="/be/features/tab-groups">Групы ўкладак</a>
+      <a href="/be/features/command-bar">Камандны радок</a>
+      <a href="/be/features/ad-blocker">Блакавальнік рэкламы</a>
+      <a href="/be/features/import">Імпарт</a>
+      <a href="/be/arc-alternative">Альтэрнатыва Arc</a>
+    </nav>
+    <span>© Каманда Little Browser · <a href="mailto:hello@littlebrowser.app">hello@littlebrowser.app</a> · Гэты сайт не выкарыстоўвае cookie і аналітыку.</span>
+  </div>
+</footer>
+<script src="/site.js"></script>
+</body>
+</html>

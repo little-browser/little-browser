@@ -49,7 +49,7 @@ struct DemoChecks {
 };
 
 // Counts the first-run questions (the import offer, the search engine and password manager
-// choices) as answered, so they don't open over the window first (and take the
+// choices, how long unused tabs stay) as answered, so they don't open over the window first (and take the
 // --lb-ui-snapshot-dialog snapshot). Call when the window opens, before they are asked.
 void SkipFirstRunQuestionsForDemo(Profile* profile);
 

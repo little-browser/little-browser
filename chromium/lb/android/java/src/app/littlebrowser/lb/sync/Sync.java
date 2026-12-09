@@ -1,0 +1,614 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package app.littlebrowser.lb.sync;
+
+import android.graphics.Bitmap;
+
+import org.jni_zero.CalledByNative;
+import org.jni_zero.JNINamespace;
+import org.jni_zero.JniType;
+import org.jni_zero.NativeMethods;
+
+import org.chromium.base.Callback;
+import org.chromium.base.ObserverList;
+import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Sync (docs/design.md §8) from Java: the shared sync service (lb/browser/sync/sync_service.h),
+ * browser-wide like on the desktop. lb-core decides everything; this hands Settings → Sync its
+ * state and devices and passes on what the user does. UI thread only.
+ */
+@NullMarked
+@JNINamespace("lb")
+public final class Sync {
+    /** Sync's state, as the service's {@code SyncState}. */
+    public static final int OFF = 0;
+    public static final int LOADING = 1;
+    public static final int ON = 2;
+    /** Another device removed this one: sync stopped, and the data stays. */
+    public static final int REMOVED = 3;
+
+    /**
+     * How joining a group, or adding a device, ended, as the service's {@code SyncJoinResult}.
+     */
+    public static final int JOINED = 0;
+    public static final int NOT_A_CODE = 1;
+    public static final int EXPIRED = 2;
+    public static final int UNREACHABLE = 3;
+    public static final int REFUSED = 4;
+    /** The device this one let in is in the group. */
+    public static final int ADDED = 5;
+    /** A typed code that no device shows, or not the one it shows. */
+    public static final int WRONG_CODE = 7;
+
+    /**
+     * The kinds of data this device syncs or not, as the service's {@code SyncData}
+     * (lb/browser/sync/sync_data.h): the first four on until turned off, addresses and history
+     * off until turned on. Profiles always sync. The extensions list (6) is desktop only.
+     */
+    public static final int DATA_BOOKMARKS = 0;
+
+    /** Spaces, their pinned tabs and pinned groups. */
+    public static final int DATA_SPACES = 1;
+
+    /** Today tabs and today groups, and the archive. */
+    public static final int DATA_OPEN_TABS = 2;
+    public static final int DATA_SETTINGS = 3;
+
+    /** Autofill addresses. */
+    public static final int DATA_ADDRESSES = 4;
+
+    /** History, the last 30 days. */
+    public static final int DATA_HISTORY = 5;
+
+    public static final int[] DATA = {
+        DATA_BOOKMARKS, DATA_SPACES, DATA_OPEN_TABS, DATA_SETTINGS, DATA_ADDRESSES, DATA_HISTORY
+    };
+
+    /** A device of the group. */
+    public static final class Device {
+        public final String id;
+        public final String name;
+        /** "macos", "linux", "windows" or "android". */
+        public final String platform;
+        public final boolean thisDevice;
+        /** When it last synced, in milliseconds since the Unix epoch; -1 for never. */
+        public final long lastSynced;
+        /** It hasn't synced for 90 days. */
+        public final boolean inactive;
+        /** Its clock runs more than a day ahead of this device's. */
+        public final boolean wrongClock;
+
+        public Device(
+                String id,
+                String name,
+                String platform,
+                boolean thisDevice,
+                long lastSynced,
+                boolean inactive,
+                boolean wrongClock) {
+            this.id = id;
+            this.name = name;
+            this.platform = platform;
+            this.thisDevice = thisDevice;
+            this.lastSynced = lastSynced;
+            this.inactive = inactive;
+            this.wrongClock = wrongClock;
+        }
+    }
+
+    /**
+     * What a pairing code's link starts with: lb-core's {@code pairing::CODE_LINK}. Here too
+     * because the launcher reads links before the native library is loaded.
+     */
+    public static final String PAIRING_LINK = "https://littlebrowser.app/pair#";
+
+    private static final ObserverList<Runnable> sObservers = new ObserverList<>();
+    private static boolean sObserving;
+
+    private Sync() {}
+
+    public static int state() {
+        return SyncJni.get().state();
+    }
+
+    /** The last check ended without reaching the sync store. */
+    public static boolean unreachable() {
+        return SyncJni.get().unreachable();
+    }
+
+    /**
+     * Whether this device has data of its own (more profiles or spaces than a new browser,
+     * bookmarks, pinned tabs, an archive), so joining a group asks what happens to it.
+     */
+    public static boolean asksAboutOwnData() {
+        return SyncJni.get().asksAboutOwnData();
+    }
+
+    /**
+     * The answer, for the next join that succeeds: replace this device's copy with the group's
+     * ({@code true}), or keep it and add it to the group ({@code false}).
+     */
+    public static void setReplaceOnJoin(boolean replace) {
+        SyncJni.get().setReplaceOnJoin(replace);
+    }
+
+    /** Whether this device syncs {@code data} (one of {@link #DATA}). */
+    public static boolean syncs(int data) {
+        return SyncJni.get().syncs(data);
+    }
+
+    /** Turns syncing {@code data} on or off on this device. */
+    public static void setSyncs(int data, boolean on) {
+        SyncJni.get().setSyncs(data, on);
+    }
+
+    /** When this device last synced, in milliseconds since the epoch; -1 before it did. */
+    public static long lastSynced() {
+        return SyncJni.get().lastSynced();
+    }
+
+    /** Calls {@code changed} whenever the state, the devices or the records change. */
+    public static void addObserver(Runnable changed) {
+        if (!sObserving) {
+            sObserving = true;
+            SyncJni.get().observe();
+        }
+        sObservers.addObserver(changed);
+    }
+
+    public static void removeObserver(Runnable changed) {
+        sObservers.removeObserver(changed);
+    }
+
+    @CalledByNative
+    static void onChanged() {
+        for (Runnable changed : sObservers) changed.run();
+    }
+
+    /** Starts a new group with this device in it (Turn on sync). */
+    public static void turnOn(String deviceName) {
+        SyncJni.get().turnOn(deviceName);
+    }
+
+    /**
+     * Turns sync off on this device: it keeps everything, leaves the group, and on its last device
+     * deletes the group from the store.
+     */
+    public static void turnOff() {
+        SyncJni.get().turnOff();
+    }
+
+    public static void removeDevice(String id) {
+        SyncJni.get().removeDevice(id);
+    }
+
+    /**
+     * Names a device of the group, this one or another ("My work laptop"); every device shows
+     * the name once it has synced. {@code done} gets whether it changed: not for a name with
+     * nothing in it, nor a device not in the group.
+     */
+    public static void renameDevice(String id, String name, Callback<Boolean> done) {
+        SyncJni.get().renameDevice(id, name, done);
+    }
+
+    /** The group's devices, this one among them. */
+    public static void devices(Callback<List<Device>> done) {
+        SyncJni.get().devices(done);
+    }
+
+    @CalledByNative
+    static void onDevices(
+            Callback<List<Device>> done,
+            String[] ids,
+            String[] names,
+            String[] platforms,
+            long[] lastSynced,
+            int[] flags) {
+        done.onResult(devicesOf(ids, names, platforms, lastSynced, flags));
+    }
+
+    /** The devices from the native side's parallel arrays; {@code flags}: 1 this, 2 inactive, 4 clock. */
+    static List<Device> devicesOf(
+            String[] ids, String[] names, String[] platforms, long[] lastSynced, int[] flags) {
+        List<Device> devices = new ArrayList<>();
+        for (int i = 0; i < ids.length; i++) {
+            devices.add(
+                    new Device(
+                            ids[i],
+                            names[i],
+                            platforms[i],
+                            (flags[i] & 1) != 0,
+                            lastSynced[i],
+                            (flags[i] & 2) != 0,
+                            (flags[i] & 4) != 0));
+        }
+        return devices;
+    }
+
+    /**
+     * Adding a device, while sync is on: two codes at once. {@code onQr} gets the link the QR code
+     * holds, for a phone or tablet's camera; {@code onDigits} the 8 digits for another device's
+     * user to type ("1234 5678"; a later call replaces them). {@code onHello} gets the name and
+     * platform of the first new device to answer either (the platform is empty when it typed the
+     * digits), and the other code stops; {@link #approveAddingDevice} lets it in. {@code done}
+     * gets how adding ended: {@link #ADDED}, {@link #WRONG_CODE}, {@link #EXPIRED}, {@link
+     * #UNREACHABLE} or {@link #REFUSED}.
+     */
+    public static void startAddingDevice(
+            Callback<String> onQr,
+            Callback<String> onDigits,
+            Callback<String[]> onHello,
+            Callback<Integer> done) {
+        SyncJni.get().startAddingDevice(onQr, onDigits, onHello, done);
+    }
+
+    /** "Add ‹device›?" yes: lets it in; {@code done} of {@link #startAddingDevice} says so. */
+    public static void approveAddingDevice() {
+        SyncJni.get().approveAddingDevice();
+    }
+
+    /** Stops both codes; {@code done} isn't called. */
+    public static void cancelAddingDevice() {
+        SyncJni.get().cancelAddingDevice();
+    }
+
+    /**
+     * Joining a group by typing the 8 digits a device of the group shows, while sync is off: for a
+     * device whose camera can't be used. {@code done} gets how it ended, as {@link #join}'s, or
+     * {@link #WRONG_CODE}.
+     */
+    public static void joinWithCode(String digits, String deviceName, Callback<Integer> done) {
+        SyncJni.get().joinWithCode(digits, deviceName, done);
+    }
+
+    /**
+     * A scanned code's link. While sync is off, a group device's code joins its group as {@code
+     * deviceName}: it waits up to the code's 10 minutes for the device that showed it to say yes.
+     * While sync is on, it is refused ({@link #REFUSED}): this device already syncs. {@code done}
+     * gets how it ended: {@link #JOINED} and the others.
+     */
+    public static void join(String link, String deviceName, Callback<Integer> done) {
+        SyncJni.get().join(link, deviceName, done);
+    }
+
+    /** Checks the store now (opening Settings → Sync): its list then has who joined since. */
+    public static void checkNow() {
+        SyncJni.get().checkNow();
+    }
+
+    public static void cancelJoin() {
+        SyncJni.get().cancelJoin();
+    }
+
+    /**
+     * Restores a group from its recovery phrase as typed (24 words, each whole or by its first four
+     * letters) while sync is off, as {@code deviceName}. {@code done} gets {@link #JOINED}, {@link
+     * #NOT_A_CODE} (the words aren't a phrase), {@link #REFUSED} (it opens no group, or was replaced
+     * or removed) or {@link #UNREACHABLE}. {@link #cancelJoin} stops it.
+     */
+    public static void restore(String words, String deviceName, Callback<Integer> done) {
+        SyncJni.get().restore(words, deviceName, done);
+    }
+
+    /** Whether the group has a recovery phrase. */
+    public static void hasRecoveryPhrase(Callback<Boolean> done) {
+        SyncJni.get().hasRecoveryPhrase(done);
+    }
+
+    /**
+     * Makes the group's recovery phrase, or a new one that replaces it: {@code done} gets its 24
+     * words, or none when the servers couldn't be reached.
+     */
+    public static void makeRecoveryPhrase(Callback<String[]> done) {
+        SyncJni.get().makeRecoveryPhrase(done);
+    }
+
+    /** Removes the group's recovery phrase: it stops working. */
+    public static void removeRecoveryPhrase() {
+        SyncJni.get().removeRecoveryPhrase();
+    }
+
+    /** Whether a link is a pairing code's: it opens joining, never a page. */
+    public static boolean isPairingLink(@Nullable String url) {
+        return url != null && url.startsWith(PAIRING_LINK) && url.length() > PAIRING_LINK.length();
+    }
+
+    /** The QR code of a pairing code's link, one pixel per module, or null. */
+    public static @Nullable Bitmap qrCode(String link) {
+        return SyncJni.get().qrCode(link);
+    }
+
+    /**
+     * What the shell does for pinned tab sync (lb/browser/sync/pinned_sync.h): its windows hold
+     * the shown spaces' tabs and save them a moment after they change.
+     */
+    public interface PinnedTabsShell {
+        /** Saves now every window's space whose save is pending. */
+        void saveShownSpaces();
+
+        /**
+         * Sync changed the pinned tabs among space {@code spaceId}'s saved tabs: a window showing
+         * it takes them.
+         */
+        void showSyncedPinnedTabs(String spaceId);
+
+        /**
+         * Sync changed the today tabs among space {@code spaceId}'s saved tabs: a window showing
+         * it takes them, in their order and groups.
+         */
+        void showSyncedTodayTabs(String spaceId);
+
+        /**
+         * Space {@code spaceId} took the id {@code newId} (it met another device's space): a
+         * window showing it shows it under the new id, its tabs unchanged.
+         */
+        void followSpace(String spaceId, String newId);
+    }
+
+    /** A device of the group a page can be sent to (Send to device, docs/ux.md §15). */
+    public static final class SendTarget {
+        public final String id;
+        public final String name;
+
+        public SendTarget(String id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+    }
+
+    /**
+     * The group's other devices, as the last check left them: what Send to device offers. Empty
+     * while sync is off or this is the group's only device.
+     */
+    public static List<SendTarget> sendTargets() {
+        return sendTargetsOf(SyncJni.get().sendTargets());
+    }
+
+    /** The targets from the native side's flat list: each device's id, then its name. */
+    static List<SendTarget> sendTargetsOf(String @Nullable [] flat) {
+        List<SendTarget> targets = new ArrayList<>();
+        if (flat == null) return targets;
+        for (int i = 0; i + 1 < flat.length; i += 2) targets.add(new SendTarget(flat[i], flat[i + 1]));
+        return targets;
+    }
+
+    /**
+     * Whether a page sent here only needs its notice, as send_to_device.h's SentPageHasItsTab:
+     * this device has the tab it was sent from and that tab shows the sent page. {@code mirror} is
+     * the page that tab shows, or null if this device doesn't have it. Open tabs sync leaves the
+     * page each device's tab shows alone, so a mirror showing another page doesn't do.
+     */
+    public static boolean sentPageHasItsTab(@Nullable String mirror, String url) {
+        return url.equals(mirror);
+    }
+
+    /** Whether a tab showing {@code url} can be sent: a web page (http or https). */
+    public static boolean canSend(String url) {
+        return url.startsWith("https://") || url.startsWith("http://");
+    }
+
+    /**
+     * Sends the page a tab shows to the group's device {@code deviceId}: its link and title, the
+     * space it is in and the tab's sync id ("" for none). It goes up with a check a few seconds
+     * later, and opens there when that device next syncs.
+     */
+    public static void sendTab(
+            String deviceId, String url, String title, String spaceId, String tabSyncId) {
+        if (canSend(url)) SyncJni.get().sendTab(deviceId, url, title, spaceId, tabSyncId);
+    }
+
+    /** What opens the pages other devices send (lb/browser/sync/sent_tabs.h): the app's windows. */
+    public interface SentTabsShell {
+        /**
+         * A page the device named {@code from} sent: if a tab here mirrors the one it was sent
+         * from (its sync id is {@code tabSyncId}), only the "From ‹device›" notice shows, bringing
+         * that tab up; otherwise it opens as a background today tab in space {@code spaceId}
+         * (else the shown one), with the notice, which brings it up.
+         */
+        void openSentTab(String from, String url, String title, String spaceId, String tabSyncId);
+    }
+
+    private static @Nullable SentTabsShell sSentTabsShell;
+
+    /**
+     * Makes {@code shell} the one that opens sent pages (null: none, and pages wait on the sync
+     * store until there is one).
+     */
+    public static void setSentTabsShell(@Nullable SentTabsShell shell) {
+        if ((shell == null) != (sSentTabsShell == null)) SyncJni.get().connectSentTabs(shell != null);
+        sSentTabsShell = shell;
+    }
+
+    @CalledByNative
+    static void openSentTab(
+            @JniType("std::string") String from,
+            @JniType("std::string") String url,
+            @JniType("std::string") String title,
+            @JniType("std::string") String spaceId,
+            @JniType("std::string") String tabSyncId) {
+        if (sSentTabsShell != null) sSentTabsShell.openSentTab(from, url, title, spaceId, tabSyncId);
+    }
+
+    private static @Nullable PinnedTabsShell sPinnedTabsShell;
+
+    /** Makes {@code shell} the one pinned tab sync calls (null: none). */
+    public static void setPinnedTabsShell(@Nullable PinnedTabsShell shell) {
+        if (shell != null && sPinnedTabsShell == null) SyncJni.get().connectPinnedTabs();
+        sPinnedTabsShell = shell;
+    }
+
+    @CalledByNative
+    static void saveShownSpaces() {
+        if (sPinnedTabsShell != null) sPinnedTabsShell.saveShownSpaces();
+    }
+
+    @CalledByNative
+    static void showSyncedPinnedTabs(@JniType("std::string") String spaceId) {
+        if (sPinnedTabsShell != null) sPinnedTabsShell.showSyncedPinnedTabs(spaceId);
+    }
+
+    @CalledByNative
+    static void showSyncedTodayTabs(@JniType("std::string") String spaceId) {
+        if (sPinnedTabsShell != null) sPinnedTabsShell.showSyncedTodayTabs(spaceId);
+    }
+
+    @CalledByNative
+    static void followSpace(
+            @JniType("std::string") String spaceId, @JniType("std::string") String newId) {
+        if (sPinnedTabsShell != null) sPinnedTabsShell.followSpace(spaceId, newId);
+    }
+
+    /**
+     * What the shell does for profile sync (lb/browser/sync/profile_sync.h): it makes and deletes
+     * profiles as Settings › Profiles does.
+     */
+    public interface ProfilesShell {
+        /** Makes a profile named {@code name}; its directory, or "" if it can't. */
+        String createProfile(String name);
+
+        /**
+         * Deletes the profile in {@code dir} with its spaces and windows; false if it can't be
+         * deleted here.
+         */
+        boolean deleteProfile(String dir);
+    }
+
+    private static @Nullable ProfilesShell sProfilesShell;
+
+    /** Makes {@code shell} the one profile sync calls (null: none). */
+    public static void setProfilesShell(@Nullable ProfilesShell shell) {
+        if (shell != null && sProfilesShell == null) SyncJni.get().connectProfiles();
+        sProfilesShell = shell;
+    }
+
+    @CalledByNative
+    static @JniType("std::string") String createProfile(@JniType("std::u16string") String name) {
+        return sProfilesShell != null ? sProfilesShell.createProfile(name) : "";
+    }
+
+    @CalledByNative
+    static boolean deleteProfile(@JniType("std::string") String dir) {
+        return sProfilesShell != null && sProfilesShell.deleteProfile(dir);
+    }
+
+    /**
+     * For each synced pinned tab's link ({@code wanted}), the index of the window's pinned tab it
+     * is among {@code live} (their links), or -1 for one to add (lb-core's pinned::matching).
+     */
+    public static int[] matchPinnedTabs(String[] live, String[] wanted) {
+        return SyncJni.get().matchPinnedTabs(live, wanted);
+    }
+
+    /**
+     * For each synced today tab's sync id ({@code wanted}), the index of the window's grouped
+     * today tab with that id among {@code live} (their ids), or -1 for one to add (lb-core's
+     * today::matching).
+     */
+    public static int[] matchTodayTabs(String[] live, String[] wanted) {
+        return SyncJni.get().matchTodayTabs(live, wanted);
+    }
+
+    @NativeMethods
+    public interface Natives {
+        void observe();
+
+        void connectPinnedTabs();
+
+        void connectProfiles();
+
+        void connectSentTabs(boolean connected);
+
+        @JniType("std::vector<std::string>")
+        String[] sendTargets();
+
+        void sendTab(
+                @JniType("std::string") String deviceId,
+                @JniType("std::string") String url,
+                @JniType("std::string") String title,
+                @JniType("std::string") String spaceId,
+                @JniType("std::string") String tabSyncId);
+
+        int[] matchPinnedTabs(
+                @JniType("std::vector<std::string>") String[] live,
+                @JniType("std::vector<std::string>") String[] wanted);
+
+        int[] matchTodayTabs(
+                @JniType("std::vector<std::string>") String[] live,
+                @JniType("std::vector<std::string>") String[] wanted);
+
+        int state();
+
+        boolean unreachable();
+
+        boolean syncs(int data);
+
+        void setSyncs(int data, boolean on);
+
+        long lastSynced();
+
+        void turnOn(@JniType("std::string") String deviceName);
+
+        void turnOff();
+
+        void removeDevice(@JniType("std::string") String id);
+
+        void renameDevice(
+                @JniType("std::string") String id,
+                @JniType("std::string") String name,
+                Callback<Boolean> done);
+
+        void devices(Callback<List<Device>> done);
+
+        void startAddingDevice(
+                Callback<String> onQr,
+                Callback<String> onDigits,
+                Callback<String[]> onHello,
+                Callback<Integer> done);
+
+        void approveAddingDevice();
+
+        void cancelAddingDevice();
+
+        void joinWithCode(
+                @JniType("std::string") String digits,
+                @JniType("std::string") String deviceName,
+                Callback<Integer> done);
+
+        void join(
+                @JniType("std::string") String link,
+                @JniType("std::string") String deviceName,
+                Callback<Integer> done);
+
+        void cancelJoin();
+
+        void checkNow();
+
+        boolean asksAboutOwnData();
+
+        void setReplaceOnJoin(boolean replace);
+
+        void restore(
+                @JniType("std::string") String words,
+                @JniType("std::string") String deviceName,
+                Callback<Integer> done);
+
+        void hasRecoveryPhrase(Callback<Boolean> done);
+
+        void makeRecoveryPhrase(Callback<String[]> done);
+
+        void removeRecoveryPhrase();
+
+        @Nullable Bitmap qrCode(@JniType("std::string") String link);
+    }
+
+    public static void setNativesForTesting(Natives natives) {
+        SyncJni.setInstanceForTesting(natives);
+    }
+}

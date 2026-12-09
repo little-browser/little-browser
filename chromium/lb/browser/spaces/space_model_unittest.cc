@@ -347,6 +347,27 @@ TEST(SavedTabsTest, GroupsAreRunsOfTheSameId) {
   EXPECT_TRUE(SavedTabGroups({tab(""), tab("")}).empty());
 }
 
+TEST(SavedTabsTest, ATabWithoutASyncIdOrWithAnEarlierTabsGetsANewOne) {
+  EXPECT_EQ(NeedsNewSyncId({"a", "", "b", "a", "b", "c"}),
+            (std::vector<bool>{false, true, false, true, true, false}));
+  EXPECT_TRUE(NeedsNewSyncId({}).empty());
+}
+
+TEST(SavedTabsTest, RestoredGroupsTakeTheIdsOfTheCopiesTheyReplace) {
+  using Pairs = std::vector<std::pair<size_t, size_t>>;
+  // The same groups: each takes the id of the one in its place.
+  EXPECT_EQ(PairRestoredGroups({u"Trip", u"Shop", u"Trip"}, {u"Trip", u"Shop", u"Trip"}),
+            (Pairs{{0, 0}, {1, 1}, {2, 2}}));
+  // A group only one side has is skipped; the others still pair in order.
+  EXPECT_EQ(PairRestoredGroups({u"Trip", u"Work", u"Shop"}, {u"Trip", u"Shop"}),
+            (Pairs{{0, 0}, {2, 1}}));
+  EXPECT_EQ(PairRestoredGroups({u"Trip"}, {u"New", u"Trip"}), (Pairs{{0, 1}}));
+  // Never two restored groups for one copy, and never out of order.
+  EXPECT_EQ(PairRestoredGroups({u"Shop", u"Trip"}, {u"Trip", u"Shop"}), (Pairs{{1, 0}}));
+  EXPECT_EQ(PairRestoredGroups({u"Trip"}, {u"Trip", u"Trip"}), (Pairs{{0, 0}}));
+  EXPECT_TRUE(PairRestoredGroups({}, {u"Trip"}).empty());
+}
+
 TEST(SavedTabsTest, SplitRoundTrip) {
   SavedTab tab{GURL("https://a.com/"), u"A"};
   tab.split_id = "s1";

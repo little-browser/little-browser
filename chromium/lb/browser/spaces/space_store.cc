@@ -105,6 +105,25 @@ void RemoveSpace(PrefService& local_state, std::string_view id) {
   });
 }
 
+bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view new_id) {
+  if (new_id.empty() || !Exists(local_state, id) || Exists(local_state, new_id)) {
+    return false;
+  }
+  {
+    ScopedDictPrefUpdate tabs(local_state, kSpaceTabsPref);
+    if (std::optional<base::Value> saved = tabs->Extract(id)) {
+      tabs->Set(new_id, std::move(*saved));
+    }
+  }
+  ScopedListPrefUpdate spaces(local_state, kSpacesPref);
+  for (base::Value& entry : *spaces) {
+    if (IsSpace(entry) && HasId(entry, id)) {
+      entry.GetDict().Set("id", new_id);
+    }
+  }
+  return true;
+}
+
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir) {
   // A space saved without a profile is the first one's, which is never deleted.
   for (const Space& space : ReadSpaces(local_state, "")) {
