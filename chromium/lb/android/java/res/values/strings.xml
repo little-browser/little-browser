@@ -8,8 +8,11 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 <resources>
     <string name="lb_first_space_name">Personal</string>
     <string name="lb_spaces">Spaces</string>
+    <string name="lb_space_subtitle">Profile: %1$s · %2$s</string>
+    <string name="lb_incognito_subtitle">%1$d open · nothing is saved</string>
+    <string name="lb_manage_spaces">Manage spaces in Settings</string>
     <string name="lb_space_button">Space: %1$s</string>
-    <string name="lb_new_space">New Space</string>
+    <string name="lb_new_space">New space</string>
     <string name="lb_rename_space">Rename Space…</string>
     <string name="lb_reorder_space">Move %1$s: drag up or down</string>
     <string name="lb_space_icon">Icon</string>
@@ -35,18 +38,40 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_new_tab">New tab</string>
     <string name="lb_incognito_tabs">Incognito tabs</string>
     <string name="lb_close_all">Close all</string>
+    <string name="lb_home_address_hint">Search or address</string>
+    <string name="lb_new_incognito_tab">New incognito tab</string>
+    <string name="lb_new_tab_in">New tab in %1$s</string>
+    <string name="lb_incognito_empty">Nothing you open here is saved.</string>
+    <string name="lb_no_tabs_in">No tabs in %1$s</string>
+    <string name="lb_remove">Remove</string>
     <string name="lb_pinned">Pinned</string>
-    <string name="lb_today">Today</string>
+    <string name="lb_tabs_section">Tabs</string>
+    <string name="lb_sidebar_swipe_notice">Swipe from the left edge to show the sidebar</string>
+    <string name="lb_show_as_rows">Show as rows</string>
+    <string name="lb_show_as_cards">Show as cards</string>
     <string name="lb_unnamed_group">Group</string>
     <string name="lb_pin">Pin</string>
     <string name="lb_unpin">Unpin</string>
     <string name="lb_rename_tab">Rename Tab…</string>
     <string name="lb_edit_link">Edit Link…</string>
     <string name="lb_use_page_as_link">Use Current Page as Link</string>
+    <string name="lb_pinned_link">Pinned Link</string>
+    <string name="lb_bookmarks_and_lists">Bookmarks and lists</string>
+    <string name="lb_add_bookmark">Add Bookmark</string>
+    <string name="lb_remove_bookmark">Remove Bookmark</string>
+    <string name="lb_close_tab">Close Tab</string>
+    <string name="lb_close_tab_sleeps">Close Tab (sleeps)</string>
     <string name="lb_move_to_space">Move to Space</string>
     <string name="lb_add_to_new_group">Add to New Group</string>
     <string name="lb_add_to_group">Add to Group</string>
     <string name="lb_remove_from_group">Remove from Group</string>
+    <string name="lb_rename_group">Rename Group…</string>
+    <string name="lb_pin_group">Pin Group</string>
+    <string name="lb_unpin_group">Unpin Group</string>
+    <string name="lb_ungroup">Ungroup</string>
+    <string name="lb_close_group">Close Group</string>
+    <string name="lb_remove_group">Remove Group</string>
+    <string name="lb_delete_group">Delete Group</string>
     <string name="lb_close">Close</string>
     <!-- A search row for a tab open on another device: "On Mac · news.example". -->
     <string name="lb_search_engine_title">Choose a search engine</string>
@@ -74,6 +99,10 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_import_bookmarks">Import bookmarks…</string>
     <string name="lb_imported">Imported %1$s</string>
     <string name="lb_imported_and">Imported %1$s and %2$s</string>
+    <plurals name="lb_tab_count">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
     <plurals name="lb_bookmarks_count">
         <item quantity="one">%d bookmark</item>
         <item quantity="other">%d bookmarks</item>
@@ -223,4 +252,36 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_archived_where">%1$s · %2$s</string>
     <string name="lb_remove_from_archive">Remove %1$s from archive</string>
     <string name="lb_search_archived">Archived · %1$s</string>
+    <!-- The phone's page panel (docs/ux.md §10): the bar's domain, its ⌃, or a drag of the bar up. -->
+    <string name="lb_page_panel">Page and menu</string>
+    <string name="lb_panel_rename">Rename tab…</string>
+    <string name="lb_panel_move">Move to space…</string>
+    <string name="lb_panel_send">Send to device…</string>
+    <string name="lb_panel_group">Add to new group</string>
+    <string name="lb_panel_close">Close tab</string>
+    <string name="lb_panel_close_sleeps">Close tab (sleeps)</string>
+    <string name="lb_zoom_tap_to_reset">· tap to reset</string>
+    <string name="lb_copy_link">Copy link</string>
+    <string name="lb_bookmark">Bookmark</string>
+    <string name="lb_bookmarked">Bookmarked</string>
+    <string name="lb_find">Find</string>
+    <string name="lb_share">Share</string>
+    <string name="lb_translate">Translate…</string>
+    <string name="lb_zoom">Zoom</string>
+    <string name="lb_zoom_in">Zoom in</string>
+    <string name="lb_zoom_out">Zoom out</string>
+    <!-- The zoom row's percentage, as "125%". -->
+    <string name="lb_zoom_percent">%1$d%%</string>
+    <string name="lb_desktop_site">Desktop site</string>
+    <string name="lb_site_settings">Site settings</string>
+    <string name="lb_move_to_space_ask">Move to Space…</string>
+    <string name="lb_ads_blocked">Ads blocked on this site</string>
+    <string name="lb_ads_blocked_hint">Problems? Allow ads in site settings</string>
+    <string name="lb_ads_allowed">Ads allowed on this site</string>
+    <string name="lb_ads_allowed_hint">Block them again in site settings</string>
+    <string name="lb_incognito">Incognito</string>
+    <string name="lb_bookmarks">Bookmarks</string>
+    <string name="lb_history">History</string>
+    <string name="lb_downloads">Downloads</string>
+    <string name="lb_settings">Settings</string>
 </resources>

@@ -214,4 +214,19 @@ public class SpaceStoreTest {
         assertTrue(SpaceStore.isBlankUrl("about:blank"));
         assertFalse(SpaceStore.isBlankUrl("https://example.org/"));
     }
+
+    // An observer hears every change to the spaces, sync's included, until it is removed; adding
+    // one asks the native side to watch the spaces.
+    @Test
+    public void observersHearChangesUntilRemoved() {
+        int[] heard = {0};
+        Runnable observer = () -> heard[0]++;
+        SpaceStore.addObserver(observer);
+        verify(mNatives).observe();
+        SpaceStore.onChanged();
+        assertEquals(1, heard[0]);
+        SpaceStore.removeObserver(observer);
+        SpaceStore.onChanged();
+        assertEquals(1, heard[0]);
+    }
 }

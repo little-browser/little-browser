@@ -1,0 +1,42 @@
+# Little Browser (Android): a search for a new tab (docs/ux.md §10: the address's ＋ and home's ＋)
+# opens what it picks in a new tab, made only then, so Cancel leaves no tab behind. The phone
+# shell starts and ends it (app.littlebrowser.lb.search.NewTabSearch); the omnibox already
+# depends on our Java (search-tabs-deps.patch).
+
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
+@@ -1158,6 +1158,13 @@
+             // side is initialized
+             assert mNativeInitialized : "Loading URL before native side initialized";
+ 
++            // Little Browser: a search for a new tab (the address's or home's ＋) opens its pick
++            // in a new tab, made only now (app.littlebrowser.lb.search.NewTabSearch).
++            if (app.littlebrowser.lb.search.NewTabSearch.takeForLoad(mContext)
++                    && !omniboxLoadUrlParams.openInNewWindow) {
++                omniboxLoadUrlParams = lbInNewTab(omniboxLoadUrlParams);
++            }
++
+             if (mNavigator.loadUrl(omniboxLoadUrlParams)) {
+                 // Without the following postDelayedTask, focusCurrentTab runs on the critical path
+                 // of navigation. The following code postpones running focusCurrentTab and
+@@ -1170,6 +1177,20 @@
+         }
+     }
+ 
++    /** Little Browser: {@code params} opening in a new tab in front, the rest the same. */
++    private static OmniboxLoadUrlParams lbInNewTab(OmniboxLoadUrlParams params) {
++        var builder =
++                new OmniboxLoadUrlParams.Builder(params.url, params.transitionType)
++                        .setInputStartTimestamp(params.inputStartTimestamp)
++                        .setOpenInNewTab(true)
++                        .setOpenInBackground(false)
++                        .setPostData(params.postData)
++                        .setExtraHeaders(params.extraHeaders)
++                        .setIsRecentlyClosedTab(params.isRecentlyClosedTab);
++        if (params.callback != null) builder.setAutocompleteLoadCallback(params.callback);
++        return builder.build();
++    }
++
+     /* package */ boolean didFocusUrlFromFakebox() {
+         // Retrieve state for the tab in case we are in the process of activating the input session.
+         var state = FuseboxSessionState.from(mLocationBarDataProvider);

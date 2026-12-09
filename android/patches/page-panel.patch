@@ -1,0 +1,33 @@
+# Little Browser (Android): the phone's page panel (docs/ux.md §10, app.littlebrowser.lb.shell.PagePanel).
+# Swiping the bar up opens it in place of Chromium's tab switcher (the tab count still opens
+# home), and the window gives the shell Chromium's menu actions, which its items ask for: Find,
+# Share, Translate, Desktop site, page info, bookmarks, History, Downloads, Settings.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
+@@ -634,6 +634,10 @@
+ 
+         /** Opens the tab switcher in response to a toolbar swipe. */
+         private void showTabSwitcherFromSwipe() {
++            // Little Browser: on a phone, swiping the bar up opens the page panel (docs/ux.md §10).
++            if (LbPhoneShell.onBarSwipedUp(ContextUtils.activityFromContext(mHost.getContext()))) {
++                return;
++            }
+             RecordUserAction.record("MobileToolbarSwipeOpenStackView");
+             showLayout(LayoutType.HUB, /* animate= */ true);
+         }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1386,6 +1386,12 @@
+                             mTabContentManagerSupplier,
+                             lbRecreated);
+         }
++        // Little Browser: the phone's page panel carries out Chromium's menu items, as its menu
++        // does (docs/ux.md §10).
++        if (mLbShell != null
++                && mActivity instanceof org.chromium.chrome.browser.app.ChromeActivity lbMenus) {
++            mLbShell.setMenuActions(id -> lbMenus.onMenuOrKeyboardAction(id, true));
++        }
+         // Little Browser: on a phone, a tap on the bottom edge brings the hidden bar back.
+         if (mLbShell != null) {
+             var lbControls = mBrowserControlsManager;

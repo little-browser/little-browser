@@ -21,6 +21,7 @@ privacy-default-prefs.patch         # Android only: Google sign-in not allowed, 
 first-run-usage-stats-off.patch     # first run doesn't opt in to usage stats and crash reports
 password-manager-queries.patch      # the browser may see whether the offered password managers are installed
 no-account-button.patch             # the bar has no Google account button (sign-in isn't allowed)
+no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)
 help-url.patch                      # Help & feedback opens our site, the page desktop Help opens
 safe-browsing-standard-only-settings.patch  # Safe Browsing settings offer standard protection only
 #
@@ -32,6 +33,7 @@ ads-settings-strings.patch          # Site settings calls it "Ads" and describes
 #
 # The phone shell (chromium/lb/android, app.littlebrowser.lb.shell; docs/ux.md §10):
 phone-shell.patch                   # the shell's hooks: all tabs for the tab switcher, the space button, pinned close
+shell-menu.patch                    # the shell's menu: the phone's with Pin and the shown tab's items; the tablet's, the desktop's
 bar-at-bottom.patch                 # the bar is at the bottom by default and stays there while typing
 profile-prefs-own.patch             # a profile created after startup loads its own prefs and has its own database provider (native half of profile-windows.patch)
 gcm-driver-per-profile.patch        # a profile after the first gets a GCM driver of its own; messages still go to the first
@@ -44,9 +46,14 @@ no-chromium-tab-archive.patch       # Chromium's archive of inactive and duplica
 little-window.patch                 # links from other apps open in a little window (Custom Tab) with Copy URL and Open in ‹space›
 peek-open-as-tab-native.patch       # the tab doesn't type the page again, which Peek's sheet typed (native half of the next)
 peek-open-as-tab.patch              # Peek's open as tab keeps the page: the sheet hands its WebContents to the tab
+peek-sheet-span.patch               # tablets: Peek's sheet laid out over the page area, as the desktop's
+link-menu-phone.patch               # tablets: holding a link gives the phone's link menu
 vertical-tabs-on.patch              # tablets: Chromium's vertical tabs are on (native half of the next)
 vertical-tabs-sidebar.patch         # tablets: vertical tabs by default, laid out as the desktop's sidebar at its widths
 sidebar-slide-in.patch              # tablets: the hidden sidebar slides in over the page from the window's edge
+sidebar-toggle-icon.patch           # tablets: the sidebar toggle's icons are the desktop's
+sidebar-row-menu.patch              # tablets: holding a tab's row shows its hold menu, the desktop's right-click menu
+sidebar-group-pin.patch             # tablets: a group's menu has Pin Group
 page-frame-native.patch             # tablets: the page drawn with rounded corners on the window's colour (native half of the next)
 page-frame.patch                    # tablets: the page framed by a margin while the sidebar shows, as on the desktop
 sidebar-toolbar-deps.patch          # the toolbar depends on ours, for when it folds (native half of the next)
@@ -57,8 +64,16 @@ address-domain-only.patch           # the bar's address shows the domain only
 suggestions-grow-upward.patch       # with the bar at the bottom, results grow upward from it
 search-tabs-deps.patch              # the omnibox builds the tab rows and depends on ours (native half of the next)
 search-tabs.patch                   # the search screen shows recent and matching tabs nearest the input
+new-tab-search.patch                # a search for a new tab opens its pick in a new tab, made only then
+new-tab-menu-search.patch           # tablets: the menu's New tab is a search for a new tab too
+sidebar-new-tab-marked.patch        # tablets: no tab row looks selected while "+ New Tab" is marked
+bar-edge.patch                      # on a phone, a tap on the bottom edge brings the hidden bar back
+page-panel.patch                    # on a phone, swiping the bar up opens the page panel, whose items run Chromium's menu actions
+home-bar-address.patch              # on a phone, the bar keeps its address on a new tab, where home covers the page's search box
 spaces-profiles-settings.patch      # Settings has Profiles and Spaces, each managed there as on the desktop
 sync-settings.patch                 # Settings has Sync (app.littlebrowser.lb.shell.SyncSettings)
+settings-no-google-deps.patch       # the search engine settings Java depends on ours (native half of the next)
+settings-no-google.patch            # Settings has no Google services or Password Manager; suggestions' switch on Search engine
 #
 # No promos (docs/ux.md §1, Calm):
 no-home-modules.patch               # the new tab page has no home modules (tips, Safety Hub, price tracking, ...)
@@ -75,3 +90,5 @@ logo-dark.patch                     # our lockup has a dark-mode copy (brand_ass
 release-version.patch               # About and chrome://version show the release, <Chromium version>-<revision>
 no-new-windows.patch                # no New window, Open in new window or incognito window: links and incognito open as tabs
 no-ntp-shortcuts.patch              # no shortcuts (most visited tiles) on the new tab page
+no-group-strip.patch                # phones: no group strip over the bar; home shows the groups
+no-background-tab-toast.patch       # a tab opened behind the page gets our notice, not Chromium's toast too

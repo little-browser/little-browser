@@ -1,0 +1,156 @@
+# Little Browser (Android): Settings has no Google account, sync, services or Password Manager
+# (docs/design.md §7.8), as on the desktop: no "You and Google" section, so no sign-in or Google
+# services row, and "Autofill and passwords" is "Autofill", without the sign-in promo or the
+# Password Manager card (passwords are a password manager's, which plugs into Android's autofill).
+# Search suggestions' switch, which only the Google services page had, is on the Search engine
+# page. Which rows go is app.littlebrowser.lb.settings.NoGoogleSettings; the switch is
+# app.littlebrowser.lb.search.SearchSuggestions. Other languages fall back to English for the
+# "Autofill" title until it is translated.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -432,6 +432,9 @@
+         googleServicePreference.setViewId(R.id.account_management_google_services_row);
+ 
+         cachePreferences();
++        // Little Browser: no "You and Google" section, so no sign-in or Google services row
++        // (docs/design.md §7.8).
++        app.littlebrowser.lb.settings.NoGoogleSettings.hide(getPreferenceScreen());
+         updateAutofillPreferences();
+         updateGlicPreference();
+ 
+@@ -596,7 +599,8 @@
+             promoCardPreference.updatePreferences();
+         }
+ 
+-        if (shouldShowSignInPref(getProfile())) {
++        if (shouldShowSignInPref(getProfile())
++                && app.littlebrowser.lb.settings.NoGoogleSettings.shows(PREF_SIGN_IN)) {
+             addPreferenceIfAbsent(PREF_SIGN_IN);
+         } else {
+             removePreferenceIfPresent(PREF_SIGN_IN);
+@@ -947,7 +951,14 @@
+                     if (!shouldShowSafetyHubPref()) {
+                         indexData.removeEntry(getUniqueId(PREF_SAFETY_HUB));
+                     }
+-                    if (!shouldShowSignInPref(profile) || !SignInPreference.isSignedIn(profile)) {
++                    if (!app.littlebrowser.lb.settings.NoGoogleSettings.shows(
++                            PREF_GOOGLE_SERVICES)) {
++                        indexData.removeEntry(getUniqueId(PREF_GOOGLE_SERVICES));
++                    }
++                    if (!shouldShowSignInPref(profile)
++                            || !SignInPreference.isSignedIn(profile)
++                            || !app.littlebrowser.lb.settings.NoGoogleSettings.shows(
++                                    PREF_SIGN_IN)) {
+                         indexData.removeEntry(getUniqueId(PREF_SIGN_IN));
+                     } else {
+                         indexData.updateEntryForKey(
+--- a/chrome/android/java/src/org/chromium/chrome/browser/autofill/settings/AutofillAndPasswordsFragment.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/autofill/settings/AutofillAndPasswordsFragment.java
+@@ -168,6 +168,9 @@
+                 .addMenuProvider(new AutofillHelpMenuProvider(this), this, Lifecycle.State.RESUMED);
+ 
+         SettingsUtils.addPreferencesFromResource(this, R.xml.autofill_and_passwords_preferences);
++        // Little Browser: no sign-in promo or Password Manager card: passwords are a password
++        // manager's, which plugs into Android's autofill (docs/design.md §7.8).
++        app.littlebrowser.lb.settings.NoGoogleSettings.hide(getPreferenceScreen());
+ 
+         setupSignInPromo();
+ 
+@@ -319,7 +322,8 @@
+ 
+         // The sign-in promo is not shown when the user enters the settings page via search due to
+         // async update of the screen, which would lead to incorrect highlighting.
+-        if (mReferrer != AutofillSettingsReferrer.SETTINGS_SEARCH
++        if (app.littlebrowser.lb.settings.NoGoogleSettings.shows(PREF_SIGNIN_PROMO)
++                && mReferrer != AutofillSettingsReferrer.SETTINGS_SEARCH
+                 && mSigninPromoCoordinator != null
+                 && mSigninPromoCoordinator.canShowPromo()) {
+             promoPreference.setVisible(true);
+@@ -396,6 +400,9 @@
+                     // Always remove the sign-in promo - the SigninPromoPreference is a placeholder
+                     // - we don't want it to be indexed.
+                     indexData.removeEntry(getUniqueId(PREF_SIGNIN_PROMO));
++                    if (!app.littlebrowser.lb.settings.NoGoogleSettings.shows(PREF_PASSWORDS)) {
++                        indexData.removeEntry(getUniqueId(PREF_PASSWORDS));
++                    }
+ 
+                     String autofillSettingsEntryId = getUniqueId(PREF_AUTOFILL_SETTINGS);
+                     SettingsIndexData.Entry autofillSettingsEntry =
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -752,8 +752,8 @@
+         Turn off
+       </message>
+ 
+-      <message name="IDS_AUTOFILL_AND_PASSWORDS_SETTINGS_TITLE" desc="Title for the settings menu item leading to the Autofill and passwords UI surface. [CHAR_LIMIT=32]">
+-        Autofill and passwords
++      <message name="IDS_AUTOFILL_AND_PASSWORDS_SETTINGS_TITLE" desc="Title for the settings menu item leading to the Autofill UI surface (passwords are a password manager's). [CHAR_LIMIT=32]">
++        Autofill
+       </message>
+       <message name="IDS_AUTOFILL_OPTIONS_TITLE" desc="Description below switch toggling the use of third-party autofill in Chrome." formatter_data="android_java">
+         Autofill services
+--- a/chrome/browser/search_engines/android/java/src/org/chromium/chrome/browser/search_engines/settings/SearchEngineSettings.java
++++ b/chrome/browser/search_engines/android/java/src/org/chromium/chrome/browser/search_engines/settings/SearchEngineSettings.java
+@@ -7,7 +7,9 @@
+ import android.content.Context;
+ import android.os.Bundle;
+ import android.view.View;
++import android.widget.LinearLayout;
+ import android.widget.ListView;
++import android.widget.TextView;
+ 
+ import androidx.fragment.app.ListFragment;
+ 
+@@ -26,8 +28,11 @@
+ import org.chromium.components.browser_ui.settings.SettingsFragment;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData.Entry;
++import org.chromium.components.browser_ui.widget.MaterialSwitchWithText;
+ import org.chromium.components.omnibox.OmniboxFeatures;
++import org.chromium.components.prefs.PrefService;
+ import org.chromium.components.regional_capabilities.RegionalCapabilitiesService;
++import org.chromium.components.user_prefs.UserPrefs;
+ 
+ /**
+  * A preference fragment for selecting a default search engine. ATTENTION: User can't change search
+@@ -79,6 +84,9 @@
+         listView.setItemsCanFocus(true);
+ 
+         assert mProfile != null;
++        // Little Browser: search suggestions' switch, which Chromium has only on the Google
++        // services page that Settings doesn't show (docs/design.md §7.8).
++        listView.addHeaderView(lbSuggestionsSwitch(listView), null, false);
+         RegionalCapabilitiesService regionalCapabilities =
+                 RegionalCapabilitiesServiceFactory.getForProfile(mProfile);
+         if (regionalCapabilities.isInSearchEngineChoiceScreenRegion()) {
+@@ -89,6 +97,29 @@
+         }
+     }
+ 
++    /** Little Browser: search suggestions' switch, with what it sends under it. */
++    private View lbSuggestionsSwitch(ListView listView) {
++        assert mProfile != null;
++        PrefService prefs = UserPrefs.get(mProfile);
++        Context context = listView.getContext();
++        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
++        LinearLayout row = new LinearLayout(context);
++        row.setOrientation(LinearLayout.VERTICAL);
++        row.setPadding(pad, pad / 2, pad, pad);
++        MaterialSwitchWithText toggle = new MaterialSwitchWithText(context, null);
++        toggle.setText(context.getString(R.string.improve_search_suggestions_title));
++        toggle.setChecked(app.littlebrowser.lb.search.SearchSuggestions.isOn(prefs));
++        toggle.setEnabled(app.littlebrowser.lb.search.SearchSuggestions.canTurn(prefs));
++        toggle.setOnCheckedChangeListener(
++                (button, on) -> app.littlebrowser.lb.search.SearchSuggestions.turn(prefs, on));
++        row.addView(toggle);
++        TextView summary = new TextView(context);
++        summary.setTextAppearance(R.style.TextAppearance_TextMedium_Secondary);
++        summary.setText(R.string.improve_search_suggestions_summary);
++        row.addView(summary);
++        return row;
++    }
++
+     @Override
+     public void onStart() {
+         super.onStart();

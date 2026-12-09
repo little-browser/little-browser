@@ -27,6 +27,7 @@ public final class HoldMenu {
         EDIT_LINK,
         USE_PAGE_AS_LINK,
         MOVE_TO_SPACE,
+        SEND_TO_DEVICE,
         ADD_TO_NEW_GROUP,
         ADD_TO_GROUP,
         REMOVE_FROM_GROUP,
@@ -75,14 +76,16 @@ public final class HoldMenu {
     /**
      * The items for {@code tab}. {@code otherSpaceIds}/{@code otherSpaceLabels} are the spaces it
      * can move to; {@code groups} the groups of its own area (today groups for a today tab, pinned
-     * groups for a pinned one) it can join; {@code nameItems} TabNames' items for it.
+     * groups for a pinned one) it can join; {@code nameItems} TabNames' items for it; {@code
+     * canSend} whether its page can go to another device of the sync group.
      */
     public static List<Item> items(
             TabInfo tab,
             List<String> otherSpaceIds,
             List<String> otherSpaceLabels,
             List<Group> groups,
-            List<TabNames.MenuItem> nameItems) {
+            List<TabNames.MenuItem> nameItems,
+            boolean canSend) {
         List<Item> items = new ArrayList<>();
         items.add(Item.of(tab.pinned ? Action.UNPIN : Action.PIN));
         for (TabNames.MenuItem name : nameItems) {
@@ -99,6 +102,7 @@ public final class HoldMenu {
             items.add(new Item(Action.MOVE_TO_SPACE, true, "", new ArrayList<>(otherSpaceIds),
                     new ArrayList<>(otherSpaceLabels)));
         }
+        if (canSend) items.add(Item.of(Action.SEND_TO_DEVICE));
         items.add(Item.of(Action.ADD_TO_NEW_GROUP));
         List<String> ids = new ArrayList<>();
         List<String> labels = new ArrayList<>();

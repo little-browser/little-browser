@@ -1,0 +1,222 @@
+# Little Browser (Android): the shell's menu (docs/ux.md §10), laid out by the shell
+# (app.littlebrowser.lb.shell.PhoneMenu), Chromium's own items built by its own builders. On a
+# phone, over a page: the icon row with Pin, the shown tab's own items under its title, then
+# Downloads and Settings; on home: New tab, New incognito tab, History, Downloads, Bookmarks,
+# Import bookmarks… and Settings. On a tablet, the desktop's ⋮ menu with its submenus, which the
+# shell turns on there, and no icon row. Add Bookmark is the bookmark star's; Remove Bookmark
+# removes every bookmark of the page.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4531,6 +4531,25 @@
+             @Nullable MotionEventInfo triggeringMotion) {
+         // Little Browser: the ⋯ menu's own items (pin, move to space).
+         if (LbPhoneShell.onMenuItem(this, id)) return true;
++        // Little Browser: the shell menu's Add Bookmark is the bookmark star's; its Remove
++        // Bookmark removes every bookmark of the page.
++        if (LbPhoneShell.isAddBookmark(id)) {
++            return onMenuOrKeyboardAction(
++                    R.id.bookmark_this_page_menu_id, fromMenu, menuItemData, triggeringMotion);
++        }
++        if (LbPhoneShell.isRemoveBookmark(id)) {
++            Tab lbTab = getActivityTab();
++            var lbBookmarks = mBookmarkModelSupplier.get();
++            if (lbTab != null && lbBookmarks != null) {
++                // Bounded: a bookmark that can't be deleted (managed) would come back each time.
++                for (int i = 0; i < 100; i++) {
++                    var lbId = lbBookmarks.getUserBookmarkIdForTab(lbTab);
++                    if (lbId == null) break;
++                    lbBookmarks.deleteBookmarks(lbId);
++                }
++            }
++            return true;
++        }
+         final Tab currentTab = getActivityTab();
+         boolean currentTabIsNtp = isTabNtp(currentTab);
+         if (id == R.id.new_tab_menu_id) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
+@@ -1367,6 +1367,9 @@
+     }
+ 
+     public static boolean isSubmenusEnabled(Context context) {
++        // Little Browser: a tablet with the shell has the desktop's menu, and its submenus
++        // (docs/ux.md §10, Tablets).
++        if (app.littlebrowser.lb.shell.LbPhoneShell.forcesSubmenus(context)) return true;
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.SUBMENUS_IN_APP_MENU)) {
+             return true;
+         }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -309,6 +309,17 @@
+     private void populatePageModeMenu(MVCListAdapter.ModelList modelList) {
+         Tab currentTab = mActivityTabProvider.get();
+ 
++        // Little Browser: the shell's menu (docs/ux.md §10): the phone's ⋯, the tablet's ⋮.
++        List<app.littlebrowser.lb.shell.PhoneMenu.Entry> lbEntries =
++                app.littlebrowser.lb.shell.LbPhoneShell.phoneMenu(
++                        mContext,
++                        currentTab,
++                        currentTab != null && shouldCheckBookmarkStar(currentTab));
++        if (lbEntries != null) {
++            for (ListItem item : lbBuildMenu(lbEntries, currentTab)) modelList.add(item);
++            return;
++        }
++
+         GURL url = currentTab != null ? currentTab.getUrl() : GURL.emptyGURL();
+         final boolean isNativePage =
+                 UrlUtilities.isChromeScheme(url)
+@@ -354,6 +365,153 @@
+         }
+     }
+ 
++    /**
++     * Little Browser: the shell's menu laid out as {@code entries}, Chromium's own items built as
++     * Chromium builds them, each where Chromium would show it.
++     */
++    private List<ListItem> lbBuildMenu(List<app.littlebrowser.lb.shell.PhoneMenu.Entry> entries, @Nullable Tab currentTab) {
++        List<ListItem> items = new ArrayList<>();
++        boolean icons = shouldShowIconBeforeItem();
++        GURL url = currentTab != null ? currentTab.getUrl() : GURL.emptyGURL();
++        boolean isNativePage =
++                UrlUtilities.isChromeScheme(url)
++                        || (currentTab != null && currentTab.isNativePage());
++        boolean isFileScheme = url.getScheme().equals(UrlConstants.FILE_SCHEME);
++        boolean isContentScheme = url.getScheme().equals(UrlConstants.CONTENT_SCHEME);
++        for (app.littlebrowser.lb.shell.PhoneMenu.Entry entry : entries) {
++            switch (entry.kind) {
++                case ICON_ROW -> {
++                    List<PropertyModel> iconModels = new ArrayList<>();
++                    iconModels.add(buildForwardActionModel(currentTab));
++                    PropertyModel pin =
++                            AppMenuItemUtils.buildModelForIcon(
++                                    mContext,
++                                    entry.id,
++                                    entry.titleRes,
++                                    entry.titleRes,
++                                    app.littlebrowser.lb.shell.PhoneMenu.pinIcon(entry.checked));
++                    pin.set(AppMenuItemProperties.ENABLED, entry.enabled);
++                    pin.set(AppMenuItemProperties.CHECKED, entry.checked);
++                    iconModels.add(pin);
++                    iconModels.add(buildPageInfoModel(currentTab));
++                    iconModels.add(buildReloadModel(currentTab));
++                    items.add(
++                            new ListItem(
++                                    AppMenuHandler.AppMenuItemType.BUTTON_ROW,
++                                    AppMenuItemUtils.buildModelForIconRow(
++                                            R.id.icon_row_menu_id,
++                                            iconModels,
++                                            isMenuIconAtStart())));
++                }
++                case HEADER -> {
++                    lbAddDivider(items);
++                    items.add(new ListItem(AppMenuHandler.AppMenuItemType.HEADER, lbTextModel(entry)));
++                }
++                case ITEM ->
++                        items.add(
++                                new ListItem(
++                                        AppMenuHandler.AppMenuItemType.STANDARD,
++                                        lbTextModel(entry)));
++                case SUBMENU -> {
++                    List<ListItem> children = lbBuildMenu(entry.children, currentTab);
++                    items.add(
++                            new ListItem(
++                                    AppMenuHandler.AppMenuItemType.MENU_ITEM_WITH_SUBMENU,
++                                    AppMenuItemUtils.buildModelForMenuItemWithSubmenu(
++                                            mContext,
++                                            getAppMenuItemTheme(),
++                                            entry.id,
++                                            entry.title(mContext),
++                                            Resources.ID_NULL,
++                                            () -> children,
++                                            isMenuIconAtStart())));
++                }
++                case DIVIDER -> lbAddDivider(items);
++                case SHARE -> {
++                    if (ShareUtils.shouldEnableShare(currentTab)) items.add(buildShareListItem(icons));
++                }
++                case FIND -> {
++                    if (shouldShowFindInPageItem(currentTab)) {
++                        items.add(buildFindInPageItem(currentTab));
++                    }
++                }
++                case DOWNLOADS -> items.add(buildDownloadsItem());
++                case SETTINGS -> items.add(buildSettingsItem());
++                case NEW_TAB -> items.add(buildNewTabItem(/* isIncognitoForced= */ false));
++                case NEW_INCOGNITO_TAB -> items.add(buildNewIncognitoTabItem());
++                case HISTORY -> items.add(mHistoryItemBuilder.buildHistoryItem(icons));
++                case BOOKMARKS -> items.add(mBookmarksItemBuilder.buildBookmarksItem(icons));
++                case PASSWORDS -> {
++                    if (shouldShowPasswordsAndAutofillParentItem()) {
++                        items.add(buildPasswordsAndAutofillParentItem());
++                    }
++                }
++                case HISTORY_MENU ->
++                        items.add(
++                                mHistoryItemBuilder.shouldShowHistoryParentItem()
++                                        ? mHistoryItemBuilder.buildHistoryParentItem()
++                                        : mHistoryItemBuilder.buildHistoryItem(icons));
++                case DELETE_DATA -> {
++                    if (shouldShowQuickDeleteItem()) items.add(buildQuickDeleteItem());
++                }
++                case ZOOM -> {
++                    if (currentTab != null
++                            && shouldShowPageZoomItem(currentTab)
++                            && !isReaderModeShowing(currentTab)) {
++                        items.add(buildPageZoomItem(currentTab));
++                    }
++                }
++                case TRANSLATE -> {
++                    if (currentTab != null && shouldShowTranslateMenuItem(currentTab)) {
++                        items.add(buildTranslateMenuItem(currentTab, icons));
++                    }
++                }
++                case SHARE_MENU -> {
++                    if (shouldShowSaveAndShareItem(
++                            currentTab, isNativePage, isFileScheme, isContentScheme, url)) {
++                        items.add(
++                                buildSaveAndShareItem(
++                                        currentTab,
++                                        isNativePage,
++                                        isFileScheme,
++                                        isContentScheme,
++                                        url));
++                    }
++                }
++                case ABOUT -> items.add(buildAboutChromeItem());
++            }
++        }
++        // No divider to end with, after items left out.
++        while (!items.isEmpty()
++                && items.get(items.size() - 1).type == AppMenuHandler.AppMenuItemType.DIVIDER) {
++            items.remove(items.size() - 1);
++        }
++        return items;
++    }
++
++    /** Little Browser: a divider, unless the menu starts or a divider comes right before. */
++    private static void lbAddDivider(List<ListItem> items) {
++        if (items.isEmpty()
++                || items.get(items.size() - 1).type == AppMenuHandler.AppMenuItemType.DIVIDER) {
++            return;
++        }
++        items.add(
++                new ListItem(
++                        AppMenuHandler.AppMenuItemType.DIVIDER,
++                        AppMenuItemUtils.buildModelForDivider(R.id.divider_line_id)));
++    }
++
++    /** Little Browser: a text item of the shell's menu, its label as the shell gives it. */
++    private PropertyModel lbTextModel(app.littlebrowser.lb.shell.PhoneMenu.Entry entry) {
++        PropertyModel model =
++                AppMenuItemUtils.buildBaseModelForTextItem(
++                                getAppMenuItemTheme(), entry.id, isMenuIconAtStart())
++                        .with(AppMenuItemProperties.TITLE, entry.title(mContext))
++                        .build();
++        model.set(AppMenuItemProperties.ENABLED, entry.enabled);
++        return model;
++    }
++
+     private void populatePageModeMenuWithoutSubmenus(
+             MVCListAdapter.ModelList modelList,
+             @Nullable Tab currentTab,

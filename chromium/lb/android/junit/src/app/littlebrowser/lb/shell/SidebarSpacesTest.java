@@ -24,6 +24,7 @@ import android.widget.TextView;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -114,7 +115,7 @@ public class SidebarSpacesTest {
             separator = new View(activity);
             separator.setId(View.generateViewId());
             rail.addView(separator);
-            tabList = new View(activity);
+            tabList = new RecyclerView(activity);
             tabList.setId(View.generateViewId());
             rail.addView(
                     tabList,
@@ -143,6 +144,14 @@ public class SidebarSpacesTest {
         return mRailViews.decorate();
     }
 
+    // The toggle's icon is the desktop's: shown, the one that hides; slid in, the one that keeps
+    // it shown.
+    @Test
+    public void theTogglesIconIsTheDesktops() {
+        assertEquals(R.drawable.lb_sidebar_hide, SidebarSpaces.toggleIcon(true));
+        assertEquals(R.drawable.lb_sidebar_keep, SidebarSpaces.toggleIcon(false));
+    }
+
     @Test
     public void theHeaderIsTheToolbarsRowsThenTheShownSpace() {
         assertNull(SidebarSpaces.of(mActivity));
@@ -160,6 +169,72 @@ public class SidebarSpacesTest {
         // Chromium's spacer and tab search have no place in it.
         assertEquals(View.GONE, mSpacer.getVisibility());
         assertEquals(View.GONE, mSearch.getVisibility());
+    }
+
+    // While a new tab's search is up "+ New Tab" is the marked row, and unmarked after.
+    @Test
+    public void newTabIsMarkedWhileItsSearchIsUp() {
+        SidebarSpaces sidebar = decorate();
+        TextView row = sidebar.newTabRowForTesting();
+        sidebar.setNewTabMarked(true);
+        assertTrue(sidebar.newTabMarkedForTesting());
+        assertTrue(row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        sidebar.setNewTabMarked(false);
+        assertFalse(sidebar.newTabMarkedForTesting());
+        assertFalse(row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+    }
+
+    // While "+ New Tab" is marked no tab row looks selected: Chromium's rows bind again, and its
+    // binder asks hidesSelection; after, they bind again with the shown tab's selected look.
+    @Test
+    public void tabRowsLookUnselectedWhileNewTabIsMarked() {
+        SidebarSpaces sidebar = decorate();
+        RecyclerView list = (RecyclerView) mTabList;
+        int[] rebound = {0};
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter =
+                new RecyclerView.Adapter<>() {
+                    @Override
+                    public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
+                        return new RecyclerView.ViewHolder(new View(parent.getContext())) {};
+                    }
+
+                    @Override
+                    public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {}
+
+                    @Override
+                    public int getItemCount() {
+                        return 3;
+                    }
+                };
+        adapter.registerAdapterDataObserver(
+                new RecyclerView.AdapterDataObserver() {
+                    @Override
+                    public void onItemRangeChanged(int start, int count) {
+                        assertEquals(0, start);
+                        assertEquals(3, count);
+                        rebound[0]++;
+                    }
+                });
+        list.setAdapter(adapter);
+        View row = new View(mActivity);
+        assertFalse(SidebarSpaces.hidesSelection(row));
+
+        sidebar.setNewTabMarked(true);
+        assertTrue(SidebarSpaces.hidesSelection(row));
+        assertEquals(1, rebound[0]);
+        // Marking it again binds nothing.
+        sidebar.setNewTabMarked(true);
+        assertEquals(1, rebound[0]);
+
+        sidebar.setNewTabMarked(false);
+        assertFalse(SidebarSpaces.hidesSelection(row));
+        assertEquals(2, rebound[0]);
+    }
+
+    // A row of a window with no sidebar looks as Chromium binds it.
+    @Test
+    public void rowsOfAWindowWithNoSidebarKeepTheirSelection() {
+        assertFalse(SidebarSpaces.hidesSelection(new View(mActivity)));
     }
 
     @Test
@@ -193,6 +268,24 @@ public class SidebarSpacesTest {
                 mActivity.getString(R.string.lb_sidebar_add), plus.getContentDescription());
         // Chromium's new tab button gives way to "+ New Tab" and ＋.
         assertEquals(View.GONE, mNewTab.getVisibility());
+    }
+
+    // The spaces are centred in the footer, as on the desktop: they fill the room left of ＋,
+    // centred, with a margin as wide as ＋ on the other side.
+    @Test
+    public void theFootersSpacesAreCentred() {
+        SidebarSpaces sidebar = decorate();
+        LinearLayout dots = sidebar.dotsForTesting();
+        android.widget.HorizontalScrollView scroller =
+                (android.widget.HorizontalScrollView) dots.getParent();
+        assertTrue(scroller.isFillViewport());
+        assertEquals(
+                android.view.Gravity.CENTER_HORIZONTAL,
+                dots.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+        View plus = mFooter.getChildAt(mFooter.getChildCount() - 1);
+        assertEquals(
+                plus.getLayoutParams().width,
+                ((LinearLayout.LayoutParams) scroller.getLayoutParams()).getMarginStart());
     }
 
     @Test

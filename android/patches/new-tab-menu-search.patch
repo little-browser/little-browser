@@ -1,0 +1,20 @@
+# Little Browser (Android): on a tablet the menu's New tab and New incognito tab bring the address
+# up empty for a new tab, as "+ New Tab" does, made only once its search picks something
+# (docs/ux.md §10, Tablets; app.littlebrowser.lb.shell.LbPhoneShell.searchesForNewTab). With no
+# incognito tab yet to search from, Chromium makes the incognito tab.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4550,6 +4550,12 @@
+             }
+             return true;
+         }
++        // Little Browser: a tablet's New tab and New incognito tab bring the address up for a new
++        // tab, made only once its search picks something (docs/ux.md §10, Tablets).
++        if ((id == R.id.new_tab_menu_id || id == R.id.new_incognito_tab_menu_id)
++                && LbPhoneShell.searchesForNewTab(this, id == R.id.new_incognito_tab_menu_id)) {
++            return true;
++        }
+         final Tab currentTab = getActivityTab();
+         boolean currentTabIsNtp = isTabNtp(currentTab);
+         if (id == R.id.new_tab_menu_id) {

@@ -45,30 +45,112 @@ public class HomeTest {
         assertFalse(Home.showsFor(false, false, true));
     }
 
+    // After ＋, or in the blank address of home over a page, typing searches for a new tab;
+    // a new tab's own home and incognito's page don't (the shown tab is already new, or not
+    // of their kind).
     @Test
-    public void anotherTabShownKeepsHomeOnlyAsItsOwn() {
-        assertTrue(Home.staysWhenShownTabChanges(/* showsForShown= */ true));
-        assertFalse(Home.staysWhenShownTabChanges(false));
+    public void typingIsForANewTabAfterPlusOrFromHomeOverAPage() {
+        assertTrue(Home.typingIsForNewTab(/* searchOn= */ true, false, false, false));
+        assertTrue(Home.typingIsForNewTab(false, /* homeShown= */ true, false, false));
+        assertFalse(Home.typingIsForNewTab(false, true, /* homeForNewTab= */ true, false));
+        assertFalse(Home.typingIsForNewTab(false, true, false, /* homeIncognito= */ true));
+        assertFalse(Home.typingIsForNewTab(false, false, false, false));
+    }
+
+    // The address's ＋ shows over a page on a phone, but not while typing, with home up (its
+    // own ＋ is there), on a new tab (already one) or on a tablet.
+    @Test
+    public void theBarShowsThePageOverAPageOnAPhone() {
+        assertTrue(Home.barOverPage(/* phone= */ true, false, false, false));
+        assertFalse(Home.barOverPage(false, false, false, false));
+        assertFalse(Home.barOverPage(true, /* typing= */ true, false, false));
+        assertFalse(Home.barOverPage(true, false, /* homeShown= */ true, false));
+        assertFalse(Home.barOverPage(true, false, false, /* newTabPage= */ true));
     }
 
     @Test
-    public void typingTakesAwayHomeOverAPageOnly() {
-        assertTrue(Home.typingDismisses(/* forNewTab= */ false));
-        assertFalse(Home.typingDismisses(true));
+    public void cancelShowsWhileTypingOnAPhone() {
+        assertTrue(Home.cancelShows(/* phone= */ true, /* typing= */ true));
+        assertFalse(Home.cancelShows(true, false));
+        // A tablet's address folds into the sidebar's rows, with Chromium's own controls.
+        assertFalse(Home.cancelShows(false, true));
     }
 
     @Test
-    public void homeShowsOnlyWithNeitherTypingNorASheet() {
-        assertTrue(Home.visible(/* typing= */ false, /* sheetOpen= */ false));
-        assertFalse(Home.visible(true, false));
-        assertFalse(Home.visible(false, true));
-        assertFalse(Home.visible(true, true));
+    public void onlyASleepingPinnedTabIsFaded() {
+        assertTrue(Home.fades(/* pinned= */ true, /* asleep= */ true));
+        assertFalse(Home.fades(true, false));
+        // A tab not loaded since a restart is asleep too, but isn't a pinned tab put to sleep.
+        assertFalse(Home.fades(false, true));
+        assertFalse(Home.fades(false, false));
     }
 
     @Test
-    public void backLeavesHomeOnlyOverAPage() {
-        assertTrue(Home.backDismisses(/* forNewTab= */ false));
-        assertFalse(Home.backDismisses(true));
+    public void thePanelButtonShowsOnHomeAndANewTab() {
+        assertTrue(Home.panelButtonShows(/* phone= */ true, false, /* homeShown= */ true, false));
+        assertTrue(Home.panelButtonShows(true, false, false, /* newTabPage= */ true));
+        assertFalse(Home.panelButtonShows(true, false, false, false));
+        assertFalse(Home.panelButtonShows(true, /* typing= */ true, true, false));
+        assertFalse(Home.panelButtonShows(/* phone= */ false, false, true, true));
+    }
+
+    // The bottom edge's tap is the bar's only while it is hidden there, on a phone.
+    @Test
+    public void theBottomEdgeBringsTheHiddenBarBack() {
+        assertTrue(Home.edgeTapShowsBar(/* phone= */ true, /* barHiddenAtBottom= */ true));
+        assertFalse(Home.edgeTapShowsBar(true, false));
+        assertFalse(Home.edgeTapShowsBar(false, true));
+    }
+
+    // ＋ and the home ⌃ share the bar's last place: never both at once, on any screen.
+    @Test
+    public void theBarsPlusAndPanelButtonNeverShowTogether() {
+        for (int bits = 0; bits < 16; bits++) {
+            boolean phone = (bits & 1) != 0;
+            boolean typing = (bits & 2) != 0;
+            boolean homeShown = (bits & 4) != 0;
+            boolean newTabPage = (bits & 8) != 0;
+            assertFalse(
+                    Home.barOverPage(phone, typing, homeShown, newTabPage)
+                            && Home.panelButtonShows(phone, typing, homeShown, newTabPage));
+        }
+    }
+
+    @Test
+    public void anotherTabShownKeepsHomeOnlyAsItsOwnOrAfterItsClose() {
+        assertTrue(
+                Home.staysWhenShownTabChanges(
+                        /* showsForShown= */ true,
+                        /* shownTabClosed= */ false,
+                        /* sameTabs= */ true));
+        assertFalse(Home.staysWhenShownTabChanges(false, false, true));
+        // The shown tab closed, and Chromium showed the next one: home stays.
+        assertTrue(Home.staysWhenShownTabChanges(false, true, true));
+        assertTrue(Home.staysWhenShownTabChanges(true, true, true));
+        // The last incognito tab closed, and a regular one is shown: home goes.
+        assertFalse(Home.staysWhenShownTabChanges(false, true, /* sameTabs= */ false));
+        assertTrue(Home.staysWhenShownTabChanges(true, true, false));
+    }
+
+    @Test
+    public void homeHidesWhileTypingAndASheetTakesBack() {
+        assertTrue(Home.visible(/* typing= */ false));
+        assertFalse(Home.visible(true));
+        // A sheet opens over home, which stays; Back is the sheet's.
+        assertTrue(Home.takesBack(/* typing= */ false, /* sheetOpen= */ false));
+        assertFalse(Home.takesBack(true, false));
+        assertFalse(Home.takesBack(false, true));
+        assertFalse(Home.takesBack(true, true));
+    }
+
+    @Test
+    public void backLeavesHomeOverAPageAndANewTabOnItsOwn() {
+        assertEquals(Home.Back.DISMISS, Home.back(/* forNewTab= */ false, 0));
+        assertEquals(Home.Back.DISMISS, Home.back(false, 3));
+        // A new tab's home: the new tab closes, back to the tab before.
+        assertEquals(Home.Back.CLOSE_NEW_TAB, Home.back(true, /* otherTabs= */ 1));
+        // The only tab: Back leaves the app, as Chromium's does.
+        assertEquals(Home.Back.CHROMIUMS, Home.back(true, 0));
     }
 
     @Test
@@ -89,14 +171,17 @@ public class HomeTest {
     public void homeStartsBelowTheStatusBar() {
         // Edge to edge, home from the top runs under a 44-high status bar: its content starts
         // below it.
-        assertEquals(44, Home.topPadding(/* topMargin= */ 0, 44));
+        assertEquals(44, Home.topPadding(/* topMargin= */ 0, 44, /* parentTop= */ 0));
         // Under a bar at the top that is already below the status bar: no padding.
-        assertEquals(0, Home.topPadding(100, 44));
-        assertEquals(0, Home.topPadding(44, 44));
+        assertEquals(0, Home.topPadding(100, 44, 0));
+        assertEquals(0, Home.topPadding(44, 44, 0));
         // Under a bar at the top that the status bar covers in part: the rest of it.
-        assertEquals(14, Home.topPadding(30, 44));
+        assertEquals(14, Home.topPadding(30, 44, 0));
+        // In a parent that starts below the status bar (Chromium's, under the bottom sheets): none.
+        assertEquals(0, Home.topPadding(0, 44, 44));
+        assertEquals(4, Home.topPadding(0, 44, 40));
         // No status bar (full screen): none.
-        assertEquals(0, Home.topPadding(0, 0));
+        assertEquals(0, Home.topPadding(0, 0, 0));
     }
 
     @Test

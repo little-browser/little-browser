@@ -8,11 +8,44 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
      and the shell's view tags. -->
 <resources>
     <item name="lb_menu_pin" type="id" />
+    <item name="lb_menu_pin_group" type="id" />
     <item name="lb_menu_move_to_space" type="id" />
     <item name="lb_menu_send_to_device" type="id" />
     <item name="lb_menu_import_bookmarks" type="id" />
     <item name="lb_menu_archived_tabs" type="id" />
     <item name="lb_menu_archive_now" type="id" />
+    <item name="lb_menu_tab_header" type="id" />
+    <!-- On a page of home: its tabs' drag (AllTabsView.DragTabs). -->
+    <item name="lb_home_drag" type="id" />
+    <item name="lb_menu_rename" type="id" />
+    <item name="lb_menu_pinned_link" type="id" />
+    <item name="lb_menu_edit_link" type="id" />
+    <item name="lb_menu_use_page_as_link" type="id" />
+    <item name="lb_menu_add_to_new_group" type="id" />
+    <item name="lb_menu_add_bookmark" type="id" />
+    <item name="lb_menu_remove_bookmark" type="id" />
+    <item name="lb_menu_close_tab" type="id" />
+    <!-- Move to Space ▸'s spaces, in order (PhoneMenu.MAX_SPACES). -->
+    <item name="lb_menu_space_0" type="id" />
+    <item name="lb_menu_space_1" type="id" />
+    <item name="lb_menu_space_2" type="id" />
+    <item name="lb_menu_space_3" type="id" />
+    <item name="lb_menu_space_4" type="id" />
+    <item name="lb_menu_space_5" type="id" />
+    <item name="lb_menu_space_6" type="id" />
+    <item name="lb_menu_space_7" type="id" />
+    <!-- The tablet's ⋮ menu: Spaces ▸ and its spaces, in order; Bookmarks and lists ▸. -->
+    <item name="lb_menu_spaces" type="id" />
+    <item name="lb_menu_new_space" type="id" />
+    <item name="lb_menu_bookmarks_and_lists" type="id" />
+    <item name="lb_menu_go_space_0" type="id" />
+    <item name="lb_menu_go_space_1" type="id" />
+    <item name="lb_menu_go_space_2" type="id" />
+    <item name="lb_menu_go_space_3" type="id" />
+    <item name="lb_menu_go_space_4" type="id" />
+    <item name="lb_menu_go_space_5" type="id" />
+    <item name="lb_menu_go_space_6" type="id" />
+    <item name="lb_menu_go_space_7" type="id" />
     <item name="lb_menu_delete_space" type="id" />
     <!-- On a window's decor view: its SidebarSpaces, which go with the window. -->
     <item name="lb_sidebar_spaces" type="id" />

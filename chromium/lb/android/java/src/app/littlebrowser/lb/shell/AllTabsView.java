@@ -6,23 +6,21 @@ package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
-import android.view.SubMenu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
@@ -30,10 +28,12 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.tab.Tab;
@@ -51,31 +51,35 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The phone's home (docs/ux.md §10, Home): one page per space, dragged sideways between spaces
- * (the space names on top jump too); each page has the pinned tabs as rows and today's tabs as
- * cards, a group a collapsible section. Hold a tab for its menu. It sits above the bar, docked to
- * it, so the bar's address is its input; a blank new tab shows it in place of Chromium's new tab
- * page, and Chromium's tab switcher (the tab count, the bar dragged up) shows it over the page.
- * Footer: ＋ (new tab); the mask button shows the incognito tabs (dark, with "Close all"). Back
- * takes it away over a page (Home.backDismisses). What each page shows is AllTabsPage's.
+ * The phone's home (docs/ux.md §10, Home): one page per space, dragged sideways between spaces,
+ * with nothing above the tabs; each page has the Pinned section, then the Tabs section, each with
+ * its own rows / cards switch on its heading (kept between visits), a group a collapsible part.
+ * Hold a tab for its menu. It sits above the bar, docked to it, so the bar's address is its input;
+ * a blank new tab shows it in place of Chromium's new tab page, and Chromium's tab switcher (the
+ * tab count, the bar dragged up) shows it over the page. Footer: ＋ in the space's colour (new
+ * tab). The incognito tabs (dark, with "Close all") come from the spaces sheet. Back takes it away
+ * over a page, or a new tab's home and its tab (Home.back). What each page shows is AllTabsPage's.
  */
 @NullMarked
 final class AllTabsView {
     private final Activity mActivity;
     private final LbPhoneShell mShell;
     private final FrameLayout mRoot;
-    private final LinearLayout mSpaceNames;
     private final RecyclerView mPager;
     private final LinearLayoutManager mPagerLayout;
     private final PagesAdapter mPages = new PagesAdapter();
-    private final Button mCloseAll;
     private final Button mAdd;
+    private final LinearLayout mFooter;
     private final Button mDone;
     private final OnBackPressedCallback mBack =
             new OnBackPressedCallback(true) {
                 @Override
                 public void handleOnBackPressed() {
-                    dismiss();
+                    switch (Home.back(mForNewTab, mShell.otherRegularTabs())) {
+                        case DISMISS -> dismiss();
+                        case CLOSE_NEW_TAB -> mShell.leaveNewTab();
+                        case CHROMIUMS -> passBackOn();
+                    }
                 }
             };
     private List<Space> mSpaces = new ArrayList<>();
@@ -87,6 +91,13 @@ final class AllTabsView {
     private boolean mForNewTab;
     private final View.OnLayoutChangeListener mDock =
             (v, l, t, r, b, ol, ot, or, ob) -> dock();
+    // Chromium slides its bottom bar (after the keyboard goes, say) by translation, which lays
+    // nothing out: home docks again before each frame, which costs nothing when nothing moved.
+    private final android.view.ViewTreeObserver.OnPreDrawListener mDockBeforeDrawing =
+            () -> {
+                dock();
+                return true;
+            };
 
     AllTabsView(Activity activity, LbPhoneShell shell) {
         mActivity = activity;
@@ -100,21 +111,7 @@ final class AllTabsView {
         column.setOrientation(LinearLayout.VERTICAL);
         mRoot.addView(column, matchParams());
 
-        LinearLayout header = new LinearLayout(context);
-        header.setGravity(Gravity.CENTER_VERTICAL);
         int pad = dp(8);
-        header.setPadding(pad, pad, pad, pad);
-        TextView mask = text(context, "🕶", 22);
-        mask.setContentDescription(context.getString(R.string.lb_incognito_tabs));
-        mask.setPadding(pad, pad, pad, pad);
-        mask.setOnClickListener(v -> setIncognito(!mIncognito));
-        header.addView(mask);
-        HorizontalScrollView scroller = new HorizontalScrollView(context);
-        scroller.setHorizontalScrollBarEnabled(false);
-        mSpaceNames = new LinearLayout(context);
-        scroller.addView(mSpaceNames);
-        header.addView(scroller, new LinearLayout.LayoutParams(0, wrap(), 1));
-        column.addView(header);
 
         mPager = new RecyclerView(context);
         mPagerLayout = new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false);
@@ -125,31 +122,44 @@ final class AllTabsView {
                 new RecyclerView.OnScrollListener() {
                     @Override
                     public void onScrollStateChanged(RecyclerView view, int state) {
-                        if (state == RecyclerView.SCROLL_STATE_IDLE) markSpaceName();
+                        // ＋ takes the colour of the space in view.
+                        if (state == RecyclerView.SCROLL_STATE_IDLE) colourButtons();
                     }
                 });
         column.addView(mPager, new LinearLayout.LayoutParams(match(), 0, 1));
 
+        // Over the tabs at the bottom end, with no strip of its own: ＋ floats there.
         LinearLayout footer = new LinearLayout(context);
         footer.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        footer.setPadding(pad, pad, pad, pad);
-        mCloseAll = new Button(context, null, android.R.attr.borderlessButtonStyle);
-        mCloseAll.setText(R.string.lb_close_all);
-        mCloseAll.setOnClickListener(v -> closeAllIncognito());
-        footer.addView(mCloseAll);
-        View spacer = new View(context);
-        footer.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         mAdd = new Button(context, null, android.R.attr.borderlessButtonStyle);
         mAdd.setText("＋");
+        mAdd.setTextColor(Color.WHITE);
+        mAdd.setPadding(0, 0, 0, 0);
+        mAdd.setMinWidth(0);
+        mAdd.setMinHeight(0);
+        mAdd.setMinimumWidth(0);
+        mAdd.setMinimumHeight(0);
+        mAdd.setStateListAnimator(null);
+        mAdd.setElevation(dp(6));
         mAdd.setContentDescription(context.getString(R.string.lb_new_tab));
         mAdd.setOnClickListener(
                 v -> {
-                    // A regular new tab on a phone shows home again, as its own; otherwise home
-                    // goes (LbPhoneShell.homeActionDone).
-                    mShell.openNewTab(mIncognito);
-                    mShell.homeActionDone();
+                    // The search for a new tab in the space in view, made only once it picks
+                    // something; incognito's opens one at once (its new tab page has no home).
+                    Space space = spaceInView();
+                    if (space == null) {
+                        mShell.openNewTab(/* incognito= */ true);
+                        mShell.homeActionDone();
+                    } else {
+                        mShell.searchForNewTab(space.id);
+                    }
                 });
-        footer.addView(mAdd);
+        mAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        int fab = dp(FAB_DP);
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(fab, fab);
+        // Room for its shadow, which the footer would otherwise clip.
+        addParams.setMargins(dp(6), dp(6), dp(6), dp(6));
+        footer.addView(mAdd, addParams);
         // Only where no bar is laid out to dock to (then home takes the whole screen); otherwise
         // Back, a tab or the bar leave it.
         mDone = new Button(context, null, android.R.attr.borderlessButtonStyle);
@@ -161,33 +171,78 @@ final class AllTabsView {
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         doneParams.setMarginStart(pad);
         footer.addView(mDone, doneParams);
-        column.addView(footer);
+        FrameLayout.LayoutParams footerParams =
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.END);
+        footerParams.setMargins(pad, pad, pad, pad);
+        mFooter = footer;
+        mRoot.addView(footer, footerParams);
     }
 
-    /** Shows home, for a new tab ({@code forNewTab}) or over a page. */
+    /** ＋'s size and corner radius, and the room left under each page's tabs for it to float in. */
+    // How far down an empty page's icon, words and New tab start.
+    static final int EMPTY_TOP_DP = 150;
+    static final int FAB_DP = 56;
+
+    static final int FAB_RADIUS_DP = 18;
+    static final int FAB_ROOM_DP = 88;
+
+    /** Shows home, for a new tab ({@code forNewTab}) or over a page, of the tabs shown's kind. */
     void show(boolean forNewTab) {
+        show(forNewTab, mShell.selector().isIncognitoSelected());
+    }
+
+    /**
+     * Shows home, for a new tab ({@code forNewTab}) or over a page; over a page, the incognito
+     * tabs' page if {@code incognito}. A new tab's home is of the regular tabs.
+     */
+    void show(boolean forNewTab, boolean incognito) {
         boolean wasForNewTab = mForNewTab;
         mForNewTab = forNewTab;
-        // A new tab's home is of the regular tabs, whatever page it was on before.
-        if (forNewTab && !(mShown && wasForNewTab)) mIncognito = false;
+        mIncognito = !forNewTab && incognito;
         updateVisibility();
-        if (mShown) {
-            if (wasForNewTab != forNewTab) listenToBack();
-            refresh();
-            return;
+        boolean wasShown = mShown;
+        if (!wasShown) {
+            // Just under Chromium's bottom sheets, which open over it; over the window's content
+            // where there are none.
+            ViewGroup parent = mActivity.findViewById(android.R.id.content);
+            View sheets = mShell.sheetContainer();
+            if (sheets != null && sheets.getParent() instanceof ViewGroup sheetsParent) {
+                parent = sheetsParent;
+                parent.addView(mRoot, parent.indexOfChild(sheets), matchParams());
+            } else {
+                parent.addView(mRoot, matchParams());
+            }
+            parent.addOnLayoutChangeListener(mDock);
+            parent.getViewTreeObserver().addOnPreDrawListener(mDockBeforeDrawing);
+            listenToBack();
+            mShown = true;
+            dock();
+        } else if (wasForNewTab != forNewTab) {
+            listenToBack();
         }
-        ViewGroup content = mActivity.findViewById(android.R.id.content);
-        content.addView(mRoot, matchParams());
-        content.addOnLayoutChangeListener(mDock);
-        listenToBack();
-        mShown = true;
-        dock();
+        // Over a page of the regular tabs the address is blank: tapping it does what ＋ does. Told
+        // once home is shown: the shell lays the bar's buttons out for it then.
+        mShell.setAddressBlank(!mForNewTab && !mIncognito);
+        // Home stands in for Chromium's new tab page, which shows nothing even while home steps
+        // aside for the search.
+        mShell.setNewTabPageHidden(mForNewTab);
         refresh();
-        scrollToSpace(mShell.currentSpaceId());
+        if (!wasShown) scrollToSpace(mShell.currentSpaceId());
     }
 
     boolean isForNewTab() {
         return mShown && mForNewTab;
+    }
+
+    boolean isIncognito() {
+        return mIncognito;
+    }
+
+    boolean isShown() {
+        return mShown;
     }
 
     /** Shows the shown space's page (it changed while home was up). */
@@ -197,25 +252,54 @@ final class AllTabsView {
 
     /** Out of the way while the bar's address is typed in (the search screen), and back after. */
     void setTyping(boolean typing) {
+        boolean ended = mTyping && !typing;
         mTyping = typing;
         updateVisibility();
+        // A search left (Cancel, Back) gives the address the page's back: blank it again once
+        // Chromium has, as home over a page has it.
+        if (ended) blankAddressLater();
     }
 
-    /** Out of the way while a bottom sheet is open over the window (Home.visible). */
+    /**
+     * Blanks the bar's address again once Chromium has set it, as home over a page has it: after
+     * a search, or when the page under home changes (its shown tab closed).
+     */
+    void blankAddressLater() {
+        mRoot.post(
+                () -> {
+                    if (mShown && !mTyping) mShell.setAddressBlank(!mForNewTab && !mIncognito);
+                });
+    }
+
+    /** A bottom sheet is open over home: Back is the sheet's (Home.takesBack). */
     void setSheetOpen(boolean open) {
         mSheetOpen = open;
         updateVisibility();
     }
 
     private void updateVisibility() {
-        mRoot.setVisibility(Home.visible(mTyping, mSheetOpen) ? View.VISIBLE : View.GONE);
+        mRoot.setVisibility(Home.visible(mTyping) ? View.VISIBLE : View.GONE);
+        // Chromium's new tab page, which a new window makes after home shows, stays hidden under
+        // a new tab's home and its search.
+        if (mForNewTab) mShell.setNewTabPageHidden(true);
+        // Back is the search's or the sheet's while either is up: leaving the search brings home
+        // back.
+        mBack.setEnabled(Home.takesBack(mTyping, mSheetOpen));
     }
 
     private void listenToBack() {
         mBack.remove();
-        if (Home.backDismisses(mForNewTab) && mActivity instanceof ComponentActivity) {
-            ((ComponentActivity) mActivity).getOnBackPressedDispatcher().addCallback(mBack);
+        if (mActivity instanceof ComponentActivity activity) {
+            activity.getOnBackPressedDispatcher().addCallback(mBack);
         }
+    }
+
+    /** Back that home leaves to Chromium: it goes on to the handlers before home's. */
+    private void passBackOn() {
+        if (!(mActivity instanceof ComponentActivity activity)) return;
+        mBack.setEnabled(false);
+        activity.getOnBackPressedDispatcher().onBackPressed();
+        mBack.setEnabled(Home.takesBack(mTyping, mSheetOpen));
     }
 
     /**
@@ -223,15 +307,18 @@ final class AllTabsView {
      * and tabs below the status bar (Home.topPadding).
      */
     private void dock() {
-        ViewGroup content = mActivity.findViewById(android.R.id.content);
-        if (content == null || mRoot.getParent() != content) return;
+        if (!(mRoot.getParent() instanceof ViewGroup content)) return;
         int[] bar = mShell.barEdgesIn(content);
         int barTop = bar != null && bar.length >= 2 ? bar[0] : 0;
         int barBottom = bar != null && bar.length >= 2 ? bar[1] : 0;
         boolean docked = Home.docks(content.getHeight(), barTop, barBottom);
         int[] margins = Home.margins(content.getHeight(), barTop, barBottom);
-        mRoot.setPadding(0, Home.topPadding(margins[0], statusBarHeight(content)), 0, 0);
-        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mRoot.getLayoutParams();
+        int[] contentAt = new int[2];
+        content.getLocationInWindow(contentAt);
+        mRoot.setPadding(
+                0, Home.topPadding(margins[0], statusBarHeight(content), contentAt[1]), 0, 0);
+        ViewGroup.MarginLayoutParams params =
+                (ViewGroup.MarginLayoutParams) mRoot.getLayoutParams();
         mDone.setVisibility(docked ? View.GONE : View.VISIBLE);
         if (params.topMargin == margins[0] && params.bottomMargin == margins[1]) return;
         params.topMargin = margins[0];
@@ -256,9 +343,13 @@ final class AllTabsView {
         ViewGroup parent = (ViewGroup) mRoot.getParent();
         if (parent != null) {
             parent.removeOnLayoutChangeListener(mDock);
+            parent.getViewTreeObserver().removeOnPreDrawListener(mDockBeforeDrawing);
             parent.removeView(mRoot);
         }
         mShell.onAllTabsDismissed();
+        mShell.setAddressBlank(false);
+        mShell.setNewTabPageHidden(false);
+        mShell.showOnBar(null);
     }
 
     /** Draws everything again from the tab model and the saved spaces. */
@@ -267,46 +358,54 @@ final class AllTabsView {
         mSpaces = mShell.spaces();
         mRoot.setBackgroundColor(
                 mIncognito ? Color.rgb(32, 33, 36) : themeColor(android.R.attr.colorBackground));
-        mCloseAll.setVisibility(mIncognito ? View.VISIBLE : View.GONE);
-        colourButtons();
-        mSpaceNames.setVisibility(mIncognito ? View.INVISIBLE : View.VISIBLE);
-        mSpaceNames.removeAllViews();
-        for (int i = 0; i < mSpaces.size(); i++) {
-            Space space = mSpaces.get(i);
-            TextView name = text(mActivity, space.icon + " " + space.name, 16);
-            int pad = dp(10);
-            name.setPadding(pad, pad, pad, pad);
-            final int page = i;
-            name.setOnClickListener(v -> mPager.smoothScrollToPosition(page));
-            mSpaceNames.addView(name);
-        }
         // The same adapter, told its pages changed, keeps the page in view and each page's scroll;
-        // the name is marked once the pager has laid them out.
+        // ＋ takes its space's colour once the pager has laid them out.
         mPages.notifyDataSetChanged();
-        mPager.post(this::markSpaceName);
+        colourButtons();
+        mPager.post(this::colourButtons);
     }
 
-    private void setIncognito(boolean incognito) {
-        mIncognito = incognito;
-        refresh();
-        if (!incognito) scrollToSpace(mShell.currentSpaceId());
-    }
-
-    private void scrollToSpace(String id) {
+    void scrollToSpace(String id) {
         for (int i = 0; i < mSpaces.size(); i++) {
             if (mSpaces.get(i).id.equals(id)) mPagerLayout.scrollToPosition(i);
         }
-        mPager.post(this::markSpaceName);
+        mPager.post(this::colourButtons);
     }
 
-    private void markSpaceName() {
+    /** The space whose page is in view: the shown one until the pager has laid out; null in incognito. */
+    private @Nullable Space spaceInView() {
+        if (mIncognito || mSpaces.isEmpty()) return null;
         int page = mPagerLayout.findFirstCompletelyVisibleItemPosition();
         if (page < 0) page = mPagerLayout.findFirstVisibleItemPosition();
-        for (int i = 0; i < mSpaceNames.getChildCount(); i++) {
-            TextView name = (TextView) mSpaceNames.getChildAt(i);
-            name.setTypeface(null, i == page ? Typeface.BOLD : Typeface.NORMAL);
-            name.setAlpha(i == page ? 1f : 0.6f);
+        if (page >= 0 && page < mSpaces.size()) return mSpaces.get(page);
+        for (Space space : mSpaces) {
+            if (space.id.equals(mShell.currentSpaceId())) return space;
         }
+        return mSpaces.get(0);
+    }
+
+    // ------------------------------------------------------------------ rows or cards
+
+    private static final String PINNED_CARDS_PREF = "lb_home_pinned_cards";
+    private static final String TAB_CARDS_PREF = "lb_home_tab_cards";
+
+    /** How each section shows its tabs, as its switch was last left. */
+    static AllTabsPage.Look look() {
+        SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        return new AllTabsPage.Look(
+                prefs.getBoolean(PINNED_CARDS_PREF, AllTabsPage.Look.DEFAULT.pinnedCards),
+                prefs.getBoolean(TAB_CARDS_PREF, AllTabsPage.Look.DEFAULT.tabCards));
+    }
+
+    /** Flips section {@code pinned} between rows and cards, and keeps it. */
+    private void switchLook(boolean pinned) {
+        AllTabsPage.Look look = look().switched(pinned);
+        ContextUtils.getAppSharedPreferences()
+                .edit()
+                .putBoolean(PINNED_CARDS_PREF, look.pinnedCards)
+                .putBoolean(TAB_CARDS_PREF, look.tabCards)
+                .apply();
+        refresh();
     }
 
     private void closeAllIncognito() {
@@ -348,6 +447,9 @@ final class AllTabsView {
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             RecyclerView page = new RecyclerView(parent.getContext());
+            // The last tabs scroll up clear of ＋, which floats over the bottom.
+            page.setClipToPadding(false);
+            page.setPadding(dp(6), dp(6), dp(6), dp(FAB_ROOM_DP));
             page.setLayoutParams(
                     new RecyclerView.LayoutParams(parent.getWidth(), ViewGroup.LayoutParams.MATCH_PARENT));
             return new RecyclerView.ViewHolder(page) {};
@@ -369,10 +471,11 @@ final class AllTabsView {
                             ? incognitoTabs()
                             : shown ? mShell.snapshot() : mShell.savedTabsOf(spaceId);
             // A new tab's own home doesn't list that tab.
+            AllTabsPage.Look look = look();
             List<AllTabsPage.Item> items =
                     shown && mForNewTab
-                            ? AllTabsPage.itemsWithout(tabs, shownNewTab(tabs))
-                            : AllTabsPage.items(tabs);
+                            ? AllTabsPage.itemsWithout(tabs, shownNewTab(tabs), look)
+                            : AllTabsPage.items(tabs, look);
             // The same space's page drawn again keeps its grid, and so where it was scrolled to.
             boolean again =
                     spaceId.equals(page.getTag())
@@ -385,10 +488,16 @@ final class AllTabsView {
                     new GridLayoutManager.SpanSizeLookup() {
                         @Override
                         public int getSpanSize(int i) {
-                            return items.get(i).kind == AllTabsPage.Kind.CARD ? 1 : 2;
+                            AllTabsPage.Item item = items.get(i);
+                            return item.isTab() && item.asCard ? 1 : 2;
                         }
                     });
-            PageAdapter adapter = new PageAdapter(spaceId, shown, tabs, items);
+            PageAdapter adapter = new PageAdapter(spaceId, shown, tabs, new ArrayList<>(items));
+            if (page.getTag(R.id.lb_home_drag) == null) {
+                ItemTouchHelper drag = new ItemTouchHelper(new DragTabs());
+                drag.attachToRecyclerView(page);
+                page.setTag(R.id.lb_home_drag, drag);
+            }
             if (again) {
                 page.swapAdapter(adapter, /* removeAndRecycleExistingViews= */ false);
             } else {
@@ -418,6 +527,83 @@ final class AllTabsView {
             tabs.add(info);
         }
         return tabs;
+    }
+
+    /**
+     * Holding a tab of the shown space (docs/ux.md §10, Home): it lifts and drags, the others
+     * making room; into the other section it pins or unpins; near the list's ends it scrolls it.
+     * Let go without moving, it shows the tab's menu. Where it lands is AllTabsPage.drop's.
+     */
+    final class DragTabs extends ItemTouchHelper.Callback {
+        private int mFrom = RecyclerView.NO_POSITION;
+        private int mAt = RecyclerView.NO_POSITION;
+
+        @Override
+        public int getMovementFlags(RecyclerView page, RecyclerView.ViewHolder holder) {
+            if (!(page.getAdapter() instanceof PageAdapter adapter) || !adapter.mShownSpace) {
+                return 0;
+            }
+            int position = holder.getBindingAdapterPosition();
+            if (position < 0 || !adapter.mItems.get(position).isTab()) return 0;
+            int all =
+                    ItemTouchHelper.UP
+                            | ItemTouchHelper.DOWN
+                            | ItemTouchHelper.LEFT
+                            | ItemTouchHelper.RIGHT;
+            return makeMovementFlags(all, 0);
+        }
+
+        @Override
+        public boolean onMove(
+                RecyclerView page, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder target) {
+            if (!(page.getAdapter() instanceof PageAdapter adapter)) return false;
+            int from = holder.getBindingAdapterPosition();
+            int to = target.getBindingAdapterPosition();
+            // Nothing goes above the first heading.
+            if (from < 0 || to <= 0 || to >= adapter.mItems.size()) return false;
+            adapter.mItems.add(to, adapter.mItems.remove(from));
+            adapter.notifyItemMoved(from, to);
+            mAt = to;
+            return true;
+        }
+
+        @Override
+        public void onSwiped(RecyclerView.ViewHolder holder, int direction) {}
+
+        @Override
+        public void onSelectedChanged(RecyclerView.@Nullable ViewHolder holder, int state) {
+            super.onSelectedChanged(holder, state);
+            if (state != ItemTouchHelper.ACTION_STATE_DRAG || holder == null) return;
+            mFrom = holder.getBindingAdapterPosition();
+            mAt = mFrom;
+            // It lifts.
+            holder.itemView.setScaleX(1.04f);
+            holder.itemView.setScaleY(1.04f);
+            holder.itemView.setElevation(dp(8));
+        }
+
+        @Override
+        public void clearView(RecyclerView page, RecyclerView.ViewHolder holder) {
+            super.clearView(page, holder);
+            holder.itemView.setScaleX(1f);
+            holder.itemView.setScaleY(1f);
+            holder.itemView.setElevation(0);
+            int from = mFrom;
+            int at = mAt;
+            mFrom = RecyclerView.NO_POSITION;
+            mAt = RecyclerView.NO_POSITION;
+            if (!(page.getAdapter() instanceof PageAdapter adapter) || at < 0) return;
+            AllTabsPage.Item item = adapter.mItems.get(at);
+            TabInfo tab = adapter.mTabs.get(item.tab);
+            if (at == from) {
+                mShell.showHoldMenu(holder.itemView, tab, AllTabsView.this::refresh);
+                return;
+            }
+            AllTabsPage.Drop drop = AllTabsPage.drop(adapter.mItems, at);
+            int after = drop.after < 0 ? Tab.INVALID_TAB_ID : adapter.mTabs.get(drop.after).id;
+            mShell.dropTab(tab.id, drop.pinned, after);
+            refresh();
+        }
     }
 
     /** One space's page. */
@@ -458,37 +644,131 @@ final class AllTabsView {
             view.setOnLongClickListener(null);
             view.setBackground(null);
             view.setMinimumHeight(0);
+            view.setAlpha(1f);
+            view.setElevation(0);
+            view.setClipToOutline(false);
+            view.setGravity(Gravity.NO_GRAVITY);
+            view.setOrientation(LinearLayout.VERTICAL);
+            margins(view, 0, 0);
             AllTabsPage.Item item = mItems.get(position);
             Context context = view.getContext();
             int pad = dp(12);
             view.setPadding(pad, pad / 2, pad, pad / 2);
             switch (item.kind) {
                 case LABEL -> {
-                    TextView label =
-                            text(context, context.getString(item.pinnedLabel
-                                    ? R.string.lb_pinned : R.string.lb_today), 13);
-                    label.setAllCaps(true);
-                    label.setAlpha(0.7f);
-                    view.addView(label);
+                    // The heading, and at its end the section's rows / cards switch.
+                    view.setOrientation(LinearLayout.HORIZONTAL);
+                    view.setGravity(Gravity.CENTER_VERTICAL);
+                    view.setPadding(pad / 2, pad, 0, pad / 4);
+                    TextView label;
+                    if (mIncognito) {
+                        label = text(context, context.getString(R.string.lb_incognito_tabs), 16);
+                        label.setTypeface(null, Typeface.BOLD);
+                        // Light on incognito's dark page.
+                        label.setTextColor(ink(0xff));
+                    } else {
+                        label =
+                                text(context, context.getString(item.pinnedLabel
+                                        ? R.string.lb_pinned : R.string.lb_tabs_section), 11);
+                        label.setAllCaps(true);
+                        label.setTypeface(null, Typeface.BOLD);
+                        label.setLetterSpacing(0.08f);
+                        label.setAlpha(0.6f);
+                    }
+                    view.addView(label, new LinearLayout.LayoutParams(0, wrap(), 1));
+                    if (mIncognito) {
+                        Button closeAll =
+                                new Button(context, null, android.R.attr.borderlessButtonStyle);
+                        closeAll.setText(R.string.lb_close_all);
+                        closeAll.setAllCaps(false);
+                        closeAll.setTypeface(null, Typeface.BOLD);
+                        closeAll.setTextColor(INCOGNITO_TINT);
+                        closeAll.setTag("closeAll");
+                        closeAll.setOnClickListener(v -> closeAllIncognito());
+                        view.addView(closeAll);
+                    }
+                    boolean cards = look().cards(item.pinnedLabel);
+                    ImageView change = new ImageView(context);
+                    change.setImageResource(cards ? R.drawable.lb_rows : R.drawable.lb_cards);
+                    change.setScaleType(ImageView.ScaleType.CENTER);
+                    change.setContentDescription(
+                            context.getString(
+                                    cards ? R.string.lb_show_as_rows : R.string.lb_show_as_cards));
+                    change.setImageTintList(
+                            android.content.res.ColorStateList.valueOf(ink(0x99)));
+                    change.setOnClickListener(v -> switchLook(item.pinnedLabel));
+                    view.addView(change, new LinearLayout.LayoutParams(dp(40), dp(32)));
                 }
                 case NEW_TAB -> {
-                    TextView row =
-                            text(context, "＋  " + context.getString(R.string.lb_new_tab), 16);
-                    row.setTextColor(accent());
-                    view.addView(row);
-                    view.setOnClickListener(
+                    view.setGravity(Gravity.CENTER_HORIZONTAL);
+                    view.setPadding(pad, pad, pad, pad);
+                    // Incognito's page keeps its heading with nothing under it.
+                    if (mIncognito) {
+                        TextView heading =
+                                text(context, context.getString(R.string.lb_incognito_tabs), 16);
+                        heading.setTypeface(null, Typeface.BOLD);
+                        heading.setTextColor(ink(0xff));
+                        heading.setPadding(pad / 2, pad / 2, 0, 0);
+                        heading.setTag("emptyHeading");
+                        LinearLayout.LayoutParams start =
+                                new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, wrap());
+                        view.addView(heading, start);
+                    }
+                    // The rest centred, about a third of the way down, as the prototype has it.
+                    View gap = new View(context);
+                    view.addView(gap, new LinearLayout.LayoutParams(1, dp(EMPTY_TOP_DP)));
+                    Space owner = spaceOf(mSpaceId);
+                    TextView icon =
+                            text(context, mIncognito ? "🕶" : owner != null ? owner.icon : "", 40);
+                    icon.setGravity(Gravity.CENTER);
+                    icon.setTag("emptyIcon");
+                    view.addView(icon);
+                    TextView what =
+                            text(
+                                    context,
+                                    mIncognito
+                                            ? context.getString(R.string.lb_incognito_empty)
+                                            : context.getString(
+                                                    R.string.lb_no_tabs_in,
+                                                    owner != null ? owner.name : ""),
+                                    15);
+                    what.setTextColor(ink(0x99));
+                    what.setTag("emptyText");
+                    what.setGravity(Gravity.CENTER);
+                    what.setPadding(0, pad, 0, pad);
+                    view.addView(what);
+                    Button add = new Button(context, null, android.R.attr.borderlessButtonStyle);
+                    add.setText(
+                            "＋  "
+                                    + context.getString(
+                                            mIncognito
+                                                    ? R.string.lb_new_incognito_tab
+                                                    : R.string.lb_new_tab));
+                    add.setAllCaps(false);
+                    add.setTypeface(null, Typeface.BOLD);
+                    add.setTextColor(Color.WHITE);
+                    add.setPadding(dp(22), 0, dp(22), 0);
+                    GradientDrawable pill = new GradientDrawable();
+                    pill.setCornerRadius(dp(24));
+                    pill.setColor(accent());
+                    add.setBackground(pill);
+                    add.setTag("emptyAdd");
+                    view.addView(
+                            add,
+                            new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+                    add.setOnClickListener(
                             v -> {
                                 // Incognito's page opens an incognito tab; the shown space opens
                                 // a tab in place; another opens with one. Home then shows or goes
                                 // for what is shown (LbPhoneShell.homeActionDone).
                                 if (mIncognito) {
                                     mShell.openNewTab(/* incognito= */ true);
-                                } else if (mShownSpace) {
-                                    mShell.openNewTab(/* incognito= */ false);
+                                    mShell.homeActionDone();
                                 } else {
-                                    mShell.switchTo(mSpaceId);
+                                    mShell.searchForNewTab(mSpaceId);
                                 }
-                                mShell.homeActionDone();
                             });
                 }
                 case PINNED_GROUP, GROUP -> {
@@ -501,53 +781,160 @@ final class AllTabsView {
                             text(context, (item.collapsed ? "›  " : "⌄  ") + title + "  " + item.count, 15);
                     header.setTypeface(null, Typeface.BOLD);
                     view.addView(header);
-                    if (mShownSpace) view.setOnClickListener(v -> mShell.toggleGroup(first));
-                }
-                case PINNED_TAB -> {
-                    TabInfo tab = mTabs.get(item.tab);
-                    TextView row = text(context, titleOf(tab), 16);
-                    row.setSingleLine(true);
-                    row.setEllipsize(TextUtils.TruncateAt.END);
-                    if (item.indented) view.setPadding(pad * 3, pad / 2, pad, pad / 2);
-                    row.setAlpha(tab.asleep ? 0.5f : 1f);
-                    view.addView(row);
-                    bindTab(view, item.tab, tab);
-                }
-                case CARD -> {
-                    TabInfo tab = mTabs.get(item.tab);
-                    view.setMinimumHeight(dp(120));
-                    GradientDrawable card = new GradientDrawable();
-                    card.setCornerRadius(dp(12));
-                    card.setColor(mIncognito ? Color.rgb(60, 64, 67) : Color.argb(24, 0, 0, 0));
-                    if (tab.active) card.setStroke(dp(2), accent());
-                    view.setBackground(card);
-                    if (!mIncognito && mShownSpace && tab.id >= 0) {
-                        ImageView preview = new ImageView(context);
-                        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        int width = dp(160);
-                        int height = dp(90);
-                        view.addView(preview, new LinearLayout.LayoutParams(match(), height));
-                        mShell.loadPreview(
-                                tab.id,
-                                width,
-                                height,
-                                bitmap -> {
-                                    if (bitmap != null) preview.setImageBitmap(bitmap);
-                                });
+                    if (mShownSpace) {
+                        view.setOnClickListener(v -> mShell.toggleGroup(first));
+                        // Held: the group's menu (GroupMenu), Pin or Unpin Group among it.
+                        view.setOnLongClickListener(
+                                v -> mShell.showGroupMenu(v, first, AllTabsView.this::refresh));
                     }
-                    TextView title = text(context, titleOf(tab), 15);
-                    title.setMaxLines(3);
-                    title.setEllipsize(TextUtils.TruncateAt.END);
-                    view.addView(title);
-                    String site = TabInfo.siteOf(tab.url);
-                    if (!site.isEmpty()) {
-                        TextView host = text(context, site, 12);
-                        host.setAlpha(0.7f);
-                        view.addView(host);
+                }
+                case DIVIDER -> {
+                    view.setPadding(pad, pad / 2, pad, pad / 2);
+                    View line = new View(context);
+                    line.setBackgroundColor(ink(0x24));
+                    line.setTag("divider");
+                    view.addView(
+                            line,
+                            new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+                }
+                case PINNED_TAB, CARD -> {
+                    TabInfo tab = mTabs.get(item.tab);
+                    if (item.asCard) {
+                        bindCard(view, tab);
+                    } else {
+                        bindRow(view, tab, item.indented);
                     }
                     bindTab(view, item.tab, tab);
                 }
             }
+        }
+
+        /**
+         * A tab as a row (docs/ux.md §10, Home): a white rounded strip with the site's icon, the
+         * title on one line and ✕. No tab is marked as the shown one: home is for picking.
+         */
+        private void bindRow(LinearLayout view, TabInfo tab, boolean indented) {
+            Context context = view.getContext();
+            view.setOrientation(LinearLayout.HORIZONTAL);
+            view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setMinimumHeight(dp(46));
+            view.setPadding(dp(indented ? 28 : 12), 0, dp(4), 0);
+            view.setBackground(surface(dp(12)));
+            view.setElevation(dp(1));
+            margins(view, dp(4), dp(3));
+            boolean faded = Home.fades(tab.pinned, tab.asleep);
+            ImageView icon = siteIcon(context, tab);
+            icon.setAlpha(faded ? FADED : 1f);
+            view.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView title = text(context, titleOf(tab), 15);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setPadding(dp(10), 0, dp(4), 0);
+            title.setAlpha(faded ? FADED : 1f);
+            view.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
+            addClose(view, tab, 36);
+        }
+
+        /**
+         * A tab as a card: a white rounded tile with its preview (the shown space's; others'
+         * tabs aren't loaded, and show the site's initial), then the site's icon, the title and
+         * ✕, and the site under them.
+         */
+        private void bindCard(LinearLayout view, TabInfo tab) {
+            Context context = view.getContext();
+            view.setPadding(0, 0, 0, 0);
+            view.setMinimumHeight(dp(CARD_PREVIEW_DP));
+            view.setBackground(surface(dp(14)));
+            view.setClipToOutline(true);
+            view.setElevation(dp(2));
+            margins(view, dp(5), dp(5));
+            boolean faded = Home.fades(tab.pinned, tab.asleep);
+            int height = dp(CARD_PREVIEW_DP);
+            // A tab not loaded since a restart has no preview yet (they are kept in memory): its
+            // site's initial stands in, under the preview that covers it once there is one.
+            FrameLayout frame = new FrameLayout(context);
+            frame.setBackgroundColor(mIncognito ? Color.rgb(0x3a, 0x35, 0x42) : 0xFFEEF0F4);
+            TextView initial =
+                    text(context, previewInitial(TabInfo.siteOf(tab.url), titleOf(tab)), 28);
+            initial.setGravity(Gravity.CENTER);
+            initial.setTextColor(ink(0x66));
+            initial.setTag("initial");
+            frame.addView(initial, new FrameLayout.LayoutParams(match(), match()));
+            if (!mIncognito && mShownSpace && tab.id >= 0) {
+                TopCropImageView preview = new TopCropImageView(context);
+                frame.addView(preview, new FrameLayout.LayoutParams(match(), match()));
+                mShell.loadPreview(
+                        tab.id,
+                        dp(180),
+                        height,
+                        bitmap -> {
+                            if (bitmap != null) preview.setImageBitmap(bitmap);
+                        });
+            }
+            frame.setAlpha(faded ? FADED : 1f);
+            view.addView(frame, new LinearLayout.LayoutParams(match(), height));
+            LinearLayout caption = new LinearLayout(context);
+            caption.setOrientation(LinearLayout.HORIZONTAL);
+            caption.setGravity(Gravity.CENTER_VERTICAL);
+            caption.setPadding(dp(8), dp(4), 0, 0);
+            caption.setAlpha(faded ? FADED : 1f);
+            caption.addView(siteIcon(context, tab), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView title = text(context, titleOf(tab), 13);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setPadding(dp(6), 0, 0, 0);
+            caption.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
+            addClose(caption, tab, 32);
+            view.addView(caption);
+            String site = TabInfo.siteOf(tab.url);
+            TextView host = text(context, site, 12);
+            host.setSingleLine(true);
+            host.setEllipsize(TextUtils.TruncateAt.END);
+            host.setTextColor(ink(0x99));
+            host.setPadding(dp(34), 0, dp(8), dp(8));
+            view.addView(host);
+        }
+
+        /**
+         * ✕ at the end of {@code row}, {@code sizeDp} square: closes the tab as its menu's Close
+         * does (a pinned tab goes to sleep); a sleeping pinned tab's is − and removes it. Only
+         * tabs that are open have it: another space's are saved, not open.
+         */
+        private void addClose(LinearLayout row, TabInfo tab, int sizeDp) {
+            if (tab.id < 0 || !(mShownSpace || mIncognito)) return;
+            boolean asleep = Home.fades(tab.pinned, tab.asleep);
+            TextView close = text(row.getContext(), asleep ? "−" : "✕", 14);
+            close.setGravity(Gravity.CENTER);
+            close.setTextColor(ink(0x99));
+            close.setContentDescription(
+                    row.getContext().getString(asleep ? R.string.lb_remove : R.string.lb_close));
+            close.setTag("close");
+            close.setBackground(ripple(row.getContext()));
+            close.setOnClickListener(
+                    v -> {
+                        mShell.closeFromHome(tab.id, mIncognito);
+                        refresh();
+                    });
+            row.addView(close, new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        }
+
+        /** The site's icon for {@code tab}: its initial on a tile, then its favicon once loaded. */
+        private ImageView siteIcon(Context context, TabInfo tab) {
+            ImageView icon = new ImageView(context);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            String letter = previewInitial(TabInfo.siteOf(tab.url), titleOf(tab));
+            icon.setImageDrawable(new LetterTile(letter, mIncognito, dp(5), dp(11)));
+            icon.setClipToOutline(true);
+            mShell.loadFavicon(
+                    tab.url,
+                    dp(20),
+                    mIncognito,
+                    bitmap -> {
+                        if (bitmap != null) icon.setImageBitmap(bitmap);
+                    });
+            return icon;
         }
 
         private void bindTab(View view, int index, TabInfo tab) {
@@ -569,8 +956,20 @@ final class AllTabsView {
                         mShell.homeActionDone();
                         if (leftNewTab != Tab.INVALID_TAB_ID) mShell.closeNewTabPage(leftNewTab);
                     });
-            if (mShownSpace) view.setOnLongClickListener(v -> showHoldMenu(v, tab));
+            // Holding a tab of the shown space lifts it to drag, or, let go, shows its menu
+            // (DragTabs).
         }
+    }
+
+    /**
+     * The letter a card shows where its tab has no preview: the site's first, without a leading
+     * "www.", else the title's, else none.
+     */
+    static String previewInitial(String site, String title) {
+        String from = site.startsWith("www.") ? site.substring(4) : site;
+        if (from.isEmpty()) from = title.trim();
+        if (from.isEmpty()) return "";
+        return new String(Character.toChars(Character.toUpperCase(from.codePointAt(0))));
     }
 
     private String titleOf(TabInfo tab) {
@@ -583,97 +982,137 @@ final class AllTabsView {
 
     // ------------------------------------------------------------------ hold menu
 
-    private boolean showHoldMenu(View anchor, TabInfo tab) {
-        List<String> spaceIds = new ArrayList<>();
-        List<String> spaceLabels = new ArrayList<>();
-        for (Space space : mSpaces) {
-            if (space.id.equals(mShell.currentSpaceId())) continue;
-            spaceIds.add(space.id);
-            spaceLabels.add(space.icon + " " + space.name);
-        }
-        boolean left = TabNames.hasLeftPinnedUrl(tab.custom, tab.url);
-        List<HoldMenu.Item> items =
-                HoldMenu.items(
-                        tab,
-                        spaceIds,
-                        spaceLabels,
-                        mShell.groupsFor(tab.pinned),
-                        TabNames.menuItems(tab.pinned, left));
-        PopupMenu popup = new PopupMenu(mActivity, anchor);
-        Menu menu = popup.getMenu();
-        for (int i = 0; i < items.size(); i++) {
-            HoldMenu.Item item = items.get(i);
-            String label = item.label.isEmpty() ? label(item.action) : item.label;
-            if (item.targetIds.isEmpty()) {
-                menu.add(Menu.NONE, i, i, label).setEnabled(item.enabled);
-                continue;
-            }
-            SubMenu sub = menu.addSubMenu(Menu.NONE, i, i, label);
-            for (int t = 0; t < item.targetIds.size(); t++) {
-                final String target = item.targetIds.get(t);
-                sub.add(item.targetLabels.get(t))
-                        .setOnMenuItemClickListener(
-                                m -> {
-                                    act(tab, item.action, target);
-                                    return true;
-                                });
-            }
-        }
-        popup.setOnMenuItemClickListener(
-                m -> {
-                    int i = m.getItemId();
-                    if (i < 0 || i >= items.size() || !items.get(i).targetIds.isEmpty()) {
-                        return false;
-                    }
-                    act(tab, items.get(i).action, "");
-                    return true;
-                });
-        popup.show();
-        return true;
-    }
-
-    private void act(TabInfo tab, HoldMenu.Action action, String target) {
-        switch (action) {
-            case RENAME ->
-                    TextPrompt.show(
-                            mActivity,
-                            mShell.dialogs(),
-                            mActivity.getString(R.string.lb_rename_tab),
-                            TabNames.titleToShow(tab.custom, tab.title, tab.asleep),
-                            typed -> {
-                                mShell.renameTab(tab.id, typed);
-                                return true;
-                            });
-            case EDIT_LINK ->
-                    TextPrompt.show(
-                            mActivity,
-                            mShell.dialogs(),
-                            mActivity.getString(R.string.lb_edit_link),
-                            tab.custom.pinnedUrl,
-                            typed -> mShell.setTabLink(tab.id, typed));
-            default -> mShell.onHoldMenu(tab.id, action, target);
-        }
-        refresh();
-    }
-
-    private String label(HoldMenu.Action action) {
-        int id =
-                switch (action) {
-                    case PIN -> R.string.lb_pin;
-                    case UNPIN -> R.string.lb_unpin;
-                    case MOVE_TO_SPACE -> R.string.lb_move_to_space;
-                    case ADD_TO_NEW_GROUP -> R.string.lb_add_to_new_group;
-                    case ADD_TO_GROUP -> R.string.lb_add_to_group;
-                    case REMOVE_FROM_GROUP -> R.string.lb_remove_from_group;
-                    case CLOSE -> R.string.lb_close;
-                    case RENAME -> R.string.lb_rename_tab;
-                    case EDIT_LINK -> R.string.lb_edit_link;
-                    case USE_PAGE_AS_LINK -> R.string.lb_use_page_as_link;
-                };
-        return mActivity.getString(id);
-    }
-
     // ------------------------------------------------------------------ helpers
+
+    /** How faded a sleeping pinned tab's icon, preview and title are; its card's preview height. */
+    static final float FADED = 0.45f;
+
+    static final int CARD_PREVIEW_DP = 170;
+
+    /** Incognito's own colour, its ＋ and its buttons'. */
+    static final int INCOGNITO_TINT = 0xFFB47EF1;
+
+    /** A row's or card's background: white, or incognito's dark, with rounded corners. */
+    private GradientDrawable surface(int radius) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(radius);
+        surface.setColor(mIncognito ? Color.rgb(0x2d, 0x29, 0x35) : Color.WHITE);
+        return surface;
+    }
+
+    /** The text's own colour at {@code alpha}: dark ink, or light on incognito's dark page. */
+    private int ink(int alpha) {
+        return mIncognito ? Color.argb(alpha, 0xee, 0xee, 0xee) : Color.argb(alpha, 0x1f, 0x1f, 0x1f);
+    }
+
+    private static android.graphics.drawable.@Nullable Drawable ripple(Context context) {
+        TypedValue value = new TypedValue();
+        if (!context.getTheme()
+                .resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, value, true)) {
+            return null;
+        }
+        return context.getDrawable(value.resourceId);
+    }
+
+    /** A list item's margins: {@code side} left and right, {@code vertical} above and below. */
+    private static void margins(View view, int side, int vertical) {
+        if (!(view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params)) return;
+        if (params.leftMargin == side && params.topMargin == vertical) return;
+        params.setMargins(side, vertical, side, vertical);
+        view.setLayoutParams(params);
+    }
+
+    private @Nullable Space spaceOf(String id) {
+        for (Space space : mSpaces) {
+            if (space.id.equals(id)) return space;
+        }
+        return null;
+    }
+
+    /** The site's initial on a rounded tile, a favicon's stand-in. */
+    static final class LetterTile extends android.graphics.drawable.Drawable {
+        private final String mLetter;
+        private final android.graphics.Paint mTile =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint mText =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int mRadius;
+
+        LetterTile(String letter, boolean dark, int radius, int textSize) {
+            mLetter = letter;
+            mRadius = radius;
+            mTile.setColor(dark ? Color.rgb(0x4a, 0x43, 0x56) : Color.rgb(0xe8, 0xea, 0xef));
+            mText.setColor(dark ? Color.rgb(0xee, 0xee, 0xee) : Color.rgb(0x33, 0x33, 0x33));
+            mText.setTextSize(textSize);
+            mText.setFakeBoldText(true);
+            mText.setTextAlign(android.graphics.Paint.Align.CENTER);
+        }
+
+        String letter() {
+            return mLetter;
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            canvas.drawRoundRect(
+                    b.left, b.top, b.right, b.bottom, mRadius, mRadius, mTile);
+            android.graphics.Paint.FontMetrics m = mText.getFontMetrics();
+            canvas.drawText(
+                    mLetter, b.exactCenterX(), b.exactCenterY() - (m.ascent + m.descent) / 2, mText);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            mTile.setAlpha(alpha);
+            mText.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.@Nullable ColorFilter filter) {
+            mTile.setColorFilter(filter);
+            mText.setColorFilter(filter);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** An image scaled to fill its width, its top kept: a page's preview shows its top. */
+    static final class TopCropImageView extends ImageView {
+        TopCropImageView(Context context) {
+            super(context);
+            setScaleType(ScaleType.MATRIX);
+        }
+
+        @Override
+        protected boolean setFrame(int l, int t, int r, int b) {
+            boolean changed = super.setFrame(l, t, r, b);
+            android.graphics.drawable.Drawable image = getDrawable();
+            if (image != null && image.getIntrinsicWidth() > 0) {
+                float scale = (float) (r - l) / image.getIntrinsicWidth();
+                android.graphics.Matrix matrix = new android.graphics.Matrix();
+                matrix.setScale(scale, scale);
+                setImageMatrix(matrix);
+            }
+            return changed;
+        }
+
+        @Override
+        public void setImageBitmap(android.graphics.Bitmap bitmap) {
+            super.setImageBitmap(bitmap);
+            requestLayout();
+            if (getWidth() > 0) setFrame(getLeft(), getTop(), getRight(), getBottom());
+        }
+    }
+
+    /** Whether Back is home's now (Home.takesBack). */
+    boolean takesBackForTesting() {
+        return mBack.isEnabled();
+    }
 
     @Nullable FrameLayout viewForTesting() {
         return mShown ? mRoot : null;
@@ -692,13 +1131,20 @@ final class AllTabsView {
     }
 
     /**
-     * The footer in the accent (branding/README.md, Colours): Done, the primary button, filled
-     * with it; New tab and Close all as its text.
+     * The footer: ＋ in the colour of the space in view (the accent for incognito); Done, the
+     * primary button, filled with the accent (branding/README.md, Colours), Close all in it.
      */
     private void colourButtons() {
         int accent = accent();
-        mCloseAll.setTextColor(accent);
-        mAdd.setTextColor(accent);
+        Space space = spaceInView();
+        GradientDrawable fab = new GradientDrawable();
+        fab.setCornerRadius(dp(FAB_RADIUS_DP));
+        // The page's tint: the space's, or incognito's purple.
+        fab.setColor(
+                mIncognito ? INCOGNITO_TINT : space == null ? accent : SpaceStore.tint(space.hue));
+        mAdd.setBackground(fab);
+        // The bar's space button says which space's page is in view.
+        if (mShown) mShell.showOnBar(space);
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(20));
         pill.setColor(accent);
@@ -707,6 +1153,14 @@ final class AllTabsView {
 
     int accentForTesting() {
         return accent();
+    }
+
+    int addColourForTesting() {
+        return ((GradientDrawable) mAdd.getBackground()).getColor().getDefaultColor();
+    }
+
+    LinearLayout footerForTesting() {
+        return mFooter;
     }
 
     private int themeColor(int attr) {

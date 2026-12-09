@@ -4,11 +4,13 @@
 
 package app.littlebrowser.lb.shell;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -19,12 +21,15 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 
 import org.junit.After;
 import org.junit.Before;
@@ -93,6 +98,8 @@ public class LbPhoneShellTest {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private TabModelSelector mSelector;
+    // The page panel's lock asks Chromium's native security state, which tests don't have.
+    @Mock private org.chromium.components.security_state.SecurityStateModel.Natives mSecurity;
     @Mock private TabModel mRegular;
     @Mock private TabModel mOther;
     @Mock private TabModel mIncognito;
@@ -109,6 +116,8 @@ public class LbPhoneShellTest {
 
     @Before
     public void setUp() {
+        org.chromium.components.security_state.SecurityStateModelJni.setInstanceForTesting(
+                mSecurity);
         mActivity = Robolectric.buildActivity(Activity.class).setup().get();
         doReturn(mRegular).when(mSelector).getModel(false);
         doReturn(mIncognito).when(mSelector).getModel(true);
@@ -304,10 +313,10 @@ public class LbPhoneShellTest {
         verify(mSheets).removeObserver(observer.getValue());
     }
 
-    // A home made while a sheet is already open (or the address typed in) starts out of the way:
-    // the sheet's listener only tells a home that exists when the sheet opens.
+    // A home made while a sheet is already open shows under it and leaves Back to it: the sheet's
+    // listener only tells a home that exists when the sheet opens.
     @Test
-    public void aHomeMadeOverAnOpenSheetStaysAside() {
+    public void aHomeMadeUnderAnOpenSheetLeavesItBack() {
         LbPhoneShell shell =
                 LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
         org.mockito.ArgumentCaptor<
@@ -321,9 +330,55 @@ public class LbPhoneShellTest {
         assertTrue(LbPhoneShell.showAllTabs(mActivity));
         AllTabsView home = shell.homeForTesting();
         assertNotNull(home);
-        assertEquals(View.GONE, home.viewForTesting().getVisibility());
-        observer.getValue().onSheetClosed(0);
         assertEquals(View.VISIBLE, home.viewForTesting().getVisibility());
+        assertFalse(home.takesBackForTesting());
+        observer.getValue().onSheetClosed(0);
+        assertTrue(home.takesBackForTesting());
+        shell.destroy();
+    }
+
+    // The spaces sheet's Incognito tabs row shows their page of home, even with none open: it
+    // says nothing is saved and offers a new incognito tab.
+    @Test
+    public void theIncognitoRowShowsTheirPageEvenEmpty() {
+        doReturn(0).when(mIncognito).getCount();
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        shell.openIncognitoTabs();
+        AllTabsView home = shell.homeForTesting();
+        assertNotNull(home);
+        assertTrue(home.isShown());
+        assertTrue(home.isIncognito());
+        // No new incognito tab: the page offers one.
+        verify(mIncognito, never()).getTabCreator();
+        // A space picked from the sheet, even the one already shown: home shows its page.
+        shell.showSpace("a");
+        verify(mSelector, org.mockito.Mockito.atLeastOnce()).selectModel(false);
+        assertTrue(home.isShown());
+        assertFalse(home.isIncognito());
+        home.dismiss();
+        shell.destroy();
+    }
+
+    // Home for a new tab hides Chromium's new tab page under it, and shows it again after.
+    @Test
+    public void theNewTabPageUnderHomeIsHidden() {
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        Tab tab = org.mockito.Mockito.mock(Tab.class);
+        org.chromium.chrome.browser.ui.native_page.NativePage page =
+                org.mockito.Mockito.mock(org.chromium.chrome.browser.ui.native_page.NativePage.class);
+        View view = new View(mActivity);
+        doReturn(view).when(page).getView();
+        doReturn(page).when(tab).getNativePage();
+        doReturn(tab).when(mSelector).getCurrentTab();
+        shell.setNewTabPageHidden(true);
+        assertEquals(View.INVISIBLE, view.getVisibility());
+        shell.setNewTabPageHidden(false);
+        assertEquals(View.VISIBLE, view.getVisibility());
+        // A page, not Chromium's: nothing to hide.
+        doReturn(null).when(tab).getNativePage();
+        shell.setNewTabPageHidden(true);
         shell.destroy();
     }
 
@@ -433,15 +488,13 @@ public class LbPhoneShellTest {
         shell.destroy();
     }
 
-    // The ⋯ menu's items are the shell's only where it runs; Pin pins the shown tab.
+    // The shell takes its menu's items only where it runs; Pin pins the shown tab.
     @Test
     public void menuItemsActOnTheShownTab() {
         Activity other = Robolectric.buildActivity(Activity.class).setup().get();
-        assertTrue(LbPhoneShell.menuItems(other, mTab).isEmpty());
         assertFalse(LbPhoneShell.onMenuItem(other, R.id.lb_menu_pin));
         LbPhoneShell shell =
                 LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
-        assertFalse(LbPhoneShell.menuItems(mActivity, mTab).isEmpty());
         // Chromium's own items stay Chromium's.
         assertFalse(LbPhoneShell.onMenuItem(mActivity, android.R.id.home));
         doReturn(mTab).when(mSelector).getCurrentTab();
@@ -452,44 +505,6 @@ public class LbPhoneShellTest {
         doReturn(true).when(mTab).getIsPinned();
         assertTrue(LbPhoneShell.onMenuItem(mActivity, R.id.lb_menu_pin));
         verify(mRegular).unpinTab(7);
-        shell.destroy();
-    }
-
-    // Pin or Unpin follows the tab; Move to Space needs another space; incognito has neither.
-    @Test
-    public void menuItemsFollowTheTabAndTheSpaces() {
-        LbPhoneShell shell =
-                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
-        assertTrue(LbPhoneShell.menuItems(mActivity, null).isEmpty());
-        assertTrue(LbPhoneShell.menuItems(null, mTab).isEmpty());
-
-        List<LbPhoneShell.MenuItem> items = LbPhoneShell.menuItems(mActivity, mTab);
-        assertEquals(4, items.size());
-        assertEquals(R.id.lb_menu_pin, items.get(0).id);
-        assertEquals(R.string.lb_pin, items.get(0).title);
-        assertEquals(R.id.lb_menu_archived_tabs, items.get(1).id);
-        assertEquals(R.string.lb_archived_tabs, items.get(1).title);
-        assertEquals(R.id.lb_menu_archive_now, items.get(2).id);
-        assertEquals(R.string.lb_archive_now, items.get(2).title);
-        // Import bookmarks… is always last.
-        assertEquals(R.id.lb_menu_import_bookmarks, items.get(3).id);
-        assertEquals(R.string.lb_import_bookmarks, items.get(3).title);
-
-        doReturn(true).when(mTab).getIsPinned();
-        assertEquals(R.string.lb_unpin, LbPhoneShell.menuItems(mActivity, mTab).get(0).title);
-
-        doReturn(new String[] {"a", "b"}).when(mStore).ids();
-        doReturn(new String[] {"Work", "Home"}).when(mStore).names();
-        doReturn(new String[] {"", ""}).when(mStore).spaceIcons();
-        doReturn(new int[] {0, 120}).when(mStore).hues();
-        doReturn(new String[] {"", ""}).when(mStore).profiles();
-        items = LbPhoneShell.menuItems(mActivity, mTab);
-        assertEquals(5, items.size());
-        assertEquals(R.id.lb_menu_move_to_space, items.get(1).id);
-        assertEquals(R.string.lb_move_to_space, items.get(1).title);
-
-        doReturn(true).when(mTab).isIncognito();
-        assertTrue(LbPhoneShell.menuItems(mActivity, mTab).isEmpty());
         shell.destroy();
     }
 
@@ -700,6 +715,9 @@ public class LbPhoneShellTest {
         final List<SpaceStore.Space> spaces = new ArrayList<>();
         final Map<String, List<SpaceStore.SavedTab>> tabs = new HashMap<>();
         int created;
+
+        @Override
+        public void observe() {}
 
         void add(String id, String profile) {
             spaces.add(new SpaceStore.Space(id, id.toUpperCase(), "•", 0, profile));
@@ -1033,6 +1051,9 @@ public class LbPhoneShellTest {
     }
 
     /** A test activity whose notices go to a SnackbarManager the test sees. */
+    /** A window whose Back goes through the dispatcher, as Chromium's activities' does. */
+    public static class BackActivity extends androidx.activity.ComponentActivity {}
+
     public static class NoticeActivity extends Activity
             implements SnackbarManager.SnackbarManageable {
         final SnackbarManager mManager = mock(SnackbarManager.class);
@@ -1305,10 +1326,14 @@ public class LbPhoneShellTest {
         }
 
         void select(int at) {
-            int last = index;
+            select(at, TabSelectionType.FROM_USER);
+        }
+
+        void select(int at, @TabSelectionType int type) {
+            int last = index >= 0 && index < tabs.size() ? tabs.get(index).getId() : Tab.INVALID_TAB_ID;
             index = at;
             for (TabModelObserver o : new ArrayList<>(observers)) {
-                o.didSelectTab(tabs.get(at), TabSelectionType.FROM_USER, last);
+                o.didSelectTab(tabs.get(at), type, last);
             }
         }
 
@@ -1435,28 +1460,59 @@ public class LbPhoneShellTest {
         w.shell = null;
     }
 
-    // "+ New Tab", ＋'s New tab and New tab group open among the tabs shown, incognito too.
+    // "+ New Tab" and ＋'s New tab bring the address up for a new tab among the tabs shown, made
+    // only once its search picks something; with no tab to search from, one is made. New tab
+    // group opens one in a group of its own.
     @Test
     public void newTabsOpenAmongTheTabsShown() {
         useFakes();
         Window w = new Window("Default");
         w.restored(w.tab("https://a1/", false)).start();
-        TabCreator secretCreator = mock(TabCreator.class);
-        doReturn(secretCreator).when(w.incognito).getTabCreator();
-        doReturn(true).when(w.selector).isIncognitoSelected();
         w.shell.openNewTabToType();
-        verify(secretCreator)
-                .createNewTab(any(LoadUrlParams.class), eq(TabLaunchType.FROM_CHROME_UI), isNull());
-        doReturn(false).when(w.selector).isIncognitoSelected();
-        w.shell.openNewTabToType();
-        verify(w.creator)
-                .createNewTab(any(LoadUrlParams.class), eq(TabLaunchType.FROM_CHROME_UI), isNull());
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        verify(w.creator, never())
+                .createNewTab(any(LoadUrlParams.class), anyInt(), any());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
         // A new tab group: the new tab, in a group of its own, among the regular tabs.
         Tab shown = w.shown();
         w.shell.openNewTabGroup();
         verify(w.model).createSingleTabGroup(shown);
+        // Incognito with no tab yet: one is made there.
+        TabCreator secretCreator = mock(TabCreator.class);
+        doReturn(secretCreator).when(w.incognito).getTabCreator();
+        doReturn(true).when(w.selector).isIncognitoSelected();
+        doReturn(null).when(w.selector).getCurrentTab();
+        w.shell.openNewTabToType();
+        verify(secretCreator)
+                .createNewTab(any(LoadUrlParams.class), eq(TabLaunchType.FROM_CHROME_UI), isNull());
         w.shell.destroy();
         w.shell = null;
+    }
+
+    // The tablet menu's New tab is "+ New Tab"'s search; New incognito tab is too once an
+    // incognito tab is there, else Chromium makes it. A phone keeps Chromium's.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void theTabletMenusNewTabSearches() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertTrue(LbPhoneShell.searchesForNewTab(w.activity, false));
+        verify(w.selector, org.mockito.Mockito.atLeastOnce()).selectModel(false);
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+        doReturn(0).when(w.incognito).getCount();
+        assertFalse(LbPhoneShell.searchesForNewTab(w.activity, true));
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    @Test
+    public void aPhonesMenuNewTabIsChromiums() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertFalse(LbPhoneShell.searchesForNewTab(w.activity, false));
     }
 
     // The sidebar's title row: back and forward when the tab can, reload, or stop while loading.
@@ -1806,6 +1862,25 @@ public class LbPhoneShellTest {
         assertEquals(Arrays.asList("https://lone/"), mArchive.archivedUrls());
     }
 
+    // On a phone Archive now and Archived tabs are on home's page panel; they do what the menu's
+    // do.
+    @Test
+    public void homesPanelArchivesNowAndShowsArchivedTabs() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab shown = w.tab("https://shown/", false);
+        Tab lone = w.tab("https://lone/", false);
+        w.restored(shown, lone);
+        w.index = 0;
+        w.start();
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        assertEquals(Arrays.asList("https://shown/"), w.urls());
+        assertEquals(Arrays.asList("https://lone/"), mArchive.archivedUrls());
+        assertNull(w.shell.archivedTabsForTesting());
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVED_TABS);
+        assertTrue(w.shell.archivedTabsForTesting().isShown());
+    }
+
     // A tab's last use is saved with it, and a tab made from a saved one keeps it until shown;
     // being shown counts from then.
     @Test
@@ -2095,6 +2170,40 @@ public class LbPhoneShellTest {
         assertEquals(List.of("https://a1/", "https://a2/"), mFakeStore.urls("a"));
     }
 
+    // The bottom edge's strip takes a tap only while the bar is hidden there, and brings it back.
+    @Test
+    public void tappingTheBottomEdgeBringsTheHiddenBarBack() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        boolean[] hidden = {false};
+        int[] shows = {0};
+        w.shell.setBar(
+                new LbPhoneShell.Bar() {
+                    @Override
+                    public boolean hiddenAtBottom() {
+                        return hidden[0];
+                    }
+
+                    @Override
+                    public void show() {
+                        shows[0]++;
+                    }
+                });
+        android.view.View edge = w.shell.barEdgeForTesting();
+        assertNotNull(edge);
+        android.view.MotionEvent down =
+                android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, 5, 5, 0);
+        android.view.MotionEvent up =
+                android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_UP, 5, 5, 0);
+        // Shown bar: the touch goes through to the page.
+        assertFalse(edge.dispatchTouchEvent(down));
+        hidden[0] = true;
+        assertTrue(edge.dispatchTouchEvent(down));
+        edge.dispatchTouchEvent(up);
+        assertEquals(1, shows[0]);
+    }
+
     // Chromium tells of closes with willCloseTabs: the shell lets go of the closed tab.
     @Test
     public void closedTabsAreForgotten() {
@@ -2358,6 +2467,26 @@ public class LbPhoneShellTest {
         assertEquals(5, sidebar.dotsForTesting().getChildCount());
     }
 
+    // A space sync brings from another device shows in each window's sidebar as it comes, and a
+    // closed window no longer hears of the spaces.
+    @Test
+    public void aSpaceSyncBringsShowsInTheSidebarAtOnce() {
+        useFakes();
+        Window w = new Window("Default").start();
+        SidebarSpaces sidebar = sidebarOf(w);
+        int before = sidebar.dotsForTesting().getChildCount();
+        mFakeStore.add("synced", "Profile 2");
+        SpaceStore.onChanged();
+        assertEquals(before + 1, sidebar.dotsForTesting().getChildCount());
+
+        LbPhoneShell closed = w.shell;
+        w.shell = null; // destroyed here, not again in tearDown
+        closed.destroy();
+        mFakeStore.add("later", "Default");
+        SpaceStore.onChanged();
+        assertEquals(before + 1, sidebar.dotsForTesting().getChildCount());
+    }
+
     // Another profile's space a window shows: that window comes to the front, at each tap.
     @Test
     public void aSpaceAnotherWindowShowsBringsThatWindowUp() {
@@ -2369,6 +2498,326 @@ public class LbPhoneShellTest {
         work.shell.switchTo("a");
         assertEquals(
                 List.of(work.activity.getTaskId(), personal.activity.getTaskId()), mMoves);
+    }
+
+    // The bar keeps the tab count second from the end on every screen: ＋ and the home ⌃ go after
+    // it, ＋ first, so whichever shows is last; Chromium's buttons after them (the hidden menu)
+    // stay after them.
+    @Test
+    public void plusAndThePanelButtonGoAfterTheTabCount() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        android.widget.LinearLayout row = new android.widget.LinearLayout(context);
+        View home = new View(context);
+        View tabCount = new View(context);
+        View menu = new View(context);
+        row.addView(home);
+        row.addView(tabCount);
+        row.addView(menu);
+        View plus = new View(context);
+        View up = new View(context);
+        LbPhoneShell.placeAfterTabCount(
+                row,
+                tabCount,
+                plus,
+                new android.widget.LinearLayout.LayoutParams(40, 40),
+                up,
+                new android.widget.LinearLayout.LayoutParams(48, 40));
+        assertEquals(5, row.getChildCount());
+        assertSame(home, row.getChildAt(0));
+        assertSame(tabCount, row.getChildAt(1));
+        assertSame(plus, row.getChildAt(2));
+        assertSame(up, row.getChildAt(3));
+        assertSame(menu, row.getChildAt(4));
+        assertEquals(40, plus.getLayoutParams().width);
+        assertEquals(48, up.getLayoutParams().width);
+    }
+
+    // Home's ✕ on the shown tab: Chromium shows the next tab in its place, and home stays, so the
+    // user can go on closing tabs; showing another tab any other way still takes home away.
+    @Test
+    public void closingTheShownTabFromHomeKeepsHome() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab a2 = w.tab("https://a2/", false);
+        w.restored(a1, a2).start();
+        doAnswer(
+                        i -> {
+                            assertTrue(i.getArgument(1));
+                            w.close(((TabClosureParams) i.getArgument(0)).tabs);
+                            w.select(0);
+                            return null;
+                        })
+                .when(w.remover)
+                .closeTabs(any(TabClosureParams.class), anyBoolean());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(home.isShown());
+
+        w.shell.closeFromHome(a1.getId(), /* incognito= */ false);
+        assertSame(a2, w.shown());
+        assertTrue(home.isShown());
+        assertFalse(home.isForNewTab());
+
+        // The close is over: showing another tab takes home away again.
+        w.add(w.tab("https://a3/", false));
+        w.select(1);
+        assertFalse(home.isShown());
+    }
+
+    // A close Chromium makes later, once its question is answered (a group's last tab), and the
+    // hold menu's Close keep home too: what counts is that the shown tab closed.
+    @Test
+    public void closingTheShownTabLaterOrFromItsMenuKeepsHome() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab a2 = w.tab("https://a2/", false);
+        Tab a3 = w.tab("https://a3/", false);
+        w.restored(a1, a2, a3).start();
+        List<Runnable> asked = new ArrayList<>();
+        doAnswer(
+                        i -> {
+                            assertTrue(i.getArgument(1));
+                            List<Tab> closing = ((TabClosureParams) i.getArgument(0)).tabs;
+                            asked.add(
+                                    () -> {
+                                        w.close(closing);
+                                        w.select(0);
+                                    });
+                            return null;
+                        })
+                .when(w.remover)
+                .closeTabs(any(TabClosureParams.class), anyBoolean());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+
+        w.shell.closeFromHome(a1.getId(), /* incognito= */ false);
+        // Chromium asks first, so the close comes in a later task.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertEquals(1, asked.size());
+        asked.remove(0).run();
+        assertSame(a2, w.shown());
+        assertTrue(home.isShown());
+
+        // Home lists the tabs left, once the close is done.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertFalse(textsIn(home.viewForTesting()).contains("Title https://a1/"));
+        assertTrue(textsIn(home.viewForTesting()).contains("Title https://a2/"));
+
+        w.shell.onHoldMenu(a2.getId(), HoldMenu.Action.CLOSE, "");
+        asked.remove(0).run();
+        assertSame(a3, w.shown());
+        assertTrue(home.isShown());
+    }
+
+    // Home over a page keeps the bar's address blank when its ✕ closes the shown tab and Chromium
+    // puts the next tab's address there; when home goes, that tab's address shows.
+    @Test
+    public void closingTheShownTabFromHomeKeepsTheAddressBlank() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab a2 = w.tab("https://a2/", false);
+        w.restored(a1, a2);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        address.setText("a1");
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        assertEquals("", address.getText().toString());
+        w.close(List.of(a1));
+        address.setText("a2");
+        w.select(0);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertTrue(home.isShown());
+        assertEquals("", address.getText().toString());
+        home.dismiss();
+        assertEquals("a2", address.getText().toString());
+    }
+
+    // Closing an incognito tab from home's incognito page, opened over a regular tab: Chromium
+    // selects the regular tab again, and home stays on the incognito page.
+    @Test
+    public void closingAnIncognitoTabKeepsHomesIncognitoPage() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1).start();
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(home.isShown());
+        assertTrue(home.isIncognito());
+        w.select(0, TabSelectionType.FROM_CLOSE);
+        assertTrue(home.isShown());
+        assertTrue(home.isIncognito());
+        // A tap on the regular tab shows it, though it was shown already: home goes.
+        w.select(0);
+        assertFalse(home.isShown());
+    }
+
+    /** Every text shown in {@code view} and its children. */
+    private static List<String> textsIn(@Nullable View view) {
+        List<String> texts = new ArrayList<>();
+        if (view instanceof TextView text) texts.add(text.getText().toString());
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                texts.addAll(textsIn(group.getChildAt(i)));
+            }
+        }
+        return texts;
+    }
+
+    // Home's ✕ on the shown pinned tab puts it to sleep rather than closing it: home stays all the
+    // same, over the tab shown in its place.
+    @Test
+    public void sleepingTheShownPinnedTabFromHomeKeepsHome() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        Tab other = w.tab("https://other/", false);
+        w.restored(pinned, other).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(
+                LbPhoneShell.interceptClose(
+                        w.model,
+                        TabClosureParams.closeTab(pinned).allowUndo(false).build(),
+                        true));
+        verify(pinned).discard();
+        assertSame(other, w.shown());
+        assertTrue(home.isShown());
+    }
+
+    // The shown tab closing with no tab shown in its place (the window's last) leaves no note
+    // behind: a tab shown later takes home away as usual.
+    @Test
+    public void closingTheLastTabLeavesHomeToGoLater() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        w.close(List.of(a1));
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertTrue(home.isShown());
+        w.add(w.tab("https://b/", false));
+        w.select(0);
+        assertFalse(home.isShown());
+    }
+
+    // A tab that isn't the shown one closing leaves nothing behind: another tab shown next takes
+    // home away.
+    @Test
+    public void closingAnotherTabLeavesHomeToGoAsUsual() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab a2 = w.tab("https://a2/", false);
+        Tab a3 = w.tab("https://a3/", false);
+        w.restored(a1, a2, a3).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        w.close(List.of(a3));
+        assertTrue(home.isShown());
+        w.select(1);
+        assertFalse(home.isShown());
+    }
+
+    // Home's ＋ over a page: the search for a new tab, home kept (out of the way while it is up),
+    // so Cancel comes back to it.
+    @Test
+    public void homesNewTabSearchKeepsHomeToComeBackTo() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        assertNotNull(home);
+        w.shell.searchForNewTab("a");
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        assertSame(home, w.shell.homeForTesting());
+        assertNotNull(home.viewForTesting());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+    }
+
+    // A new tab in another profile's space (its empty page's New tab, on home): the search is in
+    // that profile's window, which shows the space and comes up, not in this one behind it; it
+    // starts once that window has focus, which Chromium would otherwise take the address from.
+    @Test
+    public void aNewTabInAnotherProfilesSpaceIsSearchedForInItsWindow() {
+        useFakes();
+        Window personal = new Window("Default");
+        personal.restored(personal.tab("https://a1/", false)).start();
+        Window work = new Window("Profile 1");
+        work.restored(work.tab("https://w1/", false)).start();
+        LbPhoneShell.SidebarToolbar personalBar = mock(LbPhoneShell.SidebarToolbar.class);
+        LbPhoneShell.SidebarToolbar workBar = mock(LbPhoneShell.SidebarToolbar.class);
+        personal.shell.setSidebarToolbar(personalBar);
+        work.shell.setSidebarToolbar(workBar);
+        personal.shell.searchForNewTab("w");
+        assertEquals(List.of(work.activity.getTaskId()), mMoves);
+        // The search starts once that window has focus, which it gets after coming up.
+        View workWindow = work.activity.getWindow().getDecorView();
+        if (!workWindow.hasWindowFocus()) {
+            assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(work.activity));
+        }
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                workWindow.getViewTreeObserver(),
+                "dispatchOnWindowFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(work.activity));
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(personal.activity));
+        verify(workBar).focusAddress();
+        verify(personalBar, never()).focusAddress();
+        assertEquals("a", personal.shell.currentSpaceId());
+        app.littlebrowser.lb.search.NewTabSearch.end(work.activity);
+    }
+
+    // A new tab in another profile's space whose window isn't open: that window opens, and its
+    // search starts as it comes up; a window that comes up long after doesn't start one.
+    @Test
+    public void aNewTabInASpaceWhoseWindowOpensIsSearchedForThere() {
+        useFakes();
+        List<String> opened = new ArrayList<>();
+        LbPhoneShell.setProfileWindowOpener((from, dir, id) -> opened.add(dir + " " + id));
+        Window personal = new Window("Default");
+        personal.restored(personal.tab("https://a1/", false)).start();
+        personal.shell.searchForNewTab("w");
+        assertEquals(List.of("Profile 1 w"), opened);
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(personal.activity));
+        Window work = new Window("Profile 1");
+        work.restored(work.tab("https://w1/", false)).start();
+        assertEquals("w", work.shell.currentSpaceId());
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                work.activity.getWindow().getDecorView().getViewTreeObserver(),
+                "dispatchOnWindowFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(work.activity));
+        app.littlebrowser.lb.search.NewTabSearch.end(work.activity);
+        work.shell.destroy();
+        work.shell = null;
+        // Asked for, but the window came up only after a while: no search.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(ProfileWindows.OPENING_MS));
+        personal.shell.searchForNewTab("w");
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(
+                java.time.Duration.ofMillis(ProfileWindows.OPENING_MS));
+        Window late = new Window("Profile 1");
+        late.restored(late.tab("https://w1/", false)).start();
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                late.activity.getWindow().getDecorView().getViewTreeObserver(),
+                "dispatchOnWindowFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(late.activity));
     }
 
     // Another profile's space no window shows: its profile's window shows it and comes up.
@@ -2433,6 +2882,378 @@ public class LbPhoneShellTest {
         assertTrue(
                 Set.of(first.activity.getTaskId(), second.activity.getTaskId())
                         .contains(mMoves.get(0)));
+    }
+
+    // Holding a tablet sidebar's row shows the tab's hold menu, the desktop's right-click menu;
+    // a phone, or a tab the shell doesn't list, keeps Chromium's.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void holdingATabletRowShowsItsHoldMenu() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab today = w.tab("https://t/", false);
+        w.restored(today).start();
+        View row = new View(w.activity);
+        assertFalse(LbPhoneShell.showTabMenu(w.activity, 12345, row));
+        assertTrue(LbPhoneShell.showTabMenu(w.activity, today.getId(), row));
+        android.widget.PopupMenu popup =
+                org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu();
+        assertEquals(
+                w.activity.getString(R.string.lb_pin),
+                popup.getMenu().getItem(0).getTitle().toString());
+        // Pin acts on the tab.
+        org.robolectric.Shadows.shadowOf(popup)
+                .getOnMenuItemClickListener()
+                .onMenuItemClick(popup.getMenu().getItem(0));
+        verify(w.model).pinTab(today.getId(), false);
+    }
+
+    @Test
+    public void holdingARowOnAPhoneKeepsChromiumsMenu() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab today = w.tab("https://t/", false);
+        w.restored(today).start();
+        assertFalse(LbPhoneShell.showTabMenu(w.activity, today.getId(), new View(w.activity)));
+    }
+
+    // A tablet's Peek sheet spans the page area as the desktop's; a phone's stays Chromium's.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void aTabletsPeekSpansThePageArea() {
+        useFakes();
+        Window w = new Window("Default").start();
+        View container = new View(w.activity);
+        // The shell tells Chromium's sheet where Peek goes.
+        assertNotNull(
+                org.chromium.components.browser_ui.bottomsheet.BottomSheetContent.LbSpan.sProvider);
+        int[] span = LbPhoneShell.peekSpan(container, 1000);
+        assertEquals(80, span[0]);
+        assertEquals(840, span[1]);
+    }
+
+    // Holding a link gives the phone's link menu wherever the shell is, a tablet too; a window
+    // without the shell keeps Chromium's.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void holdingALinkGivesThePhonesLinkMenu() {
+        useFakes();
+        Window w = new Window("Default").start();
+        assertTrue(LbPhoneShell.usesPhoneLinkMenu(w.activity));
+        assertFalse(
+                LbPhoneShell.usesPhoneLinkMenu(
+                        Robolectric.buildActivity(Activity.class).setup().get()));
+    }
+
+    @Test
+    public void aPhonesPeekIsChromiums() {
+        useFakes();
+        Window w = new Window("Default").start();
+        org.junit.Assert.assertNull(LbPhoneShell.peekSpan(new View(w.activity), 1000));
+    }
+
+    /** The page facts the panel asks for, as a page would answer them. */
+    private static final class FakeFacts implements LbPhoneShell.PageFacts {
+        double zoom;
+        boolean desktop;
+        boolean adsSetting = true;
+        boolean adsAllowed;
+        boolean bookmarked;
+
+        @Override
+        public double zoomLevel(WebContents contents) {
+            return zoom;
+        }
+
+        @Override
+        public void setZoomLevel(WebContents contents, double level) {
+            zoom = level;
+        }
+
+        @Override
+        public boolean desktopSite(WebContents contents) {
+            return desktop;
+        }
+
+        @Override
+        public boolean hasAdsSetting(String url) {
+            return adsSetting;
+        }
+
+        @Override
+        public boolean adsAllowed(WebContents contents, String url) {
+            return adsAllowed;
+        }
+
+        @Override
+        public boolean bookmarked(Tab tab) {
+            return bookmarked;
+        }
+    }
+
+    // Swiping the bar up opens the page panel on a phone, for the page shown: its domain, where
+    // back goes, pin and bookmark, zoom, desktop site and the ads setting as the page has them.
+    @Test
+    public void swipingTheBarUpOpensThePagePanel() {
+        useFakes();
+        FakeFacts facts = new FakeFacts();
+        facts.bookmarked = true;
+        facts.desktop = true;
+        facts.zoom = 1.22;
+        LbPhoneShell.setPageFactsForTesting(facts);
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://www.example.com/a", true);
+        doReturn(true).when(tab).canGoBack();
+        w.restored(tab).start();
+        assertFalse(LbPhoneShell.onBarSwipedUp(null));
+        assertTrue(LbPhoneShell.onBarSwipedUp(w.activity));
+        PagePanel panel = w.shell.panelForTesting();
+        assertNotNull(panel);
+        verify(mSheets).requestShowContent(panel, true);
+        PagePanel.State state = panel.state();
+        assertTrue(state.onPage);
+        assertEquals("example.com", state.domain);
+        assertTrue(state.canGoBack);
+        assertFalse(state.canGoForward);
+        assertTrue(state.pinned);
+        assertTrue(state.bookmarked);
+        assertTrue(state.desktopSite);
+        assertEquals(1.22, state.zoomLevel, 1e-9);
+        assertTrue(state.hasAdsSetting);
+        assertFalse(state.adsAllowed);
+        assertTrue(state.otherSpaces);
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // On a tablet the swipe stays Chromium's: the sidebar has the tabs and the ⋮ menu.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void aTabletKeepsChromiumsSwipe() {
+        useFakes();
+        LbPhoneShell.setPageFactsForTesting(new FakeFacts());
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertFalse(LbPhoneShell.onBarSwipedUp(w.activity));
+        assertNull(w.shell.panelForTesting());
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // Cancel while typing does what Back does there: Chromium's handler for the focused address
+    // takes it.
+    @Test
+    public void cancelIsBack() {
+        useFakes();
+        BackActivity activity =
+                Robolectric.buildActivity(BackActivity.class, intent("Default", null))
+                        .setup()
+                        .get();
+        Window w = new Window(activity).start();
+        int[] backs = new int[1];
+        activity.getOnBackPressedDispatcher()
+                .addCallback(
+                        new androidx.activity.OnBackPressedCallback(true) {
+                            @Override
+                            public void handleOnBackPressed() {
+                                backs[0]++;
+                            }
+                        });
+        w.shell.cancelTyping();
+        assertEquals(1, backs[0]);
+    }
+
+    // Typing in a search for a new tab, the address says where it will open; otherwise it keeps
+    // Chromium's hint.
+    @Test
+    public void aNewTabsSearchSaysWhereItOpens() {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        assertEquals(
+                a.getString(R.string.lb_new_tab_in, "Personal"),
+                LbPhoneShell.newTabHint(a, true, true, false, "Personal"));
+        assertEquals(
+                a.getString(R.string.lb_new_incognito_tab),
+                LbPhoneShell.newTabHint(a, true, true, true, "Personal"));
+        assertEquals(a.getString(R.string.lb_new_tab), LbPhoneShell.newTabHint(a, true, true, false, ""));
+        assertNull(LbPhoneShell.newTabHint(a, true, false, false, "Personal"));
+        assertNull(LbPhoneShell.newTabHint(a, false, true, false, "Personal"));
+    }
+
+    // Chromium's mic and clear buttons end at its spacer; it moves to Cancel's start, so they sit
+    // before Cancel, not under it.
+    @Test
+    public void theAddressButtonsSitBeforeCancel() {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        androidx.constraintlayout.widget.ConstraintLayout bar =
+                new androidx.constraintlayout.widget.ConstraintLayout(a);
+        View spacer = new View(a);
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams params =
+                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(10, 0);
+        params.startToEnd =
+                androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        bar.addView(spacer, params);
+        View cancel = new View(a);
+        LbPhoneShell.addAtEnd(bar, cancel, new ArrayList<>());
+        LbPhoneShell.anchorBefore(spacer, cancel);
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams after =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                        spacer.getLayoutParams();
+        assertEquals(cancel.getId(), after.startToStart);
+        assertEquals(
+                androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET,
+                after.startToEnd);
+    }
+
+    // The hold menu's Close says it closes the tab, and that a pinned tab that is awake sleeps.
+    @Test
+    public void theHoldMenusCloseSaysWhatItDoes() {
+        assertEquals(R.string.lb_close_tab, LbPhoneShell.holdCloseLabel(false, false));
+        assertEquals(R.string.lb_close_tab_sleeps, LbPhoneShell.holdCloseLabel(true, false));
+        assertEquals(R.string.lb_close_tab, LbPhoneShell.holdCloseLabel(true, true));
+    }
+
+    // Home's blank address, before it is tapped, says "Search or address"; once typing, the new
+    // tab's hint; over a page, Chromium's.
+    @Test
+    public void homesAddressSaysSearchOrAddress() {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        assertEquals(
+                a.getString(R.string.lb_home_address_hint),
+                LbPhoneShell.addressHint(a, false, false, false, "Personal", true));
+        assertEquals(
+                a.getString(R.string.lb_new_tab_in, "Personal"),
+                LbPhoneShell.addressHint(a, true, true, false, "Personal", true));
+        assertNull(LbPhoneShell.addressHint(a, false, false, false, "Personal", false));
+        assertNull(LbPhoneShell.addressHint(a, true, false, false, "Personal", true));
+    }
+
+    // Back on a new tab's home closes the new tab and shows the tab shown before it.
+    @Test
+    public void leavingANewTabShowsTheTabBefore() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(
+                        w.tab("https://a1/", false),
+                        w.tab("https://b1/", false),
+                        w.tab("chrome-native://newtab/", false))
+                .start();
+        w.select(1);
+        w.select(2);
+        assertEquals(2, w.shell.otherRegularTabs());
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(home.isShown());
+        w.shell.leaveNewTab();
+        assertEquals(java.util.List.of("https://a1/", "https://b1/"), w.urls());
+        assertEquals(1, w.index);
+        // Home went with the new tab: the page shows.
+        assertFalse(home.isShown());
+        // On a page it does nothing.
+        w.shell.leaveNewTab();
+        assertEquals(2, w.tabs.size());
+    }
+
+    // The spaces sheet's count: the shown space's pages, not a new tab that shows nothing yet.
+    @Test
+    public void aSpacesTabCountLeavesOutNewTabs() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false), w.tab("chrome-native://newtab/", false)).start();
+        assertEquals(1, w.shell.tabCountOf(w.shell.currentSpaceId()));
+    }
+
+    // On a phone home stands in for the new tab page, so the bar keeps its address there.
+    @Test
+    public void homeReplacesTheNewTabPageOnAPhone() {
+        useFakes();
+        Window w = new Window("Default");
+        assertFalse(LbPhoneShell.replacesNewTabPage(null));
+        assertFalse(LbPhoneShell.replacesNewTabPage(w.activity));
+        w.restored(w.tab("https://a1/", true)).start();
+        assertTrue(LbPhoneShell.replacesNewTabPage(w.activity));
+    }
+
+    // A tablet keeps Chromium's new tab page, its search box and all.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void aTabletKeepsTheNewTabPage() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertFalse(LbPhoneShell.replacesNewTabPage(w.activity));
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // A new tab shows home: its panel has home's items, no page.
+    @Test
+    public void aNewTabsPanelIsHomes() {
+        useFakes();
+        LbPhoneShell.setPageFactsForTesting(new FakeFacts());
+        Window w = new Window("Default");
+        w.restored(w.tab("chrome-native://newtab/", false)).start();
+        assertFalse(w.shell.panelState().onPage);
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The panel's items: its own act on the tab (pin), Chromium's go to its menu actions (the
+    // bookmark, added or removed as the page has one), and zoom steps through Chromium's levels.
+    @Test
+    public void thePanelsItemsAct() {
+        useFakes();
+        FakeFacts facts = new FakeFacts();
+        LbPhoneShell.setPageFactsForTesting(facts);
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://example.com/", false);
+        w.restored(tab).start();
+        List<Integer> ran = new ArrayList<>();
+        w.shell.setMenuActions(ran::add);
+        assertTrue(w.shell.openPagePanel());
+        w.shell.onPanelAction(PagePanel.Action.PIN);
+        verify(w.model).pinTab(eq(tab.getId()), anyBoolean());
+        w.shell.onPanelAction(PagePanel.Action.BOOKMARK);
+        assertEquals(List.of(R.id.lb_menu_add_bookmark), ran);
+        facts.bookmarked = true;
+        assertTrue(w.shell.openPagePanel());
+        w.shell.onPanelAction(PagePanel.Action.BOOKMARK);
+        assertEquals(List.of(R.id.lb_menu_add_bookmark, R.id.lb_menu_remove_bookmark), ran);
+        w.shell.onPanelAction(PagePanel.Action.ZOOM_IN);
+        assertEquals(0.52, facts.zoom, 1e-9);
+        w.shell.onPanelAction(PagePanel.Action.ZOOM_OUT);
+        w.shell.onPanelAction(PagePanel.Action.ZOOM_OUT);
+        assertEquals(-0.58, facts.zoom, 1e-9);
+        w.shell.onPanelAction(PagePanel.Action.ZOOM_RESET);
+        assertEquals(0, facts.zoom, 1e-9);
+        w.shell.onPanelAction(PagePanel.Action.RELOAD);
+        verify(tab).reload();
+        w.shell.destroy();
+        w.shell = null;
+    }
+
+    // The address's ⌃ goes at the end of Chromium's address row, its height, and the address
+    // ends before it: it joins the barriers the address ends at.
+    @Test
+    public void theAddressChevronSitsAtTheRowsEnd() {
+        useFakes();
+        Window w = new Window("Default").start();
+        androidx.constraintlayout.widget.ConstraintLayout bar =
+                new androidx.constraintlayout.widget.ConstraintLayout(w.activity);
+        androidx.constraintlayout.widget.Barrier barrier =
+                new androidx.constraintlayout.widget.Barrier(w.activity);
+        barrier.setId(View.generateViewId());
+        bar.addView(barrier);
+        barrier.setReferencedIds(new int[] {42});
+        View plus = new View(w.activity);
+        LbPhoneShell.addAtEnd(bar, plus, java.util.List.of(barrier));
+        assertSame(bar, plus.getParent());
+        var params =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                        plus.getLayoutParams();
+        int parent = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        assertEquals(parent, params.endToEnd);
+        assertEquals(parent, params.topToTop);
+        assertEquals(parent, params.bottomToBottom);
+        assertArrayEquals(new int[] {42, plus.getId()}, barrier.getReferencedIds());
     }
 
     /** Gives {@code w}'s window a tablet's sidebar, as Chromium's vertical tabs would. */
@@ -2790,29 +3611,35 @@ public class LbPhoneShellTest {
         assertEquals("https://later/", w.shown().getUrl().getSpec());
     }
 
-    // The ⋯ menu's Send to device, for a web page with another device in the group, sends the
-    // shown tab's page with its space and sync id.
+    // Send to device, for a web page with another device in the group, sends the shown tab's
+    // page with its space and sync id.
     @Test
     public void sendToDeviceSendsTheTabsPage() {
         useFakes();
+        LbPhoneShell.setPageFactsForTesting(new FakeFacts());
         Window w = new Window("Default");
         Tab page = w.tab("https://page/", false);
         doReturn("Page").when(page).getTitle();
         w.restored(page).start();
         w.shell.saveNow();
-        List<LbPhoneShell.MenuItem> items = LbPhoneShell.menuItems(w.activity, page);
-        assertFalse(items.stream().anyMatch(i -> i.id == R.id.lb_menu_send_to_device));
+        assertFalse(w.shell.panelState().canSend);
         doReturn(new String[] {"pixel", "Pixel"}).when(mSync).sendTargets();
-        items = LbPhoneShell.menuItems(w.activity, page);
-        assertTrue(items.stream().anyMatch(i -> i.id == R.id.lb_menu_send_to_device));
+        // The page panel and the hold menu (home's, the tablet sidebar's rows') offer it, and ask
+        // which device.
+        assertTrue(w.shell.panelState().canSend);
+        assertTrue(
+                PagePanel.tabItems(w.shell.panelState())
+                        .contains(PagePanel.Action.SEND_TO_DEVICE));
+        w.shell.onPanelAction(PagePanel.Action.SEND_TO_DEVICE);
+        verify(mDialogs).showDialog(any(), anyInt());
+        w.shell.onHoldMenu(page.getId(), HoldMenu.Action.SEND_TO_DEVICE, "");
+        verify(mDialogs, times(2)).showDialog(any(), anyInt());
         w.shell.sendTo(page.getId(), "pixel");
         verify(mSync)
                 .sendTab("pixel", "https://page/", "Page", "a", syncIdOf("a", "https://page/"));
         // A browser page isn't offered.
-        Tab history = w.tab("chrome://history/", false);
-        assertFalse(
-                LbPhoneShell.menuItems(w.activity, history).stream()
-                        .anyMatch(i -> i.id == R.id.lb_menu_send_to_device));
+        assertTrue(LbPhoneShell.canSendPage("https://page/"));
+        assertFalse(LbPhoneShell.canSendPage("chrome://history/"));
     }
 
     // A today group keeps its id when its tabs are made again (a restart, a space shown again), so
@@ -2828,6 +3655,203 @@ public class LbPhoneShellTest {
         w.shell.switchTo("c");
         verify(w.model).createTabGroupForTabGroupSync(any(), eq(g1));
         assertEquals("Trip", w.groupTitles.get(g1));
+    }
+
+    // Pin Group pins a today group's tabs in order as one pinned group, with its name and
+    // collapsed state; Chromium telling of each pin (which takes a tab out of its group) doesn't
+    // undo it.
+    @Test
+    public void pinGroupPinsATodayGroupWhole() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab loose = w.tab("https://t/", false);
+        Tab g1 = w.tab("https://g1/", false);
+        Tab g2 = w.tab("https://g2/", false);
+        org.chromium.base.Token group = new org.chromium.base.Token(1, 2);
+        doReturn(group).when(g1).getTabGroupId();
+        doReturn(group).when(g2).getTabGroupId();
+        doReturn("Work").when(w.model).getTabGroupTitle(group);
+        doReturn(true).when(w.model).getTabGroupCollapsed(group);
+        w.restored(loose, g1, g2).start();
+        doAnswer(
+                        i -> {
+                            Tab tab = w.byId(i.getArgument(0));
+                            w.pinned.add(tab);
+                            doReturn(null).when(tab).getTabGroupId();
+                            w.tabs.remove(tab);
+                            int at = 0;
+                            while (at < w.tabs.size() && w.pinned.contains(w.tabs.get(at))) at++;
+                            w.tabs.add(at, tab);
+                            for (TabModelObserver o : new ArrayList<>(w.observers)) {
+                                o.didChangePinState(tab);
+                            }
+                            return null;
+                        })
+                .when(w.model)
+                .pinTab(anyInt(), anyBoolean());
+        TabInfo first = w.shell.snapshot().get(1);
+        assertEquals(group.toString(), first.groupId);
+        w.shell.onGroupMenu(first, GroupMenu.Action.PIN, "");
+        assertEquals(List.of("https://g1/", "https://g2/", "https://t/"), w.urls());
+        List<TabInfo> tabs = w.shell.snapshot();
+        assertTrue(tabs.get(0).pinned && tabs.get(1).pinned);
+        assertFalse(tabs.get(0).groupId.isEmpty());
+        assertEquals(tabs.get(0).groupId, tabs.get(1).groupId);
+        assertEquals("Work", tabs.get(1).groupTitle);
+        assertTrue(tabs.get(1).groupCollapsed);
+        assertEquals("", tabs.get(2).groupId);
+    }
+
+    // A tablet's group menu (Chromium's) gets Pin Group, which pins the group as home's does;
+    // incognito, a phone and a window without the shell keep Chromium's menu.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "sw800dp")
+    public void aTabletsGroupMenuHasPinGroup() {
+        useFakes();
+        Activity other = Robolectric.buildActivity(Activity.class).setup().get();
+        assertNull(LbPhoneShell.pinGroupLabel(other, false));
+        Window w = new Window("Default");
+        Tab g1 = w.tab("https://g1/", false);
+        org.chromium.base.Token group = new org.chromium.base.Token(7, 8);
+        doReturn(group).when(g1).getTabGroupId();
+        w.restored(w.tab("https://t/", false), g1).start();
+        assertEquals(
+                w.activity.getString(R.string.lb_pin_group),
+                LbPhoneShell.pinGroupLabel(w.activity, false));
+        assertNull(LbPhoneShell.pinGroupLabel(w.activity, true));
+        // Another item stays Chromium's.
+        assertFalse(LbPhoneShell.onGroupMenuItem(w.activity, R.id.lb_menu_pin, group));
+        assertTrue(
+                LbPhoneShell.onGroupMenuItem(w.activity, LbPhoneShell.pinGroupMenuId(), group));
+        verify(w.model).pinTab(g1.getId(), false);
+    }
+
+    // Where the shell runs, Chromium's group strip stays hidden (home shows the groups) and its
+    // background-tab toast gives way to the shell's notice; elsewhere both stay Chromium's.
+    @Test
+    public void theShellsWindowHasNoGroupStripOrToast() {
+        Activity other = Robolectric.buildActivity(Activity.class).setup().get();
+        TabModelSelector otherSelector = mock(TabModelSelector.class);
+        assertFalse(LbPhoneShell.hidesGroupStrip(mSelector));
+        assertFalse(LbPhoneShell.announcesBackgroundTabs(mActivity));
+        LbPhoneShell shell =
+                LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
+        assertTrue(LbPhoneShell.hidesGroupStrip(mSelector));
+        assertTrue(LbPhoneShell.announcesBackgroundTabs(mActivity));
+        assertFalse(LbPhoneShell.hidesGroupStrip(otherSelector));
+        assertFalse(LbPhoneShell.announcesBackgroundTabs(other));
+        shell.destroy();
+        assertFalse(LbPhoneShell.hidesGroupStrip(mSelector));
+    }
+
+    @Test
+    public void aPhonesGroupMenuStaysChromiums() {
+        useFakes();
+        Window w = new Window("Default").start();
+        assertNull(LbPhoneShell.pinGroupLabel(w.activity, false));
+    }
+
+    // Unpin Group makes a pinned group a today group again, its tabs in order, with its name;
+    // collapsed, unless it holds the shown tab. Rename Group names it.
+    @Test
+    public void unpinGroupMakesATodayGroupAgain() {
+        useFakes();
+        for (String url : new String[] {"https://pa/", "https://pb/"}) {
+            SpaceStore.SavedTab tab = saved(url, true);
+            tab.groupId = "g";
+            tab.groupCollapsed = true;
+            mFakeStore.of("a").add(tab);
+        }
+        mFakeStore.of("a").add(saved("https://t/", false));
+        Window w = new Window("Default");
+        Tab pa = w.tab("https://pa/", true);
+        Tab pb = w.tab("https://pb/", true);
+        Tab loose = w.tab("https://t/", false);
+        w.restored(pa, pb, loose).start();
+        w.select(2);
+        w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.RENAME, " Read ");
+        assertEquals("Read", w.shell.snapshot().get(1).groupTitle);
+        org.chromium.base.Token made = new org.chromium.base.Token(3, 4);
+        doAnswer(
+                        i -> {
+                            doReturn(made).when((Tab) i.getArgument(0)).getTabGroupId();
+                            return null;
+                        })
+                .when(w.model)
+                .createSingleTabGroup(any(Tab.class));
+        w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.UNPIN, "");
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(w.model);
+        order.verify(w.model).unpinTab(pb.getId());
+        order.verify(w.model).unpinTab(pa.getId());
+        verify(w.model).createSingleTabGroup(pa);
+        verify(w.model)
+                .mergeListOfTabsToGroup(
+                        eq(List.of(pb)),
+                        eq(pa),
+                        eq(org.chromium.chrome.browser.tabmodel.TabGroupMergeNotificationType
+                                .DONT_NOTIFY));
+        verify(w.model).setTabGroupTitle(made, "Read");
+        verify(w.model).setTabGroupCollapsed(made, true);
+
+        // Holding the shown tab, it comes back expanded.
+        Window v = new Window("Profile 1");
+        Tab shown = v.tab("https://pw/", true);
+        v.restored(shown).start();
+        v.shell.onHoldMenu(shown.getId(), HoldMenu.Action.ADD_TO_NEW_GROUP, "");
+        v.shell.toggleGroup(v.shell.snapshot().get(0));
+        assertTrue(v.shell.snapshot().get(0).groupCollapsed);
+        doAnswer(
+                        i -> {
+                            doReturn(made).when((Tab) i.getArgument(0)).getTabGroupId();
+                            return null;
+                        })
+                .when(v.model)
+                .createSingleTabGroup(any(Tab.class));
+        v.shell.onGroupMenu(v.shell.snapshot().get(0), GroupMenu.Action.UNPIN, "");
+        verify(v.model).setTabGroupCollapsed(made, false);
+    }
+
+    // Ungroup frees a group's tabs; a pinned group's Close Group puts its awake tabs to sleep
+    // one by one, and a today group's Delete Group closes its tabs for good, in one go.
+    @Test
+    public void ungroupCloseAndDeleteActOnTheWholeGroup() {
+        useFakes();
+        for (String url : new String[] {"https://pa/", "https://pb/"}) {
+            SpaceStore.SavedTab tab = saved(url, true);
+            tab.groupId = "g";
+            mFakeStore.of("a").add(tab);
+        }
+        Window w = new Window("Default");
+        Tab pa = w.tab("https://pa/", true);
+        Tab pb = w.tab("https://pb/", true);
+        Tab g1 = w.tab("https://g1/", false);
+        Tab g2 = w.tab("https://g2/", false);
+        org.chromium.base.Token group = new org.chromium.base.Token(5, 6);
+        doReturn(group).when(g1).getTabGroupId();
+        doReturn(group).when(g2).getTabGroupId();
+        w.restored(pa, pb, g1, g2).start();
+        // Asleep: pb (restored unloaded).
+        doReturn(true).when(pb).isFrozen();
+        w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.CLOSE, "");
+        ArgumentCaptor<TabClosureParams> closes = ArgumentCaptor.forClass(TabClosureParams.class);
+        verify(w.remover).closeTabs(closes.capture(), eq(true));
+        assertEquals(List.of(pa), closes.getValue().tabs);
+
+        org.chromium.chrome.browser.tabmodel.TabUngrouper ungrouper =
+                mock(org.chromium.chrome.browser.tabmodel.TabUngrouper.class);
+        doReturn(ungrouper).when(w.model).getTabUngrouper();
+        w.shell.onGroupMenu(w.shell.snapshot().get(2), GroupMenu.Action.UNGROUP, "");
+        verify(ungrouper).ungroupTabs(List.of(g1, g2), true, false);
+
+        w.shell.onGroupMenu(w.shell.snapshot().get(2), GroupMenu.Action.DELETE, "");
+        verify(w.remover).closeTabs(closes.capture(), eq(false));
+        assertEquals(List.of(g1, g2), closes.getValue().tabs);
+        assertFalse(closes.getValue().allowUndo);
+        assertFalse(closes.getValue().hideTabGroups);
+
+        w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.UNGROUP, "");
+        assertEquals("", w.shell.snapshot().get(0).groupId);
+        assertEquals("", w.shell.snapshot().get(1).groupId);
     }
 
     // A split pinned group (an older saved list) is made whole when the space is restored.

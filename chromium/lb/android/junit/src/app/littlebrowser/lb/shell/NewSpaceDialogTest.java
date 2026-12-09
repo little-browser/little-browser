@@ -186,6 +186,15 @@ public class NewSpaceDialogTest {
         assertEquals("Clients", mNewProfileName);
     }
 
+    // The name is focused with the keyboard up (TextPrompt.Field), ready to type.
+    @Test
+    public void theNameIsReadyToType() {
+        PropertyModel model = show();
+        EditText name = (EditText) body(model).getChildAt(0);
+        assertTrue(name instanceof TextPrompt.Field);
+        assertTrue(name.isFocused());
+    }
+
     @Test
     public void theChosenNameIconAndColourWin() {
         PropertyModel model = show();

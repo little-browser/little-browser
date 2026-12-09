@@ -43,7 +43,8 @@ public class HoldMenuTest {
                                 Collections.emptyList(),
                                 Collections.emptyList(),
                                 Collections.emptyList(),
-                                TODAY_NAMES)));
+                                TODAY_NAMES,
+                                /* canSend= */ false)));
     }
 
     // A grouped pinned tab with other spaces and groups: every item, with the submenus' targets,
@@ -67,7 +68,8 @@ public class HoldMenuTest {
                         Arrays.asList("💼 Work"),
                         Arrays.asList(
                                 new HoldMenu.Group("g1", "Own"), new HoldMenu.Group("g2", "Other")),
-                        names);
+                        names,
+                        /* canSend= */ true);
         assertEquals(
                 Arrays.asList(
                         Action.UNPIN,
@@ -75,6 +77,7 @@ public class HoldMenuTest {
                         Action.EDIT_LINK,
                         Action.USE_PAGE_AS_LINK,
                         Action.MOVE_TO_SPACE,
+                        Action.SEND_TO_DEVICE,
                         Action.ADD_TO_NEW_GROUP,
                         Action.ADD_TO_GROUP,
                         Action.REMOVE_FROM_GROUP,
@@ -84,8 +87,8 @@ public class HoldMenuTest {
         assertEquals("Edit Link…", items.get(2).label);
         assertEquals(Arrays.asList("s2"), items.get(4).targetIds);
         assertEquals(Arrays.asList("💼 Work"), items.get(4).targetLabels);
-        assertEquals(Arrays.asList("g2"), items.get(6).targetIds);
-        assertEquals(Arrays.asList("Other"), items.get(6).targetLabels);
+        assertEquals(Arrays.asList("g2"), items.get(7).targetIds);
+        assertEquals(Arrays.asList("Other"), items.get(7).targetLabels);
     }
 
     // Its own group is the only one: no Add to Group submenu.
@@ -100,7 +103,8 @@ public class HoldMenuTest {
                                 Collections.emptyList(),
                                 Collections.emptyList(),
                                 Arrays.asList(new HoldMenu.Group("g1", "Own")),
-                                TODAY_NAMES));
+                                TODAY_NAMES,
+                                /* canSend= */ false));
         assertFalse(got.contains(Action.ADD_TO_GROUP));
         assertEquals(Action.REMOVE_FROM_GROUP, got.get(got.size() - 2));
     }

@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Little Browser — Android tablet prototype</title>
+<style>
+:root{--ink:#1f232b;--dim:#5c6270;--line:#0000001a;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:#e3e4ea;font:14px/1.4 Roboto,system-ui,-apple-system,sans-serif;color:var(--ink);
+  display:flex;gap:18px;padding:16px;user-select:none;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#stage{flex:1;min-width:0;position:relative}
+#frame{position:absolute;left:0;top:0;transform-origin:0 0;background:#111;border-radius:28px;padding:14px;box-shadow:0 20px 60px #0004}
+#device{position:relative;border-radius:16px;overflow:hidden;overflow:clip;background:var(--win);display:flex;flex-direction:column;transition:background .2s}
+#status{height:24px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:12px;font-weight:500;color:var(--rink)}
+#nav{height:20px;flex:none;display:flex;justify-content:center;align-items:center}
+#nav i{width:120px;height:4px;border-radius:2px;background:var(--rink);opacity:.55}
+#win{flex:1;position:relative;overflow:hidden;overflow:clip}
+.full #status,.full #nav{display:none}
+
+/* sidebar */
+#sidebar{position:absolute;left:0;top:0;bottom:0;width:var(--sbw);display:flex;flex-direction:column;color:var(--rink);background:var(--win);z-index:5;transition:transform .22s var(--ease),box-shadow .22s}
+.hidden #sidebar{transform:translateX(-100%)}
+.hidden.slid #sidebar{transform:none;box-shadow:6px 0 24px #0003;border-radius:0 14px 14px 0}
+.full #sidebar{display:none}
+.trow{display:flex;align-items:center;height:48px;padding:0 6px;flex:none}
+.ib{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;font-size:18px;flex:none}
+.ib:active,.ib.on{background:#0000000f}
+.ib[disabled]{opacity:.35;pointer-events:none}
+.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sp{flex:1}
+.addr{margin:0 10px 6px;height:40px;border-radius:10px;background:var(--pill);display:flex;align-items:center;flex:none;cursor:text}
+.addr .ib{width:36px;height:36px;font-size:14px}
+.addr .warn{font-weight:500;margin-right:6px;white-space:nowrap}
+.addr .warn.danger{color:#c5221f}
+.addr .dom{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.addr .dom.hint{opacity:.55}
+.shdr{display:flex;align-items:center;gap:10px;height:44px;margin:2px 6px;padding:0 10px;border-radius:10px;font-weight:600;flex:none}
+.shdr:active{background:#0000000f}
+.shdr .ic{font-size:18px}
+.shdr .badge{font-weight:400;font-size:12px;opacity:.7}
+#tabs{flex:1;min-height:0;overflow-y:auto;padding:2px 6px 8px;position:relative}
+.row{display:flex;align-items:center;gap:10px;height:44px;padding:0 4px 0 10px;border-radius:10px;position:relative;touch-action:pan-y}
+.row.sel{background:var(--sel);box-shadow:0 1px 2px #0002}
+.row .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.asleep .t{opacity:.6}
+.row .x{width:32px;height:32px;border-radius:16px;display:grid;place-items:center;opacity:.6;font-size:16px}
+.row .x:active{background:#0000001a}
+.row.drag{z-index:3;box-shadow:0 6px 18px #0003;background:var(--sel);transition:none}
+.row.newrow{color:var(--rink);opacity:.85}
+.row.newrow .fav{background:none!important;font-size:22px;font-weight:300}
+.divider{height:1px;background:var(--line);margin:6px 10px}
+.fav{width:20px;height:20px;border-radius:5px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.footer{flex:none;display:flex;align-items:center;gap:4px;padding:6px 6px 8px 10px}
+/* the spaces centred in the sidebar, as on macOS: a 40dp pad on the left balances ＋ */
+.dots{flex:1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;justify-content:safe center;padding-left:40px}
+.dot{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px;flex:none;opacity:.75}
+.dot.cur{opacity:1;background:var(--dotc)}
+.dot.inc{font-size:16px}
+/* the resize grip: faint at rest, at mid-height just inside the sidebar's edge; the space's colour while dragged */
+#resize{position:absolute;top:0;bottom:0;right:-12px;width:24px;cursor:ew-resize;z-index:6;touch-action:none}
+#resize::after{content:'';position:absolute;left:6px;top:50%;height:48px;margin-top:-24px;width:4px;border-radius:2px;background:var(--rink);opacity:.25;transition:opacity .15s,transform .15s,background .15s}
+#resize.on::after{background:var(--accent);opacity:.9;transform:scaleX(1.5) scaleY(1.3)}
+.hidden:not(.slid) #resize{display:none}
+
+/* page */
+#parea{position:absolute;top:8px;right:8px;bottom:8px;left:calc(var(--sbw) + 0px);display:flex;flex-direction:column;transition:left .22s var(--ease)}
+.hidden #parea{left:8px}
+.full #parea{inset:0}
+#cbar{height:52px;flex:none;display:none;align-items:center;gap:4px;padding:0 6px;background:#fff;border-radius:12px 12px 0 0;margin-bottom:0}
+#cbar.on{display:flex}
+#cbar.on+#progress+#pbox{border-radius:0 0 12px 12px}
+#cbar input{flex:1;height:40px;border-radius:20px;border:0;background:#eef0f4;padding:0 16px;font:inherit;font-size:15px;outline:none;color:var(--ink)}
+#cbar.inc{background:#35363a;color:#e8eaed}
+#cbar.inc input{background:#202124;color:#e8eaed}
+#progress{height:2px;flex:none;margin:0 10px -2px;transform-origin:0 50%;transform:scaleX(0);opacity:0;background:var(--accent);position:relative;z-index:2;transition:transform .2s ease-out,opacity .25s}
+#pbox{flex:1;min-height:0;border-radius:12px;overflow:hidden;overflow:clip;background:#fff;box-shadow:0 1px 3px #0002,0 4px 14px #0000001a;position:relative}
+.full #pbox{border-radius:0}
+#page{position:absolute;inset:0;overflow-y:auto}
+.pg header{display:flex;align-items:center;gap:10px;padding:12px 22px;font-size:16px}
+.pg .logo{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;background:#fff3;font-weight:700}
+.pg main{padding:4px 28px 40px;max-width:760px;margin:0 auto}
+.pg h1{font-size:28px;line-height:1.2;margin:16px 0 6px}
+.pg h2{font-size:19px;margin:22px 0 6px}
+.pg .meta{color:#777;font-size:13px;margin:0 0 10px}
+.pg p{margin:10px 0;color:#333}
+.pg a{color:#1a5fd0;text-decoration:underline;cursor:pointer;-webkit-touch-callout:none}
+.pg a.held{background:#1a5fd022;border-radius:3px}
+/* Peek: Chromium's link-preview sheet, from the bottom of the page, centred on a tablet */
+#peekwrap{position:absolute;inset:0;z-index:15;display:none}
+#peekwrap.on{display:block}
+#peekbg{position:absolute;inset:0;background:#0000;transition:background .2s}
+#peekwrap.open #peekbg{background:#0005}
+/* as on macOS: from a margin at the top down to the bottom edge, 8% narrower on each side than the page area (the whole window while the sidebar is hidden) */
+#peek{position:absolute;left:50%;bottom:0;top:28px;width:84%;transform:translate(-50%,105%);background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -6px 30px #0003;display:flex;flex-direction:column;transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+#peekwrap.open #peek{transform:translate(-50%,0)}
+#peek .phead{display:flex;align-items:center;gap:12px;padding:6px 8px 8px 18px;border-bottom:1px solid #e8eaed;touch-action:none;cursor:grab;flex:none}
+#peek .phead .tx{flex:1;min-width:0}
+#peek .phead .tx div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+#peek .phead small{color:var(--dim)}
+#peek .pbody{flex:1;overflow-y:auto}
+.pg .img{height:220px;border-radius:10px;margin:14px 0}
+.pg .res{margin:14px 0}.pg .res small{color:#666;display:block}
+.pg .ddg-q{font-size:20px;margin:16px 0}
+.ntp{position:absolute;inset:0;display:grid;place-items:center;color:#9aa0a6;font-size:15px;background:#fff}
+.ntp.inc{background:#35363a;color:#bdc1c6}
+#find{position:absolute;top:8px;right:12px;display:none;align-items:center;gap:4px;background:#fff;border-radius:10px;box-shadow:0 2px 10px #0003;padding:4px 4px 4px 12px;z-index:3}
+#find.on{display:flex}
+#find input{border:0;outline:none;font:inherit;width:180px}
+#edge{position:absolute;left:0;top:0;bottom:0;width:18px;z-index:4;display:none;touch-action:none}
+/* the hidden sidebar's handle: a short grip in the page's left margin, mid-height, where the swipe starts */
+#grip{position:absolute;left:0;top:50%;width:32px;height:112px;margin-top:-56px;z-index:4;display:none;touch-action:none;cursor:pointer}
+#grip i{position:absolute;left:1px;top:12px;width:6px;height:88px;border-radius:3px;background:var(--accent);opacity:.85;box-shadow:0 1px 4px #0003;transition:opacity .2s,transform .2s}
+#grip:active i{opacity:1;transform:scaleX(1.3)}
+.hidden #grip{display:block}
+.hidden.slid #grip,.full #grip{display:none}
+#grip.nudge i{animation:nudge .9s var(--ease) 2}
+@keyframes nudge{0%,100%{transform:none}40%{transform:translateX(6px) scaleY(1.12)}}
+/* the toggle: the docked sidebar's icon, or, slid in, the one that keeps it shown (as on macOS) */
+.tg-slid{display:none}
+.hidden.slid:not(.narrow) .tg-slid{display:inline}
+.hidden.slid:not(.narrow) .tg-docked{display:none}
+.hidden #edge{display:block}
+.full #edge{display:none}
+#veil{position:absolute;inset:0;z-index:4;display:none}
+.hidden.slid #veil{display:block}
+
+/* suggestions */
+#sugg{position:absolute;left:0;right:0;top:52px;background:#fff;border-radius:0 0 12px 12px;box-shadow:0 10px 20px #0002;z-index:3;display:none;padding:4px 0 8px;max-height:60%;overflow:auto}
+#sugg.on{display:block}
+.sg{display:flex;align-items:center;gap:12px;padding:9px 18px;cursor:pointer}
+.sg:hover,.sg.hl{background:#f1f3f4}
+.sg .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sg small{color:var(--dim)}
+.sg .tag{font-size:12px;color:#1a5fd0;white-space:nowrap}
+
+/* menus, sheet, dialogs */
+#scrim{position:absolute;inset:0;background:#0000;z-index:20;display:none}
+#scrim.on{display:block}
+#scrim.dark{background:#0005}
+#menu{position:absolute;z-index:21;background:#fff;color:var(--ink);border-radius:12px;box-shadow:0 6px 30px #0004;min-width:260px;padding:6px 0;display:none;max-height:calc(100% - 20px);overflow:auto}
+#menu.on{display:block}
+.mi{display:flex;align-items:center;gap:12px;padding:10px 18px;cursor:pointer;white-space:nowrap}
+.mi:hover{background:#f1f3f4}
+.mi.dis{opacity:.4;pointer-events:none}
+.mi.danger{color:#c5221f}
+.mi .chk{margin-left:auto;opacity:.7}
+.mi .lb{margin-left:auto;font-size:10px;font-weight:600;color:#fff;background:#7a52d1;border-radius:4px;padding:1px 4px}
+.zrow{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 18px}.zrow span{flex:1}.zrow b{font-weight:400;width:48px;text-align:center}.zrow.dis{opacity:.4;pointer-events:none}
+.zb{width:36px;height:36px;border-radius:18px;background:#f1f3f4;font-size:18px}
+.mic{width:24px;text-align:center;font-size:15px;margin-right:6px}
+.mhead.mlink{font-size:14px;font-weight:400;padding:10px 18px 12px;border-bottom:1px solid #e8eaed;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px;display:block}
+.msep{height:1px;background:#e8eaed;margin:6px 0}
+.mhead{display:flex;align-items:center;padding:8px 18px 4px;font-size:12px;color:var(--dim);font-weight:600}
+.icons{display:flex;justify-content:space-around;padding:2px 8px 6px;border-bottom:1px solid #e8eaed;margin-bottom:6px}
+.icons .ib{color:var(--ink)}
+#sheet{position:absolute;z-index:21;left:50%;bottom:0;width:min(560px,100%);transform:translate(-50%,105%);background:#fff;color:var(--ink);border-radius:20px 20px 0 0;box-shadow:0 -6px 30px #0003;transition:transform .24s var(--ease);padding:8px 0 16px;max-height:80%;overflow:auto}
+#sheet.on{transform:translate(-50%,0)}
+.grab{width:36px;height:4px;border-radius:2px;background:#0003;margin:4px auto 10px}
+.sheet-h{font-size:16px;font-weight:600;padding:4px 22px 10px}
+.srow{display:flex;align-items:center;gap:14px;padding:12px 22px;cursor:pointer}
+.srow:hover{background:#f1f3f4}
+.srow .sic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:18px}
+.srow .nm{flex:1}.srow small{display:block;color:var(--dim)}
+.srow .hdl{opacity:.4;font-size:18px}
+.srow.cur .nm{font-weight:600}
+#dialog{position:absolute;z-index:23;inset:0;display:none;place-items:center;background:#0005}
+#dialog.on{display:grid}
+#dialog .box{background:#fff;border-radius:20px;padding:20px 22px 12px;width:380px;box-shadow:0 10px 40px #0004}
+#dialog h3{margin:0 0 12px;font-size:18px;font-weight:500}
+#dialog input{width:100%;border:0;border-bottom:2px solid var(--accent);font:inherit;font-size:16px;padding:6px 2px;outline:none}
+#dialog .ch{display:flex;flex-wrap:wrap;gap:6px}
+#dialog .ch button{padding:6px 10px;border-radius:8px;background:#f1f3f4}
+#dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#dialog .acts button{padding:8px 14px;border-radius:18px;color:var(--accent);font-weight:500}
+#toast{position:absolute;z-index:24;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;background:#303134;color:#fff;border-radius:8px;padding:10px 16px;transition:.2s;pointer-events:none;display:flex;gap:16px;align-items:center}
+#toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast button{color:#8ab4f8;font-weight:500}
+
+/* side panel */
+#panel{width:290px;flex:none;overflow:auto;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 2px 10px #0001;font-size:13px}
+#panel h2{font-size:15px;margin:0 0 6px}
+#panel h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--dim);margin:16px 0 6px}
+#panel .seg{display:flex;flex-wrap:wrap;gap:6px}
+#panel .seg button{padding:5px 9px;border-radius:8px;background:#eef0f4}
+#panel .seg button.on{background:#245bdb;color:#fff}
+#panel ul{margin:0;padding-left:16px}#panel li{margin:3px 0}
+#panel label{display:flex;gap:6px;align-items:center;margin:4px 0}
+.reduced *{transition:none!important}
+@media (max-width:1100px){body{flex-direction:column;overflow:auto;height:auto}#stage{flex:none;height:calc(100vh - 32px)}#panel{width:auto}}
+</style>
+</head>
+<body>
+<div id="stage"><div id="frame"><div id="device">
+  <div id="status"><span id="clock">9:41</span><span>▾ ▴ ▮ 87%</span></div>
+  <div id="win">
+    <div id="parea">
+      <div id="cbar"><button class="ib" data-act="cbar-back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><input id="omni" autocomplete="off" spellcheck="false" placeholder="Search or type URL"><button class="ib" data-act="menu" aria-label="Menu">⋮</button></div>
+      <div id="progress"></div>
+      <div id="pbox"><div id="page"></div><div id="find"><input id="findq" placeholder="Find in page"><small id="findn" style="color:#888;margin:0 4px">0/0</small><button class="ib" data-act="find-close">✕</button></div></div>
+      <div id="sugg"></div>
+    </div>
+    <div id="veil" data-act="slide-out"></div>
+    <div id="edge"></div><div id="grip" role="button" aria-label="Show sidebar"><i></i></div>
+    <div id="sidebar">
+      <div class="trow">
+        <button class="ib" data-act="toggle" aria-label="Hide sidebar"><!-- macOS's: shown, lines then ‹ (hide); slid in, › then lines (keep shown) --><svg class="tg-docked" viewBox="0 0 24 24"><path d="M3 6.5h12M3 12h8M3 17.5h12M21 8.5l-3.5 3.5 3.5 3.5"/></svg><svg class="tg-slid" viewBox="0 0 24 24"><path d="M9 6.5h12M13 12h8M9 17.5h12M3 8.5l3.5 3.5-3.5 3.5"/></svg></button>
+        <button class="ib" data-act="back" id="bback" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="ib" data-act="forward" id="bfwd" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="ib" data-act="reload" id="brel" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
+        <span class="sp"></span>
+        <button class="ib" data-act="menu" aria-label="Menu">⋮</button>
+      </div>
+      <div class="addr" data-act="address"><button class="ib" data-act="pageinfo" id="info">ⓘ</button><span class="warn" id="warn"></span><span class="dom" id="dom"></span></div>
+      <div class="shdr" data-act="spaces" id="shdr"></div>
+      <div id="tabs"></div>
+      <div class="footer"><div class="dots" id="dots"></div><button class="ib" data-act="plus" aria-label="New">＋</button></div>
+      <div id="resize"></div>
+    </div>
+    <div id="peekwrap"><div id="peekbg" data-act="peekclose"></div><div id="peek"></div></div>
+    <div id="scrim"></div><div id="menu"></div><div id="sheet"></div>
+    <div id="dialog"><div class="box"></div></div>
+    <div id="toast"></div>
+  </div>
+  <div id="nav"><i></i></div>
+</div></div></div>
+
+<div id="panel">
+  <h2>Android tablet — sidebar, second pass</h2>
+  <div style="color:var(--dim)">A throw-away sketch of what <code>SidebarSpaces</code>, <code>SidebarRows</code>, <code>SidebarEdge</code> and <code>PageFrame</code> do on Chromium's vertical tabs (ux.md §10, Tablets), with the macOS ⋮ menu (a tab's actions are its row's hold menu) and a new tab made only once its search picks something.</div>
+  <h3>Window</h3>
+  <div class="seg" id="sizes"></div>
+  <h3>State</h3>
+  <label><input type="checkbox" id="o-full"> Fullscreen (video)</label>
+  <label><input type="checkbox" id="o-reduced"> Reduced motion</label>
+  <div class="seg" style="margin-top:6px"><button data-act="reset">Reset</button><button data-act="empty">Empty the space</button><button data-act="danger">Make page "Not secure"</button></div>
+  <h3>Try</h3>
+  <ul>
+    <li>Tap the address, "+ New Tab", or ＋ → New tab, or ⋮ → New tab / New incognito tab: Chromium's address bar comes up above the page. A new tab is made only once you pick something; ‹ or a tap on the page leaves none.</li>
+    <li>Hold a tab row, then drag: reorder, or across "+ New Tab" to pin / unpin. Hold and let go: its menu.</li>
+    <li>Drag the grip on the sidebar's right edge to resize it (312–600).</li>
+    <li>Hide it with the first button: a grip stays in the page's left margin. Swipe from the left edge, or tap the grip, to slide it in; its first button then keeps it shown. Tap the page to slide it out.</li>
+    <li>Hold a link in the page: its menu. Preview page opens Peek; ⧉ opens it as a tab, ✕, the backdrop or dragging its header down closes it. Open in new tab shows the notice, with Show.</li>
+    <li>The space's name opens the spaces sheet; footer icons switch spaces.</li>
+    <li>Pick "Narrow" to see a window with no room: the sidebar stays hidden and slides in.</li>
+  </ul>
+</div>
+
+<script>
+const SITES={
+  'github.com':{name:'GitHub',c:'#1f2328',ink:'#fff',f:'◆'},
+  'en.wikipedia.org':{name:'Wikipedia',c:'#eaecf0',ink:'#202122',f:'W'},
+  'news.ycombinator.com':{name:'Hacker News',c:'#ff6600',ink:'#111',f:'Y'},
+  'calendar.proton.me':{name:'Calendar',c:'#6d4aff',ink:'#fff',f:'▦'},
+  'mail.proton.me':{name:'Mail',c:'#6d4aff',ink:'#fff',f:'✉'},
+  'www.youtube.com':{name:'YouTube',c:'#fff',ink:'#c00',f:'▶'},
+  'docs.rs':{name:'Docs.rs',c:'#353535',ink:'#fff',f:'R'},
+  'www.theguardian.com':{name:'The Guardian',c:'#052962',ink:'#fff',f:'G'},
+  'www.bbc.com':{name:'BBC Food',c:'#111',ink:'#fff',f:'B'},
+  'www.openstreetmap.org':{name:'OpenStreetMap',c:'#7ebc6f',ink:'#fff',f:'⌖'},
+  'duckduckgo.com':{name:'DuckDuckGo',c:'#de5833',ink:'#fff',f:'D'},
+  'littlebrowser.app':{name:'Little Browser',c:'#245bdb',ink:'#fff',f:'L'},
+  'neverssl.com':{name:'NeverSSL',c:'#ddd',ink:'#333',f:'N'},
+};
+const PAGES={
+  'https://calendar.proton.me/':'Calendar | Proton',
+  'https://mail.proton.me/inbox':'Inbox | Proton Mail',
+  'https://en.wikipedia.org/wiki/Web_browser':'Web browser — Wikipedia',
+  'https://en.wikipedia.org/wiki/Tab_(interface)':'Tab (interface) — Wikipedia',
+  'https://en.wikipedia.org/wiki/Chromium_(web_browser)':'Chromium (web browser) — Wikipedia',
+  'https://news.ycombinator.com/':'Hacker News',
+  'https://news.ycombinator.com/item?id=4242':'Show HN: A small browser with spaces',
+  'https://www.youtube.com/watch?v=thumb':'Designing for one thumb — YouTube',
+  'https://github.com/little-browser/lb':'little-browser/lb: a minimal, private browser',
+  'https://github.com/little-browser/lb/pulls':'Pull requests · little-browser/lb',
+  'https://github.com/notifications':'Notifications · GitHub',
+  'https://docs.rs/cxx':'cxx — Rust',
+  'https://www.theguardian.com/international':'News, sport and opinion | The Guardian',
+  'https://www.bbc.com/food/recipes/pancakes':'Easy pancake recipe — BBC Food',
+  'https://www.openstreetmap.org/':'OpenStreetMap',
+  'https://littlebrowser.app/':'Little Browser — a calm, private browser',
+};
+const ALL=Object.keys(PAGES);
+const FILL=['A browser should get out of the way and let the page be the thing you look at.','Spaces keep work and the rest of life apart without a second app.','Pinned tabs are the set you come back to every day; the rest drift away.','On a tablet the sidebar is the same as on the desktop, so a space feels the same everywhere.','Every transition is short, and the same gesture always moves things the same way.','Nothing moves unless you caused it, and nothing asks for your attention.','Tabs you have not looked at in a while matter less than the ones you just used.','The page is framed on the window colour, so the sidebar feels part of the window.','The address shows only the site, because the full link is rarely what you need.','A preview lets you look before you commit to opening another tab.','Closing is deliberate: there is no list of recently closed tabs to dig through.','The same model runs on the desktop, so a space means the same thing everywhere.'];
+const SIZES=[
+  {k:'land',name:'Landscape 1280×800',w:1280,h:800},
+  {k:'port',name:'Portrait 800×1280',w:800,h:1280},
+  {k:'narrow',name:'Narrow 720×800 (split screen)',w:720,h:800},
+  {k:'fold',name:'Foldable 884×1104',w:884,h:1104},
+];
+
+let uid=1, clock=1;
+const mk=(url,o={})=>({id:uid++,hist:url?[url]:[],idx:url?0:-1,name:null,link:null,sleep:false,used:clock++,...o});
+function initial(){
+  const p=u=>mk(u,{link:u});
+  return {
+    spaces:[
+      {name:'Personal',icon:'🏠',hue:222,profile:'Personal',pinned:[p('https://calendar.proton.me/'),p('https://mail.proton.me/inbox')],today:[mk('https://news.ycombinator.com/'),mk('https://www.youtube.com/watch?v=thumb'),mk('https://en.wikipedia.org/wiki/Web_browser')]},
+      {name:'Work',icon:'💼',hue:28,profile:'Work',pinned:[p('https://github.com/little-browser/lb')],today:[mk('https://github.com/little-browser/lb/pulls'),mk('https://docs.rs/cxx'),mk('https://en.wikipedia.org/wiki/Chromium_(web_browser)')]},
+      {name:'Reading',icon:'📚',hue:140,profile:'Personal',pinned:[],today:[mk('https://www.theguardian.com/international'),mk('https://www.bbc.com/food/recipes/pancakes')]},
+    ],
+    incog:[], cur:0, inc:false, shown:null, last:{},
+    size:'land', sbw:312, hidden:false, slid:false, full:false, reduced:false,
+    omni:null, // {forNew:bool, tabId} while Chromium's toolbar is up for typing
+    find:false, bookmarks:new Set(), insecure:new Set(),
+  };
+}
+let S=initial(); S.shown=S.spaces[0].today[2].id;
+
+// ---------- helpers ----------
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hash=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const rng=seed=>()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+const urlOf=t=>t&&t.idx>=0?t.hist[t.idx]:null;
+const hostOf=u=>{try{return new URL(u).host}catch{return ''}};
+const domainOf=u=>hostOf(u).replace(/^www\./,'');
+const siteOf=h=>SITES[h]||{name:h.replace(/^www\./,''),c:'#e8eaef',ink:'#333',f:(h.replace(/^www\./,'')[0]||'?').toUpperCase()};
+function titleOf(u){
+  if(PAGES[u])return PAGES[u];
+  const h=hostOf(u);
+  if(h==='duckduckgo.com'){return `${new URL(u).searchParams.get('q')} at DuckDuckGo`}
+  const path=new URL(u).pathname.split('/').filter(Boolean).pop();
+  return siteOf(h).name+(path?` — ${decodeURIComponent(path)}`:'');
+}
+const tabTitle=t=>t.name||(urlOf(t)?titleOf(t.sleep&&t.link?t.link:urlOf(t)):'New tab');
+const space=()=>S.spaces[S.cur];
+function find(id){
+  for(const s of S.spaces)for(const k of ['pinned','today']){const i=s[k].findIndex(t=>t.id===id);if(i>=0)return{tab:s[k][i],list:s[k],i,space:s,pinned:k==='pinned'}}
+  const i=S.incog.findIndex(t=>t.id===id);if(i>=0)return{tab:S.incog[i],list:S.incog,i,incog:true};
+  return null;
+}
+const shownTab=()=>S.shown!=null&&find(S.shown)?find(S.shown).tab:null;
+const favHTML=u=>{const s=siteOf(hostOf(u||''));return `<span class="fav" style="background:${s.c};color:${s.ink}">${u?s.f:'○'}</span>`};
+const looksUrl=q=>/^\S+\.\S{2,}$/.test(q)||/^https?:\/\//.test(q);
+const toUrl=q=>/^https?:\/\//.test(q)?q:'https://'+q.replace(/^www\./,'www.')+(q.includes('/')?'':'/');
+const narrow=()=>sizeOf().w<780;
+const sizeOf=()=>SIZES.find(z=>z.k===S.size);
+
+// ---------- page ----------
+function pageHTML(url){
+  const host=hostOf(url), s=siteOf(host), title=titleOf(url), r=rng(hash(url));
+  const others=ALL.filter(u=>u!==url);
+  const pick=n=>{const a=[...others],o=[];while(o.length<n&&a.length)o.push(a.splice(Math.floor(r()*a.length),1)[0]);return o};
+  const para=()=>{const n=3+Math.floor(r()*3),t=[];for(let i=0;i<n;i++)t.push(FILL[Math.floor(r()*FILL.length)]);return `<p>${t.join(' ')}</p>`};
+  const a=u=>`<a data-act="nav" data-url="${esc(u)}">${esc(titleOf(u))}</a>`;
+  let body;
+  if(host==='duckduckgo.com'){
+    body=`<div class="ddg-q">${esc(new URL(url).searchParams.get('q')||'')}</div>`+pick(8).map(u=>`<div class="res"><small>${domainOf(u)}</small>${a(u)}<p>${FILL[Math.floor(r()*FILL.length)]}</p></div>`).join('');
+  }else{
+    const l=pick(6);
+    body=`<h1>${esc(title)}</h1><p class="meta">${esc(s.name)} · ${3+Math.floor(r()*20)} min read</p>${para()}
+      <div class="img" style="background:linear-gradient(135deg,hsl(${Math.floor(r()*360)} 60% 72%),hsl(${Math.floor(r()*360)} 55% 52%))"></div>
+      ${para()}<p>See also ${a(l[0])} and ${a(l[1])}.</p>${para()}<h2>Related</h2><ul>${l.slice(2).map(u=>`<li>${a(u)}</li>`).join('')}</ul>${para()}${para()}${para()}`;
+  }
+  return `<div class="pg"><header style="background:${s.c};color:${s.ink}"><span class="logo">${s.f}</span><b>${esc(s.name)}</b><span style="margin-left:auto">☰</span></header><main>${body}</main></div>`;
+}
+let pageKey='';
+function renderPage(){
+  const t=shownTab(), u=urlOf(t), key=(t?t.id:'-')+'|'+u+'|'+S.inc;
+  if(key===pageKey)return; pageKey=key;
+  const pg=$('#page');
+  pg.innerHTML=u?pageHTML(u):`<div class="ntp${S.inc?' inc':''}">${S.inc?'You’ve gone incognito':t?'New tab':'No tabs in this space'}</div>`;
+  pg.scrollTop=0;
+}
+
+// ---------- progress line ----------
+let progTok=0;
+function progress(){
+  const el=$('#progress'), tok=++progTok;
+  if(S.reduced){el.style.opacity=1;el.style.transform='scaleX(1)';setTimeout(()=>{if(tok===progTok){el.style.opacity=0;el.style.transform='scaleX(0)'}},400);return}
+  el.style.transition='none';el.style.transform='scaleX(0)';el.style.opacity=1;el.offsetWidth;el.style.transition='';
+  [[30,.35],[180,.6],[420,.85],[650,1]].forEach(([ms,v])=>setTimeout(()=>{if(tok===progTok)el.style.transform=`scaleX(${v})`},ms));
+  setTimeout(()=>{if(tok===progTok)el.style.opacity=0},900);
+}
+
+// ---------- model actions ----------
+function show(id){const f=find(id);if(!f)return;S.shown=id;f.tab.used=clock++;if(f.tab.sleep){f.tab.sleep=false;progress()}if(!f.incog){S.cur=S.spaces.indexOf(f.space);S.inc=false}else S.inc=true;S.last[S.inc?'inc':S.cur]=id;render()}
+function newTab(){
+  const t=mk(null);
+  if(S.inc)S.incog.push(t);else space().today.unshift(t);
+  S.shown=t.id;S.last[S.inc?'inc':S.cur]=t.id;return t;
+}
+function navigate(u,t=shownTab()){if(!t)t=newTab();t.hist=t.hist.slice(0,t.idx+1);t.hist.push(u);t.idx++;t.sleep=false;S.shown=t.id;render();progress()}
+function chooseNext(list,i){const c=list.filter(t=>urlOf(t)||t.id===S.shown);return list[i]||list[i-1]||null}
+function closeTab(id){
+  const f=find(id);if(!f)return;
+  if(f.pinned){ // a pinned tab sleeps and goes back to its link
+    f.tab.hist=[f.tab.link];f.tab.idx=0;f.tab.sleep=true;
+    if(S.shown===id){const s=f.space;const next=s.today[0]||s.pinned.find(t=>t.id!==id&&!t.sleep);S.shown=next?next.id:null}
+    render();return;
+  }
+  f.list.splice(f.i,1);
+  if(S.shown===id){
+    let next=f.list[f.i]||f.list[f.i-1];
+    if(!next&&!f.incog)next=f.space.pinned.find(t=>!t.sleep);
+    S.shown=next?next.id:null;
+    if(f.incog&&!next){S.inc=false;S.shown=S.last[S.cur]&&find(S.last[S.cur])?S.last[S.cur]:firstOf(space())}
+  }
+  render();
+}
+const firstOf=s=>{const t=s.today[0]||s.pinned.find(t=>!t.sleep)||s.pinned[0];return t?t.id:null};
+function switchSpace(i){
+  S.inc=false;S.cur=i;const l=S.last[i];S.shown=l&&find(l)&&!find(l).incog?l:firstOf(space());
+  const box=$('#tabs');if(!S.reduced){box.animate([{opacity:0,transform:'translateX(12px)'},{opacity:1,transform:'none'}],{duration:180,easing:'ease-out'})}
+  render();
+}
+function showIncognito(){if(!S.incog.length)return startNewTab(true);S.inc=true;const l=S.last.inc;S.shown=l&&find(l)?l:S.incog[0].id;render()}
+function pin(id){const f=find(id);if(!f||f.incog)return;f.list.splice(f.i,1);f.tab.link=urlOf(f.tab);f.space.pinned.push(f.tab);render();toast('Pinned')}
+function unpin(id){const f=find(id);if(!f)return;f.list.splice(f.i,1);f.tab.link=null;f.tab.sleep=false;f.space.today.unshift(f.tab);render();toast('Unpinned')}
+function moveTo(id,si){const f=find(id);if(!f)return;f.list.splice(f.i,1);const s=S.spaces[si];(f.pinned?s.pinned:s.today).unshift(f.tab);if(S.shown===id){S.shown=f.list[0]?f.list[0].id:firstOf(f.space)}render();toast(`Moved to ${s.name}`)}
+function back(){const t=shownTab();if(t&&t.idx>0){t.idx--;render();progress()}}
+function forward(){const t=shownTab();if(t&&t.idx<t.hist.length-1){t.idx++;render();progress()}}
+
+// ---------- Chromium's toolbar, up to type ----------
+// The address comes up for a new tab, which is made only once its search picks something.
+function startNewTab(inc=S.inc){openOmni({forNew:true,inc})}
+function openOmni(o){S.omni=o;S.find=false;closeMenu();render();const i=$('#omni');const t=find(o.tabId)?.tab;i.value=o.forNew?'':(urlOf(t)||'');i.focus({preventScroll:true});i.select();renderSugg()}
+function closeOmni(){S.omni=null;$('#omni').blur();render()}
+function suggItems(q){
+  q=q.trim().toLowerCase();const out=[];
+  if(!q)return out;
+  const tabs=((S.omni?.inc??S.inc)?S.incog:S.spaces.flatMap(s=>[...s.pinned,...s.today])).filter(t=>urlOf(t)&&t.id!==S.omni?.tabId);
+  for(const t of tabs)if((tabTitle(t)+urlOf(t)).toLowerCase().includes(q))out.push({tab:t,label:tabTitle(t),sub:domainOf(urlOf(t)),tag:'Switch to tab'});
+  const d=looksUrl(q)?{go:toUrl(q),label:q,sub:'Go'}:{go:`https://duckduckgo.com/?q=${encodeURIComponent(q)}`,label:q,sub:'DuckDuckGo search'};
+  out.unshift(d);
+  for(const u of ALL)if((titleOf(u)+u).toLowerCase().includes(q)&&out.length<9&&!out.some(o=>o.go===u||o.tab&&urlOf(o.tab)===u))out.push({go:u,label:titleOf(u),sub:domainOf(u)});
+  return out.slice(0,9);
+}
+let suggList=[];
+function renderSugg(){
+  const q=$('#omni').value; suggList=suggItems(q);
+  const b=$('#sugg'); b.classList.toggle('on',!!S.omni&&suggList.length>0);
+  b.innerHTML=suggList.map((s,i)=>`<div class="sg${i?'':' hl'}" data-sg="${i}">${s.tab?favHTML(urlOf(s.tab)):s.go&&!s.go.includes('duckduckgo.com/?q')?favHTML(s.go):'<span class="fav">⌕</span>'}<span class="t">${esc(s.label)} <small>${esc(s.sub)}</small></span>${s.tag?`<span class="tag">${s.tag}</span>`:''}</div>`).join('');
+}
+function pickSugg(i){
+  const s=suggList[i];if(!s)return;const o=S.omni;
+  S.omni=null;$('#omni').blur();
+  if(s.tab)return show(s.tab.id);
+  if(o.forNew){S.inc=!!o.inc;return navigate(s.go,newTab())}
+  navigate(s.go,find(o.tabId)?.tab);
+}
+
+// ---------- rendering ----------
+function render(){
+  const z=sizeOf(), d=$('#device');
+  d.style.width=z.w+'px';d.style.height=z.h+'px';
+  const inc=S.inc, sp=space(), hue=sp.hue;
+  const win=inc?'#202124':`hsl(${hue} 30% 93%)`;
+  d.style.setProperty('--win',win);
+  d.style.setProperty('--rink',inc?'#e8eaed':'#1f232b');
+  d.style.setProperty('--pill',inc?'#35363a':'#ffffffb3');
+  d.style.setProperty('--sel',inc?'#3c4043':'#ffffff');
+  d.style.setProperty('--line',inc?'#ffffff22':'#0000001a');
+  d.style.setProperty('--accent',inc?'#8ab4f8':`hsl(${hue} 60% 45%)`);
+  d.style.setProperty('--dotc',inc?'#3c4043':`hsl(${hue} 55% 82%)`);
+  const hidden=S.hidden||narrow();
+  d.classList.toggle('hidden',hidden);d.classList.toggle('slid',hidden&&S.slid);
+  d.classList.toggle('full',S.full);d.classList.toggle('narrow',narrow());d.classList.toggle('reduced',S.reduced);
+  d.style.setProperty('--sbw',Math.min(S.sbw,z.w-160)+'px');
+  // title row
+  const t=shownTab(),u=urlOf(t);
+  $('#bback').disabled=!(t&&t.idx>0);$('#bfwd').disabled=!(t&&t.idx<t.hist.length-1);$('#brel').disabled=!u;
+  $('[data-act=toggle]').setAttribute('aria-label',hidden&&S.slid&&!narrow()?'Keep sidebar shown':'Hide sidebar');
+  // address row
+  const ins=u&&S.insecure.has(hostOf(u));
+  $('#warn').textContent=ins?'Not secure':'';$('#info').textContent=ins?'⚠':'ⓘ';
+  $('#dom').textContent=u?domainOf(u):'Search or type URL';$('#dom').classList.toggle('hint',!u);
+  // space header
+  $('#shdr').innerHTML=inc?`<span class="ic">🕶</span><span>Incognito</span>`:`<span class="ic">${sp.icon}</span><span>${esc(sp.name)}</span>${sp.profile!=='Personal'?`<span class="badge">🔒 ${esc(sp.profile)}</span>`:''}`;
+  // tabs
+  const forNew=!!(S.omni&&S.omni.forNew&&!!S.omni.inc===S.inc);
+  const rows=l=>l.map(t=>`<div class="row${t.id===S.shown&&!forNew?' sel':''}${t.sleep?' asleep':''}" data-tab="${t.id}">${favHTML(t.sleep&&t.link?t.link:urlOf(t))}<span class="t">${esc(tabTitle(t))}</span><button class="x" data-act="close" aria-label="Close tab">✕</button></div>`).join('');
+  const list=inc?[]:sp.pinned, today=inc?S.incog:sp.today;
+  $('#tabs').innerHTML=rows(list)+(list.length?'<div class="divider"></div>':'')+`<div class="row newrow${forNew?' sel':''}" data-act="newtab" id="newrow"><span class="fav">+</span><span class="t">New Tab</span></div>`+rows(today);
+  // footer
+  $('#dots').innerHTML=S.spaces.map((s,i)=>`<button class="dot${!inc&&i===S.cur?' cur':''}" data-space="${i}" title="${esc(s.name)}">${s.icon}</button>`).join('')+(S.incog.length?`<button class="dot inc${inc?' cur':''}" data-act="incog" title="Incognito">🕶</button>`:'');
+  // Chromium's toolbar: up to type, or above the page when there is no tab to show
+  const cbar=$('#cbar'), noTab=!t;
+  cbar.classList.toggle('on',!!S.omni||noTab);
+  cbar.classList.toggle('inc',S.omni?!!S.omni.inc:inc);
+  $('#sugg').classList.toggle('on',!!S.omni&&suggList.length>0);
+  $('#find').classList.toggle('on',S.find);
+  renderPage();
+  if($('#peekwrap').classList.contains('on'))placePeek();
+}
+
+// ---------- menus, sheets, dialogs ----------
+function scrim(on,dark){$('#scrim').classList.toggle('on',on);$('#scrim').classList.toggle('dark',!!dark)}
+function devPos(e){const r=$('#device').getBoundingClientRect(),k=r.width/$('#device').offsetWidth;return{x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k}}
+function elPos(el){const r=el.getBoundingClientRect(),d=$('#win').getBoundingClientRect(),k=d.width/$('#win').offsetWidth;return{x:(r.left-d.left)/k,y:(r.top-d.top)/k,w:r.width/k,h:r.height/k}}
+let menuItems=[],menuPos=null;
+function showMenu(items,at){
+  menuItems=items;menuPos=at;const m=$('#menu');
+  m.innerHTML=items.map((it,i)=>it==='-'?'<div class="msep"></div>':it.zoom?`<div class="zrow${it.dis?' dis':''}"><span>Zoom</span><button class="zb" data-zoom="-1">−</button><b>${zoom}%</b><button class="zb" data-zoom="1">＋</button></div>`:it.head?`<div class="mhead${it.link?' mlink':''}">${it.html?it.head:esc(it.head)}</div>`:it.icons?`<div class="icons">${it.icons.map((b,j)=>`<button class="ib${b.on?' on':''}" data-mi="${i}" data-j="${j}" title="${b.t}" ${b.dis?'disabled':''}>${b.i}</button>`).join('')}</div>`:`<div class="mi${it.dis?' dis':''}${it.danger?' danger':''}" data-mi="${i}">${it.ic?`<span class="mic">${it.ic}</span>`:''}${esc(it.t)}${it.lb?'<span class="lb">LB</span>':''}${it.chk!=null?`<span class="chk">${it.chk?'☑':'☐'}</span>`:''}${it.sub?'<span class="chk">▸</span>':''}</div>`).join('');
+  m.classList.add('on');scrim(true);
+  const W=$('#win').offsetWidth,H=$('#win').offsetHeight;
+  let x=at.x,y=at.y;m.style.left='0';m.style.top='0';
+  const mw=m.offsetWidth,mh=m.offsetHeight;
+  x=Math.max(8,Math.min(x,W-mw-8));y=Math.max(8,Math.min(y,H-mh-8));m.style.left=x+'px';m.style.top=y+'px';
+}
+function closeMenu(){$('#menu').classList.remove('on');if(!$('#sheet').classList.contains('on'))scrim(false)}
+function menuAt(el,below=true){const p=elPos(el);return{x:p.x,y:below?p.y+p.h:p.y}}
+
+// The ⋮ menu: the macOS one, less what Android has no room or need for (New window,
+// Extensions, More tools). A tab's own actions are its row's hold menu, as macOS's right-click.
+let zoom=100;
+function pageMenu(el){
+  const t=shownTab(),u=urlOf(t),f=t&&find(t.id);
+  const bm=u&&S.bookmarks.has(u);
+  showMenu([
+    {t:'New tab',do:()=>startNewTab(false)},{t:'New incognito tab',do:()=>startNewTab(true)},
+    '-',
+    {t:'Spaces',sub:()=>[...S.spaces.map((s,i)=>({t:`${s.icon}  ${s.name}`,chk:!S.inc&&i===S.cur?true:undefined,do:()=>switchSpace(i)})),'-',{t:'New space…',do:newSpace},{t:'Incognito tabs',do:showIncognito}]},
+    {t:'Passwords and autofill',sub:()=>[{t:'Passwords',do:()=>toast('Your password manager, or Chromium’s')},{t:'Payment methods',do:()=>toast('Chromium’s Payment methods')},{t:'Addresses and more',do:()=>toast('Chromium’s Addresses')}]},
+    {t:'History',sub:()=>[{t:'History',do:()=>toast('Chromium’s History page')},'-',{head:'Recently visited'},...ALL.slice(5,9).map(h=>({t:titleOf(h),do:()=>navigate(h)}))]},
+    {t:'Downloads',do:()=>toast('Chromium’s Downloads')},
+    {t:'Bookmarks and lists',sub:()=>[
+      bm?{t:'Remove Bookmark',do:()=>{S.bookmarks.delete(u);toast('Bookmark removed')}}:{t:'Add Bookmark',dis:!u,do:()=>{S.bookmarks.add(u);toast('Bookmarked')}},
+      {t:'Bookmark manager',do:()=>toast('Chromium’s bookmark manager')},{t:'Import bookmarks…',do:()=>toast('Android file picker: a bookmarks HTML file')}]},
+    {t:'Delete browsing data…',do:()=>toast('Chromium’s Delete browsing data')},
+    '-',
+    {zoom:1,dis:!u},
+    '-',
+    {t:'Translate…',dis:!u,do:()=>toast('Translate')},
+    {t:'Find in page',dis:!u,do:()=>{S.find=true;render();$('#findq').focus()}},
+    {t:'Share',dis:!u,sub:()=>[{t:'Share…',do:()=>toast('Android share sheet')},{t:'Print…',do:()=>toast('Android print dialog')},{t:'Add to Home screen',do:()=>toast('Added to Home screen')}]},
+    '-',
+    {t:'About Little Browser',do:()=>toast('Little Browser, with its version')},
+    {t:'Settings',do:()=>toast('Chromium’s Settings, with Spaces and Profiles')},
+  ],menuAt(el));
+}
+// A tab's actions: its row's hold menu, as a tab's right-click menu on macOS.
+function tabActions(id){
+  const f=find(id);if(!f)return [];const t=f.tab,others=f.space?S.spaces.filter(s=>s!==f.space):[];
+  const items=[];
+  if(!f.incog){
+    items.push(f.pinned?{t:'Unpin',do:()=>unpin(id)}:{t:'Pin',do:()=>pin(id)});
+    items.push({t:'Rename Tab…',do:async()=>{const v=await ask({title:'Rename tab',value:tabTitle(t)});if(v!=null){t.name=v.trim()&&v.trim()!==titleOf(urlOf(t))?v.trim():null;render()}}});
+  }
+  if(f.pinned)items.push({t:'Pinned Link',sub:()=>[
+    {t:'Edit Link…',do:async()=>{const v=await ask({title:'Pinned link',value:t.link});if(v&&looksUrl(v.trim())){t.link=toUrl(v.trim());t.hist=[t.link];t.idx=0;if(id===S.shown)progress();render()}}},
+    {t:'Use Current Page as Link',dis:t.sleep||urlOf(t)===t.link,do:()=>{t.link=urlOf(t);toast('Link set to this page')}}]});
+  if(others.length)items.push({t:'Move to Space',sub:()=>others.map(s=>({t:`${s.icon}  ${s.name}`,do:()=>moveTo(id,S.spaces.indexOf(s))}))});
+  if(!f.incog)items.push({t:'Add to New Group',do:()=>toast('Chromium’s tab group: name and colour')});
+  items.push('-');
+  items.push({t:f.pinned&&!t.sleep?'Close Tab (sleeps)':'Close Tab',danger:!f.pinned||t.sleep,do:()=>closeTab(id)});
+  return items;
+}
+function holdMenu(id,el){
+  const f=find(id);if(!f)return;
+  const p=elPos(el);showMenu([{head:tabTitle(f.tab)},...tabActions(id)],{x:p.x+Math.min(p.w-40,180),y:p.y+p.h-6});
+}
+function plusMenu(el){
+  const p=elPos(el);
+  showMenu([{t:'New space',do:newSpace},'-',{t:'New tab',do:()=>startNewTab(false)},{t:'New tab group',do:()=>toast('Chromium’s tab group: name and colour')}],{x:p.x,y:p.y-190});
+}
+function spaceMenu(i,el){
+  const s=S.spaces[i];const p=elPos(el);
+  showMenu([{head:s.name},{t:'Rename…',do:async()=>{const v=await ask({title:'Rename space',value:s.name});if(v){s.name=v;render()}}},{t:'Icon…',do:async()=>{const v=await ask({title:'Icon',choices:['🏠','💼','📚','🎨','🧪','🌱','✈️','🎮']});if(v){s.icon=v;render()}}},{t:'Colour…',do:async()=>{const v=await ask({title:'Colour',choices:['222','28','140','280','350','190']});if(v){s.hue=+v;render()}}},{t:'Profile…',do:()=>toast(`Profile: ${s.profile}`)},'-',{t:'Delete space…',danger:1,dis:S.spaces.length<2,do:()=>deleteSpace(i)}],{x:p.x,y:p.y-260});
+}
+async function deleteSpace(i){const ok=await ask({title:`Delete ${S.spaces[i].name} and its tabs?`,ok:'Delete'});if(ok==null)return;S.spaces.splice(i,1);S.cur=Math.min(S.cur,S.spaces.length-1);S.last={};switchSpace(S.cur)}
+async function newSpace(){const v=await ask({title:'New space',value:''});if(!v)return;S.spaces.push({name:v,icon:'🌱',hue:[280,350,190,60][S.spaces.length%4],profile:'Personal',pinned:[],today:[]});switchSpace(S.spaces.length-1);startNewTab()}
+function spacesSheet(){
+  const s=$('#sheet');
+  s.innerHTML=`<div class="grab"></div><div class="sheet-h">Spaces</div>`+S.spaces.map((sp,i)=>`<div class="srow${!S.inc&&i===S.cur?' cur':''}" data-space="${i}" data-sheet="1"><span class="sic" style="background:hsl(${sp.hue} 55% 88%)">${sp.icon}</span><span class="nm">${esc(sp.name)}<small>${sp.pinned.length+sp.today.length} tabs · ${esc(sp.profile)}</small></span><span class="hdl">☰</span></div>`).join('')+
+  `<div class="srow" data-act="incog" data-sheet="1"><span class="sic" style="background:#3c4043;color:#fff">🕶</span><span class="nm">Incognito tabs<small>${S.incog.length} open</small></span></div><div class="srow" data-act="newspace" data-sheet="1"><span class="sic" style="background:#eef0f4">＋</span><span class="nm">New space</span></div>`;
+  s.classList.add('on');scrim(true,true);
+}
+function closeSheet(){$('#sheet').classList.remove('on');scrim(false)}
+function pageInfo(){const u=urlOf(shownTab());if(!u)return;const h=hostOf(u);showMenu([{head:domainOf(u)},{t:S.insecure.has(h)?'Your connection to this site is not secure':'Connection is secure',dis:1},'-',{t:'Cookies and site data ▸',do:()=>setTimeout(()=>showMenu([{head:'Cookies and site data'},{t:'Third-party cookies',chk:false,do:()=>{}},{t:'Ads',chk:false,do:()=>toast('Ads allowed on '+domainOf(u))}],{x:20,y:60}),0)},{t:'Permissions',do:()=>{}}],{x:20,y:100})}
+let dlgRes=null;
+function ask({title,value,choices,ok='OK'}){
+  const b=$('#dialog .box');
+  b.innerHTML=`<h3>${esc(title)}</h3>${value!=null?`<input id="dlgin" value="${esc(value)}">`:''}${choices?`<div class="ch">${choices.map(c=>`<button data-ch="${c}">${/^\d+$/.test(c)?`<span style="display:inline-block;width:18px;height:18px;border-radius:9px;background:hsl(${c} 55% 55%)"></span>`:c}</button>`).join('')}</div>`:''}<div class="acts"><button data-dlg="cancel">Cancel</button>${choices?'':`<button data-dlg="ok">${ok}</button>`}</div>`;
+  $('#dialog').classList.add('on');const i=$('#dlgin');if(i){i.focus();i.select()}
+  return new Promise(r=>dlgRes=r);
+}
+function dlgDone(v){$('#dialog').classList.remove('on');const r=dlgRes;dlgRes=null;r&&r(v)}
+let toastT;
+function toast(m,action){const t=$('#toast');t.innerHTML=esc(m)+(action?`<button data-act="toast">${action.label}</button>`:'');toastAct=action&&action.do;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),action?4000:2200)}
+let toastAct=null;
+
+// ---------- clicks ----------
+document.addEventListener('click',e=>{
+  if(suppressClick){suppressClick=false;e.preventDefault();e.stopPropagation();return}
+  const el=e.target.closest('[data-zoom],[data-act],[data-tab],[data-space],[data-mi],[data-sg],[data-dlg],[data-ch],#scrim,#sizes button');
+  if(!el)return;
+  if(el.closest('#sizes')){S.size=el.dataset.size;S.slid=false;layout();return}
+  if(el.id==='scrim'){closeMenu();closeSheet();return}
+  if(el.dataset.dlg)return dlgDone(el.dataset.dlg==='ok'?($('#dlgin')?$('#dlgin').value:true):null);
+  if(el.dataset.ch)return dlgDone(el.dataset.ch);
+  if(el.dataset.zoom){const z=[50,67,75,80,90,100,110,125,150,175,200];zoom=z[Math.max(0,Math.min(z.length-1,z.indexOf(zoom)+ +el.dataset.zoom))];el.parentElement.querySelector('b').textContent=zoom+'%';$('#page').style.zoom=zoom/100;return}
+  if(el.dataset.mi){const it=menuItems[+el.dataset.mi];const a=el.dataset.j!=null?it.icons[+el.dataset.j]:it;if(a.sub)return showMenu([{head:a.t},...a.sub()],menuPos);closeMenu();a.do&&a.do();render();return}
+  if(el.dataset.sg)return pickSugg(+el.dataset.sg);
+  const a=el.dataset.act;
+  if(el.dataset.space&&!a){const i=+el.dataset.space;if(el.dataset.sheet)closeSheet();if(i===S.cur&&!S.inc&&!el.dataset.sheet)return;switchSpace(i);return}
+  if(el.dataset.tab&&!a){show(+el.dataset.tab);if(S.slid&&!e.target.closest('.x')){S.slid=false;render()}return}
+  switch(a){
+    case 'close':{e.stopPropagation();closeTab(+el.closest('[data-tab]').dataset.tab);break}
+    case 'toggle':if(narrow()||S.hidden&&S.slid){S.slid=false;if(!narrow())S.hidden=false}else S.hidden=!S.hidden;S.slid=false;render();if(S.hidden||narrow())hintEdge();break;
+    case 'slide-out':S.slid=false;render();break;
+    case 'back':back();break;case 'forward':forward();break;case 'reload':progress();break;
+    case 'menu':pageMenu(el);break;
+    case 'pageinfo':e.stopPropagation();pageInfo();break;
+    case 'address':{const t=shownTab();if(t)openOmni({forNew:!urlOf(t),tabId:t.id});else startNewTab();if(S.slid){S.slid=false;render()}break}
+    case 'cbar-back':closeOmni();break;
+    case 'newtab':startNewTab();if(S.slid){S.slid=false}break;
+    case 'plus':plusMenu(el);break;
+    case 'spaces':spacesSheet();break;
+    case 'incog':closeSheet();showIncognito();break;
+    case 'newspace':closeSheet();newSpace();break;
+    case 'nav':if(el.closest('#peek')){openPeek(el.dataset.url)}else navigate(el.dataset.url);break;
+    case 'peekopen':peekToTab();break;
+    case 'peekclose':closePeek();break;
+    case 'find-close':S.find=false;render();break;
+    case 'toast':toastAct&&toastAct();$('#toast').classList.remove('on');break;
+    case 'reset':edgeHinted=false;S=initial();S.shown=S.spaces[0].today[2].id;layout();break;
+    case 'empty':{const s=space();s.pinned=[];s.today=[];S.shown=null;S.omni=null;render();break}
+    case 'danger':{const u=urlOf(shownTab());if(u){S.insecure.add(hostOf(u));render()}break}
+  }
+},true);
+
+// the omnibox
+$('#omni').addEventListener('input',renderSugg);
+$('#omni').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();renderSugg();pickSugg(0)}
+  if(e.key==='Escape'){closeOmni()}
+});
+$('#pbox').addEventListener('pointerdown',()=>{if(S.omni)closeOmni()});
+$('#findq').addEventListener('input',e=>{$('#findn').textContent=e.target.value?`1/${1+hash(e.target.value)%7}`:'0/0'});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#dialog').classList.contains('on'))dlgDone(null);else if($('#menu').classList.contains('on')||$('#sheet').classList.contains('on')){closeMenu();closeSheet()}else closePeek()}if(e.key==='Enter'&&$('#dialog').classList.contains('on')&&$('#dlgin'))dlgDone($('#dlgin').value)});
+$('#o-full').onchange=e=>{S.full=e.target.checked;render()};
+$('#o-reduced').onchange=e=>{S.reduced=e.target.checked;render()};
+
+// ---------- a link's hold menu, and Peek ----------
+// The same menu as the phone's: the link's address, then its six actions.
+function linkMenu(u,at){
+  showMenu([{head:u,link:1},
+    {ic:'⧉',t:'Open in new tab',do:()=>openBehind(u)},
+    {ic:'▤',t:'Open in new tab in group',do:()=>{openBehind(u);toast('Opened in a new tab in a group',{label:'Show',do:()=>show(lastOpened)})}},
+    {ic:'🕶',t:'Open in incognito tab',do:()=>{const t=mk(u);S.incog.push(t);S.inc=true;S.shown=t.id;render();progress()}},
+    {ic:'👁',t:'Preview page',do:()=>openPeek(u)},
+    {ic:'⎘',t:'Copy link address',do:()=>toast('Link copied')},
+    {ic:'↗',t:'Share link',do:()=>toast('Android share sheet')},
+  ],at);
+}
+// A link opened behind the page: the new tab goes after the shown one, and the notice can show it.
+let lastOpened=null;
+function openBehind(u,{fromPeek}={}){
+  const t=mk(u),f=find(S.shown);
+  if(S.inc)S.incog.push(t);else if(f&&!f.incog&&!f.pinned)f.list.splice(f.i+1,0,t);else space().today.unshift(t);
+  lastOpened=t.id;render();
+  toast('Opened in a new tab',{label:'Show',do:()=>{closePeek();show(t.id)}});
+}
+let peekUrl=null;
+function openPeek(u){
+  peekUrl=u;const w=$('#peekwrap'),p=$('#peek');
+  p.innerHTML=`<div class="grab"></div><div class="phead" id="phead">${favHTML(u)}<div class="tx"><div>${esc(titleOf(u))}</div><small>${esc(domainOf(u))}</small></div><button class="ib" data-act="peekopen" aria-label="Open in new tab">⧉</button><button class="ib" data-act="peekclose" aria-label="Close">✕</button></div><div class="pbody">${pageHTML(u)}</div>`;
+  placePeek();p.style.transform='';w.classList.add('on');w.offsetWidth;w.classList.add('open');
+}
+function placePeek(){
+  const W=$('#win').offsetWidth,docked=!(S.hidden||narrow())&&!S.full,left=docked?Math.min(S.sbw,W-160):0,w=W-left;
+  const p=$('#peek');p.style.left=(left+w/2)+'px';p.style.width=Math.round(w*.84)+'px';
+}
+function closePeek(){const w=$('#peekwrap');if(!w.classList.contains('on'))return;$('#peek').style.transform='';w.classList.remove('open');setTimeout(()=>{if(!w.classList.contains('open'))w.classList.remove('on')},S.reduced?0:240)}
+// Open as a tab without reloading: no load progress line.
+function peekToTab(){const u=peekUrl;closePeek();const t=mk(u),f=find(S.shown);if(S.inc)S.incog.push(t);else if(f&&!f.incog&&!f.pinned)f.list.splice(f.i+1,0,t);else space().today.unshift(t);show(t.id)}
+// Hold a link (in the page or in Peek) for its menu; a tap follows it.
+let linkHold=null;
+document.addEventListener('pointerdown',e=>{
+  const a=e.target.closest('.pg a[data-url]');if(!a)return;
+  const p=devPos(e);
+  linkHold={a,x:p.x,y:p.y,timer:setTimeout(()=>{a.classList.add('held');navigator.vibrate&&navigator.vibrate(10);const w=$('#win').getBoundingClientRect(),k=w.width/$('#win').offsetWidth;linkMenu(a.dataset.url,{x:(e.clientX-w.left)/k,y:(e.clientY-w.top)/k+8});linkHold.fired=true},480)};
+},true);
+document.addEventListener('pointermove',e=>{if(!linkHold||linkHold.fired)return;const p=devPos(e);if(Math.hypot(p.x-linkHold.x,p.y-linkHold.y)>8){clearTimeout(linkHold.timer);linkHold=null}},true);
+document.addEventListener('pointerup',()=>{if(!linkHold)return;clearTimeout(linkHold.timer);if(linkHold.fired){linkHold.a.classList.remove('held');swallowClick()}linkHold=null},true);
+document.addEventListener('contextmenu',e=>{const a=e.target.closest('.pg a[data-url]');if(!a)return;e.preventDefault();const w=$('#win').getBoundingClientRect(),k=w.width/$('#win').offsetWidth;linkMenu(a.dataset.url,{x:(e.clientX-w.left)/k,y:(e.clientY-w.top)/k+8})});
+// Drag Peek's header down to close it.
+let peekDrag=null;
+document.addEventListener('pointerdown',e=>{if(e.target.closest('#phead')&&!e.target.closest('button')){peekDrag={y:devPos(e).y,dy:0};$('#peek').style.transition='none'}});
+document.addEventListener('pointermove',e=>{if(!peekDrag)return;peekDrag.dy=Math.max(0,devPos(e).y-peekDrag.y);$('#peek').style.transform=`translate(-50%,${peekDrag.dy}px)`});
+document.addEventListener('pointerup',()=>{if(!peekDrag)return;$('#peek').style.transition='';const close=peekDrag.dy>120;peekDrag=null;if(close)closePeek();else $('#peek').style.transform=''});
+
+// ---------- hold, drag to reorder and pin ----------
+let hold=null, dragging=null, suppressClick=false;
+// Swallow only the click that the same release makes, if any.
+const swallowClick=()=>{suppressClick=true;setTimeout(()=>suppressClick=false,0)};
+$('#tabs').addEventListener('pointerdown',e=>{
+  const row=e.target.closest('.row[data-tab]');if(!row||e.target.closest('.x'))return;
+  const p=devPos(e);
+  hold={row,id:+row.dataset.tab,x:p.x,y:p.y,pid:e.pointerId,timer:setTimeout(()=>{hold.ready=true;navigator.vibrate&&navigator.vibrate(10);row.style.transform='scale(1.02)'},420)};
+});
+$('#tabs').addEventListener('contextmenu',e=>{const row=e.target.closest('.row[data-tab]');if(row){e.preventDefault();holdMenu(+row.dataset.tab,row)}});
+document.addEventListener('pointermove',e=>{
+  if(resizing)return doResize(e);
+  if(edgeSwipe)return doEdge(e);
+  if(!hold)return;
+  const p=devPos(e),dy=p.y-hold.y,dx=p.x-hold.x;
+  if(!hold.ready){if(Math.hypot(dx,dy)>8){clearTimeout(hold.timer);hold=null}return}
+  if(!dragging&&Math.abs(dy)>6)startDrag();
+  if(dragging)moveDrag(p.y);
+});
+document.addEventListener('pointerup',e=>{
+  if(resizing){resizing=false;$('#resize').classList.remove('on');return}
+  if(edgeSwipe)return endEdge(e);
+  if(!hold)return;
+  clearTimeout(hold.timer);
+  if(dragging){endDrag();swallowClick()}
+  else if(hold.ready){hold.row.style.transform='';swallowClick();holdMenu(hold.id,hold.row)}
+  hold=null;
+});
+document.addEventListener('pointercancel',()=>{if(hold){clearTimeout(hold.timer);if(dragging)endDrag();hold=null}});
+function startDrag(){
+  const row=hold.row;dragging={row,startY:hold.y,top:row.offsetTop};
+  row.classList.add('drag');row.style.transform='';
+}
+function moveDrag(y){
+  const row=dragging.row,box=$('#tabs');
+  // auto-scroll near the ends
+  const bp=elPos(box);if(y<bp.y+30)box.scrollTop-=8;if(y>bp.y+bp.h-30)box.scrollTop+=8;
+  // follow the finger, then swap with the neighbour the row's centre has passed
+  const off=y-dragging.startY;
+  row.style.transform=`translateY(${off-(row.offsetTop-dragging.top)}px)`;
+  const mid=row.offsetTop+row.offsetHeight/2+(off-(row.offsetTop-dragging.top));
+  const sibs=[...box.querySelectorAll('.row')].filter(r=>r!==row);
+  let placed=false;
+  for(const s of sibs){const c=s.offsetTop+s.offsetHeight/2;if(mid<c){if(row.nextElementSibling!==s&&row!==s){box.insertBefore(row,s);if(s.previousElementSibling?.classList.contains('divider')&&false){}}placed=true;break}}
+  if(!placed&&box.lastElementChild!==row)box.appendChild(row);
+  row.style.transform=`translateY(${off-(row.offsetTop-dragging.top)}px)`;
+}
+function endDrag(){
+  const box=$('#tabs'),order=[...box.querySelectorAll('.row')];
+  const nr=order.findIndex(r=>r.id==='newrow');
+  const ids=o=>o.filter(r=>r.dataset.tab).map(r=>+r.dataset.tab);
+  const pinIds=ids(order.slice(0,nr)),todayIds=ids(order.slice(nr+1));
+  const id=+dragging.row.dataset.tab;dragging=null;
+  if(S.inc){S.incog=todayIds.map(i=>find(i).tab);render();return}
+  const s=space(),was=find(id).pinned,byId=i=>find(i).tab;
+  const pinned=pinIds.map(byId),today=todayIds.map(byId);
+  s.pinned=pinned;s.today=today;
+  const t=byId(id),now=pinIds.includes(id);
+  if(now&&!was){t.link=urlOf(t);toast('Pinned')}
+  if(!now&&was){t.link=null;t.sleep=false;toast('Unpinned')}
+  render();
+}
+
+// ---------- the sidebar's width, and the hidden sidebar's edge ----------
+let resizing=false,resizeX0=0,resizeW0=0;
+$('#resize').addEventListener('pointerdown',e=>{resizing=true;resizeX0=devPos(e).x;resizeW0=S.sbw;$('#resize').classList.add('on');e.preventDefault()});
+function doResize(e){S.sbw=Math.max(312,Math.min(600,resizeW0+devPos(e).x-resizeX0));render()}
+let edgeSwipe=null, edgeHinted=false;
+// Hidden for the first time: the grip nudges, and a notice says how to bring the sidebar back.
+function hintEdge(){const g=$('#grip');g.classList.remove('nudge');g.offsetWidth;g.classList.add('nudge');if(!edgeHinted){edgeHinted=true;toast('Swipe from the left edge to show the sidebar')}}
+// The grip: a tap or a swipe from it slides the sidebar in.
+$('#grip').addEventListener('pointerdown',e=>{const p=devPos(e);edgeSwipe={x:p.x,y:p.y,moved:false,grip:true};e.preventDefault()});
+$('#edge').addEventListener('pointerdown',e=>{const p=devPos(e);edgeSwipe={x:p.x,y:p.y,moved:false};e.preventDefault()});
+function doEdge(e){const p=devPos(e);if(p.x-edgeSwipe.x>24&&!edgeSwipe.moved){edgeSwipe.moved=true;S.slid=true;render()}}
+function endEdge(){if(edgeSwipe.grip&&!edgeSwipe.moved){S.slid=true;render()}edgeSwipe=null;swallowClick()} // a swipe, or a tap on the grip, slides it in
+
+// ---------- fit the tablet in the window ----------
+function layout(){
+  render();
+  const st=$('#stage'),fr=$('#frame'),z=sizeOf();
+  const k=Math.min(1,(st.clientWidth)/(z.w+28),(st.clientHeight)/(z.h+48));
+  fr.style.transform=`scale(${k})`;
+  $('#sizes').innerHTML=SIZES.map(s=>`<button data-size="${s.k}" class="${s.k===S.size?'on':''}">${s.name}</button>`).join('');
+}
+window.addEventListener('resize',layout);
+setInterval(()=>{const d=new Date();$('#clock').textContent=d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')},10000);
+layout();
+</script>
+</body>
+</html>

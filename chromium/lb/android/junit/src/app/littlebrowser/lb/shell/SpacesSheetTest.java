@@ -43,9 +43,12 @@ import org.robolectric.shadows.ShadowPopupMenu;
 import org.chromium.base.Callback;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.chrome.browser.profiles.Profile;
+import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+import org.chromium.chrome.browser.tabmodel.TabModel;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
+import org.chromium.components.browser_ui.settings.SettingsNavigation;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modelutil.PropertyModel;
@@ -57,7 +60,7 @@ import app.littlebrowser.lb.spaces.SpaceStore.Space;
 import java.util.ArrayList;
 import java.util.Arrays;
 
-/** The spaces sheet: a row per space, then incognito and New Space, and what tapping each does. */
+/** The spaces sheet: a row per space, then incognito and New space, and what tapping each does. */
 @RunWith(BaseRobolectricTestRunner.class)
 public class SpacesSheetTest {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
@@ -66,6 +69,7 @@ public class SpacesSheetTest {
     @Mock private BottomSheetController mSheets;
     @Mock private ModalDialogManager mDialogs;
     @Mock private TabModelSelector mSelector;
+    @Mock private TabModel mIncognitoModel;
     @Mock private SpaceStore.Natives mStore;
     @Mock private Profiles.Natives mProfiles;
 
@@ -90,6 +94,7 @@ public class SpacesSheetTest {
                 .spaces();
         doReturn("a").when(mShell).currentSpaceId();
         doReturn(mSelector).when(mShell).selector();
+        doReturn(mIncognitoModel).when(mSelector).getModel(true);
         doReturn("Default").when(mShell).windowProfile();
         Profiles.setNativesForTesting(mProfiles);
         doReturn(new String[] {"Default", "Profile 1"}).when(mProfiles).dirs();
@@ -97,29 +102,93 @@ public class SpacesSheetTest {
         mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
     }
 
-    private ViewGroup rows() {
+    private ViewGroup column() {
         return (ViewGroup) ((ViewGroup) mSheet.getContentView()).getChildAt(0);
     }
 
-    @Test
-    public void aRowPerSpaceThenIncognitoAndNewSpace() {
-        assertEquals(4, rows().getChildCount());
-        assertTrue(label(0).getText().toString().contains("Personal"));
-        assertTrue(label(1).getText().toString().contains("Work"));
-        assertTrue(
-                ((TextView) rows().getChildAt(3))
-                        .getText()
-                        .toString()
-                        .contains(mActivity.getString(R.string.lb_new_space)));
+    // Under the sheet's title, the rows.
+    private ViewGroup rows() {
+        return (ViewGroup) column().getChildAt(1);
     }
 
-    // A space's row: its label, then its drag handle.
+    // As tall as its rows, with the grab handle on top.
+    @Test
+    public void theSheetFitsItsRowsUnderAGrabHandle() {
+        assertEquals(
+                org.chromium.components.browser_ui.bottomsheet.BottomSheetContent.HeightMode
+                        .WRAP_CONTENT,
+                mSheet.getFullHeightRatio(),
+                0);
+        assertTrue(mSheet.showHandlebar());
+    }
+
+    @Test
+    public void aTitleThenARowPerSpaceThenIncognitoNewSpaceAndSettings() {
+        assertEquals(
+                mActivity.getString(R.string.lb_spaces),
+                ((TextView) column().getChildAt(0)).getText().toString());
+        assertEquals(5, rows().getChildCount());
+        assertEquals("Personal", label(0).getText().toString());
+        assertEquals("Work", label(1).getText().toString());
+        assertEquals(mActivity.getString(R.string.lb_new_space), label(3).getText().toString());
+        assertEquals(
+                mActivity.getString(R.string.lb_manage_spaces), label(4).getText().toString());
+    }
+
+    // A space's row says its profile and how many tabs it has; the shown space's is marked.
+    @Test
+    public void aSpacesRowHasItsProfileAndTabsAndTheShownOneIsMarked() {
+        doReturn(3).when(mShell).tabCountOf("a");
+        doReturn(1).when(mShell).tabCountOf("b");
+        mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
+        assertEquals(
+                mActivity.getString(R.string.lb_space_subtitle, Profiles.DEFAULT_NAME, "3 tabs"),
+                detail(0).getText().toString());
+        assertEquals(
+                mActivity.getString(R.string.lb_space_subtitle, Profiles.DEFAULT_NAME, "1 tab"),
+                detail(1).getText().toString());
+        assertTrue(rows().getChildAt(0).isSelected());
+        assertFalse(rows().getChildAt(1).isSelected());
+        // The disc: the space's icon.
+        assertEquals("🏠", ((TextView) ((ViewGroup) rows().getChildAt(0)).getChildAt(0)).getText());
+    }
+
+    // Incognito's row says how many are open; it is the marked one while they are shown.
+    @Test
+    public void theIncognitoRowCountsItsTabs() {
+        doReturn(2).when(mIncognitoModel).getCount();
+        doReturn(true).when(mSelector).isIncognitoSelected();
+        mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
+        assertEquals(mActivity.getString(R.string.lb_incognito_subtitle, 2), detail(2).getText());
+        assertTrue(rows().getChildAt(2).isSelected());
+        assertFalse(rows().getChildAt(0).isSelected());
+    }
+
+    // The last row opens Settings' Spaces page.
+    @Test
+    public void manageSpacesOpensSettings() {
+        SettingsNavigation settings = mock(SettingsNavigation.class);
+        SettingsNavigationFactory.setInstanceForTesting(settings);
+        rows().getChildAt(4).performClick();
+        verify(settings).startSettings(mActivity, SpacesSettings.class);
+        verify(mSheets).hideContent(mSheet, true);
+    }
+
+    // A row: its icon, then its name over its detail, then (a space's) its drag handle.
     private TextView label(int row) {
-        return (TextView) ((ViewGroup) rows().getChildAt(row)).getChildAt(0);
+        return (TextView) texts(row).getChildAt(0);
+    }
+
+    private TextView detail(int row) {
+        return (TextView) texts(row).getChildAt(1);
+    }
+
+    private ViewGroup texts(int row) {
+        return (ViewGroup) ((ViewGroup) rows().getChildAt(row)).getChildAt(1);
     }
 
     private View handle(int row) {
-        return ((ViewGroup) rows().getChildAt(row)).getChildAt(1);
+        return ((ViewGroup) rows().getChildAt(row)).getChildAt(2);
     }
 
     // Lays the rows out 100 px tall, one under the other, as the sheet would.
@@ -212,7 +281,7 @@ public class SpacesSheetTest {
                 .when(mShell)
                 .spaces();
         mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
-        assertEquals(1, ((ViewGroup) rows().getChildAt(0)).getChildCount());
+        assertEquals(2, ((ViewGroup) rows().getChildAt(0)).getChildCount());
     }
 
     @Test
@@ -221,8 +290,7 @@ public class SpacesSheetTest {
         verify(mSheets).requestShowContent(mSheet, true);
         rows().getChildAt(1).performClick();
         verify(mSheets).hideContent(mSheet, true);
-        verify(mSelector).selectModel(false);
-        verify(mShell).switchTo("b");
+        verify(mShell).showSpace("b");
     }
 
     // The user opens it: it shows over a sheet Chromium opened by itself (a tip), as a modal sheet
@@ -236,10 +304,11 @@ public class SpacesSheetTest {
         assertTrue(type.canSupersede(BottomSheetType.Type.IPH));
     }
 
+    // The shell shows their page, or a new incognito tab if there are none (Home).
     @Test
-    public void incognitoOpensAnIncognitoTab() {
+    public void incognitoOpensTheIncognitoTabs() {
         rows().getChildAt(2).performClick();
-        verify(mShell).openNewTab(true);
+        verify(mShell).openIncognitoTabs();
     }
 
     @Test

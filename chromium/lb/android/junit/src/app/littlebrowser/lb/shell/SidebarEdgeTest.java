@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -31,7 +32,7 @@ import org.chromium.base.test.BaseRobolectricTestRunner;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The hidden tablet sidebar's edge: a swipe or a mouse slides it in, a tap beside it out. */
+/** The hidden tablet sidebar's edge: a swipe or its grip slides it in, a tap beside it out. */
 @RunWith(BaseRobolectricTestRunner.class)
 public class SidebarEdgeTest {
     private Activity mActivity;
@@ -70,6 +71,16 @@ public class SidebarEdgeTest {
         return event;
     }
 
+    // Only the shown sidebar can be resized: Chromium shows no resize handle on the hidden or
+    // slid-in rail.
+    @Test
+    public void onlyTheShownSidebarIsResizable() {
+        assertTrue(SidebarEdge.resizable(SidebarEdge.stateFor(false, false)));
+        assertFalse(SidebarEdge.resizable(SidebarEdge.stateFor(true, false)));
+        assertFalse(SidebarEdge.resizable(SidebarEdge.stateFor(true, true)));
+        assertFalse(SidebarEdge.resizable(SidebarEdge.stateFor(false, true)));
+    }
+
     @Test
     public void aSwipeFromTheHiddenSidebarsEdgeSlidesItIn() {
         SidebarEdge edge = attach();
@@ -104,12 +115,116 @@ public class SidebarEdgeTest {
         assertEquals(List.of(false), mSlides);
     }
 
+    // A tablet is touched: a pointer resting on the edge, or a tap on the bare edge, slides
+    // nothing in; the grip shows where to start.
     @Test
-    public void aMouseOnTheHiddenSidebarsEdgeSlidesItIn() {
+    public void aRestingPointerOrATapOnTheBareEdgeSlidesNothingIn() {
         SidebarEdge edge = attach();
         edge.setState(SidebarEdge.HIDDEN);
-        edge.zoneForTesting().dispatchGenericMotionEvent(mouse(MotionEvent.ACTION_HOVER_ENTER));
+        View zone = edge.zoneForTesting();
+        zone.dispatchGenericMotionEvent(mouse(MotionEvent.ACTION_HOVER_ENTER));
+        zone.dispatchGenericMotionEvent(mouse(MotionEvent.ACTION_HOVER_MOVE));
+        zone.dispatchTouchEvent(touch(MotionEvent.ACTION_DOWN, 1));
+        zone.dispatchTouchEvent(touch(MotionEvent.ACTION_UP, 1));
+        assertTrue(mSlides.isEmpty());
+    }
+
+    // The grip shows only while the sidebar is hidden; a tap on it, or a swipe from it, slides
+    // the sidebar in.
+    @Test
+    public void theGripSlidesTheHiddenSidebarIn() {
+        SidebarEdge edge = attach();
+        View grip = edge.gripForTesting();
+        edge.setState(SidebarEdge.SHOWN);
+        assertEquals(View.GONE, grip.getVisibility());
+        edge.setState(SidebarEdge.HIDDEN);
+        assertEquals(View.VISIBLE, grip.getVisibility());
+        grip.dispatchTouchEvent(touch(MotionEvent.ACTION_DOWN, 2));
+        grip.dispatchTouchEvent(touch(MotionEvent.ACTION_UP, 2));
         assertEquals(List.of(true), mSlides);
+        // A swipe from it slides once, not again on letting go.
+        grip.dispatchTouchEvent(touch(MotionEvent.ACTION_DOWN, 2));
+        grip.dispatchTouchEvent(touch(MotionEvent.ACTION_MOVE, 100));
+        grip.dispatchTouchEvent(touch(MotionEvent.ACTION_UP, 100));
+        assertEquals(List.of(true, true), mSlides);
+        edge.setState(SidebarEdge.SLID_IN);
+        assertEquals(View.GONE, grip.getVisibility());
+        // With no rail to show, no grip.
+        edge.setState(SidebarEdge.HIDDEN);
+        edge.setRailShown(false);
+        assertEquals(View.GONE, grip.getVisibility());
+    }
+
+    // Shown, a faint width grip sits on the sidebar's edge; it takes no touches, which reach
+    // Chromium's resize handle.
+    @Test
+    public void theShownSidebarHasAWidthGripOnItsEdge() {
+        SidebarEdge edge = attach();
+        View grip = edge.widthGripForTesting();
+        edge.setState(SidebarEdge.HIDDEN);
+        assertEquals(View.GONE, grip.getVisibility());
+        edge.setState(SidebarEdge.SHOWN);
+        assertEquals(View.VISIBLE, grip.getVisibility());
+        mContent.measure(
+                View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        mContent.layout(0, 0, 1000, 800);
+        int right = ((FrameLayout.LayoutParams) grip.getLayoutParams()).leftMargin + grip.getWidth();
+        assertTrue(right <= 300 && right > 290);
+        assertFalse(grip.isClickable());
+        assertFalse(grip.dispatchTouchEvent(touch(MotionEvent.ACTION_DOWN, right - 1)));
+    }
+
+    // The first hide's notice shows once: shown, then hidden, and never again.
+    @Test
+    public void theFirstHideIsNoticedOnce() {
+        assertTrue(SidebarEdge.firstHide(SidebarEdge.SHOWN, SidebarEdge.HIDDEN, false));
+        assertFalse(SidebarEdge.firstHide(SidebarEdge.SHOWN, SidebarEdge.HIDDEN, true));
+        assertFalse(SidebarEdge.firstHide(SidebarEdge.SLID_IN, SidebarEdge.HIDDEN, false));
+        assertFalse(SidebarEdge.firstHide(SidebarEdge.HIDDEN, SidebarEdge.SLID_IN, false));
+        SidebarEdge edge = attach();
+        edge.setState(SidebarEdge.HIDDEN);
+        assertEquals(
+                mActivity.getString(R.string.lb_sidebar_swipe_notice),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        assertTrue(
+                org.chromium.base.ContextUtils.getAppSharedPreferences()
+                        .getBoolean(SidebarEdge.HIDE_NOTICE_PREF, false));
+        org.robolectric.shadows.ShadowToast.reset();
+        edge.setState(SidebarEdge.SHOWN);
+        edge.setState(SidebarEdge.HIDDEN);
+        assertNull(org.robolectric.shadows.ShadowToast.getLatestToast());
+    }
+
+    // The grip takes the colour it is given, the shown space's.
+    @Test
+    public void theGripTakesTheSpacesColour() {
+        SidebarEdge edge = attach();
+        assertSame(edge, SidebarEdge.of(mActivity));
+        edge.setGripColor(0xFF336699);
+        assertEquals(0xFF336699, edge.gripColorForTesting());
+        assertEquals(0xFF336699, edge.gripPillForTesting().getColor().getDefaultColor());
+        // The pill is inset in its wider touch target, drawn 5 dp wide in the page's 8 dp margin.
+        assertTrue(
+                edge.gripForTesting().getBackground()
+                        instanceof android.graphics.drawable.InsetDrawable);
+        android.graphics.Rect insets = new android.graphics.Rect();
+        edge.gripForTesting().getBackground().getPadding(insets);
+        float density = mActivity.getResources().getDisplayMetrics().density;
+        int pill = Math.round(SidebarEdge.GRIP_WIDTH_DP * density);
+        int margin = Math.round(PageFrame.MARGIN_DP * density);
+        assertEquals(SidebarEdge.gripLeft(margin, pill), insets.left);
+        assertTrue(insets.left + pill <= margin);
+        int touch = Math.round(SidebarEdge.GRIP_TOUCH_DP * density);
+        assertEquals(touch, insets.left + pill + insets.right);
+    }
+
+    // The grip is centred in the page's margin, and never over the page.
+    @Test
+    public void theGripIsCentredInThePagesMargin() {
+        assertEquals(3, SidebarEdge.gripLeft(16, 10));
+        assertEquals(1, SidebarEdge.gripLeft(8, 5));
+        assertEquals(0, SidebarEdge.gripLeft(4, 5));
     }
 
     @Test
@@ -126,6 +241,8 @@ public class SidebarEdgeTest {
         assertNotNull(zone.getParent());
         edge.destroy();
         assertNull(zone.getParent());
+        assertNull(edge.gripForTesting().getParent());
+        assertNull(edge.widthGripForTesting().getParent());
     }
 
     @Test
@@ -184,17 +301,14 @@ public class SidebarEdgeTest {
         assertEquals(List.of(false), mSlides);
     }
 
+    // Only a tap slides it out: the mouse moving onto the page doesn't.
     @Test
-    public void theMouseMovingOntoThePageSlidesTheSidebarOut() {
+    public void theMouseMovingOntoThePageLeavesTheSidebarIn() {
         SidebarEdge edge = attach();
         edge.setState(SidebarEdge.SLID_IN);
         edge.zoneForTesting()
                 .dispatchGenericMotionEvent(mouseAt(MotionEvent.ACTION_HOVER_MOVE, 400));
-        assertEquals(List.of(false), mSlides);
-        // Not while it is still at the edge it came from, where the rail is growing.
-        assertFalse(SidebarEdge.leftThePage(5, 1, 8));
-        assertFalse(SidebarEdge.leftThePage(200, 300, 8));
-        assertTrue(SidebarEdge.leftThePage(301, 300, 8));
+        assertTrue(mSlides.isEmpty());
     }
 
     @Test
@@ -239,5 +353,25 @@ public class SidebarEdgeTest {
         edge.destroy();
         SidebarEdge.slideOut(mActivity);
         assertEquals(List.of(false), mSlides);
+    }
+
+    // Dragging the shown sidebar's width colours the width grip in the space's colour; it goes
+    // back to faint once the width rests.
+    @Test
+    public void theWidthGripTakesTheSpacesColourWhileDragged() {
+        assertTrue(SidebarEdge.widthDragged(SidebarEdge.SHOWN, 320, 300));
+        assertFalse(SidebarEdge.widthDragged(SidebarEdge.SHOWN, 300, 300));
+        assertFalse(SidebarEdge.widthDragged(SidebarEdge.SHOWN, 300, 0));
+        assertFalse(SidebarEdge.widthDragged(SidebarEdge.SLID_IN, 320, 300));
+        SidebarEdge edge = attach();
+        edge.setState(SidebarEdge.SHOWN);
+        edge.setGripColor(0xFF3366CC);
+        int rest = edge.widthGripColorForTesting();
+        mRail.layout(0, 0, 300, 500);
+        mRail.layout(0, 0, 340, 500);
+        assertEquals(0xFF3366CC, edge.widthGripColorForTesting());
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                SidebarEdge.WIDTH_GRIP_REST_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(rest, edge.widthGripColorForTesting());
     }
 }

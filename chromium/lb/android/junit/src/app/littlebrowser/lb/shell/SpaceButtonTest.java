@@ -4,7 +4,9 @@
 
 package app.littlebrowser.lb.shell;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doReturn;
 
@@ -74,6 +76,45 @@ public class SpaceButtonTest {
         SpaceButton.DiscDrawable disc = new SpaceButton.DiscDrawable(0x55d99862);
         disc.setBounds(0, 0, 48, 68);
         disc.draw(new Canvas(Bitmap.createBitmap(48, 68, Bitmap.Config.ARGB_8888)));
+    }
+
+    // On the phone's bar the button is wider, its disc off the screen's edge and clear of the
+    // address after it; showing another space keeps that.
+    @Test
+    @Config(qualifiers = "mdpi")
+    public void onThePhonesBarTheDiscSitsOffBothEdges() {
+        ImageButton button = new ImageButton(mContext);
+        button.setLayoutParams(new android.view.ViewGroup.LayoutParams(48, 56));
+        SpaceButton.show(button, new Space("a", "Work", "💼", 30, "Default"));
+        SpaceButton.fitPhoneBar(button);
+        assertEquals(60, button.getLayoutParams().width);
+        SpaceButton.show(button, new Space("a", "Work", "💼", 30, "Default"));
+        SpaceButton.DiscDrawable disc = (SpaceButton.DiscDrawable) button.getBackground();
+        assertArrayEquals(new int[] {12, 0, 8, 0}, disc.insets());
+        // Above Chromium's address, which starts under it, so a tap is the button's; no shadow.
+        assertTrue(button.getTranslationZ() > 0);
+        assertNull(button.getOutlineProvider());
+        disc.setBounds(0, 0, 60, 56);
+        // 12 off the screen's edge, 8 before the address, centred in the bar's height.
+        assertEquals(new Rect(12, 8, 52, 48), disc.disc());
+    }
+
+    // The incognito tabs' bar: 🕶 on its dark disc, the phone bar's layout kept.
+    @Test
+    @Config(qualifiers = "mdpi")
+    public void incognitoShowsItsGlassesOnADarkDisc() {
+        ImageButton button = new ImageButton(mContext);
+        button.setLayoutParams(new android.view.ViewGroup.LayoutParams(48, 56));
+        SpaceButton.show(button, new Space("a", "Work", "💼", 30, "Default"));
+        SpaceButton.fitPhoneBar(button);
+        SpaceButton.showIncognito(button);
+        assertEquals("🕶", ((SpaceButton.EmojiDrawable) button.getDrawable()).emoji());
+        SpaceButton.DiscDrawable disc = (SpaceButton.DiscDrawable) button.getBackground();
+        assertEquals(SpaceButton.INCOGNITO_DISC, disc.color());
+        assertArrayEquals(new int[] {12, 0, 8, 0}, disc.insets());
+        assertEquals(
+                mContext.getString(R.string.lb_incognito_tabs),
+                button.getContentDescription().toString());
     }
 
     @Test

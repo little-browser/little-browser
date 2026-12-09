@@ -1,0 +1,25 @@
+# Little Browser (Android): on a phone, home stands in for the new tab page and covers it, so
+# the bar keeps its address there, home's input (docs/ux.md §10), where Chromium would hide it
+# for the page's own search box (app.littlebrowser.lb.shell.LbPhoneShell.replacesNewTabPage).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -124,6 +124,8 @@
+ import org.chromium.ui.edge_to_edge.EdgeToEdgePadAdjuster;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+ 
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
+ import java.lang.ref.WeakReference;
+ import java.util.List;
+ import java.util.function.Supplier;
+@@ -272,6 +274,9 @@
+         @Override
+         public boolean isLocationBarShownInNtp() {
+             if (mIsDestroyed) return false;
++            // Little Browser: on a phone home covers this page and its search box; the bar keeps
++            // its address, home's input (docs/ux.md §10).
++            if (LbPhoneShell.replacesNewTabPage(mActivity)) return false;
+             return isInSingleUrlBarMode() && !mNewTabPageCoordinator.urlFocusAnimationsDisabled();
+         }
+ 

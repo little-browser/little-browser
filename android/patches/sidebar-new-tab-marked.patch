@@ -1,0 +1,75 @@
+# Little Browser (Android): while "+ New Tab" is marked, standing for the tab a new tab's search
+# will make (docs/ux.md §10, Tablets), no tab row looks selected: the binder asks the sidebar
+# (app.littlebrowser.lb.shell.SidebarSpaces.hidesSelection), which binds the rows again when the
+# mark comes and goes.
+
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/TabVerticalViewBinder.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/TabVerticalViewBinder.java
+@@ -333,7 +333,7 @@
+             PropertyModel model, VerticalTabItemLayout view, boolean isHovered) {
+         boolean isPinned = isPinned(model, view);
+         boolean showIconOnly = shouldShowIconOnly(model, view);
+-        boolean isSelected = model.get(TabProperties.IS_SELECTED);
++        boolean isSelected = isSelected(model, view);
+ 
+         View actionButton = view.findViewById(R.id.action_button);
+         View alertIndicator = view.findViewById(R.id.alert_indicator_icon);
+@@ -459,7 +459,7 @@
+                             ? model.get(TabProperties.ALERT_STATE)
+                             : TabAlert.NONE;
+             boolean isIncognito = isIncognito(model);
+-            boolean isSelected = model.get(TabProperties.IS_SELECTED);
++            boolean isSelected = isSelected(model, view);
+             Context context = view.getContext();
+ 
+             @ColorInt
+@@ -510,7 +510,7 @@
+      */
+     private static void updateSelectionAndBackground(
+             PropertyModel model, VerticalTabItemLayout view) {
+-        boolean isSelected = model.get(TabProperties.IS_SELECTED);
++        boolean isSelected = isSelected(model, view);
+         boolean isMultiSelected = model.get(TabProperties.IS_MULTI_SELECTED);
+         view.setSelected(isSelected || isMultiSelected);
+ 
+@@ -543,7 +543,7 @@
+         updateSelectionAndBackground(model, view);
+         updateBackgroundInsets(view);
+ 
+-        boolean isSelected = model.get(TabProperties.IS_SELECTED);
++        boolean isSelected = isSelected(model, view);
+         boolean isIncognito = isIncognito(model);
+         Context context = view.getContext();
+ 
+@@ -637,7 +637,7 @@
+      */
+     private static @Nullable ColorStateList getRestingBackgroundTint(
+             PropertyModel model, VerticalTabItemLayout view) {
+-        boolean isSelected = model.get(TabProperties.IS_SELECTED);
++        boolean isSelected = isSelected(model, view);
+         boolean isMultiSelected = model.get(TabProperties.IS_MULTI_SELECTED);
+         boolean isIncognito = isIncognito(model);
+         Context context = view.getContext();
+@@ -866,6 +866,13 @@
+                 && model.get(TabProperties.IS_INCOGNITO);
+     }
+ 
++    // Little Browser: no tab row looks selected while "+ New Tab" stands for the tab a new tab's
++    // search will make (docs/ux.md §10, Tablets).
++    private static boolean isSelected(PropertyModel model, View view) {
++        return model.get(TabProperties.IS_SELECTED)
++                && !app.littlebrowser.lb.shell.SidebarSpaces.hidesSelection(view);
++    }
++
+     /**
+      * Resolves the background tint list for a vertical tab row based on active selection,
+      * multi-selection, and incognito state.
+@@ -944,7 +951,7 @@
+             ViewGroup view,
+             boolean isHovered,
+             @Nullable ColorStateList defaultBackgroundColor) {
+-        boolean isSelected = model.get(TabProperties.IS_SELECTED);
++        boolean isSelected = isSelected(model, view);
+         boolean isMultiSelected = model.get(TabProperties.IS_MULTI_SELECTED);
+ 
+         @Nullable Drawable bg = view.getBackground();

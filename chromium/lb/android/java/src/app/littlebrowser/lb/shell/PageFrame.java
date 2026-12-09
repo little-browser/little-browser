@@ -127,6 +127,23 @@ public final class PageFrame {
     }
 
     /** Whether the page in {@code activity}'s window is framed now. */
+    /**
+     * The Peek sheet's span on a tablet (docs/ux.md §10, Tablets), as the desktop's Peek: 8%
+     * narrower on each side than the page area, which starts {@code pageLeft} px into the window,
+     * and centred on it. The sheet's container starts {@code containerLeft} px into the window,
+     * maybe already beside the sidebar, and is {@code width} px wide. Its left edge in the
+     * container and its width, in px.
+     */
+    public static int[] peekSpan(int pageLeft, int containerLeft, int width) {
+        int left = Math.max(0, pageLeft - containerLeft);
+        int page = Math.max(0, width - left);
+        int side = Math.round(page * PEEK_SIDE);
+        return new int[] {left + side, page - 2 * side};
+    }
+
+    /** How much narrower than the page area Peek is on each side. */
+    static final float PEEK_SIDE = 0.08f;
+
     public static boolean isFramed(@Nullable Activity activity) {
         PageFrame frame = of(activity);
         return frame != null && frame.mActive;

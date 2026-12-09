@@ -1,0 +1,38 @@
+# Little Browser (Android): a tablet sidebar's group menu, Chromium's (its name, colour and
+# actions), gets Pin Group, which pins the group whole as the phone's home does (docs/ux.md §6.1;
+# app.littlebrowser.lb.shell.LbPhoneShell.pinGroupLabel and onGroupMenuItem). Phones, where
+# home has its own group menu, and incognito keep Chromium's menu as it is.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabGroupContextMenuCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabGroupContextMenuCoordinator.java
+@@ -310,6 +310,9 @@ public class TabGroupContextMenuCoordinator extends TabStripReorderingHelper<Tok
+                         /* didCloseCallback= */ null);
+                 TabStripMenuMetricsUtils.recordGroupMenuUserAction(
+                         GroupMenuAction.DELETE_GROUP, tabStripLayout);
++            } else if (app.littlebrowser.lb.shell.LbPhoneShell.onGroupMenuItem(
++                    activity, menuId, tabGroupId)) {
++                // Little Browser: Pin Group (docs/ux.md §6.1).
+             } else if (menuId == R.id.open_new_tab_in_group) {
+                 UrlConstantResolver resolver =
+                         UrlConstantResolverFactory.getForProfile(tabModel.getProfile());
+@@ -445,6 +448,20 @@ public class TabGroupContextMenuCoordinator extends TabStripReorderingHelper<Tok
+                             .build());
+         }
+ 
++        // Little Browser: a tablet sidebar's group can be pinned whole (docs/ux.md §6.1).
++        @Nullable String lbPinGroup =
++                mContext == null
++                        ? null
++                        : app.littlebrowser.lb.shell.LbPhoneShell.pinGroupLabel(
++                                mContext, isIncognito);
++        if (lbPinGroup != null && !hasCollaborationData) {
++            itemList.add(
++                    new ListItemBuilder()
++                            .withTitle(lbPinGroup)
++                            .withMenuId(app.littlebrowser.lb.shell.LbPhoneShell.pinGroupMenuId())
++                            .build());
++        }
++
+         if (!isIncognito
+                 && mCollaborationService != null
+                 && mCollaborationService.getServiceStatus().isAllowedToCreate()

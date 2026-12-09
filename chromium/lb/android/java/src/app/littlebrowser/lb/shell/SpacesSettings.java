@@ -31,7 +31,7 @@ import java.util.List;
 /**
  * Settings › Spaces (docs/ux.md §5), as the desktop's: every space in order, its icon, name and
  * profile; tap one for its options (rename, icon, colour, move up or down, delete when every window
- * showing it has another space to go to), and New Space at the end. Edits go to the shared store
+ * showing it has another space to go to), and New space at the end. Edits go to the shared store
  * and every window shows them. Below, how long unused today tabs stay before they go to Archived
  * tabs (one setting for the browser, docs/ux.md, Auto-archive).
  */

@@ -1,0 +1,23 @@
+# Little Browser (Android): holding a tablet sidebar's tab row shows the shell's hold menu, as a
+# tab's right-click menu on the desktop (docs/ux.md §10, Tablets): Pin or Unpin, Rename Tab…, the
+# pinned link's items, Move to Space ▸, the group items, Close Tab
+# (app.littlebrowser.lb.shell.LbPhoneShell.showTabMenu). An incognito tab keeps Chromium's menu.
+
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabListCoordinator.java
+@@ -2188,6 +2188,15 @@
+         if (resolvedItemViewType == UiType.TAB || resolvedItemViewType == UiType.PINNED_TAB) {
+             // The user clicked directly on a tab item (regular tab, pinned tab, or child tab).
+             int tabId = TabProperties.getTabId(item.model);
++            // Little Browser: a row's hold menu is the shell's, the desktop's right-click menu
++            // (docs/ux.md §10, Tablets).
++            RecyclerView.ViewHolder lbHolder =
++                    recyclerView.findViewHolderForAdapterPosition(position);
++            if (lbHolder != null
++                    && app.littlebrowser.lb.shell.LbPhoneShell.showTabMenu(
++                            activity, tabId, lbHolder.itemView)) {
++                return true;
++            }
+             return showTabItemContextMenu(rectProvider, activity, tabId);
+         } else if (resolvedItemViewType == UiType.TAB_GROUP) {
+             Token tabGroupId = item.model.get(TabProperties.TAB_GROUP_HEADER_ID);

@@ -3,8 +3,8 @@
 # tab model, sheets and tab thumbnails. Every way into Chromium's tab switcher (the Hub: the tab
 # count, swiping the bar up, the last tab closing) shows the shell's home instead. The home button
 # is the space button, which opens the spaces sheet. A user closing one pinned tab puts it to
-# sleep (docs/ux.md §6). The ⋯ menu gets the shell's own items, Pin and Move to Space. On tablets
-# a new tab keeps Chromium's page (the sidebar has the tabs).
+# sleep (docs/ux.md §6). The activity hands the shell's menu items (shell-menu.patch) to it. On
+# tablets a new tab keeps Chromium's page (the sidebar has the tabs).
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
@@ -52,39 +52,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layo
          if (layoutType == LayoutType.HUB) {
              if (TabSwitcherUtils.isGridTabSwitcherDisabled()) {
                  throw new IllegalStateException(
-diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
---- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-@@ -100,6 +100,8 @@
- import org.chromium.ui.modelutil.PropertyModel;
- import org.chromium.url.GURL;
- 
-+import app.littlebrowser.lb.shell.LbPhoneShell;
-+
- import java.lang.annotation.Retention;
- import java.lang.annotation.RetentionPolicy;
- import java.util.ArrayList;
-@@ -373,6 +375,20 @@
-             modelList.add(buildNewIncognitoTabItem());
-         }
- 
-+        // Little Browser: the ⋯ menu's own items on phones (docs/ux.md §10): pin, move to space.
-+        for (LbPhoneShell.MenuItem item : LbPhoneShell.menuItems(mContext, currentTab)) {
-+            modelList.add(
-+                    new ListItem(
-+                            AppMenuHandler.AppMenuItemType.STANDARD,
-+                            AppMenuItemUtils.buildModelForStandardMenuItem(
-+                                    mContext,
-+                                    getAppMenuItemTheme(),
-+                                    item.id,
-+                                    item.title,
-+                                    Resources.ID_NULL,
-+                                    isMenuIconAtStart())));
-+        }
-+
-         // Add to Group
-         boolean shouldShowIconBeforeItem = shouldShowIconBeforeItem();
-         if (mTabGroupItemBuilder.shouldShowAddToGroup(currentTab)) {
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java

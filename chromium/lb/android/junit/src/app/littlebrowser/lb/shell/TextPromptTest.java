@@ -5,11 +5,15 @@
 package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import android.app.Activity;
 import android.content.Context;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -20,8 +24,10 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
+import org.robolectric.Robolectric;
 
 import org.chromium.base.test.BaseRobolectricTestRunner;
+import org.chromium.ui.KeyboardVisibilityDelegate;
 import org.chromium.ui.modaldialog.DialogDismissalCause;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogType;
@@ -37,6 +43,7 @@ public class TextPromptTest {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private ModalDialogManager mDialogs;
+    @Mock private KeyboardVisibilityDelegate mKeyboard;
 
     private final Context mContext = ApplicationProvider.getApplicationContext();
     private final List<String> mAccepted = new ArrayList<>();
@@ -93,6 +100,51 @@ public class TextPromptTest {
         verify(mDialogs).dismissDialog(model, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
         verify(mDialogs, never()).dismissDialog(model, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
         verify(mDialogs).showDialog(model, ModalDialogType.APP);
+    }
+
+    // The field opens with its text selected and the keyboard up, asked for once the dialog's
+    // window has focus (sooner, Android drops it), and once only.
+    @Test
+    public void theKeyboardComesUpWhenTheDialogHasFocus() {
+        KeyboardVisibilityDelegate.setInstanceForTesting(mKeyboard);
+        PropertyModel model = show(true);
+        EditText field = field(model);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setContentView((ViewGroup) model.get(ModalDialogProperties.CUSTOM_VIEW));
+        field.requestFocus();
+        assertTrue(field.hasFocus());
+        field.onWindowFocusChanged(false);
+        verify(mKeyboard, never()).showKeyboard(field);
+        field.onWindowFocusChanged(true);
+        field.onWindowFocusChanged(false);
+        field.onWindowFocusChanged(true);
+        verify(mKeyboard, times(1)).showKeyboard(field);
+        assertEquals(0, field.getSelectionStart());
+        assertEquals("Inbox".length(), field.getSelectionEnd());
+    }
+
+    // A field whose focus went as its dialog came up takes it back with the window's.
+    @Test
+    public void theFieldTakesFocusWithItsWindow() {
+        KeyboardVisibilityDelegate.setInstanceForTesting(mKeyboard);
+        PropertyModel model = show(true);
+        EditText field = field(model);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setContentView((ViewGroup) model.get(ModalDialogProperties.CUSTOM_VIEW));
+        field.clearFocus();
+        field.onWindowFocusChanged(true);
+        assertTrue(field.hasFocus());
+        verify(mKeyboard).showKeyboard(field);
+    }
+
+    // The keyboard's Enter is OK.
+    @Test
+    public void enterIsOk() {
+        PropertyModel model = show(true);
+        field(model).setText("Work mail");
+        field(model).onEditorAction(EditorInfo.IME_ACTION_DONE);
+        assertEquals(List.of("Work mail"), mAccepted);
+        verify(mDialogs).dismissDialog(model, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
     }
 
     @Test

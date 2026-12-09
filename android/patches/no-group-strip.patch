@@ -1,0 +1,15 @@
+# Little Browser (Android): Chromium's group strip, the row of a group's tabs over the bar while
+# one of them shows, stays hidden wherever the shell runs: home shows a space's groups (docs/ux.md
+# §6.1; app.littlebrowser.lb.shell.LbPhoneShell.hidesGroupStrip).
+
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGroupUiMediator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGroupUiMediator.java
+@@ -469,6 +469,8 @@ public class TabGroupUiMediator implements BackPressHandler {
+     }
+ 
+     private void showTabStrip(Tab tab) {
++        // Little Browser: home shows a space's groups; no strip over the bar (docs/ux.md §6.1).
++        if (app.littlebrowser.lb.shell.LbPhoneShell.hidesGroupStrip(mTabModelSelector)) return;
+         if (Objects.equals(mCurrentTabGroupId, tab.getTabGroupId())) return;
+ 
+         hideTabGridDialog();

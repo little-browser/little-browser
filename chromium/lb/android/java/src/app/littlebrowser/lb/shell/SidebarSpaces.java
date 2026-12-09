@@ -27,6 +27,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
@@ -42,8 +43,8 @@ import java.util.List;
  * The tablet sidebar (docs/ux.md §2 and §10, Tablets), laid out as the desktop's on Chromium's
  * vertical tab rail, top to bottom: the title row and the address row (SidebarRows), the shown
  * space's icon and name, which opens the spaces sheet; the pinned tabs, then "+ New Tab" and
- * today's tabs, which scroll; and the footer at the bottom, every space's icon, the shown one on
- * its colour, each switching to its space, and ＋ in the corner, whose menu has New space, then New
+ * today's tabs, which scroll; and the footer at the bottom, every space's icon centred, the shown
+ * one on its colour, each switching to its space, and ＋ in the corner, whose menu has New space, then New
  * tab and New tab group. Chromium's rail calls {@link #decorate} when it is made, {@link #fit}
  * after each of its own layouts and {@link #railRepainted} when it paints itself, for the sidebar
  * to tint Chromium's colour with the shown space's, but for incognito tabs
@@ -121,6 +122,16 @@ public final class SidebarSpaces {
             shell.updateSpaceButton();
             shell.updateSidebarToolbar();
         }
+    }
+
+    /**
+     * The sidebar toggle's icon, the desktop's (docs/ux.md §10, Tablets): while the sidebar shows
+     * ({@code shown}), lines then ‹, which hides it; slid in, › then lines, which keeps it shown.
+     * Chromium's rail sets it on its collapse button, which the title row takes
+     * (sidebar-toggle-icon.patch).
+     */
+    public static int toggleIcon(boolean shown) {
+        return shown ? R.drawable.lb_sidebar_hide : R.drawable.lb_sidebar_keep;
     }
 
     /**
@@ -253,6 +264,51 @@ public final class SidebarSpaces {
         if (changed) PageFrame.colorChanged(mActivity);
     }
 
+    /**
+     * Marks "+ New Tab" while a new tab's search is up (docs/ux.md §10, Tablets): the tab it
+     * makes isn't there yet, so the row stands for it.
+     */
+    void setNewTabMarked(boolean marked) {
+        if (marked == mNewTabMarked) return;
+        mNewTabMarked = marked;
+        if (marked) {
+            GradientDrawable mark = new GradientDrawable();
+            mark.setCornerRadius(dp(8));
+            mark.setColor(mIncognito ? 0x26FFFFFF : 0x1F000000);
+            mNewTabRow.setBackground(mark);
+        } else {
+            mNewTabRow.setBackgroundResource(mNewTabRipple);
+        }
+        // Chromium's rows bind again, the shown tab's without its selected look while marked.
+        rebindRows(mRail);
+    }
+
+    /**
+     * Whether the tab rows in {@code row}'s window look unselected, as they do while "+ New Tab"
+     * is marked: Chromium's row binder asks (android/patches/sidebar-new-tab-marked.patch).
+     */
+    public static boolean hidesSelection(View row) {
+        Activity activity = ContextUtils.activityFromContext(row.getContext());
+        SidebarSpaces sidebar = activity == null ? null : of(activity);
+        return sidebar != null && sidebar.mNewTabMarked;
+    }
+
+    private static void rebindRows(View view) {
+        if (view instanceof RecyclerView list) {
+            RecyclerView.Adapter<?> adapter = list.getAdapter();
+            if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) rebindRows(group.getChildAt(i));
+        }
+    }
+
+    private boolean mNewTabMarked;
+    private int mNewTabRipple;
+
+    boolean newTabMarkedForTesting() {
+        return mNewTabMarked;
+    }
+
     /** The sidebar of {@code activity}'s window, if it has vertical tabs. */
     static @Nullable SidebarSpaces of(Activity activity) {
         if (activity.getWindow() == null) return null;
@@ -334,6 +390,7 @@ public final class SidebarSpaces {
         TypedValue ripple = new TypedValue();
         activity.getTheme()
                 .resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        mNewTabRipple = ripple.resourceId;
         mNewTabRow.setBackgroundResource(ripple.resourceId);
         mNewTabRow.setOnClickListener(
                 v -> {
@@ -357,17 +414,22 @@ public final class SidebarSpaces {
             }
         }
 
-        // The footer: the spaces, then ＋ in the corner.
+        // The footer: the spaces, centred in it as on the desktop (a margin as wide as ＋ on the
+        // other side), then ＋ in the corner. Too many to fit, they scroll.
         mDots = new LinearLayout(context);
-        mDots.setGravity(Gravity.CENTER_VERTICAL);
+        mDots.setGravity(Gravity.CENTER);
         mScroller = new HorizontalScrollView(context);
         mScroller.setHorizontalScrollBarEnabled(false);
-        mScroller.addView(mDots);
-        footer.addView(
-                mScroller,
-                0,
+        mScroller.setFillViewport(true);
+        mScroller.addView(
+                mDots,
+                new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollerParams =
                 new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, /* weight= */ 1));
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, /* weight= */ 1);
+        scrollerParams.setMarginStart(dp(40));
+        footer.addView(mScroller, 0, scrollerParams);
         ImageButton add = new ImageButton(context);
         mAdd = add;
         add.setImageResource(R.drawable.lb_add);
@@ -441,6 +503,9 @@ public final class SidebarSpaces {
                 mTint = SpaceStore.tint(space.hue);
                 mTinted = true;
                 paint();
+                // The hidden sidebar's grip takes the shown space's colour.
+                SidebarEdge edge = SidebarEdge.of(mActivity);
+                if (edge != null) edge.setGripColor(mTint);
                 mHeader.setText(headerText(space));
                 mHeader.setContentDescription(
                         mActivity.getString(R.string.lb_space_button, space.name));

@@ -1,0 +1,20 @@
+# Little Browser (Android): a tab opened behind the page is told of by the shell's "Opened in a new
+# tab" notice alone, not Chromium's "Tab opened in background" toast too (docs/ux.md §6;
+# app.littlebrowser.lb.shell.LbPhoneShell.announcesBackgroundTabs).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -1011,8 +1011,12 @@
+                                 @TabLaunchType int type,
+                                 @TabCreationState int creationState,
+                                 boolean markedForSelection) {
++                            // Little Browser: the shell's "Opened in a new tab" notice tells
++                            // of it instead (docs/ux.md §6).
+                             if (TabLaunchTypeUtils.shouldShowOpenInNewTabToast(
+-                                    type, DeviceClassManager.enableAnimations())) {
++                                            type, DeviceClassManager.enableAnimations())
++                                    && !app.littlebrowser.lb.shell.LbPhoneShell
++                                            .announcesBackgroundTabs(ChromeTabbedActivity.this)) {
+                                 // Post the toast to allow the browser controls to start to update.
+                                 PostTask.postTask(
+                                         TaskTraits.UI_DEFAULT,

@@ -13,17 +13,21 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -35,10 +39,12 @@ import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
 import org.robolectric.shadows.ShadowLooper;
 
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.chromium.base.test.BaseRobolectricTestRunner;
+import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tabmodel.TabModel;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 
@@ -92,6 +98,211 @@ public class AllTabsViewTest {
         doReturn(new ArrayList<TabInfo>()).when(mShell).savedTabsOf("b");
     }
 
+    // A tab's row and card each have ✕, which closes it as its menu's Close does.
+    @Test
+    public void rowsAndCardsCloseTheirTab() {
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(7, "https://p.example/", "P", true),
+                                        new TabInfo(8, "https://a.example/", "A", false))))
+                .when(mShell)
+                .snapshot();
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        // "Pinned", P's row, "Tabs", A's card.
+        View row = bind(pageAdapter(view, 0), 1);
+        TextView rowClose = (TextView) row.findViewWithTag("close");
+        assertEquals("✕", rowClose.getText().toString());
+        rowClose.performClick();
+        verify(mShell).closeFromHome(7, false);
+        View card = bind(pageAdapter(view, 0), 3);
+        card.findViewWithTag("close").performClick();
+        verify(mShell).closeFromHome(8, false);
+        view.dismiss();
+    }
+
+    // A group's header collapses it on a tap and gives its menu when held; a line follows the
+    // group, before the loose tab after it.
+    @Test
+    public void aGroupsHeaderHeldGivesItsMenu() {
+        TabInfo grouped = new TabInfo(7, "https://g.example/", "G", false);
+        grouped.groupId = "g";
+        TabInfo loose = new TabInfo(8, "https://a.example/", "A", false);
+        doReturn(new ArrayList<>(Arrays.asList(grouped, loose))).when(mShell).snapshot();
+        doReturn(true).when(mShell).showGroupMenu(any(), any(), any());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        // "Tabs", the group's header, its card, the line, A's card.
+        View header = bind(pageAdapter(view, 0), 1);
+        header.performClick();
+        verify(mShell).toggleGroup(grouped);
+        header.performLongClick();
+        verify(mShell).showGroupMenu(eq(header), eq(grouped), any());
+        assertNotNull(bind(pageAdapter(view, 0), 3).findViewWithTag("divider"));
+        view.dismiss();
+    }
+
+    // A sleeping pinned tab's ✕ is −, Remove; it and its title are faded.
+    @Test
+    public void aSleepingPinnedTabsCloseIsRemove() {
+        TabInfo asleep = new TabInfo(7, "https://p.example/", "P", true);
+        asleep.asleep = true;
+        doReturn(new ArrayList<>(Arrays.asList(asleep))).when(mShell).snapshot();
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ViewGroup row = (ViewGroup) bind(pageAdapter(view, 0), 1);
+        TextView close = (TextView) row.findViewWithTag("close");
+        assertEquals("−", close.getText().toString());
+        assertEquals(mActivity.getString(R.string.lb_remove), close.getContentDescription());
+        assertEquals(AllTabsView.FADED, row.getChildAt(1).getAlpha(), 0);
+        view.dismiss();
+    }
+
+    // Another space's tabs are saved, not open: no ✕ there, as no hold menu.
+    @Test
+    public void anotherSpacesTabsHaveNoClose() {
+        doReturn(new ArrayList<>(Arrays.asList(new TabInfo(-1, "https://w.example/", "W", false))))
+                .when(mShell)
+                .savedTabsOf("b");
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        View card = bind(pageAdapter(view, 1), 1);
+        assertNull(card.findViewWithTag("close"));
+        view.dismiss();
+    }
+
+    // Each row's and card's icon is the site's initial on a tile until its favicon comes.
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aTabsIconIsItsSitesInitialThenItsFavicon() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 1);
+        ViewGroup caption = (ViewGroup) card.getChildAt(1);
+        ImageView icon = (ImageView) caption.getChildAt(0);
+        assertEquals("A", ((AllTabsView.LetterTile) icon.getDrawable()).letter());
+        org.mockito.ArgumentCaptor<org.chromium.base.Callback<android.graphics.Bitmap>> got =
+                org.mockito.ArgumentCaptor.forClass(org.chromium.base.Callback.class);
+        verify(mShell)
+                .loadFavicon(
+                        org.mockito.ArgumentMatchers.eq("https://a/"),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.eq(false),
+                        got.capture());
+        android.graphics.Bitmap favicon =
+                android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888);
+        got.getValue().onResult(favicon);
+        assertTrue(icon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        view.dismiss();
+    }
+
+    // A space with no tabs says so, with its icon, and a button for a new tab in it.
+    @Test
+    public void anEmptySpaceSaysSoAndOffersANewTab() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ViewGroup empty = (ViewGroup) bind(pageAdapter(view, 1), 0);
+        TextView icon = empty.findViewWithTag("emptyIcon");
+        assertEquals("💼", icon.getText().toString());
+        assertEquals(android.view.Gravity.CENTER, icon.getGravity() & android.view.Gravity.CENTER);
+        assertEquals(
+                mActivity.getString(R.string.lb_no_tabs_in, "Work"),
+                ((TextView) empty.findViewWithTag("emptyText")).getText().toString());
+        assertNull(empty.findViewWithTag("emptyHeading"));
+        Button add = (Button) empty.findViewWithTag("emptyAdd");
+        // New tab is in the accent colour.
+        assertEquals(
+                view.accentForTesting(),
+                ((GradientDrawable) add.getBackground()).getColor().getDefaultColor());
+        assertEquals(
+                "＋  " + mActivity.getString(R.string.lb_new_tab), add.getText().toString());
+        add.performClick();
+        // It does what ＋ does: the search for a new tab in that space.
+        verify(mShell).searchForNewTab("b");
+        view.dismiss();
+    }
+
+    // With no incognito tabs, their page says nothing there is saved, and offers one.
+    @Test
+    public void noIncognitoTabsSaysNothingIsSaved() {
+        doReturn(0).when(mIncognito).getCount();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        ViewGroup empty = (ViewGroup) bind(pageAdapter(view, 0), 0);
+        // Its heading stays, over 🕶 and the words; ＋ takes incognito's purple.
+        TextView heading = empty.findViewWithTag("emptyHeading");
+        assertEquals(mActivity.getString(R.string.lb_incognito_tabs), heading.getText().toString());
+        // Light on the dark page.
+        assertEquals(0xFFEEEEEE, heading.getCurrentTextColor());
+        assertEquals("🕶", ((TextView) empty.findViewWithTag("emptyIcon")).getText().toString());
+        assertEquals(
+                mActivity.getString(R.string.lb_incognito_empty),
+                ((TextView) empty.findViewWithTag("emptyText")).getText().toString());
+        assertEquals(AllTabsView.INCOGNITO_TINT, view.addColourForTesting());
+        empty.findViewWithTag("emptyAdd").performClick();
+        verify(mShell).openNewTab(true);
+        view.dismiss();
+    }
+
+    // Back: over a page home goes; on a new tab's home the new tab closes (the shell shows the tab
+    // before); as the only tab, Back goes on to Chromium.
+    @Test
+    public void backOnHome() {
+        androidx.activity.ComponentActivity activity =
+                Robolectric.buildActivity(androidx.activity.ComponentActivity.class).setup().get();
+        int[] chromiums = new int[1];
+        activity.getOnBackPressedDispatcher()
+                .addCallback(
+                        new androidx.activity.OnBackPressedCallback(true) {
+                            @Override
+                            public void handleOnBackPressed() {
+                                chromiums[0]++;
+                            }
+                        });
+        AllTabsView overPage = new AllTabsView(activity, mShell);
+        overPage.show(/* forNewTab= */ false);
+        activity.getOnBackPressedDispatcher().onBackPressed();
+        assertFalse(overPage.isShown());
+
+        AllTabsView forNewTab = new AllTabsView(activity, mShell);
+        forNewTab.show(/* forNewTab= */ true);
+        doReturn(1).when(mShell).otherRegularTabs();
+        activity.getOnBackPressedDispatcher().onBackPressed();
+        verify(mShell).leaveNewTab();
+        assertEquals(0, chromiums[0]);
+
+        doReturn(0).when(mShell).otherRegularTabs();
+        activity.getOnBackPressedDispatcher().onBackPressed();
+        assertEquals(1, chromiums[0]);
+        forNewTab.dismiss();
+
+        // While a search is up over home, Back is the search's (Cancel too): home stays, and is
+        // back when the search goes.
+        AllTabsView typedOver = new AllTabsView(activity, mShell);
+        typedOver.show(/* forNewTab= */ false);
+        typedOver.setTyping(true);
+        activity.getOnBackPressedDispatcher().onBackPressed();
+        assertEquals(2, chromiums[0]);
+        assertTrue(typedOver.isShown());
+        typedOver.setTyping(false);
+        assertEquals(View.VISIBLE, typedOver.viewForTesting().getVisibility());
+        typedOver.dismiss();
+    }
+
+    @Test
+    public void aCardWithoutAPreviewShowsItsSitesInitial() {
+        assertEquals("G", AllTabsView.previewInitial("github.com", "Repo"));
+        assertEquals("E", AllTabsView.previewInitial("www.example.com", ""));
+        // No site (a browser page): the title's, and with neither, none.
+        assertEquals("S", AllTabsView.previewInitial("", " settings"));
+        assertEquals("", AllTabsView.previewInitial("", ""));
+    }
+
     @Test
     public void showCoversTheWindowAndDismissRemovesIt() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
@@ -138,59 +349,350 @@ public class AllTabsViewTest {
         assertEquals(56, params.bottomMargin);
         assertEquals(0, params.topMargin);
         assertEquals(View.GONE, footerButton(view, 1).getVisibility());
+        // The bar slid up (the keyboard was up) and back, which lays nothing out: home follows it
+        // before the next frame.
+        doReturn(new int[] {700, 756}).when(mShell).barEdgesIn(content);
+        content.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(100, params.bottomMargin);
+        doReturn(new int[] {744, 800}).when(mShell).barEdgesIn(content);
+        content.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(56, params.bottomMargin);
         // Typing in the bar's address puts it out of the way.
         view.setTyping(true);
         assertEquals(View.GONE, view.viewForTesting().getVisibility());
         view.setTyping(false);
         assertEquals(View.VISIBLE, view.viewForTesting().getVisibility());
-        // So does a bottom sheet (the spaces sheet), which it would otherwise cover; both must be
-        // gone for it to come back, and showing it again doesn't bring it over the sheet.
+        // A bottom sheet (the spaces sheet) opens over it: it stays.
         view.setSheetOpen(true);
-        assertEquals(View.GONE, view.viewForTesting().getVisibility());
-        view.setTyping(true);
-        view.setTyping(false);
-        assertEquals(View.GONE, view.viewForTesting().getVisibility());
-        view.show(/* forNewTab= */ true);
-        assertEquals(View.GONE, view.viewForTesting().getVisibility());
-        view.setSheetOpen(false);
         assertEquals(View.VISIBLE, view.viewForTesting().getVisibility());
+        view.setSheetOpen(false);
         view.dismiss();
+    }
+
+    // Home goes just under Chromium's bottom sheets, so the spaces sheet or a Peek opens over it,
+    // and docks to the bar in their parent; it leaves with dismiss.
+    @Test
+    public void homeGoesUnderTheBottomSheets() {
+        FrameLayout window = new FrameLayout(mActivity);
+        View page = new View(mActivity);
+        View sheets = new FrameLayout(mActivity);
+        window.addView(page);
+        window.addView(sheets);
+        ((ViewGroup) mActivity.findViewById(android.R.id.content)).addView(window);
+        doReturn(sheets).when(mShell).sheetContainer();
+        window.layout(0, 0, 400, 800);
+        doReturn(new int[] {744, 800}).when(mShell).barEdgesIn(window);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        FrameLayout root = view.viewForTesting();
+        assertSame(window, root.getParent());
+        assertEquals(1, window.indexOfChild(root));
+        assertEquals(2, window.indexOfChild(sheets));
+        assertEquals(56, ((ViewGroup.MarginLayoutParams) root.getLayoutParams()).bottomMargin);
+        view.dismiss();
+        assertNull(root.getParent());
+        assertEquals(2, window.getChildCount());
     }
 
     /** The footer's button {@code fromEnd} from its end (1: Done, 2: ＋). */
     private static Button footerButton(AllTabsView view, int fromEnd) {
-        ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
-        ViewGroup footer = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
+        ViewGroup footer = view.footerForTesting();
         return (Button) footer.getChildAt(footer.getChildCount() - fromEnd);
     }
 
-    // The header has the mask button and one name per space.
+    // The tabs take the whole of home: the pager alone in its column, the footer floating over
+    // them at the bottom end, with no strip of its own.
     @Test
-    public void theHeaderNamesEverySpace() {
+    public void nothingIsAboveOrBelowTheTabs() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
         ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
-        ViewGroup header = (ViewGroup) column.getChildAt(0);
-        ViewGroup names = (ViewGroup) ((ViewGroup) header.getChildAt(1)).getChildAt(0);
-        assertEquals(2, names.getChildCount());
+        assertEquals(1, column.getChildCount());
+        assertTrue(column.getChildAt(0) instanceof RecyclerView);
+        FrameLayout.LayoutParams footer =
+                (FrameLayout.LayoutParams) view.footerForTesting().getLayoutParams();
+        assertEquals(android.view.Gravity.BOTTOM | android.view.Gravity.END, footer.gravity);
+        assertEquals(view.viewForTesting(), view.footerForTesting().getParent());
         view.dismiss();
     }
 
-    // Done is filled with Little Blue's accent, and New tab is written in it.
+    // ＋ is a floating button: a rounded square filled with the space's colour, a white ＋.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "mdpi")
+    public void addIsAFloatingButton() {
+        doReturn(0xFF112233).when(mStore).tint(220);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        Button add = footerButton(view, 2);
+        assertEquals(56, add.getLayoutParams().width);
+        assertEquals(56, add.getLayoutParams().height);
+        assertEquals(Color.WHITE, add.getCurrentTextColor());
+        assertEquals(18f, ((GradientDrawable) add.getBackground()).getCornerRadius(), 0);
+        assertTrue(add.getElevation() > 0);
+        view.dismiss();
+    }
+
+    // Done is filled with Little Blue's accent; ＋ is in the colour of the space in view.
     @Test
     public void theFooterIsInTheAccent() {
+        doReturn(0xFF112233).when(mStore).tint(220);
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
         assertEquals(0xFF245BDB, view.accentForTesting());
-        ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
-        ViewGroup footer = (ViewGroup) column.getChildAt(column.getChildCount() - 1);
-        Button done = (Button) footer.getChildAt(footer.getChildCount() - 1);
-        Button add = (Button) footer.getChildAt(footer.getChildCount() - 2);
+        Button done = footerButton(view, 1);
         assertEquals(mActivity.getString(R.string.lb_done), done.getText().toString());
         assertEquals(
                 0xFF245BDB, ((GradientDrawable) done.getBackground()).getColor().getDefaultColor());
-        assertEquals(0xFF245BDB, add.getCurrentTextColor());
+        assertEquals(0xFF112233, view.addColourForTesting());
         view.dismiss();
+    }
+
+    // ＋ follows the page in view: the shown space's colour, then the other's once paged to.
+    @Test
+    public void addIsInTheColourOfTheSpaceInView() {
+        doReturn(0xFF112233).when(mStore).tint(220);
+        doReturn(0xFF445566).when(mStore).tint(30);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        assertEquals(0xFF112233, view.addColourForTesting());
+        pager(view).scrollToPosition(1);
+        layOut(view);
+        view.refresh();
+        layOut(view);
+        assertEquals(0xFF445566, view.addColourForTesting());
+        view.dismiss();
+    }
+
+    // ＋ searches for a new tab in the space in view, made only once something is picked.
+    @Test
+    public void addSearchesForANewTabInTheSpaceInView() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        footerButton(view, 2).performClick();
+        verify(mShell).searchForNewTab("a");
+        verify(mShell, never()).openNewTab(org.mockito.ArgumentMatchers.anyBoolean());
+        view.dismiss();
+    }
+
+    // Incognito's ＋ opens an incognito tab at once.
+    @Test
+    public void incognitosAddOpensAnIncognitoTab() {
+        doReturn(1).when(mIncognito).getCount();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        footerButton(view, 2).performClick();
+        verify(mShell).openNewTab(true);
+        verify(mShell, never()).searchForNewTab(anyString());
+        view.dismiss();
+    }
+
+    // The shell lays the bar's buttons out for home (address, count, ⌃) when told of the address,
+    // so home is shown by then.
+    @Test
+    public void homeIsShownWhenItTellsTheShellOfTheAddress() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        boolean[] shown = new boolean[1];
+        org.mockito.Mockito.doAnswer(
+                        call -> {
+                            shown[0] = view.isShown();
+                            return null;
+                        })
+                .when(mShell)
+                .setAddressBlank(true);
+        view.show(/* forNewTab= */ false);
+        assertTrue(shown[0]);
+        view.dismiss();
+    }
+
+    // Home for a new tab hides Chromium's new tab page under it, again as the search starts (a new
+    // window makes the page after home shows); home over a page leaves the page alone, and home
+    // going shows the new tab page again.
+    @Test
+    public void aNewTabsHomeHidesChromiumsNewTabPage() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ true);
+        verify(mShell, org.mockito.Mockito.atLeastOnce()).setNewTabPageHidden(true);
+        org.mockito.Mockito.clearInvocations(mShell);
+        view.setTyping(true);
+        verify(mShell).setNewTabPageHidden(true);
+        view.setTyping(false);
+        view.show(/* forNewTab= */ false);
+        org.mockito.Mockito.clearInvocations(mShell);
+        view.setTyping(true);
+        verify(mShell, never()).setNewTabPageHidden(true);
+        view.setTyping(false);
+        view.dismiss();
+        verify(mShell).setNewTabPageHidden(false);
+    }
+
+    // The bar's space button follows the page in view; home going gives it back to the window's.
+    @Test
+    public void theBarsSpaceIsThePageInViews() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        org.mockito.ArgumentCaptor<Space> shown = org.mockito.ArgumentCaptor.forClass(Space.class);
+        verify(mShell, org.mockito.Mockito.atLeastOnce()).showOnBar(shown.capture());
+        assertEquals("a", shown.getValue().id);
+        view.dismiss();
+        verify(mShell).showOnBar(null);
+    }
+
+    // A search left over home over a page: once Chromium has put the page's address back, home
+    // blanks it again.
+    @Test
+    public void leavingASearchBlanksTheAddressAgain() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        verify(mShell, org.mockito.Mockito.times(1)).setAddressBlank(true);
+        view.setTyping(true);
+        view.setTyping(false);
+        verify(mShell, org.mockito.Mockito.times(1)).setAddressBlank(true);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        verify(mShell, org.mockito.Mockito.times(2)).setAddressBlank(true);
+        view.dismiss();
+    }
+
+    // Over a page of the regular tabs the address is blank, and comes back when home goes; a new
+    // tab's home leaves it.
+    @Test
+    public void homeOverAPageBlanksTheAddress() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        verify(mShell).setAddressBlank(true);
+        view.dismiss();
+        verify(mShell).setAddressBlank(false);
+        AllTabsView forNewTab = new AllTabsView(mActivity, mShell);
+        forNewTab.show(/* forNewTab= */ true);
+        verify(mShell, org.mockito.Mockito.times(2)).setAddressBlank(false);
+        forNewTab.dismiss();
+    }
+
+    // Holding a tab drags it (a heading doesn't move); where it lands goes to the shell.
+    @Test
+    public void draggingATabMovesItWhereItLands() {
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://a/", "A", false),
+                                        new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        // "Tabs", A, B.
+        RecyclerView.ViewHolder label = page.findViewHolderForAdapterPosition(0);
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(1);
+        RecyclerView.ViewHolder b = page.findViewHolderForAdapterPosition(2);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        assertEquals(0, drag.getMovementFlags(page, label));
+        assertTrue(drag.getMovementFlags(page, a) != 0);
+        // Nothing goes above the first heading.
+        assertFalse(drag.onMove(page, a, label));
+        drag.onSelectedChanged(b, ItemTouchHelper.ACTION_STATE_DRAG);
+        assertTrue(drag.onMove(page, b, a));
+        drag.clearView(page, b);
+        verify(mShell).dropTab(2, false, Tab.INVALID_TAB_ID);
+        view.dismiss();
+    }
+
+    // Held and let go without moving, a tab shows its menu and moves nothing.
+    @Test
+    public void holdingATabWithoutMovingShowsItsMenu() {
+        doReturn(new int[0]).when(mTabNames).menuCommands(anyBoolean(), anyBoolean());
+        doReturn(new String[0]).when(mTabNames).menuLabels(anyBoolean(), anyBoolean());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(1);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        drag.clearView(page, a);
+        // The shell shows the tab's hold menu at its card (LbPhoneShellTest shows the menu).
+        verify(mShell)
+                .showHoldMenu(
+                        org.mockito.ArgumentMatchers.eq(a.itemView),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
+        verify(mShell, never())
+                .dropTab(
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        anyBoolean(),
+                        org.mockito.ArgumentMatchers.anyInt());
+        view.dismiss();
+    }
+
+    // Incognito's ＋ takes incognito's purple, as a space's takes its tint.
+    @Test
+    public void incognitosAddIsPurple() {
+        doReturn(1).when(mIncognito).getCount();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        assertEquals(AllTabsView.INCOGNITO_TINT, view.addColourForTesting());
+        view.dismiss();
+    }
+
+    // The spaces sheet shows the incognito tabs' page over a page; a new tab's home is never it.
+    @Test
+    public void theIncognitoPageIsShownOnlyOverAPage() {
+        doReturn(0).when(mIncognito).getCount();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        assertEquals(1, pager(view).getAdapter().getItemCount());
+        view.show(/* forNewTab= */ true, /* incognito= */ true);
+        assertEquals(2, pager(view).getAdapter().getItemCount());
+        view.dismiss();
+    }
+
+    // Each section's heading has its own rows / cards switch; a tap flips that section only,
+    // and the choice is kept for the next home.
+    @Test
+    public void aSectionsSwitchFlipsItAndIsKept() {
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://p/", "P", true),
+                                        new TabInfo(2, "https://a/", "A", false))))
+                .when(mShell)
+                .snapshot();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        // "Pinned", P's row, "Tabs", A's card.
+        ViewGroup pinnedHeading = (ViewGroup) bind(pageAdapter(view, 0), 0);
+        View pinnedSwitch = pinnedHeading.getChildAt(1);
+        assertEquals(
+                mActivity.getString(R.string.lb_show_as_cards),
+                pinnedSwitch.getContentDescription());
+        ViewGroup tabsHeading = (ViewGroup) bind(pageAdapter(view, 0), 2);
+        assertEquals(
+                mActivity.getString(R.string.lb_tabs_section),
+                ((TextView) tabsHeading.getChildAt(0)).getText().toString());
+        assertEquals(
+                mActivity.getString(R.string.lb_show_as_rows),
+                tabsHeading.getChildAt(1).getContentDescription());
+        assertFalse(AllTabsView.look().pinnedCards);
+
+        pinnedSwitch.performClick();
+        assertTrue(AllTabsView.look().pinnedCards);
+        assertTrue(AllTabsView.look().tabCards);
+        ViewGroup again = (ViewGroup) bind(pageAdapter(view, 0), 0);
+        assertEquals(
+                mActivity.getString(R.string.lb_show_as_rows),
+                again.getChildAt(1).getContentDescription());
+        view.dismiss();
+
+        // A new home keeps it.
+        AllTabsView next = new AllTabsView(mActivity, mShell);
+        next.show(/* forNewTab= */ false);
+        assertTrue(AllTabsView.look().pinnedCards);
+        next.dismiss();
     }
 
     // Incognito's page is dark, so the accent is the dark one.
@@ -205,7 +707,7 @@ public class AllTabsViewTest {
     }
 
     // A refresh while the view is open (a title loads, a hold-menu action) stays on the page in
-    // view, keeps that space's name marked, and doesn't scroll its tabs back to the top.
+    // view and doesn't scroll its tabs back to the top.
     @Test
     public void aRefreshStaysOnThePageInView() {
         doReturn("b").when(mShell).currentSpaceId();
@@ -235,9 +737,6 @@ public class AllTabsViewTest {
         assertEquals(
                 scrolled,
                 ((LinearLayoutManager) again.getLayoutManager()).findFirstVisibleItemPosition());
-        ViewGroup names = spaceNames(view);
-        assertEquals(0.6f, names.getChildAt(0).getAlpha(), 0f);
-        assertEquals(1f, names.getChildAt(1).getAlpha(), 0f);
         view.dismiss();
     }
 
@@ -250,8 +749,8 @@ public class AllTabsViewTest {
         view.show(/* forNewTab= */ false);
         RecyclerView.Adapter<?> page = pageAdapter(view, 0);
         assertEquals(1, page.getItemCount());
-        View row = bind(page, 0);
-        row.performClick();
+        View empty = bind(page, 0);
+        empty.findViewWithTag("emptyAdd").performClick();
         verify(mShell).openNewTab(true);
         verify(mShell, never()).switchTo(anyString());
         // The shell then decides whether home stays (LbPhoneShell.homeActionDone).
@@ -264,7 +763,7 @@ public class AllTabsViewTest {
         doReturn(7).when(mShell).shownTabId();
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ true);
-        // Space "a"'s page: the "Today" label, then tab A's card.
+        // Space "a"'s page: the "Tabs" label, then tab A's card.
         View card = bind(pageAdapter(view, 0), 1);
         card.performClick();
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(mShell);
@@ -299,7 +798,7 @@ public class AllTabsViewTest {
                 .snapshot();
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ true);
-        // "Today", then A's card only.
+        // "Tabs", then A's card only.
         assertEquals(2, pageAdapter(view, 0).getItemCount());
         view.dismiss();
         view = new AllTabsView(mActivity, mShell);
@@ -313,7 +812,7 @@ public class AllTabsViewTest {
     public void aCardRowReusedForALabelLosesTheCardHeight() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        // Space "a": the "Today" label, then tab A's card.
+        // Space "a": the "Tabs" label, then tab A's card.
         RecyclerView.Adapter<RecyclerView.ViewHolder> page = pageAdapter(view, 0);
         assertEquals(2, page.getItemCount());
         RecyclerView parent = new RecyclerView(mActivity);
@@ -327,13 +826,7 @@ public class AllTabsViewTest {
 
     private static RecyclerView pager(AllTabsView view) {
         ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
-        return (RecyclerView) column.getChildAt(1);
-    }
-
-    private static ViewGroup spaceNames(AllTabsView view) {
-        ViewGroup column = (ViewGroup) view.viewForTesting().getChildAt(0);
-        ViewGroup header = (ViewGroup) column.getChildAt(0);
-        return (ViewGroup) ((ViewGroup) header.getChildAt(1)).getChildAt(0);
+        return (RecyclerView) column.getChildAt(0);
     }
 
     /** The adapter of page `position`, bound outside the pager. */

@@ -6,13 +6,16 @@ package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.graphics.Typeface;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -21,7 +24,9 @@ import android.widget.TextView;
 
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent;
+import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent.HeightMode;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
 import org.chromium.ui.modaldialog.ModalDialogManager;
@@ -64,21 +69,43 @@ final class SpacesSheet implements BottomSheetContent {
         mSheets = sheets;
         mDialogs = dialogs;
         mView = new ScrollView(activity);
+        // Its title, then the rows (docs/ux.md §10, the spaces sheet).
+        LinearLayout column = new LinearLayout(activity);
+        column.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(activity);
+        title.setText(R.string.lb_spaces);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(dp(20), dp(6), dp(20), dp(8));
+        column.addView(title);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), 0, dp(8), dp(16));
         mList = list;
-        mView.addView(list);
+        column.addView(list);
+        mView.addView(column);
         List<Space> spaces = shell.spaces();
         mSpaceCount = spaces.size();
+        boolean incognitoShown = shell.selector().isIncognitoSelected();
         for (Space space : spaces) {
-            TextView label = row(space.icon + "  " + space.name);
-            if (space.id.equals(shell.currentSpaceId())) label.setTypeface(null, Typeface.BOLD);
-            LinearLayout row = new LinearLayout(activity);
-            row.setOrientation(LinearLayout.HORIZONTAL);
+            int tabs = shell.tabCountOf(space.id);
+            LinearLayout row =
+                    row(
+                            disc(space),
+                            space.name,
+                            activity.getString(
+                                    R.string.lb_space_subtitle,
+                                    Profiles.nameOf(space.profile),
+                                    activity.getResources()
+                                            .getQuantityString(R.plurals.lb_tab_count, tabs, tabs)),
+                            !incognitoShown && space.id.equals(shell.currentSpaceId()));
             row.setTag(space.id);
-            row.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
             if (spaces.size() > 1) {
-                TextView handle = row("☰");
+                TextView handle = new TextView(activity);
+                handle.setText("☰");
+                handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+                handle.setTextColor(DIM);
+                handle.setPadding(dp(12), dp(10), dp(12), dp(10));
                 handle.setContentDescription(
                         activity.getString(R.string.lb_reorder_space, space.name));
                 handle.setOnTouchListener((v, event) -> onHandleTouch(row, v, event));
@@ -87,20 +114,25 @@ final class SpacesSheet implements BottomSheetContent {
             row.setOnClickListener(
                     v -> {
                         hide();
-                        mShell.selector().selectModel(/* incognito= */ false);
-                        mShell.switchTo(space.id);
+                        mShell.showSpace(space.id);
                     });
             row.setOnLongClickListener(v -> showOptions(v, space, shell.canDeleteSpace(space.id)));
             list.addView(row);
         }
-        TextView incognito = row("🕶  " + activity.getString(R.string.lb_incognito_tabs));
+        int incognitoTabs = shell.selector().getModel(/* incognito= */ true).getCount();
+        LinearLayout incognito =
+                row(
+                        glyph("🕶"),
+                        activity.getString(R.string.lb_incognito_tabs),
+                        activity.getString(R.string.lb_incognito_subtitle, incognitoTabs),
+                        incognitoShown);
         incognito.setOnClickListener(
                 v -> {
                     hide();
-                    mShell.openNewTab(/* incognito= */ true);
+                    mShell.openIncognitoTabs();
                 });
         list.addView(incognito);
-        TextView add = row("＋  " + activity.getString(R.string.lb_new_space));
+        LinearLayout add = row(glyph("＋"), activity.getString(R.string.lb_new_space), null, false);
         add.setOnClickListener(
                 v -> {
                     hide();
@@ -112,6 +144,78 @@ final class SpacesSheet implements BottomSheetContent {
                             mShell::createSpace);
                 });
         list.addView(add);
+        LinearLayout manage =
+                row(glyph("⚙"), activity.getString(R.string.lb_manage_spaces), null, false);
+        ((TextView) ((ViewGroup) manage.getChildAt(1)).getChildAt(0)).setTypeface(null, Typeface.NORMAL);
+        manage.setOnClickListener(
+                v -> {
+                    hide();
+                    SettingsNavigationFactory.createSettingsNavigation()
+                            .startSettings(mActivity, SpacesSettings.class);
+                });
+        list.addView(manage);
+    }
+
+    /** The rows' second line's colour. */
+    private static final int DIM = 0xFF5F6368;
+
+    /**
+     * A row: {@code icon}, then {@code name} in bold with {@code detail} under it, if any; on a
+     * light blue while {@code current}. Rounded, the height of a finger.
+     */
+    private LinearLayout row(View icon, String name, @Nullable String detail, boolean current) {
+        LinearLayout row = new LinearLayout(mActivity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(58));
+        row.setPadding(dp(12), dp(6), dp(4), dp(6));
+        android.graphics.drawable.GradientDrawable background =
+                new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(dp(14));
+        background.setColor(current ? 0xFFEEF2FC : Color.TRANSPARENT);
+        row.setBackground(background);
+        row.setSelected(current);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout texts = new LinearLayout(mActivity);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, 0, 0);
+        TextView label = new TextView(mActivity);
+        label.setText(name);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        label.setTypeface(null, Typeface.BOLD);
+        texts.addView(label);
+        if (detail != null) {
+            TextView small = new TextView(mActivity);
+            small.setText(detail);
+            small.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            small.setTextColor(DIM);
+            texts.addView(small);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    /** A space's disc: its icon on its colour, as the bar's space button shows it. */
+    private View disc(Space space) {
+        TextView disc = glyph(space.icon);
+        android.graphics.drawable.GradientDrawable circle =
+                new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(SpaceStore.tint(space.hue));
+        disc.setBackground(circle);
+        return disc;
+    }
+
+    private TextView glyph(String text) {
+        TextView glyph = new TextView(mActivity);
+        glyph.setText(text);
+        glyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        glyph.setGravity(Gravity.CENTER);
+        return glyph;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * mActivity.getResources().getDisplayMetrics().density);
     }
 
     /** The space rows' ids, in the order the sheet shows them. */
@@ -224,15 +328,6 @@ final class SpacesSheet implements BottomSheetContent {
         String[] names = new String[profiles.size()];
         for (int i = 0; i < names.length; i++) names[i] = profiles.get(i).name;
         return names;
-    }
-
-    private TextView row(String text) {
-        TextView row = new TextView(mActivity);
-        row.setText(text);
-        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        int pad = Math.round(16 * mActivity.getResources().getDisplayMetrics().density);
-        row.setPadding(pad, pad, pad, pad);
-        return row;
     }
 
     /**
@@ -380,6 +475,18 @@ final class SpacesSheet implements BottomSheetContent {
 
     @Override
     public boolean swipeToDismissEnabled() {
+        return true;
+    }
+
+    /** As tall as its rows, scrolling once there are more than fit. */
+    @Override
+    public float getFullHeightRatio() {
+        return HeightMode.WRAP_CONTENT;
+    }
+
+    /** Chromium's grab handle at the sheet's top, as the prototype draws it. */
+    @Override
+    public boolean showHandlebar() {
         return true;
     }
 

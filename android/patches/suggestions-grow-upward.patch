@@ -1,7 +1,9 @@
 # Little Browser: with the bar at the bottom, the search screen's results grow upward from it, the
 # best match nearest the thumb (docs/ux.md §10, search). The list lays itself out in reverse
-# while the bar is at the bottom, and what follows its direction follows it too: scrolling back to
-# the best match (down) brings the keyboard back, and the arrow keys go up the list from the bar.
+# while the bar is at the bottom, sitting on the bar rather than under the screen's top when the
+# results are few (with or without the keyboard), and what follows its direction follows it too:
+# scrolling back to the best match (down) brings the keyboard back, and the arrow keys go up the
+# list from the bar.
 
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteCoordinator.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteCoordinator.java
@@ -16,7 +18,20 @@
                  listModel,
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/OmniboxSuggestionsDropdown.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/OmniboxSuggestionsDropdown.java
-@@ -39,6 +39,8 @@
+@@ -10,10 +10,12 @@
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.util.AttributeSet;
++import android.view.Gravity;
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.accessibility.AccessibilityEvent;
++import android.widget.FrameLayout;
+ 
+ import androidx.annotation.Px;
+@@ -39,6 +41,8 @@
  import org.chromium.ui.modelutil.MVCListAdapter.ModelList;
  import org.chromium.ui.util.MotionEventUtils;
  
@@ -25,7 +40,7 @@
  /** A widget for showing a list of omnibox suggestions. */
  @NullMarked
  public class OmniboxSuggestionsDropdown extends RecyclerView {
-@@ -65,6 +67,8 @@
+@@ -65,6 +69,8 @@
      private static final long LIST_COMPOSITION_ACCESSIBILITY_ANNOUNCEMENT_DELAY_MS = 1500;
  
      private final SuggestionLayoutScrollListener mLayoutScrollListener;
@@ -34,7 +49,7 @@
      private final RecyclerViewSelectionController mSelectionController;
      private final Handler mHandler;
      private final OmniboxViewHolderFactory mViewHolderFactory;
-@@ -222,6 +226,9 @@
+@@ -222,6 +228,9 @@
              // - requestedDeltaY <= 0
              // - Math.abs(resultingDeltaY) < Math.abs(requestedDeltaY)
              boolean newIsScrolledToTop = resultingDeltaY > requestedDeltaY;
@@ -44,7 +59,7 @@
  
              if (mIsScrolledToTop == newIsScrolledToTop) return resultingDeltaY;
              mIsScrolledToTop = newIsScrolledToTop;
-@@ -581,6 +588,23 @@
+@@ -581,6 +590,27 @@
      public void setAdapter(@Nullable Adapter adapter) {
          mAdapter = (OmniboxSuggestionsDropdownAdapter) adapter;
          super.setAdapter(mAdapter);
@@ -64,11 +79,15 @@
 +        if (mLayoutScrollListener.getReverseLayout() != reverse) {
 +            mLayoutScrollListener.setReverseLayout(reverse);
 +        }
++        // Results too few to fill the screen sit on the bar, not under the screen's top.
++        if (getLayoutParams() instanceof FrameLayout.LayoutParams params) {
++            params.gravity = reverse ? Gravity.BOTTOM : Gravity.TOP;
++        }
 +        super.onMeasure(widthSpec, heightSpec);
      }
  
      @Override
-@@ -621,6 +645,12 @@
+@@ -621,6 +651,12 @@
  
          boolean isGoDownKey = KeyNavigationUtil.isGoDown(event);
          boolean isGoUpKey = KeyNavigationUtil.isGoUp(event);
@@ -81,3 +100,17 @@
  
          if (isGoDownKey) {
              mSelectionController.selectNextItem();
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/OmniboxSuggestionsDropdownEmbedderImpl.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/OmniboxSuggestionsDropdownEmbedderImpl.java
+@@ -417,9 +417,9 @@
+             // (from getDisplayHeight()) and contentView height include the navigation bar
+             // area. Subtract the navigation bar height to avoid the suggestion list being
+             // too tall and overlapping the address bar.
++            // Little Browser: without the keyboard too, as the bar sits above the navigation bar.
+             int navBarHeight = 0;
+-            if (keyboardHeight > 0
+-                    && contentView != null
++            if (contentView != null
+                     && contentView.getRootWindowInsets() != null) {
+                 navBarHeight =
+                         WindowInsetsCompat.toWindowInsetsCompat(contentView.getRootWindowInsets())

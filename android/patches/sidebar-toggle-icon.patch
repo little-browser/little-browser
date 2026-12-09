@@ -1,0 +1,19 @@
+# Little Browser (Android): the tablet sidebar's toggle has the desktop's icons (docs/ux.md §10,
+# Tablets): while the sidebar shows, lines then ‹, which hides it; slid in over the page, › then
+# lines, which keeps it shown (app.littlebrowser.lb.shell.SidebarSpaces.toggleIcon).
+
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
+@@ -437,6 +437,12 @@
+                         : (isManuallyExpanded
+                                 ? R.drawable.vertical_tabs_menu_collapse
+                                 : R.drawable.vertical_tabs_menu_expand));
++        // Little Browser: the desktop's sidebar toggle: shown, lines then ‹; slid in, › then lines
++        // (docs/ux.md §10, Tablets).
++        if (isTablet) {
++            mCollapseButton.setImageResource(
++                    app.littlebrowser.lb.shell.SidebarSpaces.toggleIcon(isManuallyExpanded));
++        }
+         mSearchIcon.setImageResource(
+                 isTablet ? R.drawable.ic_manage_search_24dp : R.drawable.ic_manage_search_20dp);
+         int resId =

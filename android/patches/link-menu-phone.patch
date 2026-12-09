@@ -1,0 +1,21 @@
+# Little Browser (Android): holding a link on a tablet gives the phone's link menu, as on a phone
+# (docs/ux.md §10, Tablets), rather than Chromium's popup, which stays for a mouse's right-click
+# (app.littlebrowser.lb.shell.LbPhoneShell.usesPhoneLinkMenu).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
+@@ -171,7 +171,13 @@
+         mOnMenuClosed = onMenuClosed;
+ 
+         final boolean isDragDropEnabled = ContextMenuUtils.isDragDropEnabled(mActivity);
+-        mUsePopupWindow = isDragDropEnabled || ContextMenuUtils.isMouseOrHighlightPopup(params);
++        // Little Browser: holding a link on a tablet gives the phone's link menu (docs/ux.md §10,
++        // Tablets); a mouse's still gets the popup.
++        mUsePopupWindow =
++                (isDragDropEnabled
++                                && !app.littlebrowser.lb.shell.LbPhoneShell.usesPhoneLinkMenu(
++                                        mActivity))
++                        || ContextMenuUtils.isMouseOrHighlightPopup(params);
+ 
+         final View layout =
+                 LayoutInflater.from(mActivity)

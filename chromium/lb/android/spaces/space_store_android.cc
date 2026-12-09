@@ -16,11 +16,16 @@
 
 #include "base/android/jni_array.h"
 #include "base/android/scoped_java_ref.h"
+#include "base/functional/bind.h"
+#include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/common/chrome_constants.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/prefs/pref_service.h"
 #include "lb/android/jni_headers/SpaceStore_jni.h"
+#include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
 #include "url/gurl.h"
@@ -71,6 +76,18 @@ std::vector<SavedTab> Tabs(const std::string& space_id) {
 }
 
 }  // namespace
+
+// Tells Java whenever the spaces change, whoever changed them (a window, Settings, sync).
+static void JNI_SpaceStore_Observe(JNIEnv* env) {
+  static base::NoDestructor<PrefChangeRegistrar> registrar;
+  if (!registrar->IsEmpty()) {
+    return;
+  }
+  registrar->Init(&LocalState());
+  registrar->Add(kSpacesPref, base::BindRepeating([] {
+                   Java_SpaceStore_onChanged(jni_zero::AttachCurrentThread());
+                 }));
+}
 
 static std::vector<std::string> JNI_SpaceStore_Ids(JNIEnv* env) {
   return SpaceField(&Space::id);

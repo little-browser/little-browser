@@ -104,7 +104,8 @@ final class NewSpaceDialog {
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(pad, 0, pad, 0);
-        EditText name = new EditText(context);
+        // Focused with the keyboard up, as a prompt's field.
+        EditText name = new TextPrompt.Field(context);
         name.setSingleLine(true);
         name.setInputType(InputType.TYPE_CLASS_TEXT);
         name.setHint(defaultName);
@@ -269,6 +270,7 @@ final class NewSpaceDialog {
                                 context.getString(R.string.lb_cancel))
                         .build();
         dialogs.showDialog(model, ModalDialogType.APP);
+        name.requestFocus();
         return model;
     }
 }

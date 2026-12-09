@@ -30,7 +30,8 @@ import java.util.List;
 
 /**
  * A space's page in the all-tabs view: pinned rows (PinnedGroups' rows, faked here as lb-core
- * gives them), then today's cards with each group a collapsible section.
+ * gives them), then the Tabs section's, each group a collapsible part, each section as rows or
+ * cards by its own switch.
  */
 @RunWith(BaseRobolectricTestRunner.class)
 public class AllTabsPageTest {
@@ -64,8 +65,8 @@ public class AllTabsPageTest {
         assertEquals(List.of("NEW_TAB@-1"), render(AllTabsPage.items(new ArrayList<>())));
     }
 
-    // Loose today tabs are cards after the "Today" label; a group is a section with its count,
-    // and a collapsed one shows no cards.
+    // Loose tabs are cards after the "Tabs" label; a group is a section with its count,
+    // and a collapsed one shows no cards. A line divides each group from what is around it.
     @Test
     public void todayGroupsAreSections() {
         List<TabInfo> tabs =
@@ -77,13 +78,14 @@ public class AllTabsPageTest {
                         tab(false, "", false));
         assertEquals(
                 Arrays.asList(
-                        "LABEL@-1", "CARD@0", "GROUP@1 2", "CARD@1 indented", "CARD@2 indented",
-                        "GROUP@3 1 collapsed", "CARD@4"),
+                        "LABEL@-1", "CARD@0", "DIVIDER@-1", "GROUP@1 2", "CARD@1 indented",
+                        "CARD@2 indented", "DIVIDER@-1", "GROUP@3 1 collapsed", "DIVIDER@-1",
+                        "CARD@4"),
                 render(AllTabsPage.items(tabs)));
     }
 
-    // A new tab's own home lists the space's other tabs, by their indices in the whole list, and
-    // no "+ New tab" row: it is already a new tab.
+    // A new tab's own home lists the space's other tabs, by their indices in the whole list; with
+    // none, it is the empty space's page.
     @Test
     public void aNewTabsHomeLeavesOutThatTab() {
         List<TabInfo> tabs =
@@ -95,9 +97,9 @@ public class AllTabsPageTest {
         assertEquals(
                 Arrays.asList("LABEL@-1", "CARD@1", "CARD@2"),
                 render(AllTabsPage.itemsWithout(tabs, 0)));
-        // The space's only tab is the new tab: nothing to list, not "+ New tab".
+        // The space's only tab is the new tab: the empty space's page.
         assertEquals(
-                new ArrayList<String>(),
+                Arrays.asList("NEW_TAB@-1"),
                 render(AllTabsPage.itemsWithout(Arrays.asList(tab(false, "", false)), 0)));
         // Out of range: every item.
         assertEquals(
@@ -105,7 +107,7 @@ public class AllTabsPageTest {
     }
 
     // Pinned tabs come first under their label, laid out by lb-core's rows: a group header, its
-    // tabs indented, and a tab hidden in a collapsed group left out.
+    // tabs indented, and a tab hidden in a collapsed group left out; a line after the group.
     @Test
     public void pinnedTabsFollowLbCoresRows() {
         doReturn(new int[] {0, 0, 0, 1, -1, 0, 1, 1, -1, 1, 1, 0, -1, 2, 0, 1})
@@ -120,7 +122,7 @@ public class AllTabsPageTest {
         assertEquals(
                 Arrays.asList(
                         "LABEL@-1", "PINNED_GROUP@0 2 collapsed", "PINNED_TAB@0 indented",
-                        "PINNED_TAB@2", "LABEL@-1", "CARD@3"),
+                        "DIVIDER@-1", "PINNED_TAB@2", "LABEL@-1", "CARD@3"),
                 render(AllTabsPage.items(tabs)));
     }
 
@@ -131,6 +133,130 @@ public class AllTabsPageTest {
                 AllTabsPage.items(Arrays.asList(tab(true, "", false), tab(false, "", false)));
         assertEquals(true, items.get(0).pinnedLabel);
         assertEquals(false, items.get(2).pinnedLabel);
+    }
+
+    // Each section's switch is its own: flipping one leaves the other.
+    @Test
+    public void eachSectionSwitchesOnItsOwn() {
+        AllTabsPage.Look look = AllTabsPage.Look.DEFAULT;
+        assertEquals(false, look.cards(/* pinned= */ true));
+        assertEquals(true, look.cards(/* pinned= */ false));
+        AllTabsPage.Look pinnedCards = look.switched(/* pinned= */ true);
+        assertEquals(true, pinnedCards.cards(true));
+        assertEquals(true, pinnedCards.cards(false));
+        AllTabsPage.Look tabRows = look.switched(/* pinned= */ false);
+        assertEquals(false, tabRows.cards(true));
+        assertEquals(false, tabRows.cards(false));
+        // Switching twice is back where it started.
+        assertEquals(false, pinnedCards.switched(true).cards(true));
+    }
+
+    // The look decides each tab item's drawing; groups and labels don't change.
+    @Test
+    public void theLookDrawsEachSectionsTabs() {
+        doReturn(new int[] {-1, 0, 0, 1, -1, 1, 0, 1}).when(mPinnedGroups)
+                .rows(any(), any(), any(), any());
+        List<TabInfo> tabs =
+                Arrays.asList(
+                        tab(true, "", false),
+                        tab(true, "", false),
+                        tab(false, "g", false),
+                        tab(false, "", false));
+        assertEquals(
+                Arrays.asList(
+                        "LABEL@-1", "PINNED_TAB@0 card", "PINNED_TAB@1 card", "LABEL@-1",
+                        "GROUP@2 1", "CARD@2 indented row", "DIVIDER@-1", "CARD@3 row"),
+                render(AllTabsPage.items(tabs, new AllTabsPage.Look(true, false))));
+        // The default draws pinned tabs as rows and the others as cards.
+        assertEquals(
+                render(AllTabsPage.items(tabs)),
+                render(AllTabsPage.items(tabs, AllTabsPage.Look.DEFAULT)));
+        // A new tab's home keeps the look.
+        assertEquals(
+                Arrays.asList(
+                        "LABEL@-1", "PINNED_TAB@0 card", "PINNED_TAB@1 card", "LABEL@-1",
+                        "GROUP@2 1", "CARD@2 indented row"),
+                render(AllTabsPage.itemsWithout(tabs, 3, new AllTabsPage.Look(true, false))));
+    }
+
+    // A dragged tab lands in the section of the heading above it, after the tab above it there.
+    @Test
+    public void aDroppedTabFollowsTheTabAboveIt() {
+        doReturn(new int[] {-1, 0, 0, 1, -1, 1, 0, 1}).when(mPinnedGroups)
+                .rows(any(), any(), any(), any());
+        List<TabInfo> tabs =
+                Arrays.asList(
+                        tab(true, "", false),
+                        tab(true, "", false),
+                        tab(false, "", false),
+                        tab(false, "", false));
+        // "Pinned", P0, P1, "Tabs", T2, T3.
+        List<AllTabsPage.Item> items = new ArrayList<>(AllTabsPage.items(tabs));
+        assertEquals("LABEL@-1", items.get(3).toString());
+        // T3 dragged up between P0 and P1: pinned, after P0.
+        items.add(2, items.remove(5));
+        assertEquals("pinned after 0", AllTabsPage.drop(items, 2).toString());
+        // Right under "Pinned": first pinned.
+        items = new ArrayList<>(AllTabsPage.items(tabs));
+        items.add(1, items.remove(5));
+        assertEquals("pinned after -1", AllTabsPage.drop(items, 1).toString());
+        // P0 dragged right under "Tabs": unpinned, first of the tabs.
+        items = new ArrayList<>(AllTabsPage.items(tabs));
+        items.add(3, items.remove(1));
+        assertEquals("tabs after -1", AllTabsPage.drop(items, 3).toString());
+        // T2 dragged below T3: after T3.
+        items = new ArrayList<>(AllTabsPage.items(tabs));
+        items.add(5, items.remove(4));
+        assertEquals("tabs after 3", AllTabsPage.drop(items, 5).toString());
+    }
+
+    // Under a group's header, a tab goes after the group's last tab; with no heading above it,
+    // it takes the first section's.
+    @Test
+    public void aDropAfterAGroupGoesAfterItsLastTab() {
+        List<TabInfo> tabs =
+                Arrays.asList(
+                        tab(false, "g", true),
+                        tab(false, "g", true),
+                        tab(false, "", false));
+        // "Tabs", GROUP g (collapsed), its line, T2.
+        List<AllTabsPage.Item> items = new ArrayList<>(AllTabsPage.items(tabs));
+        assertEquals(
+                Arrays.asList("LABEL@-1", "GROUP@0 2 collapsed", "DIVIDER@-1", "CARD@2"),
+                render(items));
+        assertEquals("tabs after 1", AllTabsPage.drop(items, 3).toString());
+        // Dropped right under the group's header, above its line: after the group too.
+        items.add(2, items.remove(3));
+        assertEquals("tabs after 1", AllTabsPage.drop(items, 2).toString());
+        items.add(0, items.remove(2));
+        assertEquals("tabs after -1", AllTabsPage.drop(items, 0).toString());
+    }
+
+    // A group first in its section has no line above it; two groups in a row have one between
+    // them, as do pinned groups and the loose pinned tabs around them.
+    @Test
+    public void linesGoOnlyBetweenAGroupAndWhatIsBesideIt() {
+        assertEquals(
+                Arrays.asList(
+                        "LABEL@-1", "GROUP@0 1", "CARD@0 indented", "DIVIDER@-1", "GROUP@1 1",
+                        "CARD@1 indented"),
+                render(AllTabsPage.items(Arrays.asList(
+                        tab(false, "g", false), tab(false, "h", false)))));
+        // No group: no lines.
+        assertEquals(
+                Arrays.asList("LABEL@-1", "CARD@0", "CARD@1"),
+                render(AllTabsPage.items(Arrays.asList(
+                        tab(false, "", false), tab(false, "", false)))));
+        // Pinned: P0, then group pg (header, its tab), then P2: lines on both sides of the group.
+        doReturn(new int[] {-1, 0, 0, 1, 0, 0, 0, 1, -1, 1, 1, 1, -1, 2, 0, 1})
+                .when(mPinnedGroups)
+                .rows(any(), any(), any(), any());
+        assertEquals(
+                Arrays.asList(
+                        "LABEL@-1", "PINNED_TAB@0", "DIVIDER@-1", "PINNED_GROUP@1 1",
+                        "PINNED_TAB@1 indented", "DIVIDER@-1", "PINNED_TAB@2"),
+                render(AllTabsPage.items(Arrays.asList(
+                        tab(true, "", false), tab(true, "pg", false), tab(true, "", false)))));
     }
 
     // A split pinned group (an older saved list) reaches lb-core's rows normalized: one header

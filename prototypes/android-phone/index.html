@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Little Browser — Android phone prototype</title>
+<style>
+:root{
+  --accent:#245bdb; --ink:#212630; --dim:#5c6270; --bar:#f2f3f7; --line:#e3e5ec;
+  --ease:cubic-bezier(.2,.8,.2,1); --bh:56px; --kb:268px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:#e6e7ec;font:15px/1.4 Roboto,system-ui,-apple-system,sans-serif;color:var(--ink);
+  display:flex;flex-wrap:wrap;gap:28px;justify-content:safe center;align-items:flex-start;padding:24px;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#phone{width:412px;height:892px;border-radius:40px;background:#111;padding:10px;box-shadow:0 20px 60px #0004;flex:none}
+#device{width:100%;height:100%;border-radius:30px;overflow:hidden;overflow:clip;background:#fff;display:flex;flex-direction:column;position:relative}
+#status{height:30px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:13px;font-weight:500;background:var(--sb,#fff);color:var(--sbink,#222);transition:background .2s}
+#gesture{height:18px;flex:none;display:flex;justify-content:center;align-items:center;background:var(--bar)}
+#gesture i{width:110px;height:4px;border-radius:2px;background:#0007}
+#screen{flex:1;position:relative;overflow:hidden;overflow:clip;touch-action:pan-y}
+#screen>*{position:absolute}
+.reduced *{transition:none!important;animation:none!important}
+
+/* page */
+#page{inset:0;overflow-y:auto;background:#fff;padding-bottom:var(--bh);will-change:transform}
+.bartop #page{padding-bottom:0;padding-top:var(--bh)}
+#page.blank{background:#fff}
+.pg header{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:16px}
+.pg .logo{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;background:#fff3;font-weight:700}
+.pg main{padding:4px 18px 40px}
+.pg h1{font-size:25px;line-height:1.2;margin:14px 0 6px}
+.pg h2{font-size:18px;margin:22px 0 6px}
+.pg .meta{color:#777;font-size:13px;margin:0 0 10px}
+.pg p{margin:10px 0;color:#333}
+.pg a{color:#1a5fd0;text-decoration:underline;cursor:pointer}
+.pg .img{height:170px;border-radius:10px;margin:14px 0}
+.pg ul{padding-left:20px}.pg li{margin:6px 0}
+.pg .res{margin:16px 0}.pg .res small{color:#1b7d3a;display:block}.pg .res a{font-size:17px}.pg .res p{margin:4px 0;font-size:14px}
+.pg .ddg-q{border:1px solid #ccc;border-radius:22px;padding:9px 16px;margin:12px 0}
+
+/* progress */
+#progress{left:0;right:0;bottom:var(--bh);height:3px;z-index:2;background:var(--tint);transform-origin:0 50%;transform:scaleX(0);opacity:0;pointer-events:none;transition:transform .2s ease-out,opacity .25s,bottom .2s}
+.barhidden #progress{bottom:0}
+.bartop #progress{bottom:auto;top:var(--bh)} .bartop.barhidden #progress{top:0}
+
+/* bar */
+#bar{left:0;right:0;bottom:0;height:var(--bh);z-index:4;background:var(--bar);display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;
+  border-top:1px solid var(--line);transition:transform .2s ease-out,background .2s;touch-action:none}
+.bartop #bar{bottom:auto;top:0;border-top:0;border-bottom:1px solid var(--line)}
+.barhidden #bar{transform:translateY(100%)} .bartop.barhidden #bar{transform:translateY(-100%)}
+.disc{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;background:var(--tint);transition:background .18s}
+.spacebtn{padding:4px}
+.addr{flex:1;height:40px;border-radius:20px;background:#fff;display:flex;align-items:center;gap:6px;padding:0 14px;color:var(--ink);overflow:hidden;white-space:nowrap;cursor:text;box-shadow:inset 0 0 0 1px var(--line)}
+.addr .ph{color:var(--dim)}
+.addr .dom{flex:1;overflow:hidden;text-overflow:ellipsis}
+.addnew{flex:none;width:44px;height:40px;margin-right:-14px;border-left:1px solid var(--line);font-size:20px;color:var(--dim);display:grid;place-items:center;border-radius:0 20px 20px 0}
+.addnew:active{background:#0000000d}
+.incog .addnew{border-color:#4a4356;color:#bbb} .addr .lock{font-size:13px;opacity:.7;cursor:pointer;padding:6px 2px}
+.count{width:40px;height:40px;display:grid;place-items:center}
+.count span{min-width:22px;height:22px;padding:0 4px;border:2px solid currentColor;border-radius:6px;font-size:12px;font-weight:700;display:grid;place-items:center}
+.more{width:36px;height:40px;font-size:22px;letter-spacing:-2px}
+/* the domain as the page panel's handle */
+.handle{flex:1;min-width:0;height:40px;border-radius:20px;background:#fff;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+.handle .dom{overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.handle .lk{font-size:12px;opacity:.6}
+.handle .chev{flex:none;opacity:.55;margin-left:2px}
+.plus,.up{width:40px;height:40px;display:grid;place-items:center;font-size:24px;flex:none;border-radius:20px}
+.plus:active,.up:active,.handle:active{background:#0000000d}
+#bar.nodom{justify-content:space-around;padding:0 18px}
+#bar.nodom .spacebtn,#bar.nodom .plus,#bar.nodom .count,#bar.nodom .up{width:52px;height:44px;display:grid;place-items:center}
+.incog .handle{background:#3a3542;color:#eee;box-shadow:none}
+#domflash{left:50%;bottom:calc(var(--bh) + 10px);z-index:5;transform:translate(-50%,8px);opacity:0;pointer-events:none;background:#222d;color:#fff;font-size:13px;padding:6px 12px;border-radius:14px;transition:opacity .2s,transform .2s;white-space:nowrap}
+#domflash.on{opacity:1;transform:translate(-50%,0)}
+.bartop #domflash{bottom:auto;top:calc(var(--bh) + 10px)}
+.barhidden #domflash{opacity:0}
+/* the page panel */
+#panel{left:0;right:0;bottom:0;z-index:8;background:#f3f4f7;border-radius:22px 22px 0 0;transform:translateY(105%);transition:transform .24s var(--ease);max-height:90%;display:flex;flex-direction:column;box-shadow:0 -4px 20px #0002;touch-action:none}
+#panel.open{transform:none}
+#panel.dragging{transition:none}
+.pbody{overflow-y:auto;padding:4px 12px 14px;display:flex;flex-direction:column;gap:10px;touch-action:pan-y}
+.ptop{display:flex;align-items:center;height:48px;border-radius:24px;background:#fff;padding:0 4px;gap:2px}
+.ptop button{width:40px;height:40px;border-radius:20px;font-size:20px;display:grid;place-items:center;flex:none}
+.ptop button:disabled{opacity:.3}
+.ptop .pdom{flex:1;width:auto;display:flex;gap:6px;align-items:center;justify-content:center;font-size:15px;overflow:hidden;white-space:nowrap}
+.ptop .pdom span{overflow:hidden;text-overflow:ellipsis}
+.ptiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ptile{background:#fff;border-radius:16px;height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12.5px}
+.ptile b{font-size:20px;font-weight:400;line-height:22px;display:grid;place-items:center;height:22px}
+.ptile:disabled{opacity:.35}
+.ptile.on b{color:var(--tint)}
+.pgroup{background:#fff;border-radius:16px;overflow:hidden}
+.prow{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 14px;text-align:left;font-size:15px}
+.prow+.prow{border-top:1px solid #eef0f3}
+.prow .ico{width:22px;text-align:center;font-size:17px;opacity:.8}
+.prow .tx{flex:1}
+.prow small{color:var(--dim);font-size:12.5px}
+.prow.danger{color:#c5221f}
+.zoom{display:flex;align-items:center;gap:4px}
+.zoom button{width:34px;height:34px;border-radius:17px;background:#f0f1f4;font-size:18px}
+.zoom span{min-width:46px;text-align:center;font-size:14px}
+.chk{width:20px;height:20px;border-radius:5px;border:2px solid #888;display:grid;place-items:center;font-size:13px;color:#fff}
+.chk.on{background:var(--tint);border-color:var(--tint)}
+.pblock{display:flex;gap:12px;align-items:center;padding:4px 6px;text-align:left;font-size:14px;width:100%}
+.pblock .ico{font-size:20px}
+.pblock small{display:block;color:var(--dim);font-size:12.5px}
+.papps{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding-top:4px;border-top:1px solid #0000000f}
+.papps button{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;padding:8px 0;border-radius:12px;color:var(--ink)}
+.papps button b{font-size:20px;font-weight:400}
+.papps button:active,.prow:active,.ptile:active{background:#0000000a}
+.incog #panel{background:#1d1a22;color:#eee}
+.incog .ptop,.incog .ptile,.incog .pgroup{background:#2a2630}
+.incog .prow+.prow{border-color:#3a3542}
+.incog .zoom button{background:#3a3542;color:#eee}
+.incog .papps button{color:#eee}
+.incog #bar{background:#2a2630;color:#eee;border-color:#2a2630} .incog .addr{background:#3a3542;color:#eee;box-shadow:none}
+.incog #status{--sb:#2a2630;--sbink:#eee}
+
+/* home */
+#home{left:0;right:0;top:0;bottom:var(--bh);z-index:3;background:var(--wash,#f4f5f9);display:flex;flex-direction:column;
+  transform:translateY(calc(100% + var(--bh)));visibility:hidden;transition:background .18s}
+.bartop #home{top:var(--bh);bottom:0;transform:translateY(calc(-100% - var(--bh)))}
+#home.anim{transition:transform .22s ease-out,background .18s}
+#home.open{transform:none;visibility:visible}
+#home.dragging{visibility:visible}
+.mask{width:38px;height:38px;border-radius:50%;font-size:19px;display:grid;place-items:center;flex:none}
+.mask.on{background:#3a3542}
+.names{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.names button{padding:6px 12px;border-radius:18px;white-space:nowrap;font-size:14px;color:var(--dim)}
+.names button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px #0002}
+.hview{flex:1;min-height:0;overflow:hidden;overflow:clip;position:relative;touch-action:pan-y}
+.htrack{display:flex;height:100%;transition:transform .18s ease-out;will-change:transform}
+.htrack.nodrag{transition:transform .18s ease-out}
+.hpage{flex:0 0 100%;height:100%;overflow-y:auto;padding:10px 12px 90px;position:relative}
+.sec{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--dim);margin:12px 0 6px 6px;display:flex;align-items:center;justify-content:space-between;min-height:20px}
+.vbtn{width:36px;height:32px;border-radius:10px;color:var(--dim);display:grid;place-items:center}
+.vbtn:active{background:#0001}
+.card.sleep .prev,.card.sleep .cap{opacity:.45}
+.lifted{transform:scale(1.03);box-shadow:0 8px 24px #0003;transition:transform .12s,box-shadow .12s;position:relative;z-index:5}
+.dragging{transition:none;position:relative;z-index:5;box-shadow:0 12px 30px #0004;pointer-events:none}
+.list{min-height:8px}
+.incpage .vbtn{color:#aaa}
+.row{display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 12px;border-radius:12px;background:#fff;margin:4px 0;box-shadow:0 1px 2px #0001;cursor:pointer}
+.row.cur{box-shadow:0 0 0 2px var(--tint)}
+.row.sleep .t,.row.sleep .fav{opacity:.45}
+.row .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fav{width:20px;height:20px;border-radius:5px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.x{width:36px;height:36px;border-radius:50%;color:var(--dim);font-size:14px;flex:none}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px #0002;cursor:pointer;position:relative}
+.card.cur{box-shadow:0 0 0 3px var(--tint)}
+.prev{height:170px;overflow:hidden;border-bottom:1px solid var(--line);position:relative}
+.mini{width:420px;transform:scale(.43);transform-origin:0 0;pointer-events:none}
+.cap{display:flex;align-items:center;gap:6px;padding:6px 0 0 8px}
+.cap .t{flex:1;font-size:13px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cap .x{width:30px;height:30px}
+.card .site{font-size:12px;color:var(--dim);padding:0 8px 8px 34px;margin-top:-6px}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:70%;gap:10px;color:var(--dim)}
+.empty button{padding:12px 22px;border-radius:24px;background:var(--accent);color:#fff;font-weight:600}
+.hfoot{position:absolute;right:16px;bottom:16px;display:flex;gap:10px;z-index:2}
+.fab{width:56px;height:56px;border-radius:18px;background:var(--tint);color:#fff;font-size:28px;box-shadow:0 3px 10px #0003}
+.incpage{background:#1d1a22;color:#eee}
+.incpage .card,.incpage .row{background:#2d2935;color:#eee}
+.incpage .head{display:flex;align-items:center;justify-content:space-between;margin:10px 0 10px 6px}
+.incpage .head span{display:flex;align-items:center}
+.incpage .head button{color:#b47ef1;font-weight:600;padding:6px}
+#home.inc{--wash:#1d1a22} #home.inc .names button{color:#aaa} #home.inc .names button.on{background:#3a3542;color:#fff}
+
+/* search */
+#search{inset:0;z-index:6;background:#fff;display:none;flex-direction:column}
+#search.open{display:flex}
+.sres{flex:1;overflow-y:auto;display:flex;flex-direction:column-reverse;padding:8px 0}
+.bartop .sres{flex-direction:column;order:2}
+.bartop .sin{order:1} .bartop .kb{order:3}
+.sr{display:flex;align-items:center;gap:12px;min-height:54px;padding:6px 16px;cursor:pointer}
+.sr:active{background:#f0f1f5}
+.sr .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:none;font-size:14px;background:#eef0f4}
+.sr .tx{flex:1;min-width:0}.sr .tx div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sr small{color:var(--dim);font-size:12.5px}
+.sr .tag{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:1px 7px;white-space:nowrap}
+.sr.def .tag{background:var(--accent);color:#fff;border-color:var(--accent)}
+.sdiv{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--dim);padding:10px 16px 2px}
+.sin{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--line);background:var(--bar)}
+.sin .box{flex:1;display:flex;align-items:center;gap:8px;height:42px;border-radius:21px;background:#fff;padding:0 14px;box-shadow:inset 0 0 0 2px var(--accent)}
+.sin input{flex:1;border:0;outline:0;font:inherit;background:none;min-width:0}
+.sin .cancel{color:var(--accent);font-weight:600;padding:8px}
+.kb{height:var(--kb);background:#e3e5ea;padding:8px 4px;display:flex;flex-direction:column;gap:8px;flex:none}
+.kb div{display:flex;gap:5px;justify-content:center;flex:1}
+.kb button{flex:1;max-width:36px;background:#fff;border-radius:6px;box-shadow:0 1px 0 #0003;font-size:18px}
+.kb button.w{max-width:none;flex:1.6;font-size:14px;background:#cdd0d8}
+.kb button.sp{max-width:none;flex:5}
+
+/* scrim, sheets, menus */
+#scrim{inset:0;z-index:7;background:#0006;opacity:0;pointer-events:none;transition:opacity .2s}
+#scrim.on{opacity:1;pointer-events:auto}
+#sheet,#peek{left:0;right:0;bottom:0;z-index:8;background:#fff;border-radius:22px 22px 0 0;transform:translateY(105%);transition:transform .24s var(--ease);max-height:88%;display:flex;flex-direction:column;box-shadow:0 -4px 20px #0002}
+#sheet.open,#peek.open{transform:none}
+.grab{width:36px;height:4px;border-radius:2px;background:#0003;margin:8px auto 2px;flex:none}
+#sheet h3{margin:6px 20px 8px;font-size:18px}
+.sbody{overflow-y:auto;padding:0 8px 16px}
+.srow{display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 12px;border-radius:14px;cursor:pointer;background:#fff;position:relative}
+.srow.cur{background:#eef2fc}
+.srow .tx{flex:1}.srow small{display:block;color:var(--dim);font-size:12.5px}
+.srow .handle{font-size:18px;color:var(--dim);padding:10px;cursor:grab;touch-action:none}
+.srow.lift{box-shadow:0 6px 18px #0003;z-index:2}
+.srow .ico{width:34px;text-align:center;font-size:18px}
+.switch{width:40px;height:22px;border-radius:11px;background:#bbb;position:relative;transition:background .15s;flex:none}
+.switch::after{content:'';position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.switch.on{background:var(--accent)}.switch.on::after{transform:translateX(18px)}
+#peek{height:86%;max-height:none}
+.phead{display:flex;align-items:center;gap:10px;padding:4px 10px 8px 16px;border-bottom:1px solid var(--line);touch-action:none;cursor:grab}
+.phead .tx{flex:1;min-width:0}.phead .tx div{font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.phead small{color:var(--dim)}
+.phead button{width:40px;height:40px;border-radius:50%;font-size:18px}
+.pbody{flex:1;overflow-y:auto}
+#menu{z-index:9;background:#fff;border-radius:14px;box-shadow:0 8px 30px #0004;min-width:230px;max-width:290px;padding:6px 0;display:none;max-height:80%;overflow-y:auto}
+#menu.open{display:block}
+.mi{display:flex;align-items:center;gap:14px;padding:0 18px;height:46px;width:100%;text-align:left}
+.mi:active{background:#f0f1f5}.mi.dis{opacity:.4;pointer-events:none}
+.mi .mic{width:20px;text-align:center}.mi .arrow{margin-left:auto;color:var(--dim)}
+.mi.danger{color:#c62828}
+.msep{border-top:1px solid var(--line);margin:4px 0}
+.msec{display:flex;align-items:center;gap:10px;padding:6px 18px 2px;font-size:12.5px;color:var(--dim)}
+.msec span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.msec .fav{width:16px;height:16px;font-size:9px;border-radius:4px}
+.mhead{padding:8px 18px;color:var(--dim);font-size:13px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.micons{display:flex;justify-content:space-around;border-bottom:1px solid var(--line);padding:2px 0 6px;margin-bottom:4px}
+.micons button{width:44px;height:44px;border-radius:50%;font-size:18px;display:grid;place-items:center}
+#dialog{inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:#0006}
+#dialog.open{display:flex}
+.dlg{background:#fff;border-radius:24px;padding:20px 20px 12px;width:84%;max-height:80%;overflow-y:auto}
+.dlg h4{margin:0 0 14px;font-size:19px;font-weight:500}
+.dlg input{width:100%;font:inherit;padding:10px 12px;border:2px solid var(--accent);border-radius:8px;outline:0}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.dlg .acts button{color:var(--accent);font-weight:600;padding:10px 12px}
+.dlg .ch{display:flex;align-items:center;gap:12px;padding:10px 6px;border-radius:10px;width:100%;text-align:left}
+.dlg .ch.on{background:#eef2fc}
+.sw{width:22px;height:22px;border-radius:50%}
+#snack{left:10px;right:10px;bottom:calc(var(--bh) + 10px);z-index:5;background:#fff;border-radius:8px;box-shadow:0 4px 16px #0003;padding:0 6px 0 16px;height:48px;display:flex;align-items:center;justify-content:space-between;transform:translateY(20px);opacity:0;pointer-events:none;transition:.2s ease-out}
+#snack.on{transform:none;opacity:1;pointer-events:auto}
+#snack button{color:var(--accent);font-weight:600;padding:10px 12px}
+#peek.open~#snack.on,#snack.over{z-index:9}
+#toast{left:50%;bottom:calc(var(--bh) + 70px);transform:translateX(-50%);z-index:11;background:#333d;color:#fff;border-radius:18px;padding:8px 16px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#edge{top:50%;left:-40px;z-index:12;width:36px;height:36px;border-radius:50%;background:#000a;color:#fff;display:grid;place-items:center;pointer-events:none;opacity:0}
+
+/* controls panel */
+#controls{width:300px;flex:none;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 20px #0001;font-size:14px}
+#controls h2{font-size:16px;margin:0 0 4px}
+#controls p{color:var(--dim);margin:4px 0 12px;font-size:13px}
+#controls label{display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer}
+#controls hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+#controls .k{font-family:ui-monospace,monospace;background:#f0f1f5;border-radius:4px;padding:0 4px;font-size:12px}
+#controls ul{padding-left:18px;margin:6px 0;color:var(--dim);font-size:13px}#controls li{margin:3px 0}
+#controls button{border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin-right:6px}
+
+@media (max-width:520px){
+  body{padding:0;display:block}
+  #phone{width:100vw;height:100dvh;border-radius:0;padding:0}
+  #device{border-radius:0}
+  #status,#gesture{display:none}
+  #controls{display:none}
+}
+</style>
+</head>
+<body>
+<div id="phone"><div id="device">
+  <div id="status"><span>9:41</span><span>▂▄▆ ◔ 87%</span></div>
+  <div id="screen">
+    <div id="page"></div>
+    <div id="progress"></div>
+    <div id="home"></div>
+    <div id="bar"></div>
+    <div id="domflash"></div>
+    <div id="snack"><span>Opened in a new tab</span><button data-act="snackshow">Show</button></div>
+    <div id="search"></div>
+    <div id="scrim"></div>
+    <div id="sheet"></div>
+    <div id="panel"></div>
+    <div id="peek"></div>
+    <div id="menu"></div>
+    <div id="dialog"></div>
+    <div id="toast"></div>
+    <div id="edge">‹</div>
+  </div>
+  <div id="gesture"><i></i></div>
+</div></div>
+
+<aside id="controls">
+  <h2>Little Browser · phone prototype</h2>
+  <p>Throw-away UX sketch of ux.md §10. Drag with the mouse as with a finger; hold (or right-click) for menus.</p>
+  <label><input type="checkbox" id="o-dom" checked> Domain on the bar (off: ＋ · count · ⌃, the domain flashes when a site loads)</label>
+  <label><input type="checkbox" id="o-bartop"> Bar at the top</label>
+  <label><input type="checkbox" id="o-hide" checked> Hide the bar while scrolling down</label>
+  <label><input type="checkbox" id="o-reduced"> Reduced motion</label>
+  <hr>
+  <b>Gestures</b>
+  <ul>
+    <li>Bar: swipe sideways → previous / next tab</li>
+    <li>Bar: drag up, or tap the domain (or ⌃) → page panel</li>
+    <li>Tap the tab count → home</li>
+    <li>Page panel: tap the domain → edit the address</li>
+    <li>Home: drag sideways → other spaces</li>
+    <li>Search: type with the keyboard; ＋ → new tab</li>
+    <li>Space button → spaces sheet; hold a space for options; drag ☰ to reorder</li>
+    <li>Hold a link → menu (Preview page = Peek)</li>
+    <li>Home: hold a tab, then drag → reorder (across Pinned / Tabs pins or unpins); hold and let go → tab menu</li>
+    <li>Back: <span class="k">Esc</span>, or swipe in from the screen's left edge</li>
+  </ul>
+  <hr>
+  <button id="o-reset">Reset</button>
+</aside>
+
+<script>
+'use strict';
+// ---------- data ----------
+const COLOURS=[['Blue',222],['Purple',268],['Pink',320],['Red',0],['Orange',28],['Yellow',48],['Green',140],['Teal',180]];
+const ICONS=['🏠','💼','📚','🎨','🎵','✈️','🛒','🧪','🎮','💡','🌱','⭐'];
+const SITES={
+  'github.com':{name:'GitHub',c:'#1f2328',ink:'#fff',f:'◆'},
+  'en.wikipedia.org':{name:'Wikipedia',c:'#eaecf0',ink:'#202122',f:'W'},
+  'news.ycombinator.com':{name:'Hacker News',c:'#ff6600',ink:'#111',f:'Y'},
+  'calendar.proton.me':{name:'Calendar',c:'#6d4aff',ink:'#fff',f:'▦'},
+  'mail.proton.me':{name:'Mail',c:'#6d4aff',ink:'#fff',f:'✉'},
+  'www.youtube.com':{name:'YouTube',c:'#fff',ink:'#c00',f:'▶'},
+  'docs.rs':{name:'Docs.rs',c:'#353535',ink:'#fff',f:'R'},
+  'www.theguardian.com':{name:'The Guardian',c:'#052962',ink:'#fff',f:'G'},
+  'www.bbc.com':{name:'BBC Food',c:'#111',ink:'#fff',f:'B'},
+  'www.openstreetmap.org':{name:'OpenStreetMap',c:'#7ebc6f',ink:'#fff',f:'⌖'},
+  'duckduckgo.com':{name:'DuckDuckGo',c:'#de5833',ink:'#fff',f:'D'},
+  'littlebrowser.app':{name:'Little Browser',c:'#245bdb',ink:'#fff',f:'L'},
+};
+const PAGES={
+  'https://calendar.proton.me/':'Calendar | Proton',
+  'https://mail.proton.me/inbox':'Inbox | Proton Mail',
+  'https://en.wikipedia.org/wiki/Web_browser':'Web browser — Wikipedia',
+  'https://en.wikipedia.org/wiki/Tab_(interface)':'Tab (interface) — Wikipedia',
+  'https://en.wikipedia.org/wiki/Chromium_(web_browser)':'Chromium (web browser) — Wikipedia',
+  'https://news.ycombinator.com/':'Hacker News',
+  'https://news.ycombinator.com/item?id=4242':'Show HN: A small browser with spaces',
+  'https://www.youtube.com/watch?v=thumb':'Designing for one thumb — YouTube',
+  'https://github.com/little-browser/lb':'little-browser/lb: a minimal, private browser',
+  'https://github.com/little-browser/lb/pulls':'Pull requests · little-browser/lb',
+  'https://github.com/notifications':'Notifications · GitHub',
+  'https://docs.rs/cxx':'cxx — Rust',
+  'https://www.theguardian.com/international':'News, sport and opinion | The Guardian',
+  'https://www.bbc.com/food/recipes/pancakes':'Easy pancake recipe — BBC Food',
+  'https://www.openstreetmap.org/':'OpenStreetMap',
+  'https://littlebrowser.app/':'Little Browser — a calm, private browser',
+};
+const ALL=Object.keys(PAGES);
+const FILL=['A browser should get out of the way and let the page be the thing you look at.','Spaces keep work and the rest of life apart without a second app.','Pinned tabs are the set you come back to every day; the rest drift away.','Most of what a phone does well happens in the bottom third of the screen.','Every transition is short, and the same gesture always moves things the same way.','Nothing moves unless you caused it, and nothing asks for your attention.','Tabs you have not looked at in a while matter less than the ones you just used.','Reading on a small screen means the chrome must disappear while you scroll.','The address shows only the site, because the full link is rarely what you need.','A preview lets you look before you commit to opening another tab.','Closing is deliberate: there is no list of recently closed tabs to dig through.','The same model runs on the desktop, so a space means the same thing everywhere.'];
+
+let uid=1, clock=1;
+const mk=(url,o={})=>({id:uid++,hist:url?[url]:[],idx:url?0:-1,name:null,link:null,sleep:false,loaded:true,used:clock++,opener:null,...o});
+function initial(){
+  const p=(url)=>mk(url,{link:url});
+  return {
+    spaces:[
+      {id:1,name:'Personal',icon:'🏠',hue:222,profile:'Personal',pinned:[p('https://calendar.proton.me/'),p('https://mail.proton.me/inbox')],today:[mk('https://news.ycombinator.com/'),mk('https://www.youtube.com/watch?v=thumb'),mk('https://en.wikipedia.org/wiki/Web_browser')],last:null},
+      {id:2,name:'Work',icon:'💼',hue:28,profile:'Personal',pinned:[p('https://github.com/little-browser/lb')],today:[mk('https://github.com/little-browser/lb/pulls'),mk('https://docs.rs/cxx'),mk('https://en.wikipedia.org/wiki/Chromium_(web_browser)')],last:null},
+      {id:3,name:'Reading',icon:'📚',hue:140,profile:'Personal',pinned:[],today:[mk('https://www.theguardian.com/international'),mk('https://www.bbc.com/food/recipes/pancakes')],last:null},
+    ],
+    incog:[], cur:0, shown:null, inc:false, overlay:null, homeIdx:0, prevShown:null,
+    ads:{}, zoom:{}, desk:{}, opts:S0opts(), view:{pinned:'rows',open:'cards'},
+  };
+}
+function S0opts(){return {dom:true,bartop:false,hide:true,reduced:false}}
+let S=initial(); S.shown=S.spaces[0].today[2].id; S.spaces[0].today[2].used=clock++;
+
+// ---------- helpers ----------
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hash=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const rng=seed=>()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+const urlOf=t=>t&&t.idx>=0?t.hist[t.idx]:null;
+const hostOf=u=>{try{return new URL(u).host}catch{return ''}};
+const domainOf=u=>hostOf(u).replace(/^www\./,'');
+const siteOf=h=>SITES[h]||{name:h.replace(/^www\./,''),c:'#e8eaef',ink:'#333',f:(h.replace(/^www\./,'')[0]||'?').toUpperCase()};
+function titleOf(u){
+  if(PAGES[u])return PAGES[u];
+  const h=hostOf(u);
+  if(h==='duckduckgo.com'){const q=new URL(u).searchParams.get('q');return `${q} at DuckDuckGo`}
+  const path=new URL(u).pathname.split('/').filter(Boolean).pop();
+  return siteOf(h).name+(path?` — ${decodeURIComponent(path)}`:'');
+}
+// Pinned and asleep away from its link: its link's title; a name always wins.
+const tabTitle=t=>t.name||(urlOf(t)?titleOf(t.sleep&&t.link?t.link:urlOf(t)):'New tab');
+const tint=(h,l=62)=>`hsl(${h} 55% ${l}%)`;
+const space=()=>S.spaces[S.cur];
+const tabsOf=s=>[...s.pinned,...s.today];
+const listed=s=>tabsOf(s).filter(t=>urlOf(t));
+function find(id){
+  for(const s of S.spaces){for(const k of ['pinned','today']){const i=s[k].indexOf(s[k].find(t=>t.id===id));if(i>=0)return{tab:s[k][i],list:s[k],i,space:s,pinned:k==='pinned'}}}
+  const i=S.incog.findIndex(t=>t.id===id); if(i>=0)return{tab:S.incog[i],list:S.incog,i,incog:true};
+  return null;
+}
+const shownTab=()=>S.shown!=null&&find(S.shown)?find(S.shown).tab:null;
+function favHTML(u,cls='fav'){const s=siteOf(hostOf(u||''));return `<span class="${cls}" style="background:${s.c};color:${s.ink}">${u?s.f:'+'}</span>`}
+
+// ---------- page ----------
+function pageHTML(url){
+  if(!url)return '';
+  const host=hostOf(url), s=siteOf(host), title=titleOf(url), r=rng(hash(url));
+  const others=ALL.filter(u=>u!==url);
+  const pick=n=>{const a=[...others],o=[];while(o.length<n&&a.length)o.push(a.splice(Math.floor(r()*a.length),1)[0]);return o};
+  const para=()=>{const n=3+Math.floor(r()*3),t=[];for(let i=0;i<n;i++)t.push(FILL[Math.floor(r()*FILL.length)]);return `<p>${t.join(' ')}</p>`};
+  const a=u=>`<a data-act="nav" data-hold="link" data-url="${esc(u)}">${esc(titleOf(u))}</a>`;
+  let body;
+  if(host==='duckduckgo.com'){
+    const q=new URL(url).searchParams.get('q')||'';
+    body=`<div class="ddg-q">${esc(q)}</div>`+pick(8).map(u=>`<div class="res"><small>${domainOf(u)}</small>${a(u)}<p>${FILL[Math.floor(r()*FILL.length)]}</p></div>`).join('');
+  }else{
+    const l=pick(6);
+    body=`<h1>${esc(title)}</h1><p class="meta">${esc(s.name)} · ${3+Math.floor(r()*20)} min read</p>${para()}
+      <div class="img" style="background:linear-gradient(135deg,hsl(${Math.floor(r()*360)} 60% 72%),hsl(${Math.floor(r()*360)} 55% 52%))"></div>
+      ${para()}<p>See also ${a(l[0])} and ${a(l[1])}.</p>${para()}<h2>Related</h2><ul>${l.slice(2).map(u=>`<li>${a(u)}</li>`).join('')}</ul>${para()}${para()}${para()}`;
+  }
+  return `<div class="pg"><header style="background:${s.c};color:${s.ink}"><span class="logo">${s.f}</span><b>${esc(s.name)}</b><span style="margin-left:auto">☰</span></header><main>${body}</main></div>`;
+}
+let pageKey='';
+function applyZoom(){const t=shownTab(), g=$('#page .pg'), z=urlOf(t)&&S.zoom[domainOf(urlOf(t))];if(g)g.style.zoom=z?z/100:''}
+function renderPage(force){
+  const t=shownTab(), u=urlOf(t), key=(t?t.id:'')+'|'+u;
+  if(key===pageKey&&!force)return;
+  pageKey=key;
+  const pg=$('#page'); pg.innerHTML=pageHTML(u); pg.classList.toggle('blank',!u); pg.scrollTop=0; applyZoom();
+  const st=u?siteOf(hostOf(u)):null;
+  $('#device').style.setProperty('--sb',st?st.c:'#fff'); $('#device').style.setProperty('--sbink',st?st.ink:'#222');
+}
+
+// ---------- progress line ----------
+let progTok=0;
+function progress(){
+  const el=$('#progress'), tok=++progTok;
+  if(S.opts.reduced){el.style.opacity=1;el.style.transform='scaleX(1)';setTimeout(()=>{if(tok===progTok){el.style.opacity=0;el.style.transform='scaleX(0)'}},500);return}
+  el.style.transition='none';el.style.transform='scaleX(.04)';el.style.opacity=1;el.offsetWidth;el.style.transition='';
+  [[80,.3],[300,.55],[600,.8],[850,1]].forEach(([ms,v])=>setTimeout(()=>{if(tok===progTok)el.style.transform=`scaleX(${v})`},ms));
+  setTimeout(()=>{if(tok===progTok)el.style.opacity=0},1100);
+}
+
+// ---------- core actions ----------
+function show(id,{fromHome}={}){
+  const prev=shownTab(), f=find(id); if(!f)return;
+  const t=f.tab;
+  if(prev&&prev.id!==id&&!urlOf(prev)&&urlOf(t))removeTab(prev.id); // picking a tab from a new tab's home closes that new tab
+  if(f.space&&f.space!==space()){switchSpace(S.spaces.indexOf(f.space),{to:id});return}
+  S.inc=!!f.incog; S.prevShown=prev&&prev.id!==id?prev.id:S.prevShown;
+  S.shown=id; t.used=clock++; if(f.space)f.space.last=id;
+  let load=false;
+  if(t.sleep){t.sleep=false;t.hist=[t.link];t.idx=0;load=true}
+  if(!t.loaded){t.loaded=true;load=true}
+  if(urlOf(t))S.overlay=null; else {S.overlay='home';S.homeIdx=S.inc?-1:S.cur}
+  showBar(); render(); if(load)progress();
+}
+function removeTab(id){const f=find(id);if(f)f.list.splice(f.i,1)}
+function newTab({inc=S.inc}={}){
+  const t=mk(null); (inc?S.incog:space().today).push(t);
+  S.prevShown=S.shown; S.shown=t.id; S.inc=inc; S.overlay='home'; S.homeIdx=inc?-1:S.cur; render();
+}
+function navigate(u,{tab=shownTab()}={}){
+  if(!tab){newTab();tab=shownTab()}
+  tab.hist=tab.hist.slice(0,tab.idx+1); tab.hist.push(u); tab.idx++; tab.loaded=true;
+  if(tab.link===null&&find(tab.id)?.pinned)tab.link=u; // pinned while blank: the first page it loads
+  S.overlay=null; showBar(); render(); progress();
+}
+function openNew(u,{inc=S.inc,bg=true,opener=S.shown}={}){
+  const t=mk(u,{opener});
+  const list=inc?S.incog:space().today, f=find(S.shown);
+  if(f&&f.list===list&&!f.pinned)list.splice(f.i+1,0,t); else list.push(t);
+  if(bg){snack(t.id)} else show(t.id);
+  render();
+}
+// Which tab to show after one goes away: awake today neighbours, then pinned awake, then the one used last.
+function chooseNext(list,i,sp){
+  const awake=t=>urlOf(t)&&!t.sleep&&t.id!==S.shown;
+  const cands=sp?tabsOf(sp).filter(awake):list.filter(awake);
+  if(!cands.length)return null;
+  return cands.sort((a,b)=>b.used-a.used)[0];
+}
+function closeTab(id){
+  const f=find(id); if(!f)return;
+  const t=f.tab, wasShown=id===S.shown;
+  if(f.pinned&&!t.sleep&&urlOf(t)){ // pinned: sleep, back to its link
+    t.sleep=true; t.hist=[t.link||urlOf(t)]; t.idx=0;
+    if(wasShown){const n=chooseNext(f.list,f.i,f.space); n?show(n.id):newTab()}
+    render(); return;
+  }
+  f.list.splice(f.i,1);
+  if(wasShown){const n=chooseNext(f.list,f.i,f.space); if(n)show(n.id); else newTab({inc:!!f.incog&&S.incog.length>0})}
+  render();
+}
+function switchSpace(i,{to}={}){
+  if(i===S.cur&&!S.inc){if(to)show(to);else{S.homeIdx=i;render()}return}
+  const old=space(), dir=i>S.cur?1:-1;
+  // Switching closes the shown space's tabs: they come back unloaded, without back history.
+  tabsOf(old).forEach(t=>{if(urlOf(t)){t.loaded=false;t.hist=[urlOf(t)];t.idx=0}});
+  old.today=old.today.filter(t=>urlOf(t));
+  S.cur=i; S.inc=false; S.homeIdx=i;
+  const sp=space(); const target=to?find(to)?.tab:(sp.last&&find(sp.last)?.tab)||listed(sp).filter(t=>!t.sleep).sort((a,b)=>b.used-a.used)[0];
+  slidePage(dir,()=>{ if(target){S.shown=null;show(target.id)} else {S.shown=null;newTab()} });
+}
+function slidePage(dir,mid){
+  const pg=$('#page');
+  if(S.opts.reduced){mid();return}
+  pg.style.transition='transform .09s ease-in,opacity .09s';pg.style.transform=`translateX(${-dir*40}px)`;pg.style.opacity=.3;
+  setTimeout(()=>{mid();pg.style.transition='none';pg.style.transform=`translateX(${dir*40}px)`;pg.offsetWidth;
+    pg.style.transition='transform .09s ease-out,opacity .09s';pg.style.transform='';pg.style.opacity=1;},90);
+}
+function pin(id){const f=find(id);if(!f||f.incog)return;f.list.splice(f.i,1);f.tab.link=urlOf(f.tab);f.space.pinned.push(f.tab);render();toast('Pinned')}
+function unpin(id){const f=find(id);if(!f)return;f.list.splice(f.i,1);f.tab.link=null;if(f.tab.sleep){f.tab.sleep=false;f.tab.loaded=false}f.space.today.unshift(f.tab);render();toast('Unpinned')}
+function moveTo(id,si){
+  const f=find(id),to=S.spaces[si]; if(!f)return;
+  f.list.splice(f.i,1); (f.pinned?to.pinned:to.today).push(f.tab); f.tab.loaded=false;
+  if(id===S.shown){const n=chooseNext(f.list,f.i,f.space);S.shown=null;n?show(n.id):newTab()}
+  render(); toast(`Moved to ${to.icon} ${to.name}`);
+}
+function back(){
+  if($('#menu').classList.contains('open'))return closeMenu();
+  if($('#dialog').classList.contains('open'))return dlgDone(null);
+  if($('#peek').classList.contains('open'))return closePeek();
+  if(panelOpen())return closePanel();
+  if($('#sheet').classList.contains('open'))return closeSheet();
+  if(S.overlay==='search')return closeSearch();
+  const t=shownTab();
+  if(S.overlay==='home'){
+    if(urlOf(t)){S.overlay=null;render();return}
+    // Back on a new tab's home closes it and shows the tab before.
+    const p=S.prevShown&&find(S.prevShown)&&urlOf(find(S.prevShown).tab)?S.prevShown:null;
+    if(p){removeTab(t.id);S.shown=null;show(p);return}
+    return toast('Back would leave the app');
+  }
+  if(t&&t.idx>0){t.idx--;showBar();render();progress();return}
+  if(t&&t.opener&&find(t.opener)){const o=t.opener;removeTab(t.id);S.shown=null;show(o);return}
+  toast('Back would leave the app');
+}
+function forward(){const t=shownTab();if(t&&t.idx<t.hist.length-1){t.idx++;render();progress()}else toast('No page to go forward to')}
+
+// ---------- bar ----------
+let barHidden=false, flashHost='', flashT=0;
+const CHEV='<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5l5-5 5 5"/></svg>';
+function showBar(){barHidden=false;$('#device').classList.remove('barhidden')}
+function renderBar(){
+  const t=shownTab(), inc=S.inc&&!(S.overlay==='home'&&S.homeIdx>=0);
+  const sp=S.spaces[S.overlay==='home'&&S.homeIdx>=0?S.homeIdx:S.cur];
+  const u=urlOf(t);
+  const n=S.inc?S.incog.filter(urlOf).length:listed(space()).length;
+  const onPage=!!u&&S.overlay!=='home', dom=S.opts.dom;
+  const spBtn=`<button class="spacebtn" data-act="spaces" aria-label="Spaces"><span class="disc" style="background:${inc?'#4a4356':tint(sp.hue)}">${inc?'🕶':sp.icon}</span></button>`;
+  const plus=`<button class="plus" data-act="addnew" aria-label="New tab">＋</button>`;
+  const count=`<button class="count" data-act="home" aria-label="Tabs"><span>${n}</span></button>`;
+  const up=`<button class="up" data-act="panel" aria-label="Page and menu">${CHEV}</button>`;
+  const bar=$('#bar'); bar.classList.toggle('nodom',!dom);
+  bar.innerHTML=!dom?spBtn+plus+count+up
+    :onPage?spBtn+`<button class="handle" data-act="panel" aria-label="Page and menu"><span class="lk">🔒</span><span class="dom">${esc(domainOf(u))}</span><span class="chev">${CHEV}</span></button>`+plus+count
+    :spBtn+`<div class="addr" data-act="search"><span class="ph">Search or address</span></div>`+count+up;
+  // Without the domain on the bar, it shows for a moment whenever another site loads.
+  const host=onPage?domainOf(u):'';
+  if(!dom&&host&&host!==flashHost){const f=$('#domflash');f.textContent='🔒 '+host;f.classList.add('on');clearTimeout(flashT);flashT=setTimeout(()=>f.classList.remove('on'),1800)}
+  if(dom)$('#domflash').classList.remove('on');
+  flashHost=host;
+  $('#device').style.setProperty('--tint',inc?'#b47ef1':tint(sp.hue,55));
+  $('#device').classList.toggle('incog',inc);
+}
+
+// ---------- home ----------
+const ICON_ROWS='<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4.5h12M3 9h12M3 13.5h12"/></svg>';
+const ICON_CARDS='<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.3"/><rect x="10" y="2.5" width="5.5" height="5.5" rx="1.3"/><rect x="2.5" y="10" width="5.5" height="5.5" rx="1.3"/><rect x="10" y="10" width="5.5" height="5.5" rx="1.3"/></svg>';
+const OPEN_LABEL='TABS'; // the section after the pinned tabs (was "Today")
+const tabsHTML=(tabs,view,sec)=>`<div class="${view==='rows'?'list':'cards'}" data-list="${sec}">${tabs.map(view==='rows'?rowHTML:cardHTML).join('')}</div>`;
+const viewBtn=sec=>{const v=S.view[sec], to=v==='rows'?'cards':'rows';
+  return `<button class="vbtn" data-act="view" data-sec="${sec}" aria-label="Show as ${to}">${to==='rows'?ICON_ROWS:ICON_CARDS}</button>`};
+const secHTML=(label,sec)=>`<div class="sec"><span>${label}</span>${viewBtn(sec)}</div>`;
+function cardHTML(t){
+  const u=t.sleep&&t.link?t.link:urlOf(t);
+  return `<div class="card ${t.sleep?'sleep':''}" data-act="show" data-hold="tab" data-id="${t.id}">
+    <div class="prev"><div class="mini">${pageHTML(u)}</div></div>
+    <div class="cap">${favHTML(u)}<span class="t">${esc(tabTitle(t))}</span><button class="x" data-act="close" data-id="${t.id}" aria-label="${t.sleep?'Remove':'Close'}">${t.sleep?'−':'✕'}</button></div>
+    <div class="site">${esc(domainOf(u))}</div></div>`;
+}
+function rowHTML(t){
+  const u=t.sleep&&t.link?t.link:urlOf(t);
+  return `<div class="row ${t.sleep?'sleep':''}" data-act="show" data-hold="tab" data-id="${t.id}">${favHTML(u)}<span class="t">${esc(tabTitle(t))}</span><button class="x" data-act="close" data-id="${t.id}" aria-label="${t.sleep?'Remove':'Close'}">${t.sleep?'−':'✕'}</button></div>`;
+}
+function spacePageHTML(s){
+  const today=s.today.filter(urlOf);
+  if(!s.pinned.length&&!today.length)return `<div class="hpage"><div class="empty"><div style="font-size:40px">${s.icon}</div><div>No tabs in ${esc(s.name)}</div><button data-act="newtab">＋ New tab</button></div></div>`;
+  return `<div class="hpage">
+    ${s.pinned.length?secHTML('PINNED','pinned')+tabsHTML(s.pinned,S.view.pinned,'pinned'):''}
+    ${today.length?secHTML(OPEN_LABEL,'open')+tabsHTML(today,S.view.open,'open'):''}
+  </div>`;
+}
+function renderHome(){
+  const h=$('#home'), inc=S.homeIdx<0;
+  h.classList.toggle('inc',inc);
+  h.style.setProperty('--wash',inc?'#1d1a22':`hsl(${S.spaces[Math.max(0,S.homeIdx)].hue} 40% 94%)`);
+  const incTabs=S.incog.filter(urlOf);
+  h.innerHTML=`
+    <div class="hview">${inc?
+      `<div class="hpage incpage"><div class="head"><b>Incognito tabs</b><span>${incTabs.length?'<button data-act="closeallinc">Close all</button>'+viewBtn('open'):''}</span></div>
+        ${incTabs.length?tabsHTML(incTabs,S.view.open,'inc'):'<div class="empty"><div style="font-size:40px">🕶</div><div>Nothing you open here is saved.</div><button data-act="newinc">＋ New incognito tab</button></div>'}</div>`
+      :`<div class="htrack" style="transform:translateX(${-S.homeIdx*100}%)">${S.spaces.map(spacePageHTML).join('')}</div>`}</div>
+    <div class="hfoot"><button class="fab" style="background:${inc?'#b47ef1':tint(S.spaces[S.homeIdx].hue,55)}" data-act="${inc?'newinc':'newtab'}" aria-label="New tab">＋</button></div>`;
+}
+function homeClosedY(){const h=$('#home').offsetHeight+$('#bar').offsetHeight;return S.opts.bartop?-h:h}
+function setHome(open,anim=true){
+  const h=$('#home');
+  h.classList.toggle('anim',anim&&!S.opts.reduced); h.style.transform=''; h.classList.remove('dragging');
+  h.classList.toggle('open',open);
+}
+function openHome(){ if(S.overlay==='home')return; S.overlay='home'; S.homeIdx=S.inc?-1:S.cur; render() }
+
+// ---------- search ----------
+// newIn: open what is picked in a new tab, in that space's index (or 'inc' for incognito); no tab exists until then.
+function openSearch({newIn}={}){
+  S.searchFrom=S.overlay; S.newIn=newIn; S.overlay='search'; render();
+  const q=$('#q'); q.value=''; q.placeholder=newIn===undefined?'Search or type address':newIn==='inc'?'New incognito tab':'New tab in '+S.spaces[newIn].name;
+  q.focus({preventScroll:true}); renderResults();
+}
+const newTabSearch=inc=>openSearch({newIn:inc?'inc':(S.overlay==='home'&&S.homeIdx>=0?S.homeIdx:S.cur)});
+function closeSearch(){S.newIn=undefined;S.overlay=S.searchFrom==='home'||!urlOf(shownTab())?'home':null;render()}
+function renderSearch(){
+  const el=$('#search');
+  el.innerHTML=`<div class="sres" id="sres"></div>
+    <div class="sin"><div class="box"><span>⌕</span><input id="q" autocomplete="off" spellcheck="false" placeholder="Search or type address"></div><button class="cancel" data-act="cancel">Cancel</button></div>
+    <div class="kb">${['qwertyuiop','asdfghjkl','⇧zxcvbnm⌫'].map(r=>`<div>${[...r].map(k=>`<button data-act="key" data-k="${k}" class="${'⇧⌫'.includes(k)?'w':''}">${k}</button>`).join('')}</div>`).join('')}
+      <div><button class="w" data-act="key" data-k="">?123</button><button data-act="key" data-k=".">.</button><button class="sp" data-act="key" data-k=" ">space</button><button data-act="key" data-k="/">/</button><button class="w" data-act="key" data-k="↵">↵</button></div></div>`;
+  const q=$('#q'); q.addEventListener('input',renderResults);
+  q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go(defaultAction(q.value))}});
+}
+const looksUrl=q=>/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(q.trim())||/^https?:\/\//.test(q.trim());
+const toUrl=q=>/^https?:\/\//.test(q)?q:'https://'+q;
+function defaultAction(q){q=q.trim();if(!q)return null;return looksUrl(q)?{go:toUrl(q)}:{go:`https://duckduckgo.com/?q=${encodeURIComponent(q)}`}}
+// The space the search is for: a new tab's target, else the shown one.
+const here=()=>typeof S.newIn==='number'?S.spaces[S.newIn]:space();
+function searchItems(q){
+  q=q.trim().toLowerCase();
+  const own=listed(here()).filter(t=>t.id!==S.shown), others=S.spaces.filter(s=>s!==here()).flatMap(s=>listed(s).map(t=>({t,s})));
+  const mine=own.map(t=>({t,s:here()})).concat(S.inc?[]:[]);
+  let tabs;
+  if(!q){ // recent: this space's, then the other spaces'
+    tabs=[...mine.sort((a,b)=>b.t.used-a.t.used).slice(0,4),...others.sort((a,b)=>b.t.used-a.t.used).slice(0,3)];
+  }else{
+    const score=({t})=>{const n=(t.name||'').toLowerCase(),ti=titleOf(urlOf(t)).toLowerCase(),u=urlOf(t).toLowerCase();
+      return n.startsWith(q)||domainOf(urlOf(t)).startsWith(q)?3:n.includes(q)||ti.includes(q)?2:u.includes(q)?1:0};
+    tabs=[...mine,...others].map(x=>({...x,sc:score(x)+(x.s===here()?.5:0)})).filter(x=>x.sc>=1).sort((a,b)=>b.sc-a.sc).slice(0,4);
+  }
+  const sugg=[];
+  if(q){
+    const d=defaultAction(q); sugg.push({def:true,ic:looksUrl(q)?'🌐':'⌕',title:looksUrl(q)?q:`${q}`,sub:looksUrl(q)?'Go to address':'Search with DuckDuckGo',go:d.go});
+    ALL.filter(u=>!tabs.some(x=>urlOf(x.t)===u)&&(titleOf(u).toLowerCase().includes(q)||u.includes(q))).slice(0,3)
+      .forEach(u=>sugg.push({ic:'🕘',title:titleOf(u),sub:domainOf(u),go:u}));
+    ['news','reviews','meaning'].forEach(w=>{if(sugg.length<6)sugg.push({ic:'⌕',title:`${q} ${w}`,go:`https://duckduckgo.com/?q=${encodeURIComponent(q+' '+w)}`})});
+  }
+  return {tabs,sugg};
+}
+let lastItems=null;
+function renderResults(){
+  const q=$('#q').value, {tabs,sugg}=searchItems(q); lastItems={tabs,sugg};
+  // column-reverse: the first item sits nearest the input. Tabs first, nearest the thumb; then suggestions.
+  const tabRows=tabs.map(({t,s},i)=>`<div class="sr" data-act="sres" data-k="t${i}">${favHTML(urlOf(t),'ic')}<div class="tx"><div>${esc(tabTitle(t))}</div><small>${esc(domainOf(urlOf(t)))}</small></div><span class="tag">${s===here()?'Tab':s.icon+' '+esc(s.name)}</span></div>`);
+  const sRows=sugg.map((x,i)=>`<div class="sr ${x.def?'def':''}" data-act="sres" data-k="s${i}"><span class="ic">${x.ic}</span><div class="tx"><div>${esc(x.title)}</div>${x.sub?`<small>${esc(x.sub)}</small>`:''}</div>${x.def?'<span class="tag">↵</span>':''}</div>`);
+  const head=q?'':`<div class="sdiv">RECENT TABS</div>`;
+  $('#sres').innerHTML=S.opts.bartop?[...sRows.reverse(),...tabRows.slice().reverse()].join(''):[...tabRows,head,...sRows].join('');
+}
+function go(x){
+  if(!x)return;
+  const into=S.newIn; S.newIn=undefined;
+  if(x.tab){show(x.tab.id);return}
+  if(into!==undefined){ // a new tab, in the space it was opened for; it loads as it is shown
+    const t=mk(x.go,{loaded:false}); (into==='inc'?S.incog:S.spaces[into].today).push(t); S.overlay=null; render(); show(t.id); return;
+  }
+  const t=shownTab(); navigate(x.go,{tab:t});
+}
+
+// ---------- sheets, menus, dialogs ----------
+function scrim(on){$('#scrim').classList.toggle('on',on)}
+function openSheet(html){const s=$('#sheet');s.innerHTML=`<div class="grab"></div>${html}`;s.classList.add('open');scrim(true);if(S.overlay==='home')$('#home').style.visibility='hidden'}
+function closeSheet(){$('#sheet').classList.remove('open');if(!$('#peek').classList.contains('open'))scrim(false);$('#home').style.visibility=''}
+function spacesSheet(){
+  const n=s=>listed(s).length;
+  openSheet(`<h3>Spaces</h3><div class="sbody" id="slist">
+    ${S.spaces.map((s,i)=>`<div class="srow ${i===S.cur&&!S.inc?'cur':''}" data-act="switch" data-i="${i}" data-hold="space">
+      <span class="disc" style="background:${tint(s.hue)}">${s.icon}</span>
+      <div class="tx"><b>${esc(s.name)}</b><small>Profile: ${esc(s.profile)} · ${n(s)} tab${n(s)===1?'':'s'}</small></div>
+      <span class="handle" data-drag="space" data-i="${i}">☰</span></div>`).join('')}
+    <div class="srow ${S.inc?'cur':''}" data-act="incpage"><span class="ico">🕶</span><div class="tx"><b>Incognito tabs</b><small>${S.incog.filter(urlOf).length} open · nothing is saved</small></div></div>
+    <div class="srow" data-act="newspace"><span class="ico">＋</span><div class="tx"><b>New space</b></div></div>
+    <div class="srow" data-act="todo" data-what="Settings › Spaces"><span class="ico">⚙</span><div class="tx">Manage spaces in Settings</div></div>
+  </div>`);
+}
+function pageInfo(){
+  const u=urlOf(shownTab()); if(!u)return; const d=domainOf(u), ads=S.ads[d]!==false;
+  openSheet(`<h3>${esc(d)}</h3><div class="sbody">
+    <div class="srow"><span class="ico">🔒</span><div class="tx"><b>Connection is secure</b></div></div>
+    <div class="srow"><span class="ico">🍪</span><div class="tx"><b>Third-party cookies</b><small>Blocked</small></div><span class="switch"></span></div>
+    <div class="srow" data-act="adsw" data-d="${esc(d)}"><span class="ico">🛡</span><div class="tx"><b>Ads</b><small>${ads?'Blocked on this site':'Allowed on this site'}</small></div><span class="switch ${ads?'':'on'}"></span></div>
+    <div class="srow" data-act="todo" data-what="Site settings"><span class="ico">⚙</span><div class="tx">Site settings</div></div></div>`);
+}
+let menuStack=[];
+function showMenu(items,pos,head){
+  const m=$('#menu'); menuStack=[{items,pos,head}];
+  drawMenu(items,head); m.classList.add('open'); scrim(true);
+  const r=$('#screen').getBoundingClientRect(), mw=m.offsetWidth, mh=m.offsetHeight;
+  if(pos==='more'){m.style.right='8px';m.style.left='auto';if(S.opts.bartop){m.style.top='8px';m.style.bottom='auto'}else{m.style.bottom='8px';m.style.top='auto'}}
+  else{let x=pos.x-r.left,y=pos.y-r.top;x=Math.min(Math.max(8,x-mw/2),r.width-mw-8);y=y+mh>r.height-8?Math.max(8,y-mh):y;
+    Object.assign(m.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto'})}
+}
+function drawMenu(items,head){
+  const m=$('#menu');
+  m.innerHTML=(head?`<div class="mhead">${head}</div>`:'')+items.map((it,i)=>it.sep?'<div class="msep"></div>':it.head?`<div class="msec">${it.head}</div>`:it.icons?`<div class="micons">${it.icons.map((b,j)=>`<button data-mi="${i}.${j}" aria-label="${b.label}" ${b.dis?'disabled style="opacity:.35"':''}>${b.icon}</button>`).join('')}</div>`
+    :`<button class="mi ${it.dis?'dis':''} ${it.danger?'danger':''}" data-mi="${i}"><span class="mic">${it.icon||''}</span>${esc(it.label)}${it.sub?'<span class="arrow">▸</span>':''}</button>`).join('');
+  m.onclick=e=>{const b=e.target.closest('[data-mi]');if(!b)return;e.stopPropagation();
+    const [i,j]=b.dataset.mi.split('.').map(Number), it=items[i];
+    if(it.icons){closeMenu();it.icons[j].act();return}
+    if(it.sub){menuStack.push({items:it.sub()});drawMenu([{label:'‹ '+it.label,icon:'',act:null,backItem:true},...it.sub()].map(x=>x.backItem?{...x,act:()=>{menuStack.pop();const p=menuStack[menuStack.length-1];drawMenu(p.items,p.head)},keep:true}:x));return}
+    if(!it.keep)closeMenu(); it.act&&it.act();};
+}
+function closeMenu(){$('#menu').classList.remove('open');if(!$('#sheet').classList.contains('open')&&!$('#peek').classList.contains('open'))scrim(false)}
+let dlgRes=null;
+function ask({title,value,choices,ok='OK',danger}){
+  return new Promise(res=>{
+    dlgRes=res; const d=$('#dialog');
+    d.innerHTML=`<div class="dlg"><h4>${esc(title)}</h4>
+      ${value!==undefined?`<input id="dlgin" value="${esc(value)}">`:''}
+      ${choices?choices.map((c,i)=>`<button class="ch ${c.on?'on':''}" data-ch="${i}">${c.sw?`<span class="sw" style="background:${c.sw}"></span>`:''}${c.icon?`<span style="font-size:20px">${c.icon}</span>`:''}${esc(c.label)}</button>`).join(''):''}
+      <div class="acts"><button data-dlg="cancel">Cancel</button>${choices?'':`<button data-dlg="ok" style="${danger?'color:#c62828':''}">${ok}</button>`}</div></div>`;
+    d.classList.add('open');
+    d.onclick=e=>{const c=e.target.closest('[data-ch]'),b=e.target.closest('[data-dlg]');
+      if(c)dlgDone(choices[+c.dataset.ch].value); else if(b)dlgDone(b.dataset.dlg==='ok'?(value!==undefined?$('#dlgin').value:true):null);
+      else if(e.target===d)dlgDone(null)};
+    const i=$('#dlgin'); if(i){i.focus({preventScroll:true});i.select();i.onkeydown=e=>{if(e.key==='Enter')dlgDone(i.value)}}
+  });
+}
+function dlgDone(v){$('#dialog').classList.remove('open');const r=dlgRes;dlgRes=null;r&&r(v)}
+
+// ---------- peek ----------
+let peekUrl=null;
+function openPeek(u){
+  peekUrl=u; const p=$('#peek'), s=siteOf(hostOf(u));
+  p.innerHTML=`<div class="grab"></div><div class="phead" id="phead">${favHTML(u)}<div class="tx"><div>${esc(titleOf(u))}</div><small>${esc(domainOf(u))}</small></div>
+    <button data-act="peekopen" aria-label="Open in new tab">⧉</button><button data-act="peekclose" aria-label="Close">✕</button></div><div class="pbody">${pageHTML(u)}</div>`;
+  p.style.transform=''; p.classList.add('open'); scrim(true); if(S.overlay==='home')$('#home').style.visibility='hidden';
+}
+function closePeek(){const p=$('#peek');p.style.transform='';p.classList.remove('open');if(!$('#sheet').classList.contains('open'))scrim(false);$('#home').style.visibility=''}
+function peekToTab(){
+  const u=peekUrl; closePeek();
+  // Opens as a tab without reloading: no progress line.
+  const t=mk(u,{opener:S.shown}), f=find(S.shown), list=S.inc?S.incog:space().today;
+  if(f&&f.list===list&&!f.pinned)list.splice(f.i+1,0,t);else list.push(t);
+  S.shown=null; const keep=progTok; show(t.id); progTok=keep+1; $('#progress').style.opacity=0;
+}
+
+// ---------- snackbar, toast ----------
+let snackTab=null,snackT=0;
+function snack(id){snackTab=id;const s=$('#snack');s.classList.add('on');s.classList.toggle('over',$('#peek').classList.contains('open'));clearTimeout(snackT);snackT=setTimeout(()=>s.classList.remove('on'),4000)}
+let toastT=0;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),1600)}
+
+// ---------- page panel ----------
+// Zoom is per site, as in Chromium; Desktop site is per tab.
+// The bar's domain (or ⌃) opens it, as does dragging the bar up: the page's address and
+// actions, then the browser's own pages. On home only the browser's pages are there.
+const ADS=d=>3+hash(d)%40;
+function fillPanel(){
+  const t=shownTab(), u=urlOf(t), onPage=!!u&&S.overlay!=='home', p=$('#panel');
+  let h='';
+  if(onPage){
+    const f=find(t.id), d=domainOf(u), on=!!f.pinned, bm=bookmarked.has(u), z=S.zoom[d]||100, ads=S.ads[d]!==false;
+    const others=f.space?S.spaces.filter(x=>x!==f.space):[];
+    h+=`<div class="ptop"><button data-pa="back" aria-label="Back" ${t.idx>0||t.opener?'':'disabled'}>‹</button><button data-pa="fwd" aria-label="Forward" ${t.idx<t.hist.length-1?'':'disabled'}>›</button>
+      <button class="pdom" data-pa="addr"><small>🔒</small><span>${esc(d)}</span></button><button data-pa="copy" aria-label="Copy link">⧉</button><button data-pa="reload" aria-label="Reload">↻</button></div>
+    <div class="ptiles">
+      <button class="ptile ${on?'on':''}" data-pa="pin" ${f.incog?'disabled':''}><b>${PIN_SVG(on)}</b>${on?'Unpin':'Pin'}</button>
+      <button class="ptile ${bm?'on':''}" data-pa="bm"><b>${bm?'★':'☆'}</b>${bm?'Bookmarked':'Bookmark'}</button>
+      <button class="ptile" data-pa="find"><b>⌕</b>Find</button>
+      <button class="ptile" data-pa="share"><b>↗</b>Share</button></div>
+    <div class="pgroup">
+      <button class="prow" data-pa="translate"><span class="ico">文</span><span class="tx">Translate…</span></button>
+      <div class="prow"><span class="ico">⊕</span><span class="tx" data-pa="zreset">Zoom${z!==100?' <small>· tap to reset</small>':''}</span><span class="zoom"><button data-pa="zout" aria-label="Zoom out">−</button><span>${z}%</span><button data-pa="zin" aria-label="Zoom in">+</button></span></div>
+      <button class="prow" data-pa="desk"><span class="ico">🖥</span><span class="tx">Desktop site</span><span class="chk ${S.desk[t.id]?'on':''}">${S.desk[t.id]?'✓':''}</span></button>
+      <button class="prow" data-pa="site"><span class="ico">⚙</span><span class="tx">Site settings</span></button></div>
+    <div class="pgroup">
+      <button class="prow" data-pa="rename"><span class="ico">✎</span><span class="tx">Rename tab…</span></button>
+      ${others.length?'<button class="prow" data-pa="move"><span class="ico">⇄</span><span class="tx">Move to space…</span></button>':''}
+      <button class="prow" data-pa="group"><span class="ico">▤</span><span class="tx">Add to new group</span></button>
+      <button class="prow ${!f.pinned||t.sleep?'danger':''}" data-pa="close"><span class="ico">✕</span><span class="tx">${f.pinned&&!t.sleep?'Close tab (sleeps)':'Close tab'}</span></button></div>
+    <button class="pblock" data-pa="site"><span class="ico">🛡</span><span>${ads?`Blocked ${ADS(d)} ads and trackers<small>Problems? Allow ads in site settings</small>`:'Ads allowed on this site<small>Block them again in site settings</small>'}</span></button>`;
+  }else{
+    h+=`<div class="pgroup"><button class="prow" data-pa="newtab"><span class="ico">＋</span><span class="tx">New tab</span></button>
+      <button class="prow" data-pa="import"><span class="ico">⤓</span><span class="tx">Import bookmarks…</span></button></div>`;
+  }
+  h+=`<div class="papps">
+    <button data-pa="inc"><b>🕶</b>Incognito</button><button data-pa="bms"><b>★</b>Bookmarks</button><button data-pa="hist"><b>🕘</b>History</button><button data-pa="dl"><b>⬇</b>Downloads</button><button data-pa="set"><b>⚙</b>Settings</button></div>`;
+  p.innerHTML=`<div class="grab"></div><div class="pbody">${h}</div>`;
+}
+function openPanel(){fillPanel();const p=$('#panel');p.classList.remove('dragging');p.style.transform='';p.classList.add('open');scrim(true)}
+function closePanel(){const p=$('#panel');p.classList.remove('dragging');p.style.transform='';p.classList.remove('open');if(!$('#sheet').classList.contains('open')&&!$('#peek').classList.contains('open'))scrim(false)}
+const panelOpen=()=>$('#panel').classList.contains('open');
+$('#panel').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-pa]'); if(!b||b.disabled)return; e.stopPropagation();
+  const t=shownTab(), u=urlOf(t), a=b.dataset.pa, keep=()=>{renderBar();fillPanel()};
+  const shut=fn=>{closePanel();fn&&fn()};
+  switch(a){
+    case 'back': back(); keep(); break;
+    case 'fwd': forward(); keep(); break;
+    case 'reload': shut(progress); break;
+    case 'copy': shut(()=>toast('Link copied')); break;
+    case 'addr': shut(openSearch); break;
+    case 'pin': shut(()=>find(t.id).pinned?unpin(t.id):pin(t.id)); break;
+    case 'bm': if(bookmarked.has(u)){bookmarked.delete(u);toast('Bookmark removed')}else{bookmarked.add(u);toast('Bookmarked')} keep(); break;
+    case 'find': shut(()=>toast('Find in page')); break;
+    case 'share': shut(()=>toast('Android share sheet')); break;
+    case 'translate': shut(()=>toast('Translate: Chromium’s bar')); break;
+    case 'zin': case 'zout': case 'zreset': { const d=domainOf(u), z=S.zoom[d]||100, steps=[50,67,75,80,90,100,110,125,150,175,200], i=steps.indexOf(z);
+      S.zoom[d]=a==='zreset'?100:steps[Math.max(0,Math.min(steps.length-1,i+(a==='zin'?1:-1)))]; applyZoom(); fillPanel(); break; }
+    case 'desk': S.desk[t.id]=!S.desk[t.id]; fillPanel(); progress(); break;
+    case 'site': shut(pageInfo); break;
+    case 'rename': { closePanel(); const v=await ask({title:'Rename tab',value:tabTitle(t)}); if(v!==null){t.name=v.trim()&&v.trim()!==titleOf(u)?v.trim():null;render()} break; }
+    case 'move': { closePanel(); const f=find(t.id), others=S.spaces.filter(x=>x!==f.space);
+      const v=await ask({title:'Move to space',choices:others.map(x=>({icon:x.icon,label:x.name,value:S.spaces.indexOf(x)}))}); if(v!==null&&v!==undefined)moveTo(t.id,v); break; }
+    case 'group': shut(()=>toast('Groups: not in this prototype yet')); break;
+    case 'close': shut(()=>closeTab(t.id)); break;
+    case 'newtab': shut(()=>newTabSearch(S.overlay==='home'&&S.homeIdx<0)); break;
+    case 'import': shut(()=>toast('Android file picker')); break;
+    case 'inc': shut(()=>newTabSearch(true)); break;
+    case 'bms': shut(()=>toast('Bookmarks: Chromium’s page')); break;
+    case 'hist': shut(()=>toast('History: Chromium’s page')); break;
+    case 'dl': shut(()=>toast('Downloads: Chromium’s page')); break;
+    case 'set': shut(()=>toast('Settings')); break;
+  }
+});
+// Drag the panel's handle (or anywhere outside its scrolling list) down to close it.
+gesture($('#panel'),{
+  filter:e=>!e.target.closest('.pbody')||$('.pbody').scrollTop<=0,
+  accept:(axis,dx,dy)=>axis==='y'&&dy>0,
+  move(a,dx,dy){const p=$('#panel');p.classList.add('dragging');p.style.transform=`translateY(${Math.max(0,dy)}px)`},
+  end(a,dx,dy,v){const p=$('#panel');p.classList.remove('dragging');if(dy>p.offsetHeight*.25||v.y>.5)closePanel();else p.style.transform=''}
+});
+
+// ---------- menus' items ----------
+// The ⋯ menu: what the browser does, and, while a page is shown, a section for that tab.
+// On home no tab is shown, so the section and the page's icon row are left out.
+function moreMenu(){
+  const t=shownTab(), u=urlOf(t), onPage=!!u&&S.overlay!=='home';
+  showMenu([
+    ...(onPage?[{icons:[{icon:'→',label:'Forward',act:forward},pinIcon(t),{icon:'ⓘ',label:'Page info',act:pageInfo},{icon:'↻',label:'Reload',act:()=>progress()}]}]:[]),
+    // On a page, a new tab is the address's ＋; new incognito tabs and History are on home's ⋯ menu.
+    ...(onPage?[]:[{icon:'＋',label:'New tab',act:()=>newTabSearch(false)},{icon:'🕶',label:'New incognito tab',act:()=>newTabSearch(true)}]),
+    ...(onPage?[{head:`${favHTML(u)}<span>${esc(tabTitle(t))}</span>`},
+      ...tabActions(t.id,{page:true})]:[]),
+    ...(onPage?[{sep:true}]:[{icon:'🕘',label:'History',act:()=>toast('History: Chromium’s page')}]),
+    {icon:'⬇',label:'Downloads',act:()=>toast('Downloads: Chromium’s page')},
+    // Bookmarks (the ☆ above bookmarks the page; the address finds them) and Import are on home's ⋯ menu.
+    ...(onPage?[]:[{icon:'★',label:'Bookmarks',act:()=>toast('Bookmarks: Chromium’s page')},{icon:'⤓',label:'Import bookmarks…',act:()=>toast('Android file picker')}]),
+    {icon:'⚙',label:'Settings',act:()=>toast('Settings')},
+  ],'more');
+}
+// The icon row's pin: filled while the tab is pinned; a tap pins or unpins it. Incognito tabs can't be pinned.
+const PIN_SVG=fill=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="${fill?'currentColor':'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4z"/><path d="M12 15v6" fill="none"/></svg>`;
+function pinIcon(t){
+  const f=find(t.id), on=!!f.pinned;
+  return {icon:`<span style="color:${on?'var(--tint)':'inherit'}">${PIN_SVG(on)}</span>`,label:on?'Unpin':'Pin',dis:!!f.incog,act:()=>on?unpin(t.id):pin(t.id)};
+}
+const bookmarked=new Set(['https://news.ycombinator.com/','https://docs.rs/cxx']);
+// A tab's actions, the same in its hold menu and in the ⋯ menu's section for the shown tab.
+function tabActions(id,{page}={}){
+  const f=find(id); if(!f)return []; const t=f.tab, others=f.space?S.spaces.filter(s=>s!==f.space):[];
+  const items=[];
+  if(!f.incog&&!page)items.push(f.pinned?{icon:'📍',label:'Unpin',act:()=>unpin(id)}:{icon:'📌',label:'Pin',act:()=>pin(id)}); // on a page, Pin is the icon row's
+  items.push({icon:'✎',label:'Rename Tab…',act:async()=>{const v=await ask({title:'Rename tab',value:tabTitle(t)});if(v!==null){t.name=v.trim()&&v.trim()!==titleOf(urlOf(t))?v.trim():null;render()}}});
+  if(f.pinned)items.push({icon:'🔗',label:'Pinned Link',sub:()=>[
+    {icon:'✎',label:'Edit Link…',act:async()=>{const v=await ask({title:'Pinned link',value:t.link||''});if(v&&looksUrl(v)){t.link=toUrl(v.trim());t.hist=[t.link];t.idx=0;if(id===S.shown)progress();render()}}},
+    {icon:'⤴',label:'Use Current Page as Link',dis:t.sleep||urlOf(t)===t.link,act:()=>{t.link=urlOf(t);toast('Link set to this page')}},
+  ]});
+  if(others.length)items.push({icon:'⇄',label:'Move to Space',sub:()=>others.map(s=>({icon:s.icon,label:s.name,act:()=>moveTo(id,S.spaces.indexOf(s))}))});
+  items.push({icon:'▤',label:'Add to New Group',act:()=>toast('Groups: not in this prototype yet')});
+  if(page){
+    const u=urlOf(t);
+    items.push(bookmarked.has(u)
+      ?{icon:'★',label:'Remove Bookmark',act:()=>{bookmarked.delete(u);toast('Bookmark removed')}} // every bookmark of the page; renaming and folders are the bookmark manager's
+      :{icon:'☆',label:'Add Bookmark',act:()=>{bookmarked.add(u);toast('Bookmarked')}});
+    items.push({icon:'↗',label:'Share…',act:()=>toast('Android share sheet')});
+    items.push({icon:'⌕',label:'Find in page',act:()=>toast('Find in page')});
+  }
+  items.push({icon:'✕',label:f.pinned&&!t.sleep?'Close Tab (sleeps)':'Close Tab',danger:!f.pinned||t.sleep,act:()=>closeTab(id)});
+  return items;
+}
+function tabMenu(id,pos){
+  const f=find(id); if(!f)return;
+  showMenu(tabActions(id),pos,esc(tabTitle(f.tab)));
+}
+function linkMenu(u,pos){
+  showMenu([
+    {icon:'⧉',label:'Open in new tab',act:()=>openNew(u)},
+    {icon:'▤',label:'Open in new tab in group',act:()=>{openNew(u);toast('(would join a group)')}},
+    {icon:'🕶',label:'Open in incognito tab',act:()=>openNew(u,{inc:true,bg:false})},
+    {icon:'👁',label:'Preview page',act:()=>openPeek(u)},
+    {icon:'⎘',label:'Copy link address',act:()=>toast('Link copied')},
+    {icon:'↗',label:'Share link',act:()=>toast('Android share sheet')},
+  ],pos,esc(u));
+}
+function spaceMenu(i,pos){
+  const s=S.spaces[i];
+  showMenu([
+    {icon:'✎',label:'Rename…',act:async()=>{const v=await ask({title:'Rename space',value:s.name});if(v&&v.trim()){s.name=v.trim();render();spacesSheet()}}},
+    {icon:s.icon,label:'Icon',act:async()=>{const v=await ask({title:'Icon',choices:ICONS.map(ic=>({icon:ic,label:'',value:ic,on:ic===s.icon}))});if(v){s.icon=v;render();spacesSheet()}}},
+    {icon:'●',label:'Colour',act:async()=>{const v=await ask({title:'Colour',choices:COLOURS.map(([n,h])=>({label:n,sw:tint(h),value:h,on:h===s.hue}))});if(v!==null){s.hue=v;render();spacesSheet()}}},
+    {icon:'👤',label:`Profile: ${s.profile}`,act:async()=>{const profs=[...new Set(S.spaces.map(x=>x.profile))];
+      const v=await ask({title:'Profile',choices:[...profs.map(p=>({label:p,value:p,on:p===s.profile})),{label:'New profile…',value:'+'}]});
+      if(v==='+'){const n=await ask({title:'New profile',value:`Profile ${profs.length+1}`});if(n&&n.trim())s.profile=n.trim()}else if(v)s.profile=v; spacesSheet()}},
+    {icon:'🗑',label:'Delete…',danger:true,dis:S.spaces.length<2,act:async()=>{if(await ask({title:`Delete “${s.name}” and its ${listed(s).length} tabs?`,ok:'Delete',danger:true})){
+      const wasCur=i===S.cur; S.spaces.splice(i,1); if(S.cur>=i&&S.cur>0)S.cur--; S.homeIdx=Math.min(S.homeIdx,S.spaces.length-1);
+      if(wasCur){S.cur=0;S.shown=null;const t=listed(space())[0];t?show(t.id):newTab()} render(); spacesSheet()}}},
+  ],pos,`${s.icon} ${esc(s.name)}`);
+}
+async function newSpace(){
+  const name=await ask({title:'New space',value:''}); if(name===null)return;
+  const n=S.spaces.length;
+  const s={id:uid++,name:name.trim()||`Space ${n+1}`,icon:ICONS[n%ICONS.length],hue:COLOURS[(n*3)%COLOURS.length][1],profile:space().profile,pinned:[],today:[],last:null};
+  S.spaces.push(s); closeSheet(); switchSpace(S.spaces.length-1);
+}
+
+// ---------- render ----------
+function render(){
+  const d=$('#device');
+  d.classList.toggle('bartop',S.opts.bartop);
+  document.body.classList.toggle('reduced',S.opts.reduced);
+  renderPage(); renderBar();
+  const h=$('#home'), wantHome=S.overlay==='home';
+  if(wantHome||h.classList.contains('open'))renderHome();
+  setHome(wantHome);
+  const se=$('#search'); se.classList.toggle('open',S.overlay==='search');
+  if(S.overlay!=='search'&&document.activeElement&&document.activeElement.id==='q')document.activeElement.blur();
+}
+
+// ---------- input: taps ----------
+let swallow=false;
+document.addEventListener('click',e=>{if(swallow){e.stopPropagation();e.preventDefault();swallow=false;return}},true);
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]'); if(!el||!$('#phone').contains(el))return;
+  const a=el.dataset.act, id=+el.dataset.id;
+  switch(a){
+    case 'show': show(id,{fromHome:true}); break;
+    case 'close': e.stopPropagation(); closeTab(id); break;
+    case 'nav': navigate(el.dataset.url); break;
+    case 'spaces': spacesSheet(); break;
+    case 'search': if(e.target.closest('[data-act="pageinfo"],[data-act="addnew"]'))return; if(S.overlay==='home')newTabSearch(S.homeIdx<0); else openSearch(); break;
+    case 'pageinfo': pageInfo(); break;
+    case 'addnew': e.stopPropagation(); newTabSearch(S.overlay==='home'?S.homeIdx<0:S.inc); break;
+    case 'panel': openPanel(); break;
+    case 'home': if(S.overlay==='home'){if(urlOf(shownTab())){S.overlay=null;render()}}else openHome(); break;
+    case 'more': moreMenu(); break;
+    case 'newtab': newTabSearch(false); break;
+    case 'newinc': newTabSearch(true); break;
+    case 'homego': S.homeIdx=+el.dataset.i; render(); break;
+    case 'incpage': closeSheet(); S.overlay='home'; S.homeIdx=S.homeIdx<0&&el.classList.contains('mask')?S.cur:-1; render(); break;
+    case 'closeallinc': S.incog=[]; if(S.inc){S.inc=false;S.shown=null;const t=listed(space()).filter(t=>!t.sleep).sort((a,b)=>b.used-a.used)[0];t?show(t.id):newTab()}S.overlay='home';S.homeIdx=-1;render(); toast('Incognito tabs closed'); break;
+    case 'switch': closeSheet(); switchSpace(+el.dataset.i); break;
+    case 'newspace': newSpace(); break;
+    case 'cancel': closeSearch(); break;
+    case 'view': { const sec=el.dataset.sec, flip=v=>v==='rows'?'cards':'rows';
+      S.view[sec]=flip(S.view[sec]); renderHome(); break; }
+    case 'key': { const k=el.dataset.k, q=$('#q'); if(k==='⌫')q.value=q.value.slice(0,-1); else if(k==='↵'){go(defaultAction(q.value));break} else if(k&&k!=='⇧')q.value+=k; q.focus({preventScroll:true}); renderResults(); break; }
+    case 'sres': { const k=el.dataset.k, i=+k.slice(1); if(k[0]==='t')go({tab:lastItems.tabs[i].t}); else go(lastItems.sugg[i]); break; }
+    case 'peekopen': peekToTab(); break;
+    case 'peekclose': closePeek(); break;
+    case 'snackshow': $('#snack').classList.remove('on'); if(snackTab){if($('#peek').classList.contains('open'))closePeek();show(snackTab)} break;
+    case 'adsw': { const d=el.dataset.d; S.ads[d]=S.ads[d]===false; pageInfo(); toast('Applies when page info closes (one reload)'); break; }
+    case 'todo': toast(`${el.dataset.what}: not in this prototype`); break;
+  }
+});
+$('#scrim').addEventListener('click',()=>{if($('#menu').classList.contains('open'))closeMenu();else if(panelOpen())closePanel();else if($('#peek').classList.contains('open'))closePeek();else closeSheet()});
+
+// ---------- input: hold ----------
+let holdT=0,hx=0,hy=0;
+function onHold(el,x,y,menuNow){
+  swallow=true; navigator.vibrate&&navigator.vibrate(12);
+  const k=el.dataset.hold;
+  if(k==='tab'&&!menuNow&&el.closest('#home')){arm={el,x,y};el.classList.add('lifted');return} // drag to reorder, or let go for the menu
+  if(k==='tab')tabMenu(+el.dataset.id,{x,y});
+  else if(k==='link')linkMenu(el.dataset.url,{x,y});
+  else if(k==='space')spaceMenu(+el.dataset.i,{x,y});
+}
+document.addEventListener('pointerdown',e=>{
+  swallow=false; const el=e.target.closest('[data-hold]'); if(!el||e.button>0)return;
+  hx=e.clientX;hy=e.clientY; clearTimeout(holdT); holdT=setTimeout(()=>onHold(el,hx,hy),480);
+});
+const cancelHold=()=>clearTimeout(holdT);
+document.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-hx,e.clientY-hy)>8)cancelHold()});
+document.addEventListener('pointerup',cancelHold); document.addEventListener('pointercancel',cancelHold);
+document.addEventListener('contextmenu',e=>{if(!$('#phone').contains(e.target))return;e.preventDefault();const el=e.target.closest('[data-hold]');if(el){onHold(el,e.clientX,e.clientY,true);swallow=false}});
+
+// Home: a held tab follows the finger; the list makes room for it as it goes. Across Pinned / Tabs pins or unpins.
+let arm=null, drag=null, lastPX=0, lastPY=0;
+const tabDragging=()=>!!(arm||drag);
+document.addEventListener('pointermove',e=>{
+  lastPX=e.clientX; lastPY=e.clientY;
+  if(drag){placeDrag();return}
+  if(arm&&Math.hypot(e.clientX-arm.x,e.clientY-arm.y)>8)startDrag();
+});
+document.addEventListener('pointerup',()=>{
+  if(drag)return endDrag();
+  if(arm){const a=arm;arm=null;a.el.classList.remove('lifted');tabMenu(+a.el.dataset.id,{x:a.x,y:a.y})}
+});
+document.addEventListener('pointercancel',()=>{if(drag)endDrag();else if(arm){arm.el.classList.remove('lifted');arm=null}});
+document.addEventListener('touchmove',e=>{if(tabDragging())e.preventDefault()},{passive:false});
+function startDrag(){
+  const el=arm.el, r=el.getBoundingClientRect(); arm=null;
+  drag={el,page:el.closest('.hpage'),offX:lastPX-r.left,offY:lastPY-r.top,from:el.parentElement.dataset.list};
+  el.classList.remove('lifted'); el.classList.add('dragging');
+  drag.timer=setInterval(()=>{ // scroll the list when the tab is held near its top or bottom
+    const pr=drag.page.getBoundingClientRect();
+    const d=lastPY<pr.top+60?-12:lastPY>pr.bottom-70?12:0;
+    if(d){drag.page.scrollTop+=d;placeDrag()}
+  },16);
+  placeDrag();
+}
+function placeDrag(){
+  const {el,page}=drag, px=lastPX, py=lastPY;
+  // Where the dragged tab is drawn, and its centre: that, not the finger, says where it goes.
+  const w=el.offsetWidth, h=el.offsetHeight, cx=px-drag.offX+w/2, cy=py-drag.offY+h/2;
+  const inside=r=>cx>=r.left&&cx<=r.right&&cy>=r.top&&cy<=r.bottom;
+  const hit=[...page.querySelectorAll('[data-list]>[data-id]')].find(it=>it!==el&&inside(it.getBoundingClientRect()));
+  if(hit){
+    const list=hit.parentElement;
+    if(list===el.parentElement){ // in its own list it swaps with the tab it moves onto: after it going down, before it going up
+      const kids=[...list.children]; kids.indexOf(el)<kids.indexOf(hit)?hit.after(el):hit.before(el);
+    }else{ // from the other list: before or after, by which half of the tab its centre is on
+      const r=hit.getBoundingClientRect(), grid=list.classList.contains('cards');
+      (grid?cx>r.left+r.width/2:cy>r.top+r.height/2)?hit.after(el):hit.before(el);
+    }
+  }else{
+    const box=[...page.querySelectorAll('[data-list]')].find(c=>{const r=c.getBoundingClientRect();return cx>=r.left&&cx<=r.right&&cy>=r.top-8&&cy<=r.bottom+40});
+    if(box&&el.parentElement!==box){const last=box.lastElementChild;if(!last||cy>last.getBoundingClientRect().top)box.appendChild(el);else box.prepend(el)}
+  }
+  matchShape();
+  const e2=drag.el; e2.style.transform='none'; const b=e2.getBoundingClientRect();
+  e2.style.transform=`translate(${px-drag.offX-b.left}px,${py-drag.offY-b.top}px) scale(1.03)`;
+}
+// Over a list of the other shape, the dragged tab takes that shape: a row among rows, a card among cards.
+function matchShape(){
+  const el=drag.el, wantRow=el.parentElement.classList.contains('list');
+  if(wantRow===el.classList.contains('row'))return;
+  const tmp=document.createElement('div'); tmp.innerHTML=(wantRow?rowHTML:cardHTML)(find(+el.dataset.id).tab);
+  const n=tmp.firstElementChild; n.classList.add('dragging'); el.replaceWith(n); drag.el=n;
+  const r=n.getBoundingClientRect(); drag.offX=Math.min(drag.offX,r.width-24); drag.offY=Math.min(drag.offY,r.height/2);
+}
+function endDrag(){
+  const {el,page}=drag; clearInterval(drag.timer); drag=null; el.classList.remove('dragging'); el.style.transform='';
+  const ids=sec=>{const c=page.querySelector(`[data-list="${sec}"]`);return c?[...c.children].map(x=>+x.dataset.id):null};
+  const byId=id=>find(id).tab;
+  if(page.querySelector('[data-list="inc"]')){const o=ids('inc');S.incog=[...o.map(byId),...S.incog.filter(t=>!urlOf(t))]}
+  else{
+    const sp=S.spaces[S.homeIdx], wasPinned=new Set(sp.pinned.map(t=>t.id));
+    const p=ids('pinned'), o=ids('open'), blanks=sp.today.filter(t=>!urlOf(t));
+    const pinned=p?p.map(byId):sp.pinned, open=o?o.map(byId):sp.today.filter(urlOf);
+    pinned.forEach(t=>{if(!wasPinned.has(t.id))t.link=urlOf(t)});
+    open.forEach(t=>{if(wasPinned.has(t.id)){t.link=null;if(t.sleep){t.sleep=false;t.loaded=false}}});
+    sp.pinned=pinned; sp.today=[...open,...blanks];
+  }
+  setTimeout(()=>swallow=false,0); renderHome(); renderBar();
+}
+
+// ---------- input: drags ----------
+function gesture(el,h){
+  el.addEventListener('pointerdown',e=>{
+    if(e.button>0||(h.filter&&!h.filter(e)))return;
+    const x0=e.clientX,y0=e.clientY; let axis=null,last={x:x0,y:y0,t:performance.now()},v={x:0,y:0};
+    const mv=ev=>{
+      if(tabDragging()){done();return}
+      const dx=ev.clientX-x0,dy=ev.clientY-y0;
+      if(!axis){if(Math.hypot(dx,dy)<8)return;axis=Math.abs(dx)>Math.abs(dy)?'x':'y';
+        if(!h.accept(axis,dx,dy)){done();return} try{el.setPointerCapture(e.pointerId)}catch{} cancelHold(); swallow=true;}
+      const now=performance.now(),dt=Math.max(1,now-last.t);v={x:(ev.clientX-last.x)/dt,y:(ev.clientY-last.y)/dt};last={x:ev.clientX,y:ev.clientY,t:now};
+      h.move(axis,dx,dy);
+    };
+    const up=ev=>{done();if(axis){h.end(axis,ev.clientX-x0,ev.clientY-y0,v);setTimeout(()=>swallow=false,0)}};
+    const done=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+  });
+}
+// Bar: sideways = previous / next tab; up = the page panel; on home, down = back to the page.
+function neighbour(dir){
+  const t=shownTab(); if(!t)return null;
+  const list=S.inc?S.incog.filter(urlOf):listed(space());
+  const i=list.findIndex(x=>x.id===t.id); return list[i+dir]||null;
+}
+gesture($('#bar'),{
+  filter:()=>S.overlay!=='search',
+  accept(axis,dx,dy){
+    if(axis==='x')return S.overlay!=='home';
+    const towardHome=S.opts.bartop?dy>0:dy<0;
+    if(S.overlay==='home')return !towardHome&&!!urlOf(shownTab());
+    return towardHome&&!S.opts.bartop; // up from the bottom bar: the page panel
+  },
+  move(axis,dx,dy){
+    if(axis==='x'){const pg=$('#page');pg.style.transition='none';const n=neighbour(dx<0?1:-1);pg.style.transform=`translateX(${n?dx:dx*.25}px)`;pg.style.opacity=1-Math.min(.5,Math.abs(dx)/600);return}
+    if(S.overlay!=='home'){const p=$('#panel');if(!p.classList.contains('dragging')){fillPanel();p.classList.add('dragging');scrim(true)}
+      p.style.transform=`translateY(${Math.max(0,p.offsetHeight+dy)}px)`;return}
+    const h=$('#home');
+    h.classList.remove('anim');h.classList.add('dragging');
+    const closed=homeClosedY(), base=S.overlay==='home'?0:closed;
+    let y=base+dy; y=S.opts.bartop?Math.min(0,Math.max(closed,y)):Math.max(0,Math.min(closed,y));
+    h.style.transform=`translateY(${y}px)`;
+  },
+  end(axis,dx,dy,v){
+    if(axis==='x'){
+      const pg=$('#page'), dir=dx<0?1:-1, n=neighbour(dir), w=pg.offsetWidth;
+      if(n&&(Math.abs(dx)>w*.25||Math.abs(v.x)>.5)){
+        pg.style.transition='transform .12s ease-in,opacity .12s';pg.style.transform=`translateX(${-dir*w}px)`;pg.style.opacity=.2;
+        setTimeout(()=>{show(n.id);pg.style.transition='none';pg.style.transform=`translateX(${dir*w*.6}px)`;pg.offsetWidth;
+          pg.style.transition='transform .16s ease-out,opacity .16s';pg.style.transform='';pg.style.opacity=1},120);
+      }else{pg.style.transition='transform .18s ease-out,opacity .18s';pg.style.transform='';pg.style.opacity=1}
+      return;
+    }
+    if(S.overlay!=='home'){const p=$('#panel');(-dy>p.offsetHeight*.25||-v.y>.5)?openPanel():closePanel();return}
+    const closed=Math.abs(homeClosedY()), dist=Math.abs(dy), fling=S.opts.bartop?v.y:-v.y;
+    const opening=S.overlay!=='home';
+    const open=opening?(dist>closed*.25||fling>.5):!(dist>closed*.25||-fling>.5);
+    S.overlay=open?'home':null; render();
+  }
+});
+// Home: drag sideways between spaces.
+gesture($('#home'),{
+  filter:e=>!!e.target.closest('.hview')&&S.homeIdx>=0,
+  accept:axis=>axis==='x',
+  move(axis,dx){const tr=$('.htrack');if(!tr)return;tr.style.transition='none';const edge=(S.homeIdx===0&&dx>0)||(S.homeIdx===S.spaces.length-1&&dx<0);
+    tr.style.transform=`translateX(calc(${-S.homeIdx*100}% + ${edge?dx*.3:dx}px))`},
+  end(axis,dx,dy,v){const tr=$('.htrack'),w=tr.parentElement.offsetWidth;let i=S.homeIdx;
+    if(dx<-w*.2||v.x<-.4)i++;else if(dx>w*.2||v.x>.4)i--;
+    S.homeIdx=Math.max(0,Math.min(S.spaces.length-1,i));tr.style.transition='';
+    tr.style.transform=`translateX(${-S.homeIdx*100}%)`;setTimeout(()=>{if(S.overlay==='home'){renderHome();renderBar()}},190)}
+});
+// Peek: drag the header down to close.
+gesture($('#peek'),{
+  filter:e=>!!e.target.closest('#phead,.grab'),
+  accept:(axis,dx,dy)=>axis==='y'&&dy>0,
+  move(a,dx,dy){const p=$('#peek');p.style.transition='none';p.style.transform=`translateY(${Math.max(0,dy)}px)`},
+  end(a,dx,dy,v){const p=$('#peek');p.style.transition='';if(dy>p.offsetHeight*.25||v.y>.5)closePeek();else p.style.transform=''}
+});
+// Spaces sheet: drag a space's handle to reorder.
+document.addEventListener('pointerdown',e=>{
+  const hd=e.target.closest('[data-drag="space"]'); if(!hd)return;
+  e.stopPropagation(); cancelHold();
+  const row=hd.closest('.srow'), from=+hd.dataset.i, rh=row.offsetHeight, y0=e.clientY; row.classList.add('lift'); swallow=true;
+  const mv=ev=>{row.style.transform=`translateY(${ev.clientY-y0}px)`};
+  const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);
+    const to=Math.max(0,Math.min(S.spaces.length-1,from+Math.round((ev.clientY-y0)/rh)));
+    if(to!==from){const cur=S.spaces[S.cur];const [s]=S.spaces.splice(from,1);S.spaces.splice(to,0,s);S.cur=S.spaces.indexOf(cur);S.homeIdx=S.homeIdx<0?-1:S.cur}
+    spacesSheet(); render(); setTimeout(()=>swallow=false,0)};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);
+},true);
+// Back: swipe in from the screen's left or right edge.
+$('#screen').addEventListener('pointerdown',e=>{
+  const r=$('#screen').getBoundingClientRect(), fromL=e.clientX-r.left<16, fromR=r.right-e.clientX<16;
+  if(!fromL&&!fromR||e.button>0)return;
+  e.stopPropagation(); const x0=e.clientX, ed=$('#edge'); ed.style.top=(e.clientY-r.top-18)+'px';
+  ed.style.left=fromL?'-40px':'auto'; ed.style.right=fromR?'-40px':'auto';
+  const mv=ev=>{const d=Math.min(90,Math.abs(ev.clientX-x0));ed.style.opacity=d/90;ed.style.transform=`translateX(${(fromL?1:-1)*d*.7}px)`};
+  const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);ed.style.opacity=0;ed.style.transform='';
+    if(Math.abs(ev.clientX-x0)>70){swallow=true;setTimeout(()=>swallow=false,0);back()}};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);
+},true);
+// Hide the bar while scrolling down.
+let lastY=0;
+$('#page').addEventListener('scroll',e=>{
+  const y=e.target.scrollTop,d=y-lastY;lastY=y; if(!S.opts.hide||S.overlay)return;
+  if(d>4&&y>60&&!barHidden){barHidden=true;$('#device').classList.add('barhidden')}
+  else if(d<-4&&barHidden)showBar();
+},{passive:true});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();back()}
+  else if(S.overlay==='search'&&document.activeElement!==$('#q')&&e.key.length===1){$('#q').focus({preventScroll:true})}
+});
+
+// ---------- controls ----------
+const bind=(id,k)=>{const c=$('#o-'+id);c.checked=S.opts[k];c.onchange=()=>{S.opts[k]=c.checked;showBar();if(k==='bartop')renderSearch();render();if(S.overlay==='search')renderResults()}};
+bind('dom','dom');bind('bartop','bartop');
+bind('hide','hide');bind('reduced','reduced');
+$('#o-reset').onclick=()=>{const o=S.opts;S=initial();S.opts=o;S.shown=S.spaces[0].today[2].id;pageKey='';closeMenu();closeSheet();closePeek();closePanel();render()};
+
+renderSearch(); render();
+</script>
+</body>
+</html>

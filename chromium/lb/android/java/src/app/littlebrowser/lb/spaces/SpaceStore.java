@@ -4,8 +4,10 @@
 
 package app.littlebrowser.lb.spaces;
 
+import org.chromium.base.ObserverList;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
+import org.jni_zero.CalledByNative;
 import org.jni_zero.JNINamespace;
 import org.jni_zero.JniType;
 import org.jni_zero.NativeMethods;
@@ -24,6 +26,8 @@ import java.util.Objects;
 @JNINamespace("lb")
 public final class SpaceStore {
     private SpaceStore() {}
+
+    private static final ObserverList<Runnable> sObservers = new ObserverList<>();
 
     /**
      * A space (docs/ux.md §5): a named set of tabs with an icon (an emoji), a colour (a hue,
@@ -364,6 +368,25 @@ public final class SpaceStore {
         return SpaceStoreJni.get().nearestColour(hue);
     }
 
+    /**
+     * Calls {@code changed} whenever the spaces change (Local State's lb.spaces), whoever changed
+     * them: a window, Settings, or sync bringing another device's.
+     */
+    public static void addObserver(Runnable changed) {
+        SpaceStoreJni.get().observe();
+        sObservers.addObserver(changed);
+    }
+
+    public static void removeObserver(Runnable changed) {
+        sObservers.removeObserver(changed);
+    }
+
+    /** The spaces changed; public for the shell's tests. */
+    @CalledByNative
+    public static void onChanged() {
+        for (Runnable changed : sObservers) changed.run();
+    }
+
     /** Replaces the native side, for tests in other packages (the shell's). */
     public static void setNativesForTesting(Natives natives) {
         SpaceStoreJni.setInstanceForTesting(natives);
@@ -371,6 +394,8 @@ public final class SpaceStore {
 
     @NativeMethods
     public interface Natives {
+        void observe();
+
         @JniType("std::vector<std::string>")
         String[] ids();
 

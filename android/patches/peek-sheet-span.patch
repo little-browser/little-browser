@@ -1,0 +1,91 @@
+# Little Browser (Android): on a tablet Peek's sheet is laid out as the desktop's Peek (docs/ux.md
+# §10, Tablets): 8% narrower on each side than the page area (than the whole window while the
+# sidebar is hidden), centred on it. Chromium's bottom sheet asks the shell where a page
+# preview's sheet goes (BottomSheetContent.LbSpan, set by app.littlebrowser.lb.shell.LbPhoneShell);
+# with no answer, as on a phone, it lays it out as before.
+
+--- a/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java
++++ b/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java
+@@ -472,4 +472,24 @@
+     default boolean showHandlebar() {
+         return false;
+     }
++
++    /**
++     * Little Browser: whether this is a page preview (Peek), which the browser may lay out over
++     * the page area rather than the window ({@link LbSpan}).
++     */
++    default boolean isPagePreview() {
++        return false;
++    }
++
++    /** Little Browser: where a page preview's sheet goes, given by the browser's shell. */
++    final class LbSpan {
++        /** Gives a page preview's sheet its left edge and width in px, or null for Chromium's. */
++        public interface Provider {
++            int @Nullable [] span(View container, int containerWidth);
++        }
++
++        public static @Nullable Provider sProvider;
++
++        private LbSpan() {}
++    }
+ }
+--- a/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java
++++ b/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java
+@@ -1154,6 +1154,8 @@
+      * @return The maximum width of the bottom sheet based on its current state and container.
+      */
+     public int getMaxSheetWidth() {
++        int[] lbSpan = lbPreviewSpan();
++        if (lbSpan != null) return lbSpan[1];
+         return mMediator.getMaxSheetWidth();
+     }
+ 
+@@ -1162,11 +1164,31 @@
+      *     partial width.
+      */
+     public boolean isFullWidth() {
++        int[] lbSpan = lbPreviewSpan();
++        if (lbSpan != null) return lbSpan[1] >= mMediator.getSheetContainerWidth();
+         return mMediator.isFullWidth();
+     }
+ 
++    /**
++     * Little Browser: a page preview's span (left edge and width) as the browser's shell lays it
++     * out (BottomSheetContent.LbSpan), or null for Chromium's.
++     */
++    private int @Nullable [] lbPreviewSpan() {
++        BottomSheetContent content = getCurrentSheetContent();
++        BottomSheetContent.LbSpan.Provider provider = BottomSheetContent.LbSpan.sProvider;
++        if (content == null || !content.isPagePreview() || provider == null) return null;
++        int[] span = provider.span(mSheetContainer, mMediator.getSheetContainerWidth());
++        return span == null || span[1] <= 0 ? null : span;
++    }
++
+     /** Center and size the sheet in its container. */
+     private void sizeAndPositionSheetInParent() {
++        int[] lbSpan = lbPreviewSpan();
++        if (lbSpan != null && !org.chromium.ui.base.LocalizationUtils.isLayoutRtl()) {
++            mMediator.setSheetWidth(lbSpan[1]);
++            mMediator.setSheetTranslationX(lbSpan[0]);
++            return;
++        }
+         mMediator.sizeAndPositionSheetInParent();
+     }
+ 
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
+@@ -342,6 +342,12 @@
+         return BOTTOM_SHEET_TYPE;
+     }
+ 
++    // Little Browser: Peek's sheet, laid out over the page area on a tablet.
++    @Override
++    public boolean isPagePreview() {
++        return true;
++    }
++
+     @Override
+     public int getPriority() {
+         return BottomSheetContent.ContentPriority.HIGH;

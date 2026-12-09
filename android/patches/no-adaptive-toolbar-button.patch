@@ -1,0 +1,57 @@
+# Little Browser (Android): no adaptive button on the bar. Chromium puts a changing shortcut
+# beside the address (Ask Gemini, New tab, Share, Voice search, Translate, Read aloud and others),
+# which the shell's bar has no room for: its own ＋ and the address do what it would. Gemini
+# isn't offered in any case. With the button gone, Settings › Appearance has no Toolbar shortcut
+# to pick it.
+
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarButtonController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarButtonController.java
+@@ -82,6 +82,9 @@
+      */
+     private final ButtonDataImpl mButtonData = new ButtonDataImpl();
+ 
++    // Little Browser: whether the bar has the adaptive button (no-adaptive-toolbar-button.patch).
++    private static final boolean LB_ADAPTIVE_BUTTON = false;
++
+     /** The last received {@link ButtonSpec}. */
+     private @Nullable ButtonSpec mOriginalButtonSpec;
+ 
+@@ -301,6 +304,11 @@
+ 
+     @Override
+     public @Nullable ButtonData get(@Nullable Tab tab) {
++        // Little Browser: the bar has no adaptive button (no-adaptive-toolbar-button.patch).
++        if (!LB_ADAPTIVE_BUTTON) {
++            mOriginalButtonSpec = null;
++            return null;
++        }
+         final ButtonData receivedButtonData =
+                 mSingleProvider == null ? null : mSingleProvider.get(tab);
+         if (receivedButtonData == null) {
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java
+@@ -84,7 +84,9 @@
+ 
+     /** Returns whether the adaptive toolbar is enabled with segmentation and customization. */
+     public static boolean isCustomizationEnabled() {
+-        return true;
++        // Little Browser: no adaptive button, so no Settings › Toolbar shortcut to pick it
++        // (no-adaptive-toolbar-button.patch).
++        return false;
+     }
+ 
+     /**
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarStatePredictor.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarStatePredictor.java
+@@ -116,7 +116,10 @@
+                     int defaultSegment = mBehavior.getSegmentationDefault(mProfile);
+                     UiState uiState =
+                             new UiState(
+-                                    /* canShowUi= */ true,
++                                    // Little Browser: no adaptive button to show or pick
++                                    // (no-adaptive-toolbar-button.patch).
++                                    /* canShowUi= */ AdaptiveToolbarFeatures
++                                            .isCustomizationEnabled(),
+                                     filterValidSegmentationResults(
+                                             toolbarToggle,
+                                             manualOverride,

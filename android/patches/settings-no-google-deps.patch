@@ -1,0 +1,14 @@
+# Little Browser (Android): the search engine settings Java depends on ours (chromium/lb/android)
+# for search suggestions' switch that settings-no-google.patch puts on the Search engine page.
+# The native half of that change.
+
+--- a/chrome/browser/search_engines/android/BUILD.gn
++++ b/chrome/browser/search_engines/android/BUILD.gn
+@@ -60,6 +60,7 @@
+     "//base/version_info/android:version_constants_java",
+     "//build/android:build_java",
+     "//chrome/browser/android/lifecycle:java",
++    "//lb/android:java",  # Little Browser: search suggestions' switch (SearchSuggestions)
+     "//chrome/browser/flags:java",
+     "//chrome/browser/omaha/android:java",
+     "//chrome/browser/preferences:java",

@@ -1,7 +1,7 @@
 # Little Browser (Android): the hidden tablet sidebar slides in over the page as on the desktop
 # (docs/ux.md §10, Tablets). Hidden, the rail is 1 dp wide (vertical-tabs-sidebar.patch); a swipe
-# from the window's left edge or a mouse there slides it in, at the width it has when shown, also
-# in a window too narrow to show it, and a tap beside it or the mouse leaving it slides it out
+# from the window's left edge or a tap on the grip there slides it in, at the width it has when
+# shown, also in a window too narrow to show it, and a tap beside it slides it out
 # (app.littlebrowser.lb.shell.SidebarEdge, whose rule gives the rail's state). The edge is there
 # only while the rail can show. Slid in or shown, the rail is laid out alike, pinned tabs with
 # their titles; dragging its edge never hides it.
@@ -158,7 +158,23 @@
          if (isFullscreen || shouldHide) {
              return new SideUiSize(0, HeightType.NOT_APPLICABLE);
          }
-@@ -462,11 +495,8 @@ public class VerticalTabsSideUiCoordinator
+@@ -349,6 +382,15 @@ public class VerticalTabsSideUiCoordinator
+         if (!VerticalTabUtils.isManualResizeEnabled() || mCollapseController.isForcedCollapsed()) {
+             return false;
+         }
++        // Little Browser: only the shown sidebar is resized (docs/ux.md §10): hidden or slid in,
++        // the rail has no resize handle.
++        if (mLbEdge != null) {
++            @RailCollapseState int state = mCollapseController.getEffectiveRailCollapseState();
++            return app.littlebrowser.lb.shell.SidebarEdge.resizable(
++                    app.littlebrowser.lb.shell.SidebarEdge.stateFor(
++                            state == RailCollapseState.COLLAPSED,
++                            state == RailCollapseState.EXPANDED_FOR_HOVERING));
++        }
+         // With expand-on-hover, only the expanded rail is resizable: the collapsed rail expands as
+         // soon as the pointer reaches its edge, and the hover expansion is transient and only
+         // overlays the web contents, so neither has a stable edge to drag.
+@@ -462,11 +504,8 @@ public class VerticalTabsSideUiCoordinator
          if (effectiveState == RailCollapseState.COLLAPSED) {
              return mCollapsedViewWidth;
          }

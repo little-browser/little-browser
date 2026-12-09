@@ -158,4 +158,23 @@ public class PageFrameTest {
         assertEquals(0f, PageFrame.cornerRadiusPx(null), 0f);
         assertEquals(0, PageFrame.shadowPx(null));
     }
+
+    // Peek on a tablet: 8% narrower on each side than the page area, centred on it; the whole
+    // window is the page area while the sidebar is hidden.
+    @Test
+    public void peekSpansTheMiddleOfThePageArea() {
+        // A container over the whole window, the sidebar 300 px wide.
+        int[] shown = PageFrame.peekSpan(300, 0, 1300);
+        assertEquals(380, shown[0]);
+        assertEquals(840, shown[1]);
+        // A container that already starts beside the sidebar: the same page area.
+        int[] beside = PageFrame.peekSpan(300, 300, 1000);
+        assertEquals(80, beside[0]);
+        assertEquals(840, beside[1]);
+        int[] hidden = PageFrame.peekSpan(0, 0, 1000);
+        assertEquals(80, hidden[0]);
+        assertEquals(840, hidden[1]);
+        // A page area of nothing gives nothing, never a negative width.
+        assertEquals(0, PageFrame.peekSpan(500, 0, 400)[1]);
+    }
 }

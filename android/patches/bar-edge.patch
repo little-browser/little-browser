@@ -1,0 +1,31 @@
+# Little Browser (Android): on a phone, a tap on the window's bottom edge brings back the bar
+# scrolled away (docs/ux.md §10). The window gives the shell Chromium's browser controls, which
+# say whether the bar at the bottom is hidden and show it as scrolling up does
+# (app.littlebrowser.lb.shell.LbPhoneShell.Bar).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1386,6 +1386,23 @@
+                             mTabContentManagerSupplier,
+                             lbRecreated);
+         }
++        // Little Browser: on a phone, a tap on the bottom edge brings the hidden bar back.
++        if (mLbShell != null) {
++            var lbControls = mBrowserControlsManager;
++            mLbShell.setBar(
++                    new LbPhoneShell.Bar() {
++                        @Override
++                        public boolean hiddenAtBottom() {
++                            int height = lbControls.getBottomControlsHeight();
++                            return height > 0 && lbControls.getBottomControlOffset() >= height;
++                        }
++
++                        @Override
++                        public void show() {
++                            lbControls.getBrowserVisibilityDelegate().showControlsTransient();
++                        }
++                    });
++        }
+         // Little Browser: the load progress line (LoadProgressLine), in a window with the shell, in
+         // place of Chromium's progress bar; drawn with the page, again as it changes.
+         var lbLine = app.littlebrowser.lb.shell.LoadProgressLine.of(mActivity);
