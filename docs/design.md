@@ -676,11 +676,17 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    the bump's title names that repo and tag after the Chromium version (`Chromium 158.0.8127.107
    (macOS repo still at 157.0.8103.78-1.1)`), and its patches that no longer apply are rebased into
    `desktop/carried/<platform>` on the bump's branch (`patch-check` says which). A later bump
-   that takes that repo's tag for the release deletes the copies.
+   that takes that repo's tag for the release deletes the copies. A bump that keeps the Chromium
+   version (a new ungoogled-chromium revision, or a platform repo tagging a newer release or
+   catching up) is titled by the tags that move, then the repos still behind
+   (`macOS repo 157.0.8103.78-1.1 to 158.0.8127.88-1.1, on Chromium 158.0.8127.107 (macOS repo
+   still behind)`).
 2. **Merge.** A person reviews and merges the bump, fixing patches on the branch if needed.
 3. **Tag.** Merging a change to `VERSIONS`' pins tags `v<CHROMIUM_VERSION>-1` (e.g.
-   `v157.0.8103.78-1`) automatically (`auto-tag`); a platform-only bump on the same Chromium
-   version gets the next free revision. A change to its comments tags nothing.
+   `v157.0.8103.78-1`) automatically (`auto-tag`); a bump on the same Chromium version gets the
+   next free revision. Only the pins of platforms whose builds are released count (`RELEASED_PINS`
+   in `desktop/scripts/release-bot.sh`): a bump of Linux's pin alone, or a change to the file's
+   comments, tags nothing, and the bump's merge request says which it is.
    Releases of our own changes on the same Chromium version are tagged by hand with the next
    revision (`-2`, `-3`, …). A revision is 1 to 9999 without leading zeros: CI's release jobs run
    on tags of that form only, and the scripts take no other (`release_revision` in
