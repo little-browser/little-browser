@@ -1029,14 +1029,51 @@ class PlatformTagTest(unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertEqual(self.check(tag).returncode, 0, self.check(tag).stderr)
 
+    def stamp(self, tag):
+        os.makedirs(self.carried, exist_ok=True)
+        with open(os.path.join(self.carried, "TAG"), "w") as f:
+            f.write(tag + "\n")
+
     def test_an_older_release_while_its_repo_hasnt_tagged_this_one(self):
-        os.makedirs(self.carried)
         for tag in ("157.0.1.2-1.1", "157.0.1.2-1", "158.0.1.2-0.3"):
             with self.subTest(tag=tag):
+                self.stamp(tag)
                 self.assertEqual(self.check(tag).returncode, 0, self.check(tag).stderr)
         # Even with nothing to carry: every patch may still apply.
-        os.rmdir(self.carried)
+        shutil.rmtree(self.carried)
         self.assertEqual(self.check("157.0.1.2-1.1").returncode, 0)
+
+    def test_carried_copies_made_for_another_older_tag_stop_it(self):
+        # The pin moved to a newer tag, still behind the release: the copies may miss its changes.
+        self.stamp("157.0.1.2-1.1")
+        result = self.check("157.0.5.6-1.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{self.carried} holds copies of Test's patches made for its tag 157.0.1.2-1.1, "
+                      f"not 157.0.5.6-1.1 (chromium/VERSIONS)", result.stderr)
+        self.assertIn(f"write 157.0.5.6-1.1 to {self.carried}/TAG", result.stderr)
+
+    def test_carried_copies_without_a_tag_stop_it(self):
+        os.makedirs(self.carried)
+        result = self.check("157.0.1.2-1.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("made for its tag (none: no TAG file)", result.stderr)
+
+    def test_a_tag_newer_than_the_pin_stops_it(self):
+        self.stamp("157.0.5.6-1.1")
+        self.assertNotEqual(self.check("157.0.1.2-1.1").returncode, 0)
+
+    def test_spaces_and_line_ends_in_the_tag_dont_count(self):
+        os.makedirs(self.carried)
+        with open(os.path.join(self.carried, "TAG"), "w", newline="") as f:
+            f.write(" 157.0.1.2-1.1\r\n\n")
+        result = self.check("157.0.1.2-1.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(bash(f"carried_tag {shlex.quote(self.carried)}").stdout, "157.0.1.2-1.1")
+
+    def test_carried_tag_is_nothing_without_a_tag_file(self):
+        os.makedirs(self.carried)
+        result = bash(f"carried_tag {shlex.quote(self.carried)}")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_a_newer_release_or_no_release_stops_it(self):
         for tag in ("159.0.1.2-1.1", "158.0.1.2-10", "158.0.1.2-2", "158.0.1.2-1.x", "158.0.1.2-1.", ""):

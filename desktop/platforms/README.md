@@ -40,8 +40,9 @@ helpers in `../chromium/scripts/lib.sh` (`die`, `log`, …).
    older one while its repo hasn't tagged that release (`fetch.sh` stops on a newer one:
    `check_platform_tag`). On an older tag, our rebased copies of its patches that no longer apply
    go in `../carried/<name>/patches` at their paths in its repo, with its `series` there too when
-   that changes; `fetch.sh` and `check_patches.py` use them in place of its own, and stop once its
-   repo has tagged the release and the copies are stale. The release bot (`scripts/upstream.sh`,
+   that changes, and `../carried/<name>/TAG` names the tag they were made for; `fetch.sh` and
+   `check_patches.py` use them in place of its own, and stop when `TAG` isn't the pinned tag, or
+   once its repo has tagged the release and the copies are stale. The release bot (`scripts/upstream.sh`,
    `release-bot.sh`) proposes a bump on each ungoogled-chromium release, with each platform's
    newest tag for it or an older one, and deletes the copies of a platform that has caught up; a
    new platform's repo joins its check.

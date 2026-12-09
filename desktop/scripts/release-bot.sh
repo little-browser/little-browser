@@ -155,9 +155,22 @@ bump() {
   fi
   if [ -n "$behind" ]; then
     note+=$'\n\n'"Not tagged by its platform's repo yet:$behind. Rebase that platform's patches that"
-    note+=$'\n'"no longer apply into desktop/carried/<platform> (chromium/scripts/check_patches.py"
-    note+=$'\n'"--platform <name> says which)."
+    note+=$'\n'"no longer apply into desktop/carried/<platform>/patches (chromium/scripts/check_patches.py"
+    note+=$'\n'"--platform <name> says which), with its pinned tag in desktop/carried/<platform>/TAG."
   fi
+  # Carried copies made for another tag than the one this bump pins (a repo still behind moved to
+  # a newer tag): its patches and series may have changed, and fetch.sh stops until they're checked.
+  local entry platform tag made_for
+  for entry in "$DESKTOP"/platforms/*.sh; do
+    platform="$(basename "$entry" .sh)"
+    [ -e "$DESKTOP/carried/$platform" ] || continue
+    tag="$(load_platform "$DESKTOP/platforms" "$platform" && printf '%s' "$PLATFORM_TAG")"
+    made_for="$(carried_tag "$DESKTOP/carried/$platform")"
+    [ "$made_for" != "$tag" ] || continue
+    note+=$'\n\n'"desktop/carried/$platform was made for its repo's tag ${made_for:-(none: no TAG file)}, not $tag:"
+    note+=$'\n'"check its copies and series against $tag, rebase what changed, then write $tag to"
+    note+=$'\n'"desktop/carried/$platform/TAG."
+  done
   git commit -s -q -m "desktop: $title" -m "$note"
   push "HEAD:refs/heads/$branch" \
     -o merge_request.create \

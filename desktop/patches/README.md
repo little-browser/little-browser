@@ -61,7 +61,8 @@ numbers differ anyway, and `git apply` takes a hunk at an offset.
   every desktop platform (the ungoogled-chromium repos' patches are `check_patches.py`'s to check). It checks `android/patches` too, where Java and native code are the layers.
 - `../../chromium/scripts/check_patches.py [--platform <name>]`: the platform repo's whole series
   applies, with our carried copies (`../carried/<name>/patches`, `../README.md`) in place of its
-  own, and then ours to that clean tree with no fuzz or offset. CI's `patch-check` runs `fetch.sh --patches-only` and then this,
+  own, and then ours to that clean tree with no fuzz or offset; last, that the platform's pinned
+  tag is one `fetch.sh` takes, with carried copies made for it (`../carried/<name>/TAG`). CI's `patch-check` runs `fetch.sh --patches-only` and then this,
   for every platform, on a Chromium bump or a patch change. It uses GNU `patch`, which is stricter
   than macOS's about uneven context: a hunk with more context lines on one side needs fuzz there.
   With `--refresh` it first rewrites the line numbers of our hunks that only moved, as a Chromium

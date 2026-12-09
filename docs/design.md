@@ -129,7 +129,8 @@ second copy of the rules. What each layer holds and the shared repository layout
   and toolchain download, icons, pre-build tools and packaging. Every platform is on the same
   Chromium version and shares one desktop patch series. A platform repo that hasn't tagged the
   pinned release yet stays on its tag for an older one, and our rebased copies of its patches that
-  no longer apply are in `desktop/carried/<platform>`, until it tags the release. Fetching,
+  no longer apply are in `desktop/carried/<platform>`, made for that tag (its `TAG` file), until
+  it tags the release. Fetching,
   patching, domain substitution and the GN/Ninja build are shared, so a new platform is one more
   entry plus its args file and CI job.
 - Release cadence: follow Chromium stable (new major every 4 weeks); ship security point releases
@@ -675,8 +676,11 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    for another. A platform repo that hasn't tagged the release yet keeps its tag for an older one,
    the bump's title names that repo and tag after the Chromium version (`Chromium 158.0.8127.107
    (macOS repo still at 157.0.8103.78-1.1)`), and its patches that no longer apply are rebased into
-   `desktop/carried/<platform>` on the bump's branch (`patch-check` says which). A later bump
-   that takes that repo's tag for the release deletes the copies. A bump that keeps the Chromium
+   `desktop/carried/<platform>` on the bump's branch (`patch-check` says which), with the tag
+   they were made for in its `TAG`. A bump that moves such a repo to a newer tag still behind
+   fails `patch-check` until a person checks the copies against that tag and rewrites `TAG`, as
+   its description says. A later bump that takes that repo's tag for the release deletes the
+   copies. A bump that keeps the Chromium
    version (a new ungoogled-chromium revision, or a platform repo tagging a newer release or
    catching up) is titled by the tags that move, then the repos still behind
    (`macOS repo 157.0.8103.78-1.1 to 158.0.8127.88-1.1, on Chromium 158.0.8127.107 (macOS repo
