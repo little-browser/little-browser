@@ -16,7 +16,8 @@
 //! Bodies are `g/<group>/<key>` in the bucket, uploads not yet committed `u/<group>/<key>`
 //! (the bucket's lifecycle removes those after a day). `expires` is the table's TTL attribute;
 //! a group's `META` disappearing (TTL or `DELETE /v1/groups/…`) reaches the cleanup function
-//! through the table's stream, which removes the rest of the group (`purge_group`).
+//! through the table's stream, which removes the rest of the group (`purge_group`). Once a day
+//! the cleanup function also purges any gone group the stream left (`sweep`).
 
 use aws_sdk_dynamodb::Client as Dynamo;
 use aws_sdk_dynamodb::error::ProvideErrorMetadata;
@@ -409,6 +410,109 @@ impl AwsStorage {
         // the last uploads before the removal (the file items name those).
         self.delete_leftovers(id, Gone::Removed, removed.saturating_sub(3600))
             .await
+    }
+
+    /// Purges every group that is gone but left something behind: items with no `META`, or
+    /// bodies under `g/<group>/`. The cleanup function's daily run, for removals whose stream
+    /// record it never purged (the stream gives up on a record after its retries, and keeps
+    /// none for more than a day). A group that fails stays for the next run, and the run ends
+    /// in an error once the others are done. Returns how many groups it purged.
+    pub async fn sweep(&self, now: u64) -> Result<u64> {
+        let mut groups = self.groups_in_table().await?;
+        for id in self.groups_in_bucket().await? {
+            groups.entry(id).or_insert(false);
+        }
+        let (mut purged, mut failed) = (0u64, 0u64);
+        for (id, has_meta) in groups {
+            if has_meta {
+                continue;
+            }
+            // Read again: one made since the scan keeps everything (and purging checks too).
+            let result = match self.get(group_pk(&id), "META").await {
+                Ok(Some(_)) => continue,
+                Ok(None) => self.purge_group(&id, now).await,
+                Err(err) => Err(err),
+            };
+            match result {
+                Ok(true) => purged += 1,
+                Ok(false) => {}
+                Err(err) => {
+                    eprintln!("sync-store sweep: {err}");
+                    failed += 1;
+                }
+            }
+        }
+        if failed > 0 {
+            return Err(StorageError(format!(
+                "sweep: {failed} groups failed, {purged} purged"
+            )));
+        }
+        Ok(purged)
+    }
+
+    /// Every group with an item in the table, and whether one of them is its `META`.
+    async fn groups_in_table(&self) -> Result<HashMap<GroupId, bool>> {
+        let mut groups: HashMap<GroupId, bool> = HashMap::new();
+        let mut start: Option<Item> = None;
+        loop {
+            let out = self
+                .dynamo
+                .scan()
+                .table_name(&self.table)
+                .projection_expression("pk, sk")
+                .filter_expression("begins_with(pk, :g)")
+                .expression_attribute_values(":g", s("G#"))
+                .consistent_read(true)
+                .set_exclusive_start_key(start.take())
+                .send()
+                .await
+                .map_err(|e| fail("scan table", &e))?;
+            for item in out.items() {
+                let id = item
+                    .get("pk")
+                    .and_then(|v| v.as_s().ok())
+                    .and_then(|pk| GroupId::parse(pk.strip_prefix("G#")?));
+                let Some(id) = id else { continue };
+                let meta = item
+                    .get("sk")
+                    .and_then(|v| v.as_s().ok())
+                    .map(String::as_str)
+                    == Some("META");
+                *groups.entry(id).or_default() |= meta;
+            }
+            match out.last_evaluated_key {
+                Some(key) => start = Some(key),
+                None => return Ok(groups),
+            }
+        }
+    }
+
+    /// Every group with a body in the bucket (`g/<group>/`).
+    async fn groups_in_bucket(&self) -> Result<Vec<GroupId>> {
+        let mut groups = vec![];
+        let mut token: Option<String> = None;
+        loop {
+            let out = self
+                .s3
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .prefix("g/")
+                .delimiter("/")
+                .set_continuation_token(token.take())
+                .send()
+                .await
+                .map_err(|e| fail("list groups", &e))?;
+            groups.extend(
+                out.common_prefixes()
+                    .iter()
+                    .filter_map(|p| p.prefix()?.strip_prefix("g/")?.strip_suffix('/'))
+                    .filter_map(GroupId::parse),
+            );
+            match out.next_continuation_token {
+                Some(next) if out.is_truncated == Some(true) => token = Some(next),
+                _ => return Ok(groups),
+            }
+        }
     }
 
     fn update(&self, pk: String, sk: &str) -> aws_sdk_dynamodb::types::builders::UpdateBuilder {
@@ -1192,6 +1296,21 @@ pub async fn clean_up(
         }
     }
     serde_json::json!({ "purged": purged, "batchItemFailures": [] })
+}
+
+/// The cleanup function's answer to one invocation (Lambda's event JSON): a batch of stream
+/// records goes to `clean_up`; anything else is the daily schedule, which sweeps
+/// (`AwsStorage::sweep`). A sweep that fails is an error, so Lambda counts it as one.
+pub async fn cleanup(
+    storage: &AwsStorage,
+    event: &serde_json::Value,
+    now: u64,
+) -> Result<serde_json::Value> {
+    if event.get("Records").is_some() {
+        return Ok(clean_up(storage, event, now).await);
+    }
+    let purged = storage.sweep(now).await?;
+    Ok(serde_json::json!({ "purged": purged }))
 }
 
 /// When a stream record's change was made (Unix seconds), if it says.

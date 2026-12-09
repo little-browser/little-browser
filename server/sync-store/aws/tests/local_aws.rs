@@ -21,10 +21,12 @@ use bytes::Bytes;
 use serde_json::json;
 use sync_store::ids::{BlobKey, FileName, GroupId};
 use sync_store::storage::{Commit, CommitOutcome, Group, Storage};
-use sync_store_aws::{AwsStorage, clean_up, s3_client};
+use sync_store_aws::{AwsStorage, clean_up, cleanup, s3_client};
 
 const TABLE: &str = "sync-store-test";
 const BUCKET: &str = "sync-store-test";
+/// A bucket no test makes, so every object call fails.
+const MISSING: &str = "no-such-bucket";
 const NOW: u64 = 1_800_000_000;
 
 async fn storage() -> Option<AwsStorage> {
@@ -39,8 +41,13 @@ fn real_now() -> u64 {
         .as_secs()
 }
 
-/// The storage with this bucket name (one that doesn't exist makes every object call fail).
+/// The storage with this bucket name (`MISSING` makes every object call fail).
 async fn storage_in(bucket: &str) -> Option<AwsStorage> {
+    storage_at(TABLE, bucket).await
+}
+
+/// The storage in this table and bucket, made if they aren't there (but never `MISSING`).
+async fn storage_at(table: &str, bucket: &str) -> Option<AwsStorage> {
     let (Ok(dynamo_url), Ok(s3_url)) = (
         std::env::var("SYNC_STORE_TEST_DYNAMODB"),
         std::env::var("SYNC_STORE_TEST_S3"),
@@ -75,7 +82,7 @@ async fn storage_in(bucket: &str) -> Option<AwsStorage> {
     // is fine.
     let _ = dynamo
         .create_table()
-        .table_name(TABLE)
+        .table_name(table)
         .billing_mode(BillingMode::PayPerRequest)
         .attribute_definitions(attribute("pk"))
         .attribute_definitions(attribute("sk"))
@@ -83,8 +90,10 @@ async fn storage_in(bucket: &str) -> Option<AwsStorage> {
         .key_schema(key("sk", KeyType::Range))
         .send()
         .await;
-    let _ = s3.create_bucket().bucket(BUCKET).send().await;
-    Some(AwsStorage::new(dynamo, s3, TABLE, bucket, 1024 * 1024))
+    if bucket != MISSING {
+        let _ = s3.create_bucket().bucket(bucket).send().await;
+    }
+    Some(AwsStorage::new(dynamo, s3, table, bucket, 1024 * 1024))
 }
 
 fn attribute(name: &str) -> AttributeDefinition {
@@ -227,8 +236,7 @@ async fn a_group_made_again_keeps_its_files() {
 /// record that fails is reported as the batch's first failure.
 #[tokio::test]
 async fn cleanup_batches() {
-    let (Some(storage), Some(broken)) = (storage().await, storage_in("no-such-bucket").await)
-    else {
+    let (Some(storage), Some(broken)) = (storage().await, storage_in(MISSING).await) else {
         return;
     };
     let record = |name: &str, id: &GroupId, sequence: &str| {
@@ -266,6 +274,87 @@ async fn cleanup_batches() {
         clean_up(&broken, &event, real_now()).await,
         json!({ "purged": 0, "batchItemFailures": [{ "itemIdentifier": "7" }] })
     );
+}
+
+/// The cleanup function's daily run: gone groups the stream left are purged, whether they
+/// left items and bodies or bodies only, and live groups keep everything. A table and bucket
+/// of its own, since it sweeps everything in them.
+#[tokio::test]
+async fn sweeping_what_the_stream_left() {
+    const SWEPT: &str = "sync-store-sweep";
+    let (Some(storage), Some(broken)) = (
+        storage_at(SWEPT, SWEPT).await,
+        storage_at(SWEPT, MISSING).await,
+    ) else {
+        return;
+    };
+    let schedule = json!({ "source": "aws.events", "detail-type": "Scheduled Event" });
+    let later = real_now() + 7_200;
+    // A sweep before this test's groups exist: whatever an earlier run left goes.
+    cleanup(&storage, &schedule, later).await.unwrap();
+
+    // Deleted, and its stream record never purged: its items and bodies are left.
+    let dropped = GroupId::random();
+    let dropped_keys = group_with_files(&storage, dropped, 3).await;
+    storage.delete_group(&dropped).await.unwrap();
+    // Deleted and purged, but too soon for its body no file names: that body is left.
+    let bodies = GroupId::random();
+    group_with_files(&storage, bodies, 1).await;
+    let orphan = BlobKey::random();
+    storage
+        .put_blob(&bodies, &orphan, Bytes::from_static(b"o"))
+        .await
+        .unwrap();
+    storage.delete_group(&bodies).await.unwrap();
+    assert!(storage.purge_group(&bodies, real_now()).await.unwrap());
+    assert!(storage.read_blob(&bodies, &orphan).await.unwrap().is_some());
+    // Deleted, and purged up to its bodies but not its items: only items are left.
+    let items = GroupId::random();
+    for key in group_with_files(&storage, items, 2).await {
+        storage.delete_blob(&items, &key).await.unwrap();
+    }
+    storage.delete_group(&items).await.unwrap();
+    // Live, with a body no file names too.
+    let live = GroupId::random();
+    let live_keys = group_with_files(&storage, live, 2).await;
+    let live_orphan = BlobKey::random();
+    storage
+        .put_blob(&live, &live_orphan, Bytes::from_static(b"o"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        cleanup(&storage, &schedule, later).await.unwrap(),
+        json!({ "purged": 3 })
+    );
+    assert!(
+        storage
+            .list_files(&dropped, 0, 100)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for key in &dropped_keys {
+        assert_eq!(storage.read_blob(&dropped, key).await.unwrap(), None);
+    }
+    assert_eq!(storage.read_blob(&bodies, &orphan).await.unwrap(), None);
+    assert!(storage.list_files(&items, 0, 100).await.unwrap().is_empty());
+    let files = storage.list_files(&live, 0, 100).await.unwrap();
+    assert_eq!(files.iter().map(|f| f.key).collect::<Vec<_>>(), live_keys);
+    for key in live_keys.iter().chain([&live_orphan]) {
+        assert!(storage.read_blob(&live, key).await.unwrap().is_some());
+    }
+    // Nothing left to purge.
+    assert_eq!(
+        cleanup(&storage, &schedule, later).await.unwrap(),
+        json!({ "purged": 0 })
+    );
+
+    // A sweep that can't finish is an error, so Lambda counts it as one.
+    let dropped = GroupId::random();
+    group_with_files(&storage, dropped, 1).await;
+    storage.delete_group(&dropped).await.unwrap();
+    assert!(cleanup(&broken, &schedule, later).await.is_err());
 }
 
 /// A client uploads to the presigned address with exactly the headers it was given, and

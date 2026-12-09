@@ -12,7 +12,11 @@ build, so not limited to the crates Chromium vendors.
 How Little Browser runs it on AWS (CloudFront, WAF, budgets and the breaker) lives in the
 infrastructure repository; CI deploys the code (`scripts/deploy.sh`, `.gitlab-ci.yml`). The
 cleanup function answers which stream record failed (`batchItemFailures`), so its event source
-mapping needs `ReportBatchItemFailures`.
+mapping needs `ReportBatchItemFailures`. A daily schedule invokes it too: any event that isn't a
+batch of stream records makes it sweep, purging every gone group the stream left (one whose
+record ran out of retries, or was older than the stream's day). The sweep scans the table's keys
+and lists the bucket's `g/` prefixes, so its role needs `dynamodb:Scan` besides what purging
+needs; a sweep that can't purge every group ends in an error, which Lambda counts.
 
 ## Checks
 

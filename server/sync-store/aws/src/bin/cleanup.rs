@@ -2,18 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The cleanup function, on the table's stream (filtered to removed `META` items): deletes
-//! the rest of each removed group, its file items and its objects (`clean_up`).
+//! The cleanup function. On the table's stream (filtered to removed `META` items) it deletes
+//! the rest of each removed group, its file items and its objects (`clean_up`); a record that
+//! fails is reported back as the batch's first failure, so the stream retries from it and the
+//! others aren't blocked behind a whole failed batch. Once a day, on a schedule, it purges
+//! whatever gone groups the stream left (`AwsStorage::sweep`). Deleting twice is harmless.
 //!
-//! Environment: `TABLE`, `BUCKET`. A record that fails is reported back as the batch's first
-//! failure, so the stream retries from it and the others aren't blocked behind a whole
-//! failed batch; deleting twice is harmless.
+//! Environment: `TABLE`, `BUCKET`.
 
 use lambda_runtime::{Error, LambdaEvent, service_fn};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use sync_store_aws::{AwsStorage, clean_up, from_env};
+use sync_store_aws::{AwsStorage, cleanup, from_env};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -26,7 +27,9 @@ async fn main() -> Result<(), Error> {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            Ok::<Value, Error>(clean_up(&storage, &event.payload, now).await)
+            cleanup(&storage, &event.payload, now)
+                .await
+                .map_err(Error::from)
         }
     }))
     .await
