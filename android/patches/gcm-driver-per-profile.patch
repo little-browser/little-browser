@@ -2,7 +2,8 @@
 # multi-profile, profile-windows.patch). Each profile's GCMProfileService makes a
 # GCMDriverAndroid, whose Java GCMDriver was one per app and threw on the second, crashing the app
 # as a new profile was created. Incoming messages still go to the first profile's driver, as
-# before, so web push reaches only the profile the app starts with.
+# before, so web push reaches only the profile the app starts with. Messages kept for a lazy
+# subscription are replayed only to it too: another profile's driver would take and delete them.
 
 diff --git a/components/gcm_driver/android/java/src/org/chromium/components/gcm_driver/GCMDriver.java b/components/gcm_driver/android/java/src/org/chromium/components/gcm_driver/GCMDriver.java
 --- a/components/gcm_driver/android/java/src/org/chromium/components/gcm_driver/GCMDriver.java
@@ -18,7 +19,7 @@ diff --git a/components/gcm_driver/android/java/src/org/chromium/components/gcm_
          }
          sInstance = new GCMDriver(nativeGCMDriverAndroid);
          return sInstance;
-@@ -71,8 +73,7 @@
+@@ -71,13 +73,16 @@
       */
      @CalledByNative
      private void destroy() {
@@ -28,3 +29,12 @@ diff --git a/components/gcm_driver/android/java/src/org/chromium/components/gcm_
          mNativeGCMDriverAndroid = 0;
      }
  
+     @CalledByNative
+     private void replayPersistedMessages(@JniType("std::string") final String appId) {
++        // Little Browser: persisted messages go to the first profile's driver, as incoming ones
++        // do (dispatchMessage): a later profile's leaves them to it rather than replaying them
++        // there and deleting them.
++        if (sInstance != this) return;
+         Set<String> subscriptionsWithPersistedMessagesForAppId =
+                 LazySubscriptionsManager.getSubscriptionIdsWithPersistedMessages(appId);
+         if (subscriptionsWithPersistedMessagesForAppId.isEmpty()) {
