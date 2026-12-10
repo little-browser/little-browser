@@ -10,7 +10,7 @@ version.workspace = true
 # needs no crate here: its crypto comes from the platform through a trait (docs/design.md §8.5).
 [dependencies]
 # Reads other browsers' JSON files for import.
-serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 
 # The real primitives behind the `Crypto` trait, for tests/crypto.rs only: the browser gets them
 # from the platform (docs/design.md §8.5). An integration test, because the Chromium build compiles
