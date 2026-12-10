@@ -42,7 +42,7 @@ config("unsafe_buffers") {
 # lb_core_unittests. Keep `sources` the crate's files (chromium/scripts/check_lb_tests.py checks
 # it).
 rust_static_library("lb_core") {
-  crate_name = "lb_core"
+  unsafe_globally_unique_crate_name = "lb_core"  # the name core_bridge and the tests use
   crate_root = "//lb_core/src/lib.rs"
   edition = "2021"
   sources = [
@@ -115,7 +115,7 @@ rust_static_library("lb_core") {
 # groups, the load progress line) and the password manager list, "lb/core_bridge/sync.rs.h" for
 # sync.
 rust_static_library("core_bridge") {
-  crate_name = "lb_core_bridge"
+  unsafe_globally_unique_crate_name = "lb_core_bridge"
   crate_root = "core_bridge/lib.rs"
   edition = "2021"
   allow_unsafe = true  # cxx's generated glue
