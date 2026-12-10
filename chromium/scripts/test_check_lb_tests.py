@@ -54,18 +54,25 @@ class CoreSourcesTest(unittest.TestCase):
         (self.src / "import" / "mod.rs").write_text(
             "#[cfg(test)]\nmod tests {\n    #[test]\n    #[should_panic(expected = \"x\")]\n"
             "    fn rejects() {}\n}\n")
-        problems = check_lb_tests.core_source_problems(BUILD_GN, self.src)
-        self.assertEqual(len(problems), 1)
-        self.assertTrue(problems[0].startswith("//lb_core/src/import/mod.rs:4: #[should_panic]"),
-                        problems[0])
+        self.assertEqual(check_lb_tests.core_source_problems(BUILD_GN, self.src), [])
+        self.assertEqual(check_lb_tests.should_panic_problems(self.src), [
+            "//lb_core/src/import/mod.rs:4: #[should_panic] can't pass in lb_core_unittests"])
+
+    def test_a_should_panic_through_cfg_attr_fails(self):
+        (self.src / "lib.rs").write_text(
+            "#[test]\n#[cfg_attr(not(feature = \"x\"), should_panic)]\nfn rejects() {}\n")
+        self.assertEqual(check_lb_tests.should_panic_problems(self.src), [
+            "//lb_core/src/lib.rs:2: #[should_panic] can't pass in lb_core_unittests"])
 
     def test_a_comment_naming_should_panic_passes(self):
-        (self.src / "lib.rs").write_text("// No #[should_panic] tests here.\n")
-        self.assertEqual(check_lb_tests.core_source_problems(BUILD_GN, self.src), [])
+        (self.src / "lib.rs").write_text("// No #[should_panic] tests here.\n"
+                                         "#[cfg_attr(test, allow(dead_code))] // not should_panic\n")
+        self.assertEqual(check_lb_tests.should_panic_problems(self.src), [])
 
     def test_the_real_tree_passes(self):
         build_gn = (check_lb_tests.LB / "BUILD.gn").read_text()
         self.assertEqual(check_lb_tests.core_source_problems(build_gn, check_lb_tests.CORE_SRC), [])
+        self.assertEqual(check_lb_tests.should_panic_problems(check_lb_tests.CORE_SRC), [])
 
 
 class TestedSourcesTest(unittest.TestCase):

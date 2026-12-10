@@ -152,7 +152,7 @@ committing `lb/` changes.
   `PinnedCloseTest.BeforeUnloadHandlerWithoutTypingSleeps`). Every `.cc` in a tested target
   needs a `<name>_unittest.cc` in `lb_unittests`;
   `../scripts/check_lb_tests.py` checks it (and that `lb_core` lists every lb-core
-  file) on every push, and the release build runs both test binaries.
+  file, with no `#[should_panic]` test) on every push, and the release build runs both test binaries.
 - **Keep decisions out of views and hooks.** When view code or a patched Chromium function decides
   something (close or keep, which tab to show), put the rule in a function over a plain state
   struct and test every case there: in lb-core when another platform needs it too

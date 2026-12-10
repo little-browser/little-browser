@@ -68,18 +68,27 @@ def target_sources(build_gn: str, kind: str, name: str, where: Path = LB / "BUIL
 
 
 def core_source_problems(build_gn: str, core_src: Path) -> list[str]:
-    """How the lb_core target's sources differ from the .rs files in `core_src`, and any
-    #[should_panic] test among those files."""
+    """How the lb_core target's sources differ from the .rs files in `core_src`."""
     listed = set(target_sources(build_gn, "rust_static_library", "lb_core"))
     on_disk = {CORE_GN_PREFIX + p.relative_to(core_src).as_posix() for p in core_src.rglob("*.rs")}
     problems = [f"{s}: in core/lb-core but not in lb_core's sources" for s in sorted(on_disk - listed)]
     problems += [f"{s}: in lb_core's sources but not in core/lb-core" for s in sorted(listed - on_disk)]
+    return problems
+
+
+# An attribute line that makes a test expect a panic, on its own or through cfg_attr.
+SHOULD_PANIC = re.compile(r"^\s*#\[\s*(should_panic\b|cfg_attr\s*\([^\]]*\bshould_panic\b)")
+
+
+def should_panic_problems(core_src: Path) -> list[str]:
+    """Each #[should_panic] test in `core_src`: Chromium's official builds compile Rust with
+    panic=immediate-abort, so such a test dies in lb_core_unittests instead of passing."""
+    problems = []
     for path in sorted(core_src.rglob("*.rs")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            if line.lstrip().startswith("#[should_panic"):
+            if SHOULD_PANIC.match(line):
                 problems.append(f"{CORE_GN_PREFIX}{path.relative_to(core_src).as_posix()}:{number}: "
-                                "#[should_panic] can't pass in lb_core_unittests, which Chromium "
-                                "builds with panic=immediate-abort; test a fallible function instead")
+                                "#[should_panic] can't pass in lb_core_unittests")
     return problems
 
 
@@ -137,6 +146,8 @@ def main() -> int:
             problems.append(f"{test}: listed in lb_unittests but missing")
     core_problems = core_source_problems(build_gn, CORE_SRC)
     problems += core_problems
+    panic_problems = should_panic_problems(CORE_SRC)
+    problems += panic_problems
     java_problems = java_test_problems(ANDROID)
     problems += java_problems
     for problem in dict.fromkeys(problems):
@@ -147,6 +158,8 @@ def main() -> int:
             + " needs unit tests"
             " (chromium/lb/AGENTS.md, Tests)"
             + ("; lb_core lists lb-core's files (chromium/lb/BUILD.gn)" if core_problems else "")
+            + ("; Chromium's official builds abort on a panic, so test a function that returns the"
+               " error instead of using #[should_panic] (core/AGENTS.md)" if panic_problems else "")
             + ("; each Android shell class needs a Robolectric test" if java_problems else "")
             + ".",
             file=sys.stderr,
