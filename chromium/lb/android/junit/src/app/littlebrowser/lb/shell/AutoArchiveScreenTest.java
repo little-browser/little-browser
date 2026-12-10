@@ -57,7 +57,7 @@ public class AutoArchiveScreenTest {
     }
 
     private AutoArchiveScreen ask() {
-        AutoArchiveScreen screen = ask();
+        AutoArchiveScreen screen = AutoArchiveScreen.maybeShow(mActivity, () -> mDone++);
         if (screen != null) mScreens.add(screen);
         return screen;
     }
