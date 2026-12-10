@@ -159,7 +159,7 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    | ungoogled layer | Our counter-measure |
    |---|---|
    | `safe_browsing_mode=0` in `flags.gn` | `safe_browsing_mode = 1` in `args/common.gn` |
-   | 3 build-without-Safe-Browsing patches (core ×2, macOS ×1) | skipped (`patches/ungoogled-exclude.txt`). The macOS one also removes Screen AI / translation sandbox code that `disable-ai.patch` needs gone; that hunk is carried as `lb/macos-no-ai-sandbox-params.patch` |
+   | 3 build-without-Safe-Browsing patches (core ×2, macOS ×1) | skipped (`patches/ungoogled-exclude.txt`). The macOS one also removes Screen AI / translation sandbox code that `disable-ai.patch` needs gone; that hunk is carried as `lb/macos-no-ai-sandbox-params.patch`. The core one also takes out a dependency that `missing-dependencies.patch` adds on the download file types proto, at a path Chromium no longer has; `lb/ungoogled-download-file-types-dep.patch` points it at the proto's folder |
    | `remove-unused-preferences-fields.patch` (~6,000 lines: Safe Browsing + unused sign-in prefs) and `move-js-optimizer-unfamiliar-sites.patch` (only needed because of it) | skipped as a whole — cheaper to maintain than splitting it every release. Cost: some unused sign-in fields stay in the Preferences file; sign-in itself stays disabled |
    | `pruning.list` deletes `safe_browsing_prefs.{h,cc}` and `signin_pref_names.{h,cc}` | kept (`patches/prune-keep.txt`) |
 

@@ -42,7 +42,7 @@ config("unsafe_buffers") {
 # lb_core_unittests. Keep `sources` the crate's files (chromium/scripts/check_lb_tests.py checks
 # it).
 rust_static_library("lb_core") {
-  unsafe_globally_unique_crate_name = "lb_core"  # the name core_bridge and the tests use
+  unsafe_globally_unique_crate_name = "lb_core"  # the name core_bridge uses
   crate_root = "//lb_core/src/lib.rs"
   edition = "2021"
   sources = [
