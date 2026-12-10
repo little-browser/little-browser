@@ -288,7 +288,9 @@ DESKTOP = os.path.join(REPO, "desktop")
 LIB = os.path.join(REPO, "chromium", "scripts", "lib.sh")
 
 # The macOS repo's flags as they are for its own toolchain (flags.macos.gn).
-MAC_REPO_RUST_FLAGS = 'enable_rust=true\nrust_crubit_root="//third_party/rust-toolchain/crubit"\n'
+MAC_REPO_RUST_FLAGS = (
+    'added_rust_stdlib_libs=["addr2line", "adler2", "gimli", "miniz_oxide"]\n'
+    'enable_rust=true\nrust_crubit_root="//third_party/rust-toolchain/crubit"\n')
 
 # The macOS repo's patches that fit only its own LLVM and Rust (desktop/patches/ungoogled-exclude.txt).
 TOOLCHAIN_PATCHES = [
@@ -317,6 +319,8 @@ class ChromiumToolchainTest(unittest.TestCase):
         self.addCleanup(os.remove, f.name)
         merged = self.merged(f.name)
         self.assertEqual(merged["rust_crubit_root"], '""')
+        # Chromium's std lists its own crates; the repo's extra ones are for its nightly Rust.
+        self.assertEqual(merged["added_rust_stdlib_libs"], "[]")
         self.assertNotIn("rust_sysroot_absolute", merged)
 
     def test_its_toolchain_patches_are_skipped(self):

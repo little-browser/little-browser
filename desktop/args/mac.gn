@@ -6,3 +6,4 @@ target_os = "mac"
 # Crubit: the macOS repo's flags are for its own Rust with a Crubit built beside it. These are
 # Chromium's defaults.
 rust_crubit_root = ""
+added_rust_stdlib_libs = []
