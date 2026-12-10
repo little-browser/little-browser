@@ -388,7 +388,7 @@ sidebar switches space, once per gesture and without wrap-around.
   windows, so they keep their identity, title, colour and collapsed state. Chromium code assumes a
   tab always has a window, so detached tabs need guards (`patches/lb/tab-metrics-detached-guard.patch`).
 - **Moving a tab to a space.** The tab menu's Move Tab to Space ▸ (`patches/lb/move-to-space.patch`
-  over `TabMenuModel`, `lb/browser/ui/tabs/move_to_space_menu.*`, its command ids from 2000, the
+  over `TabMenuModel`, `lb/browser/ui/tabs/move_to_space_menu.*`, its command ids from 3000, the
   space names without mnemonics) lists `lb::SpacesToMoveTo`, the profile's other spaces, and calls
   `SidebarController::MoveTabsToSpace`: the tabs leave their split views, tab groups and pinned
   groups, then (`lb::MoveDestinationFor`) move alive into the window showing that space

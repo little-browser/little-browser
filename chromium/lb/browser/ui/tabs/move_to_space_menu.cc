@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/ui/tabs/contextual_tasks_tab_sub_menu_model.h"
+#include "chrome/browser/ui/tabs/split_tab_mute_menu_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/tabs/public/tab_interface.h"
 #include "lb/browser/spaces/space_model.h"
@@ -18,9 +20,15 @@ namespace lb {
 
 namespace {
 
-// The submenu's own command ids, clear of the tab menu's (Chromium's from 0, ours from 900), so a
-// menu runner that finds commands by id across the whole menu finds these.
-constexpr int kFirstSpaceCommandId = 2000;
+// The submenu's own command ids, clear of every other id in the tab menu: Chromium's commands
+// (from 0), ours (from 900) and those of Chromium's own submenus (from 1000; the split view's mute
+// items and the recent threads end at 2105). Views menus find a command by its id across the whole
+// menu, so an id two items share runs the first one's command.
+constexpr int kFirstSpaceCommandId = 3000;
+static_assert(kFirstSpaceCommandId >
+              static_cast<int>(SplitTabMuteMenuModel::CommandId::kToggleEndSiteMuted));
+static_assert(kFirstSpaceCommandId >
+              contextual_tasks::ContextualTasksTabSubMenuModel::kMaxRecentThreadCommandId);
 
 constexpr char16_t kMoveTabLabel[] = u"Move Tab to Space";
 constexpr char16_t kMoveTabsLabel[] = u"Move Tabs to Space";
