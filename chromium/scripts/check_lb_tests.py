@@ -9,7 +9,8 @@
 Every .cc file in the //lb:model, //lb:engine, //lb:prefs and //lb:page_names targets
 (chromium/lb/BUILD.gn, TESTED_TARGETS) needs a <name>_unittest.cc next to it, listed in lb_unittests, with at least one
 TEST. The lb_core target must list exactly the .rs files of core/lb-core/src, so the browser
-builds (and lb_core_unittests runs) all of lb-core. Every Java class of the Android shell
+builds (and lb_core_unittests runs) all of lb-core, and none of them may have a #[should_panic]
+test: Chromium's official builds abort on a panic at once, so such a test can't pass there. Every Java class of the Android shell
 (chromium/lb/android/java/src) needs a <Name>Test.java at the same path under
 chromium/lb/android/junit/src, listed in lb_junit_tests (chromium/lb/android/BUILD.gn), with at
 least one @Test. CI runs this on every push; it needs no Chromium tree. The tests themselves run
@@ -67,11 +68,18 @@ def target_sources(build_gn: str, kind: str, name: str, where: Path = LB / "BUIL
 
 
 def core_source_problems(build_gn: str, core_src: Path) -> list[str]:
-    """How the lb_core target's sources differ from the .rs files in `core_src`."""
+    """How the lb_core target's sources differ from the .rs files in `core_src`, and any
+    #[should_panic] test among those files."""
     listed = set(target_sources(build_gn, "rust_static_library", "lb_core"))
     on_disk = {CORE_GN_PREFIX + p.relative_to(core_src).as_posix() for p in core_src.rglob("*.rs")}
     problems = [f"{s}: in core/lb-core but not in lb_core's sources" for s in sorted(on_disk - listed)]
     problems += [f"{s}: in lb_core's sources but not in core/lb-core" for s in sorted(listed - on_disk)]
+    for path in sorted(core_src.rglob("*.rs")):
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if line.lstrip().startswith("#[should_panic"):
+                problems.append(f"{CORE_GN_PREFIX}{path.relative_to(core_src).as_posix()}:{number}: "
+                                "#[should_panic] can't pass in lb_core_unittests, which Chromium "
+                                "builds with panic=immediate-abort; test a fallible function instead")
     return problems
 
 

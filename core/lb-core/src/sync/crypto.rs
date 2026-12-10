@@ -56,17 +56,24 @@ impl std::fmt::Debug for dyn Pake {
 
 /// Parses hex digits; panics on anything else (only for the constants below and tests).
 pub fn hex(s: &str) -> Vec<u8> {
-    let digits: Vec<u8> = s
+    try_hex(s).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Parses lowercase hex digits, skipping whitespace; says what is wrong with anything else.
+pub fn try_hex(s: &str) -> Result<Vec<u8>, String> {
+    let digits = s
         .bytes()
         .filter(|c| !c.is_ascii_whitespace())
         .map(|c| match c {
-            b'0'..=b'9' => c - b'0',
-            b'a'..=b'f' => c - b'a' + 10,
-            _ => panic!("not a lowercase hex digit: {:?}", char::from(c)),
+            b'0'..=b'9' => Ok(c - b'0'),
+            b'a'..=b'f' => Ok(c - b'a' + 10),
+            _ => Err(format!("not a lowercase hex digit: {:?}", char::from(c))),
         })
-        .collect();
-    assert!(digits.len().is_multiple_of(2), "odd number of hex digits");
-    digits.chunks(2).map(|p| (p[0] << 4) | p[1]).collect()
+        .collect::<Result<Vec<u8>, String>>()?;
+    if !digits.len().is_multiple_of(2) {
+        return Err("odd number of hex digits".to_owned());
+    }
+    Ok(digits.chunks(2).map(|p| (p[0] << 4) | p[1]).collect())
 }
 
 fn key(s: &str) -> Key {
@@ -434,16 +441,18 @@ mod tests {
         assert!(hex("").is_empty());
     }
 
+    // Chromium builds Rust with panic=immediate-abort, where a #[should_panic] test can't pass,
+    // so the rejections are tested through try_hex.
     #[test]
-    #[should_panic(expected = "not a lowercase hex digit")]
     fn hex_rejects_other_characters() {
-        hex("0G");
+        assert_eq!(try_hex("0G").unwrap_err(), "not a lowercase hex digit: 'G'");
+        assert!(try_hex("0A").is_err());
     }
 
     #[test]
-    #[should_panic(expected = "odd number")]
     fn hex_rejects_an_odd_length() {
-        hex("abc");
+        assert_eq!(try_hex("abc").unwrap_err(), "odd number of hex digits");
+        assert_eq!(try_hex("ab c d").unwrap(), [0xab, 0xcd]);
     }
 
     #[test]

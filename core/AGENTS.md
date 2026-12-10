@@ -16,7 +16,9 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
 
 - **Tests.** They sit in a `#[cfg(test)] mod tests` block at the end of each module. Every
   behaviour change comes with a test, including edge cases (empty lists, unknown ids,
-  ordering).
+  ordering). No `#[should_panic]`: Chromium's official builds abort at once on a panic, so
+  such a test fails in `lb_core_unittests`; test a function that returns the error instead
+  (`check_lb_tests.py` checks it).
 - **Model.** `model.rs` mirrors `docs/ux.md` §5 and §6: profiles, browser-wide spaces,
   pinned and today tabs. Change the spec and the model together.
 - **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `archive.rs`, `load_progress.rs`,

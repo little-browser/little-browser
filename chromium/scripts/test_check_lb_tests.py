@@ -50,6 +50,19 @@ class CoreSourcesTest(unittest.TestCase):
             ["//lb_core/src/lib.rs: in lb_core's sources but not in core/lb-core"],
         )
 
+    def test_a_should_panic_test_fails(self):
+        (self.src / "import" / "mod.rs").write_text(
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    #[should_panic(expected = \"x\")]\n"
+            "    fn rejects() {}\n}\n")
+        problems = check_lb_tests.core_source_problems(BUILD_GN, self.src)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("//lb_core/src/import/mod.rs:4: #[should_panic]"),
+                        problems[0])
+
+    def test_a_comment_naming_should_panic_passes(self):
+        (self.src / "lib.rs").write_text("// No #[should_panic] tests here.\n")
+        self.assertEqual(check_lb_tests.core_source_problems(BUILD_GN, self.src), [])
+
     def test_the_real_tree_passes(self):
         build_gn = (check_lb_tests.LB / "BUILD.gn").read_text()
         self.assertEqual(check_lb_tests.core_source_problems(build_gn, check_lb_tests.CORE_SRC), [])
