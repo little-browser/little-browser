@@ -53,7 +53,7 @@
    return views::BubbleAnchor(this);
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -706,8 +706,14 @@
+@@ -707,8 +707,14 @@
      // In the expanded view, pinned and split tabs will have an arrow pointing
      // down at the tab. We don't support dropping a tab in the middle of a
      // split view.

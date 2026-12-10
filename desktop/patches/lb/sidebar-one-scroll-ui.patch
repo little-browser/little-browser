@@ -16,15 +16,16 @@
 # goes with it when it is removed.
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "chrome/browser/ui/views/tabs/hovercard/hover_card_update_type.h"
 +#include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_scroll_bar.h"
  
  #include <algorithm>
  #include <optional>
-@@ -914,10 +915,41 @@
+@@ -914,10 +916,41 @@
  }
  
  void VerticalTabStripRegionView::AddTabStripView(
@@ -68,7 +69,7 @@
                                 views::MaximumFlexSizeRule::kPreferred));
    view->SetProperty(
        views::kMarginsKey,
-@@ -972,6 +1004,16 @@
+@@ -972,6 +1005,16 @@
    omnibox_tab_helper_observation_.Reset();
    ResetExpandOnHoverTimers();
    is_expanded_on_hover_ = false;
@@ -85,7 +86,7 @@
    return BaseTabStripRegionView::RemoveTabStripView(view);
  }
  
-@@ -1023,7 +1065,11 @@
+@@ -1023,7 +1066,11 @@
    // Tabs should be draggable from the top of the tab strip to the bottom of the
    // tab strip's max size, saving space for the bottom button container and
    // padding.
@@ -98,7 +99,7 @@
    tab_strip_draggable_bounds.set_height(
        GetBoundsInScreen().bottom() -
        bottom_button_container_->GetMinimumSize().height() -
-@@ -1079,6 +1125,14 @@
+@@ -1079,6 +1126,14 @@
    }
    return lb::InSidebarOutsideZone(pointer, window,
                                    screen->GetDisplayMatching(window).bounds());
@@ -108,7 +109,7 @@
 +  if (TabHoverCardController* controller = hover_card_controller();
 +      controller && controller->IsHoverCardVisible()) {
 +    controller->UpdateHoverCard(
-+        nullptr, TabSlotController::HoverCardUpdateType::kAnimating);
++        nullptr, HoverCardUpdateType::kAnimating);
 +  }
  }
  
