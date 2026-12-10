@@ -195,11 +195,12 @@ mac_devtools_tools() {
 
 # gn, built once into $PLATFORM_GN (out/Default/gn) for every build of the tree. Its bootstrap
 # copies the binary there without making the folder, which a tree that has only built another
-# architecture (out/Default-x64) doesn't have yet. Run in $SRC.
+# architecture (out/Default-x64) doesn't have yet. Given no CXX, the bootstrap fetches a pinned
+# clang with cipd, which we don't have, so it gets the Mac's own clang++ and ar. Run in $SRC.
 mac_bootstrap_gn() {
   [ -x "$PLATFORM_GN" ] && return
   mkdir -p "$(dirname "$PLATFORM_GN")"
-  ./tools/gn/bootstrap/bootstrap.py -o "$PLATFORM_GN" --skip-generate-buildfiles
+  CXX=clang++ AR=ar ./tools/gn/bootstrap/bootstrap.py -o "$PLATFORM_GN" --skip-generate-buildfiles
 }
 
 # What the build made.

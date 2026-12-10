@@ -187,6 +187,47 @@ class DevtoolsToolsTest(unittest.TestCase):
         self.assertIn("brew install esbuild", result.stderr)
 
 
+class BootstrapGnTest(unittest.TestCase):
+    """mac_bootstrap_gn: gn's bootstrap gets the Mac's compiler, since without CXX it fetches its
+    own with cipd, and the output folder is made for it; a gn already built is kept."""
+
+    def setUp(self):
+        self.src = tempfile.mkdtemp(prefix="lb-mac-gn-")
+        self.addCleanup(shutil.rmtree, self.src)
+        boot = os.path.join(self.src, "tools", "gn", "bootstrap", "bootstrap.py")
+        os.makedirs(os.path.dirname(boot))
+        with open(boot, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport os, sys\n"
+                    "out = sys.argv[sys.argv.index('-o') + 1]\n"
+                    "open(out, 'w').write(os.environ.get('CXX', '-') + ' ' + os.environ.get('AR', '-'))\n"
+                    "os.chmod(out, 0o755)\n")
+        os.chmod(boot, 0o755)
+        self.gn = os.path.join(self.src, "out", "Default", "gn")
+
+    def run_it(self):
+        script = (f'source "{REPO}/chromium/scripts/lib.sh"; source "{REPO}/desktop/platforms/mac.sh"; '
+                  "mac_bootstrap_gn")
+        env = {k: v for k, v in os.environ.items() if k not in ("CXX", "AR")}
+        return subprocess.run(["bash", "-c", script], cwd=self.src, env=env, capture_output=True,
+                              text=True)
+
+    def test_builds_gn_with_the_macs_compiler(self):
+        result = self.run_it()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(self.gn) as f:
+            self.assertEqual(f.read(), "clang++ ar")
+
+    def test_a_built_gn_is_kept(self):
+        os.makedirs(os.path.dirname(self.gn))
+        with open(self.gn, "w") as f:
+            f.write("built")
+        os.chmod(self.gn, 0o755)
+        result = self.run_it()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(self.gn) as f:
+            self.assertEqual(f.read(), "built")
+
+
 class RunTest(unittest.TestCase):
     """run.sh's macOS hook: the app with the developer profile and the mock keychain."""
 
