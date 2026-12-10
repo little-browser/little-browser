@@ -60,14 +60,13 @@ pub fn hex(s: &str) -> Vec<u8> {
 }
 
 /// Parses lowercase hex digits, skipping whitespace; says what is wrong with anything else.
-pub fn try_hex(s: &str) -> Result<Vec<u8>, String> {
+fn try_hex(s: &str) -> Result<Vec<u8>, String> {
     let digits = s
-        .bytes()
+        .chars()
         .filter(|c| !c.is_ascii_whitespace())
         .map(|c| match c {
-            b'0'..=b'9' => Ok(c - b'0'),
-            b'a'..=b'f' => Ok(c - b'a' + 10),
-            _ => Err(format!("not a lowercase hex digit: {:?}", char::from(c))),
+            '0'..='9' | 'a'..='f' => Ok(c.to_digit(16).expect("a hex digit") as u8),
+            _ => Err(format!("not a lowercase hex digit: {c:?}")),
         })
         .collect::<Result<Vec<u8>, String>>()?;
     if !digits.len().is_multiple_of(2) {
@@ -441,12 +440,13 @@ mod tests {
         assert!(hex("").is_empty());
     }
 
-    // Chromium builds Rust with panic=immediate-abort, where a #[should_panic] test can't pass,
-    // so the rejections are tested through try_hex.
+    // Chromium's official builds compile Rust with panic=immediate-abort, where a #[should_panic]
+    // test can't pass, so the rejections are tested through try_hex.
     #[test]
     fn hex_rejects_other_characters() {
         assert_eq!(try_hex("0G").unwrap_err(), "not a lowercase hex digit: 'G'");
         assert!(try_hex("0A").is_err());
+        assert_eq!(try_hex("0é").unwrap_err(), "not a lowercase hex digit: 'é'");
     }
 
     #[test]
