@@ -4,7 +4,7 @@
 # notifications can't change it).
 --- a/chrome/browser/ui/unload_controller.cc
 +++ b/chrome/browser/ui/unload_controller.cc
-@@ -50,6 +50,7 @@
+@@ -52,6 +52,7 @@
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/buildflags/buildflags.h"
@@ -12,7 +12,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
  #include "chrome/browser/profiles/profile.h"
-@@ -211,6 +212,9 @@
+@@ -213,6 +214,9 @@
    }
  
    if (!browser_->GetTabStripModel()->empty()) {

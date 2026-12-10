@@ -13,7 +13,7 @@
  #include "base/check.h"
  #include "base/check_is_test.h"
  #include "base/feature_list.h"
-@@ -115,6 +117,12 @@
+@@ -117,6 +119,12 @@
    auto [icon, icon_type] = state_provider->GetAvatarIcon(
        icon_size, GetForegroundColor(ButtonState::STATE_NORMAL),
        *color_provider);
@@ -37,7 +37,7 @@
  #include <algorithm>
  #include <optional>
  #include <string>
-@@ -649,6 +651,11 @@
+@@ -646,6 +648,11 @@
        primary_extended_account_info.GetAvatarImage().value_or(
            entry.GetAvatarIcon(kIdentityInfoImageSize,
                                /*use_high_res_file=*/true, icon_params)));
@@ -46,6 +46,6 @@
 +          lb::SpaceAvatarImage(&browser(), kIdentityInfoImageSize)) {
 +    params.profile_image = *space_icon;
 +  }
-   if (ShouldShowAvatarGradientRing(&profile())) {
-     params.avatar_ring = AvatarRingType::kGradient;
-   }
+   const subscription_eligibility::AiSubscriptionTierDisplayInfo tier_info =
+       GetAvatarAiDecoration(&profile());
+   if (tier_info.show_decoration) {

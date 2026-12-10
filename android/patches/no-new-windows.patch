@@ -6,104 +6,7 @@
 # to Space), and a profile's window opens from its spaces (profile-windows.patch), so windows
 # stay one per profile.
 
---- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
-@@ -70,7 +70,6 @@
- import org.chromium.chrome.browser.lens.LensMetrics;
- import org.chromium.chrome.browser.lens.LensSupportStatusHelper;
- import org.chromium.chrome.browser.locale.LocaleManager;
--import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
- import org.chromium.chrome.browser.preferences.ChromePreferenceKeys;
- import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
- import org.chromium.chrome.browser.profiles.Profile;
-@@ -661,19 +660,8 @@
-                             && mItemDelegate.isIncognitoSupported()
-                             && !shouldOpenIncognitoAsWindow()) {
-                         linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
--                    }
--                    if (MultiWindowUtils.isLinkNavigationToNewWindowSupported()) {
--                        ListItem openInNewWindowItem =
--                                createManagedListItem(Item.OPEN_IN_NEW_WINDOW, isIncognitoForced);
--                        linkGroup.add(openInNewWindowItem);
--                    } else if (mItemDelegate.isOpenInOtherWindowSupported()) {
--                        linkGroup.add(createListItem(Item.OPEN_IN_OTHER_WINDOW));
-                     }
--                    if (!mItemDelegate.isIncognito()
--                            && mItemDelegate.isIncognitoSupported()
--                            && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported()) {
--                        linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_WINDOW));
--                    }
-+                    // Little Browser: a link opens in a tab, never in a new or other window.
-                 } else if (mMode == ContextMenuMode.THIN_WEB_VIEW) {
-                     if (mItemDelegate.supportsOpenInNewTab()) {
-                         linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB));
-@@ -687,16 +675,7 @@
-                             && mItemDelegate.supportsOpenInNewIncognitoTab()) {
-                         linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
-                     }
--                    if (MultiWindowUtils.isLinkNavigationToNewWindowSupported()
--                            && mItemDelegate.supportsOpenInNewWindow()) {
--                        linkGroup.add(createListItem(Item.OPEN_IN_NEW_WINDOW));
--                    }
--                    if (!mItemDelegate.isIncognito()
--                            && mItemDelegate.isIncognitoSupported()
--                            && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported()
--                            && mItemDelegate.supportsOpenInIncognitoWindow()) {
--                        linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_WINDOW));
--                    }
-+                    // Little Browser: a link opens in a tab, never in a new window.
-                 }
-                 if (mParams.getOpenedFromInterestFor()) {
-                     // This is a context menu for a link with `interestfor`. Add a context menu
---- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-@@ -406,7 +406,7 @@
-         if (shouldShowMoveToOtherWindow()) modelList.add(buildMoveToOtherWindowItem());
- 
-         // Manage windows
--        if (MultiWindowUtils.shouldShowManageWindowsMenu()) modelList.add(buildManageWindowsItem());
-+        if (false && MultiWindowUtils.shouldShowManageWindowsMenu()) /* Little Browser: no window list */ modelList.add(buildManageWindowsItem());
- 
-         // Divider
-         AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
-@@ -637,7 +637,7 @@
-         }
- 
-         // Manage windows
--        if (MultiWindowUtils.shouldShowManageWindowsMenu()) {
-+        if (false && MultiWindowUtils.shouldShowManageWindowsMenu()) /* Little Browser: no window list */ {
-             modelList.add(buildManageWindowsItem());
-         }
- 
-@@ -1656,6 +1656,8 @@
-      */
-     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
-     public boolean shouldShowNewWindow() {
-+        // Little Browser: no New window; a profile's window opens from its spaces.
-+        if (true) return false;
-         // Hide the menu on automotive devices.
-         if (DeviceInfo.isAutomotive()) return false;
- 
-@@ -1701,6 +1703,8 @@
-      * @return Whether the "Move to other window" menu item should be displayed.
-      */
-     protected boolean shouldShowMoveToOtherWindow() {
-+        // Little Browser: no Move to other window; Move to Space moves a tab.
-+        if (true) return false;
-         if (!isMultiInstanceEnabled() && shouldShowNewWindow()) return false;
-         return mMultiWindowModeStateDispatcher.isMoveToOtherWindowSupported(mTabModelSelector);
-     }
---- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
-+++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
-@@ -108,6 +108,8 @@
-      * @return Whether incognito tabs should open in a separate window.
-      */
-     public static boolean shouldOpenIncognitoAsWindow() {
-+        // Little Browser: incognito is tabs, in every window (docs/ux.md §10), never a window.
-+        if (true) return false;
-         if (!ChromeFeatureList.sAndroidOpenIncognitoAsWindow.isEnabled()) {
-             return false;
-         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 @@ -35,7 +35,6 @@
@@ -114,7 +17,7 @@
  import org.chromium.chrome.browser.tabmodel.TabModel;
  import org.chromium.chrome.browser.tabmodel.TabModelSelector;
  import org.chromium.chrome.browser.task_manager.TaskManager;
-@@ -1154,16 +1153,15 @@
+@@ -1168,16 +1167,15 @@
                      return true;
                  }
              case KeyboardShortcutsSemanticMeaning.OPEN_NEW_WINDOW:
@@ -134,7 +37,7 @@
                  }
              case KeyboardShortcutsSemanticMeaning.VIEW_SOURCE:
                  menuOrKeyboardActionController.onMenuOrKeyboardAction(R.id.view_source, false);
-@@ -1190,8 +1188,9 @@
+@@ -1204,8 +1202,9 @@
                          R.id.new_incognito_tab_menu_id, false);
                  return true;
              case KeyboardShortcutsSemanticMeaning.OPEN_NEW_WINDOW_INCOGNITO:
@@ -145,9 +48,10 @@
                  return true;
              // Alt+E represents a special character ´ (latin code: &#180) in Android.
              // If an EditText or ContentView has focus, Alt+E will be swallowed by
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/bookmarks/BookmarkOpenerImpl.java
-@@ -176,6 +176,8 @@
+@@ -209,6 +209,8 @@
  
      @Override
      public boolean isOpenInNewWindowSupported() {
@@ -156,6 +60,68 @@
          Activity activity = ContextUtils.activityFromContext(mContext);
          boolean supportedPreApi31 =
                  activity != null
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
+@@ -787,6 +787,8 @@
+     }
+ 
+     private boolean shouldShowMoveToWindowItem(List<Tab> tabs, AnchorInfo anchorInfo) {
++        // Little Browser: tabs move between spaces (Move to Space), never to another window.
++        if (true) return false;
+         if (TabGroupUtils.isAnyTabInGroup(tabs)) return false;
+         if (MultiWindowUtils.getInstanceCount(
+                                 getActiveInstanceTypeForProfileType(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -71,7 +71,6 @@
+ import org.chromium.chrome.browser.lens.LensMetrics;
+ import org.chromium.chrome.browser.lens.LensSupportStatusHelper;
+ import org.chromium.chrome.browser.locale.LocaleManager;
+-import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+ import org.chromium.chrome.browser.preferences.ChromePreferenceKeys;
+ import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
+ import org.chromium.chrome.browser.profiles.Profile;
+@@ -677,18 +676,7 @@
+                             && !shouldOpenIncognitoAsWindow()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
+                     }
+-                    if (MultiWindowUtils.isLinkNavigationToNewWindowSupported()) {
+-                        ListItem openInNewWindowItem =
+-                                createManagedListItem(Item.OPEN_IN_NEW_WINDOW, isIncognitoForced);
+-                        linkGroup.add(openInNewWindowItem);
+-                    } else if (mItemDelegate.isOpenInOtherWindowSupported()) {
+-                        linkGroup.add(createListItem(Item.OPEN_IN_OTHER_WINDOW));
+-                    }
+-                    if (!mItemDelegate.isIncognito()
+-                            && mItemDelegate.isIncognitoSupported()
+-                            && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported()) {
+-                        linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_WINDOW));
+-                    }
++                    // Little Browser: a link opens in a tab, never in a new or other window.
+                 } else if (mMode == ContextMenuMode.THIN_WEB_VIEW) {
+                     if (mItemDelegate.supportsOpenInNewTab()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB));
+@@ -702,16 +690,7 @@
+                             && mItemDelegate.supportsOpenInNewIncognitoTab()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
+                     }
+-                    if (MultiWindowUtils.isLinkNavigationToNewWindowSupported()
+-                            && mItemDelegate.supportsOpenInNewWindow()) {
+-                        linkGroup.add(createListItem(Item.OPEN_IN_NEW_WINDOW));
+-                    }
+-                    if (!mItemDelegate.isIncognito()
+-                            && mItemDelegate.isIncognitoSupported()
+-                            && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported()
+-                            && mItemDelegate.supportsOpenInIncognitoWindow()) {
+-                        linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_WINDOW));
+-                    }
++                    // Little Browser: a link opens in a tab, never in a new window.
+                 }
+                 if (mParams.getOpenedFromInterestFor()) {
+                     // This is a context menu for a link with `interestfor`. Add a context menu
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java b/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/native_page/ContextMenuManager.java
 @@ -374,7 +374,8 @@
@@ -168,14 +134,54 @@
              case ContextMenuItemId.OPEN_IN_INCOGNITO_WINDOW:
                  return mNavigationDelegate.isOpenInIncognitoEnabled()
                          && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported();
---- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlays/strip/TabContextMenuCoordinator.java
-@@ -786,6 +786,8 @@
-     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -408,7 +408,7 @@
+         if (shouldShowMoveToOtherWindow()) modelList.add(buildMoveToOtherWindowItem());
  
-     private boolean shouldShowMoveToWindowItem(List<Tab> tabs, AnchorInfo anchorInfo) {
-+        // Little Browser: tabs move between spaces (Move to Space), never to another window.
+         // Manage windows
+-        if (MultiWindowUtils.shouldShowManageWindowsMenu()) modelList.add(buildManageWindowsItem());
++        if (false && MultiWindowUtils.shouldShowManageWindowsMenu()) /* Little Browser: no window list */ modelList.add(buildManageWindowsItem());
+ 
+         // Divider
+         AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
+@@ -642,7 +642,7 @@
+         }
+ 
+         // Manage windows
+-        if (MultiWindowUtils.shouldShowManageWindowsMenu()) {
++        if (false && MultiWindowUtils.shouldShowManageWindowsMenu()) /* Little Browser: no window list */ {
+             modelList.add(buildManageWindowsItem());
+         }
+ 
+@@ -1688,6 +1688,8 @@
+      */
+     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
+     public boolean shouldShowNewWindow() {
++        // Little Browser: no New window; a profile's window opens from its spaces.
 +        if (true) return false;
-         if (TabGroupUtils.isAnyTabInGroup(tabs)) return false;
-         if (MultiWindowUtils.getInstanceCount(
-                                 getActiveInstanceTypeForProfileType(
+         // Hide the menu on automotive devices.
+         if (DeviceInfo.isAutomotive()) return false;
+ 
+@@ -1733,6 +1735,8 @@
+      * @return Whether the "Move to other window" menu item should be displayed.
+      */
+     protected boolean shouldShowMoveToOtherWindow() {
++        // Little Browser: no Move to other window; Move to Space moves a tab.
++        if (true) return false;
+         if (!isMultiInstanceEnabled() && shouldShowNewWindow()) return false;
+         return mMultiWindowModeStateDispatcher.isMoveToOtherWindowSupported(mTabModelSelector);
+     }
+diff --git a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
+--- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
++++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/IncognitoUtils.java
+@@ -110,6 +110,8 @@
+      */
+     @CalledByNative
+     public static boolean shouldOpenIncognitoAsWindow() {
++        // Little Browser: incognito is tabs, in every window (docs/ux.md §10), never a window.
++        if (true) return false;
+         if (!ChromeFeatureList.sAndroidOpenIncognitoAsWindow.isEnabled()) {
+             return false;
+         }

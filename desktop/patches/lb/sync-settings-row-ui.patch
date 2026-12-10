@@ -4,7 +4,7 @@
 # the import dialog: the page sends a message, and lb::SpacesSettingsHandler opens the dialog.
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
-@@ -228,6 +228,12 @@
+@@ -230,6 +230,12 @@
      this.showImportDataDialog_ = false;
      if (Router.getInstance().getCurrentRoute() === routes.IMPORT_DATA) {
        chrome.send('lbShowImportDialog');
@@ -19,26 +19,26 @@
  
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -177,6 +177,8 @@
-     // </if>
+@@ -163,6 +163,8 @@
+   // </if>
  
-     r.SYNC = r.PEOPLE.createChild('/syncSetup');
-+    // Little Browser: Settings' Sync opens Little Browser's sync dialog (people_page.ts).
-+    r.SYNC.isNavigableDialog = true;
-     r.SYNC_ADVANCED = r.SYNC.createChild('/syncSetup/advanced');
-   }
+   r.SYNC = parent.createChild('/syncSetup');
++  // Little Browser: Settings' Sync opens Little Browser's sync dialog (people_page.ts).
++  r.SYNC.isNavigableDialog = true;
+   r.SYNC_ADVANCED = r.SYNC.createChild('/syncSetup/advanced');
+ }
  
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -20,6 +20,11 @@
-           <span class="menu-label">Spaces</span>
-           <cr-ripple></cr-ripple>
-         </a>
-+        <a role="menuitem" id="lbSync" href="/syncSetup" class="cr-nav-menu-item">
-+          <cr-icon icon="cr:sync"></cr-icon>
-+          <span class="menu-label">Sync</span>
-+          <cr-ripple></cr-ripple>
-+        </a>
-         <a role="menuitem" id="autofill" href="/autofill"
-             @click="${this.onAutofillClick_}"
-             class="cr-nav-menu-item"
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -40,6 +40,11 @@
+       <span class="menu-label">Spaces</span>
+       <cr-ripple></cr-ripple>
+     </a>
++    <a role="menuitem" id="lbSync" href="/syncSetup" class="cr-nav-menu-item">
++      <cr-icon icon="cr:sync"></cr-icon>
++      <span class="menu-label">Sync</span>
++      <cr-ripple></cr-ripple>
++    </a>
+     <a role="menuitem" id="autofill" href="/autofill"
+         @click="${this.onAutofillClick_}" class="cr-nav-menu-item" ?hidden="${
+             this.shouldHideMenuItem_(this.pageVisibility_?.yourSavedInfo)}">

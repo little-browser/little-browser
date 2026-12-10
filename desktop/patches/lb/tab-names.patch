@@ -18,7 +18,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  
  #include <stddef.h>
-@@ -682,6 +683,11 @@
+@@ -683,6 +684,11 @@
    if (const std::string lb_group = lb::GetPinnedGroupSessionData(tab); !lb_group.empty()) {
      command_storage_manager()->AppendRebuildCommand(sessions::CreateAddTabExtraDataCommand(
          session_id, lb::kPinnedGroupSessionKey, lb_group));
@@ -39,8 +39,8 @@
 +#include "lb/browser/ui/tabs/tab_custom_data.h"
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
- #include "ui/base/window_open_disposition.h"
-@@ -215,6 +216,12 @@
+ 
+@@ -214,6 +215,12 @@
        !lb_group.empty()) {
      extra_data[lb::kPinnedGroupSessionKey] = std::move(lb_group);
    }
@@ -77,7 +77,7 @@
    tab_data.should_display_favicon =
 --- a/chrome/browser/ui/tabs/tab_menu_model.cc
 +++ b/chrome/browser/ui/tabs/tab_menu_model.cc
-@@ -73,6 +73,8 @@
+@@ -71,6 +71,8 @@
  #include "chrome/browser/extensions/menu_manager.h"
  #include "extensions/common/extension_features.h"
  #endif
@@ -86,18 +86,19 @@
  
  using base::UserMetricsAction;
  
-@@ -551,6 +553,8 @@
+@@ -534,6 +536,9 @@
                                                  : views::kUnpinOldIcon,
              ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
    }
 +  // Little Browser: Rename Tab…, and a pinned tab's link (chromium/lb).
-+  lb::AddTabNameMenuItems(this, tab_strip_, index);
++  lb::AddTabNameMenuItems(this, tab_strip_,
++                          tab_strip_->GetIndexOfTab(context_tab_ptr));
  
    // When the menu targets a single split, "Mute sites" opens a submenu that can
    // also mute the site in just one of the views.
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -131,6 +131,7 @@
+@@ -126,6 +126,7 @@
  #include "ui/gfx/range/range.h"
  #include "lb/browser/ui/tabs/pinned_group_tracker.h"  // Little Browser
  #include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
@@ -105,30 +106,32 @@
  
  using base::UserMetricsAction;
  using content::WebContents;
-@@ -2704,6 +2705,12 @@
+@@ -2892,6 +2893,13 @@
+     return false;
    }
-   tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
  
 +  // Little Browser: Rename Tab and the pinned link's items (chromium/lb).
 +  if (const std::optional<bool> lb_enabled = lb::IsTabNameCommandEnabled(
-+          const_cast<TabStripModel*>(this), context_index, command_id)) {
++          const_cast<TabStripModel*>(this), GetIndexOfTab(context_tab_ptr),
++          command_id)) {
 +    return *lb_enabled;
 +  }
 +
    switch (command_id) {
      case CommandNewTabToRight:
      case CommandCloseTab:
-@@ -2868,6 +2875,10 @@
-   if (!ContainsIndex(context_index)) {
-     return;
-   }
-+  // Little Browser: Rename Tab and the pinned link's items (chromium/lb).
-+  if (lb::ExecuteTabNameCommand(this, context_index, command_id)) {
+@@ -3070,6 +3078,11 @@
+   tabs::TabInterface* context_tab_ptr = context_tab.Get();
+   if (!context_tab_ptr ||
+       static_cast<tabs::TabModel*>(context_tab_ptr)->owning_model() != this) {
 +    return;
 +  }
-   tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
-   switch (command_id) {
-     case CommandNewTabToRight: {
++  // Little Browser: Rename Tab and the pinned link's items (chromium/lb).
++  if (lb::ExecuteTabNameCommand(this, GetIndexOfTab(context_tab_ptr),
++                                command_id)) {
+     return;
+   }
+   if (ShouldActivateWindowForContextMenuCommand(command_id)) {
 --- a/components/tabs/public/tab_context_menu_command.h
 +++ b/components/tabs/public/tab_context_menu_command.h
 @@ -9,7 +9,9 @@

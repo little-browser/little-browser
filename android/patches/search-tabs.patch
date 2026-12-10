@@ -51,7 +51,7 @@
      private void onUrlTextWrappingChanged() {
 --- /dev/null
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/LbTabRowsProcessor.java
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,107 @@
 +// This Source Code Form is subject to the terms of the Mozilla Public
 +// License, v. 2.0. If a copy of the MPL was not distributed with this
 +// file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -59,8 +59,6 @@
 +package org.chromium.chrome.browser.omnibox.suggestions;
 +
 +import android.content.Context;
-+
-+import androidx.core.content.ContextCompat;
 +
 +import org.chromium.build.annotations.NullMarked;
 +import org.chromium.chrome.browser.omnibox.R;
@@ -114,6 +112,23 @@
 +                .build();
 +    }
 +
++    /**
++     * A row's view may last have shown one of Chromium's suggestions, and a view is bound only with
++     * what its new model sets: so a tab row sets everything else a suggestion row can show or do
++     * to nothing, as Chromium's own processors do (BaseSuggestionViewProcessor.populateModel).
++     */
++    static void clearRecycledState(PropertyModel model) {
++        model.set(BaseSuggestionViewProperties.ACTION_BUTTONS, null);
++        model.set(BaseSuggestionViewProperties.ACTION_CHIPS, null);
++        model.set(BaseSuggestionViewProperties.END_ICON, null);
++        model.set(BaseSuggestionViewProperties.ON_LONG_CLICK, null);
++        model.set(BaseSuggestionViewProperties.ON_FOCUS_VIA_SELECTION, null);
++        model.set(BaseSuggestionViewProperties.ON_TOUCH_DOWN_EVENT, null);
++        model.set(SuggestionViewProperties.IS_SEARCH_SUGGESTION, false);
++        model.set(SuggestionViewProperties.TEXT_LINE_1_WRAP, false);
++        model.set(SuggestionViewProperties.TEXT_LINE_2_WRAP, false);
++    }
++
 +    /** The rows for what is typed, ready to go first in the list. */
 +    List<DropdownItemViewInfo> rows(String query) {
 +        List<DropdownItemViewInfo> rows = new ArrayList<>();
@@ -124,17 +139,11 @@
 +            model.set(
 +                    SuggestionViewProperties.TEXT_LINE_2_TEXT,
 +                    new SuggestionSpannable(row.subtitle));
-+            model.set(SuggestionViewProperties.CONTENT_DESCRIPTION, row.title);
-+            var icon = ContextCompat.getDrawable(mContext, R.drawable.ic_globe_24dp);
-+            if (icon != null) {
-+                model.set(
-+                        BaseSuggestionViewProperties.ICON,
-+                        new OmniboxDrawableState(
-+                                icon,
-+                                /* useRoundedCorners= */ false,
-+                                /* isLarge= */ false,
-+                                /* allowTint= */ true));
-+            }
++            model.set(SuggestionViewProperties.CONTENT_DESCRIPTION_SUPPLIER, () -> row.title);
++            model.set(
++                    BaseSuggestionViewProperties.ICON,
++                    OmniboxDrawableState.forSmallIcon(
++                            mResources, R.drawable.ic_globe_24dp, /* allowTint= */ true));
 +            model.set(
 +                    BaseSuggestionViewProperties.ON_ACTIVATE,
 +                    modifiers -> {
@@ -144,6 +153,7 @@
 +            model.set(BaseSuggestionViewProperties.SHOW_DECORATION, true);
 +            model.set(BaseSuggestionViewProperties.USE_LARGE_DECORATION, false);
 +            model.set(BaseSuggestionViewProperties.TOP_PADDING, 0);
++            clearRecycledState(model);
 +            rows.add(new DropdownItemViewInfo(this, model, GroupConfig.getDefaultInstance()));
 +        }
 +        return rows;

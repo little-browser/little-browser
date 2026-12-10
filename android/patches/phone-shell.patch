@@ -6,18 +6,19 @@
 # sleep (docs/ux.md §6). The ⋯ menu gets the shell's own items, Pin and Move to Space. On tablets
 # a new tab keeps Chromium's page (the sidebar has the tabs).
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -431,6 +431,8 @@
- import org.chromium.ui.xr.scenecore.XrSceneCoreSessionInitializer;
+@@ -438,6 +438,8 @@
  import org.chromium.ui.xr.scenecore.XrSceneCoreSessionManager;
  import org.chromium.url.GURL;
-+
-+import app.littlebrowser.lb.shell.LbPhoneShell;
  
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
-@@ -4494,6 +4496,8 @@
+ import java.util.ArrayList;
+@@ -4520,6 +4522,8 @@
              boolean fromMenu,
              @Nullable Bundle menuItemData,
              @Nullable MotionEventInfo triggeringMotion) {
@@ -26,6 +27,7 @@
          final Tab currentTab = getActivityTab();
          boolean currentTabIsNtp = isTabNtp(currentTab);
          if (id == R.id.new_tab_menu_id) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
 @@ -56,6 +56,8 @@
@@ -50,23 +52,22 @@
          if (layoutType == LayoutType.HUB) {
              if (TabSwitcherUtils.isGridTabSwitcherDisabled()) {
                  throw new IllegalStateException(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-@@ -97,6 +97,8 @@
- import org.chromium.ui.modelutil.ModelListAdapter;
+@@ -100,6 +100,8 @@
  import org.chromium.ui.modelutil.PropertyModel;
  import org.chromium.url.GURL;
-+
-+import app.littlebrowser.lb.shell.LbPhoneShell;
  
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
-@@ -369,6 +371,20 @@
- 
-         if (!separateIncognitoWindow || isIncognito) {
+ import java.util.ArrayList;
+@@ -373,6 +375,20 @@
              modelList.add(buildNewIncognitoTabItem());
-+        }
-+
+         }
+ 
 +        // Little Browser: the ⋯ menu's own items on phones (docs/ux.md §10): pin, move to space.
 +        for (LbPhoneShell.MenuItem item : LbPhoneShell.menuItems(mContext, currentTab)) {
 +            modelList.add(
@@ -79,21 +80,24 @@
 +                                    item.title,
 +                                    Resources.ID_NULL,
 +                                    isMenuIconAtStart())));
-         }
- 
++        }
++
          // Add to Group
+         boolean shouldShowIconBeforeItem = shouldShowIconBeforeItem();
+         if (mTabGroupItemBuilder.shouldShowAddToGroup(currentTab)) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -325,6 +325,8 @@
- import org.chromium.ui.modaldialog.ModalDialogManager;
+@@ -331,6 +331,8 @@
  import org.chromium.ui.widget.ViewRectProvider;
  import org.chromium.url.GURL;
-+
-+import app.littlebrowser.lb.shell.LbPhoneShell;
  
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
  import java.util.Collections;
  import java.util.Set;
-@@ -338,6 +340,9 @@
+ import java.util.function.BooleanSupplier;
+@@ -343,6 +345,9 @@
      // The tag length is restricted to be at most 20 characters.
      private static final String TAG = "TabbedRootUiCoord";
      private static boolean sDisableTopControlsAnimationForTesting;
@@ -103,22 +107,22 @@
      private final RootUiTabObserver mRootUiTabObserver;
      private final SettableNonNullObservableSupplier<Boolean> mIsVerticalTabsActiveSupplier =
              ObservableSuppliers.createNonNull(false);
-@@ -882,6 +887,10 @@
-     @Override
-     @SuppressWarnings({"NullAway", "UseSharedPreferencesManagerFromChromeCheck"})
+@@ -899,6 +904,11 @@
      public void onDestroy() {
+         destroyInAppUpdate();
+ 
 +        if (mLbShell != null) {
 +            mLbShell.destroy();
 +            mLbShell = null;
 +        }
++
          if (mVerticalTabsPreferenceListener != null) {
              ContextUtils.getAppSharedPreferences()
                      .unregisterOnSharedPreferenceChangeListener(mVerticalTabsPreferenceListener);
-@@ -1308,6 +1317,29 @@
-     public void onFinishNativeInitialization() {
+@@ -1327,6 +1337,29 @@
          super.onFinishNativeInitialization();
          assert mLayoutManager != null;
-+
+ 
 +        // Little Browser: the phone shell, on this window's tab model and sheets. Not in an
 +        // incognito window (tablets open one for incognito), whose tabs belong to no space.
 +        TabModelSelector lbTabModelSelector = mTabModelSelectorSupplier.get();
@@ -141,12 +145,14 @@
 +                            mTabContentManagerSupplier,
 +                            lbRecreated);
 +        }
- 
-         mAdvancedProtectionCoordinator =
-                 new AdvancedProtectionCoordinator(mWindowAndroid, PrivacySettings.class);
++
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW)) {
+             scheduleInAppUpdateDeferredStartup();
+         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabRemoverImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabRemoverImpl.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabRemoverImpl.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabRemoverImpl.java
-@@ -25,6 +25,8 @@
+@@ -26,6 +26,8 @@
  import org.chromium.components.data_sharing.member_role.MemberRole;
  import org.chromium.ui.modaldialog.ModalDialogManager;
  
@@ -155,7 +161,7 @@
  import java.util.Collections;
  import java.util.List;
  import java.util.function.Supplier;
-@@ -63,6 +65,11 @@
+@@ -64,6 +66,11 @@
              TabClosureParams tabClosureParams,
              boolean allowDialog,
              @Nullable TabModelActionListener listener) {
@@ -167,18 +173,19 @@
          prepareCloseTabs(tabClosureParams, allowDialog, listener, this::forceCloseTabs);
      }
  
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-@@ -304,6 +304,8 @@
- import org.chromium.ui.widget.ChromeImageButton;
+@@ -309,6 +309,8 @@
  import org.chromium.ui.widget.ViewRectProvider;
  import org.chromium.url.GURL;
-+
-+import app.littlebrowser.lb.shell.LbPhoneShell;
  
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
  import java.util.List;
  import java.util.Set;
-@@ -1152,6 +1154,8 @@
+ import java.util.function.Supplier;
+@@ -1154,6 +1156,8 @@
                                              /* foregroundNewTab= */ false);
                                  } else if (hasShift) {
                                      mToolbarTabController.openHomepageInNewWindow();

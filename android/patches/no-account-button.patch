@@ -31,7 +31,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/identity_disc/I
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
-@@ -40,6 +40,9 @@
+@@ -37,6 +37,9 @@
  /** The coordinator for a signin button on the toolbar. Owns the SigninButton view. */
  @NullMarked
  public class SigninButtonCoordinator extends ToolbarChildButton implements UrlFocusChangeListener {
@@ -41,7 +41,7 @@ diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/brow
      private final Context mContext;
      private final SigninButtonMediator mMediator;
      private final PropertyModel mModel;
-@@ -179,8 +182,10 @@
+@@ -177,8 +180,10 @@
          Tab tab = mTabSupplier.get();
          boolean shouldHideButtonForUrlFocus =
                  !DeviceFormFactor.isNonMultiDisplayContextOnTablet(mContext) && mUrlHasFocus;
@@ -52,4 +52,4 @@ diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/brow
 +                        && tab != null
                          && !tab.isOffTheRecord()
                          && !shouldHideButtonForUrlFocus
-                         && (mShowOnAllPages || isNtp(tab));
+                         && (mShowOnAllPages || mIsNtpSupplier.getAsBoolean());

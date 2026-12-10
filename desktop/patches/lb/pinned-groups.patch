@@ -24,7 +24,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  
  #include <stddef.h>
-@@ -677,6 +678,12 @@
+@@ -678,6 +679,12 @@
          sessions::CreatePinnedStateCommand(session_id, true));
    }
  
@@ -46,8 +46,8 @@
 +#include "lb/browser/ui/tabs/pinned_group_tracker.h"
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
- #include "ui/base/window_open_disposition.h"
-@@ -208,6 +209,12 @@
+ 
+@@ -207,6 +208,12 @@
                &browser_.get())) {
      extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
    }
@@ -89,7 +89,7 @@
  WebContents* ReplaceRestoredTab(
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -129,6 +129,7 @@
+@@ -124,6 +124,7 @@
  #include "ui/base/models/list_selection_model.h"
  #include "ui/base/page_transition_types.h"
  #include "ui/gfx/range/range.h"
@@ -97,7 +97,7 @@
  #include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
  
  using base::UserMetricsAction;
-@@ -1449,6 +1450,11 @@
+@@ -1541,6 +1542,11 @@
  }
  
  bool TabStripModel::IsTabCollapsed(int index) const {
@@ -109,27 +109,27 @@
    std::optional<tab_groups::TabGroupId> group = GetTabGroupForTab(index);
    return group.has_value() && IsGroupCollapsed(group.value());
  }
-@@ -3014,6 +3020,10 @@
-       }
+@@ -3237,6 +3243,10 @@
  
-       std::vector<int> indices = GetIndicesForCommand(context_index);
+       std::vector<tabs::TabHandle> tabs = GetTabsForCommand(context_tab);
+       std::vector<int> indices = GetSortedIndicesForTabs(tabs);
 +      // Little Browser: pinned tabs make or leave a pinned group instead (chromium/lb).
 +      if (lb::TogglePinnedGroup(GetTabsAtIndices(indices))) {
 +        break;
 +      }
-       if (WillContextMenuGroup(context_index)) {
+       if (WillContextMenuGroup(context_tab)) {
          std::optional<tab_groups::TabGroupId> new_group_id =
              AddToNewGroup(indices);
-@@ -3320,6 +3330,12 @@
-   std::vector<int> indices_to_add = GetIndicesForCommand(context_index);
-   CHECK(!indices_to_add.empty());
+@@ -3569,6 +3579,12 @@
+     }
+   }
  
 +  // Little Browser: pinned tabs make a pinned group instead, as Chromium can't group pinned tabs
 +  // (lb/browser/ui/tabs/pinned_group_tracker.h).
-+  if (lb::AddToNewPinnedGroup(GetTabsAtIndices(indices_to_add))) {
++  if (lb::AddToNewPinnedGroup(tabs_to_add_ptrs)) {
 +    return;
 +  }
 +
-   std::vector<tabs::TabInterface*> tabs_to_add =
-       GetTabsAtIndices(indices_to_add);
- 
+   std::vector<tab_groups::TabGroupId> groups_to_delete =
+       GetGroupsDestroyedFromRemovingTabs(tabs_to_add_ptrs);
+   MarkTabGroupsForClosing(groups_to_delete);

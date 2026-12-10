@@ -6,6 +6,7 @@ package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -44,6 +45,7 @@ import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modelutil.PropertyModel;
@@ -221,6 +223,17 @@ public class SpacesSheetTest {
         verify(mSheets).hideContent(mSheet, true);
         verify(mSelector).selectModel(false);
         verify(mShell).switchTo("b");
+    }
+
+    // The user opens it: it shows over a sheet Chromium opened by itself (a tip), as a modal sheet
+    // that stays until dismissed.
+    @Test
+    public void itIsAUserInitiatedModalSheet() {
+        BottomSheetType type = mSheet.getSheetType();
+        assertTrue(type.isUserInitiated());
+        assertTrue(type.isModal());
+        assertFalse(type.isSuppressible());
+        assertTrue(type.canSupersede(BottomSheetType.Type.IPH));
     }
 
     @Test

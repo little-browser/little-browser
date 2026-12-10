@@ -14,7 +14,7 @@ where").
 | `scripts/rebrand_strings.py` | Renames the product in Chromium's string files and re-keys their translations; with `--chrome` "Chrome" and "Google Chrome" too, as both platforms run it; tested by `test_rebrand_strings.py` |
 | `scripts/check_series.py` | CI gate: the shared, desktop and Android series' layers and platform tags, and an order that gives each patch one set of line numbers on every desktop platform |
 | `scripts/check_patches.py` | The shared and desktop series apply to a clean desktop tree, no fuzz or offset (about a minute, no re-fetch; `desktop/AGENTS.md`); `--refresh` rewrites the line numbers of hunks that only moved |
-| `scripts/check_lb_tests.py` | CI gate: every source of `lb/`'s tested targets has unit tests, and `lb_core` lists every lb-core file |
+| `scripts/check_lb_tests.py` | CI gate: every source of `lb/`'s tested targets has unit tests, `lb_core` lists every lb-core file, and lb-core has no `#[should_panic]` test |
 
 Both builds link `lb/` and apply `patches/series` before their own series. Android builds
 `lb/`'s targets for every platform (`:engine`, `:prefs`, `:browser`, `:renderer` and lb-core);

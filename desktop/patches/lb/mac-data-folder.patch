@@ -19,7 +19,7 @@
  }  // namespace
 --- a/chrome/common/chrome_paths.cc
 +++ b/chrome/common/chrome_paths.cc
-@@ -465,8 +465,9 @@
+@@ -468,8 +468,9 @@
        cur = base::FilePath(FILE_PATH_LITERAL(
            "/Library/Google/ChromeForTesting/NativeMessagingHosts"));
  #else

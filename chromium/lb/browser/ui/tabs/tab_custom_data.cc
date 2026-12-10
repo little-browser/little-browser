@@ -58,7 +58,7 @@ std::set<tabs::TabHandle>& DraggedTabs() {
 }
 
 // Send to ‹device›'s items: one per other device of the sync group, with ids clear of the tab
-// name items' (from 900) and the Move Tab to Space submenu's (from 2000).
+// name items' (from 900) and the Move Tab to Space submenu's (from 3000).
 constexpr int kFirstSendCommandId = 950;
 constexpr size_t kMaxSendTargets = 40;
 

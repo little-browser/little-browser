@@ -13,7 +13,7 @@
  
  #include <utility>
  
-@@ -441,6 +443,8 @@
+@@ -458,6 +460,8 @@
      mojo::BinderMapWithContext<content::RenderFrameHost*>* map,
      content::RenderFrameHost* render_frame_host) {
    map->Add<glic::mojom::WebClientHandler>(&glic::BindGlicWebClientHandler);

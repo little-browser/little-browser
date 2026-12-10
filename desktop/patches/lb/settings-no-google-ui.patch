@@ -7,7 +7,7 @@
 # languages fall back to English for these strings until they are translated.
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -538,8 +538,8 @@
+@@ -520,8 +520,8 @@
      <message name="IDS_PASSWORDS_PAGE_DELETE_ALL_DATA_AUTHENTICATION_PROMPT_BIOMETRIC_SUFFIX" desc="Shown on MacOS after 'Google Chrome is trying to ' (or in some languages, 'Google Chrome wants to ') in a dialog message. Text for the dialog box that prompts the user for the biometric authentication before deleting all Google Password Manager data.">
        delete your <ph name="BRAND">$1<ex>Google Password Manager</ex></ph> data
      </message>
@@ -18,7 +18,7 @@
      </message>
      <message name="IDS_IDENTITY_DOCS_SUBMENU_OPTION" desc="Text label of the Identity docs item in the Your saved info 3-dot submenu">
        Identity docs
-@@ -585,7 +585,7 @@
+@@ -567,7 +567,7 @@
        Clear custom shortcut for enhanced autofill
      </message>
      <message name="IDS_SETTINGS_YOUR_SAVED_INFO_DESCRIPTION" desc="Description of the 'Your saved info' page.">
@@ -27,7 +27,7 @@
      </message>
      <message name="IDS_SETTINGS_YOUR_SAVED_INFO_AUTOFILL_SETTINGS_LABEL" desc="Title of the Autofill settings section on 'Your saved info' page.">
        Autofill settings
-@@ -3529,8 +3529,8 @@
+@@ -3540,8 +3540,8 @@
      </message>
  
      <!-- Sync / People Page -->
@@ -40,52 +40,50 @@
        Google Profile photo
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -14,7 +14,7 @@
-       <div>
+@@ -13,7 +13,7 @@
+   <div>
  
  <if expr="not is_chromeos">
--        ${this.shouldShowSyncAccountControl_() ? html`
-+        ${false && this.shouldShowSyncAccountControl_() ? html`
-           <settings-sync-account-control
-               .syncStatus="${this.syncStatus!}"
-               promo-label-with-account="$i18n{peopleSignInPrompt}"
-@@ -83,7 +83,7 @@
-             .subLabel="${this.getAccountRowSubtitle_()}"
-             role-description="$i18n{subpageArrowRoleDescription}"
-             button-aria-description="$i18n{accountPageTitle}"
--            ?hidden="${!this.shouldLinkToAccountSettingsPage_()}">
-+            ?hidden="${true || !this.shouldLinkToAccountSettingsPage_()}">
-           <div id="profile-icon"
-               style="background-image: ${this.getIconImageSet_(
-                   this.primaryAccountIconUrl_)}">
-@@ -95,21 +95,21 @@
-             .subLabel="${this.getSyncAndNonPersonalizedServicesSubtext_()}"
-             @click="${this.onSyncClick_}"
-             role-description="$i18n{subpageArrowRoleDescription}"
--            ?hidden="${this.shouldHideSyncSetupLinkRow_()}">
-+            hidden>
-         </cr-link-row>
+-    ${this.shouldShowSyncAccountControl_() ? html`
++    ${false && this.shouldShowSyncAccountControl_() ? html`
+       <settings-sync-account-control .syncStatus="${this.syncStatus!}"
+           promo-label-with-account="$i18n{peopleSignInPrompt}"
+           promo-label-with-no-account="$i18n{peopleSignInPrompt}"
+@@ -76,7 +76,7 @@
+         .subLabel="${this.getAccountRowSubtitle_()}"
+         role-description="$i18n{subpageArrowRoleDescription}"
+         button-aria-description="$i18n{accountPageTitle}"
+-        ?hidden="${!this.shouldLinkToAccountSettingsPage_()}">
++        ?hidden="${true || !this.shouldLinkToAccountSettingsPage_()}">
+       <div id="profile-icon"
+           style="background-image: ${
+               this.getIconImageSet_(this.primaryAccountIconUrl_)}">
+@@ -87,19 +87,19 @@
+         .subLabel="${this.getSyncAndNonPersonalizedServicesSubtext_()}"
+         @click="${this.onSyncClick_}"
+         role-description="$i18n{subpageArrowRoleDescription}"
+-        ?hidden="${this.shouldHideSyncSetupLinkRow_()}">
++        hidden>
+     </cr-link-row>
  
-         <cr-link-row id="google-services"
-             label="$i18n{googleServicesPageTitle}"
-             @click="${this.onGoogleServicesClick_}"
-             role-description="$i18n{subpageArrowRoleDescription}"
--            ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
-+            hidden>
-         </cr-link-row>
+     <cr-link-row id="google-services" label="$i18n{googleServicesPageTitle}"
+         @click="${this.onGoogleServicesClick_}"
+         role-description="$i18n{subpageArrowRoleDescription}"
+-        ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
++        hidden>
+     </cr-link-row>
  
  <if expr="not is_chromeos">
-         ${this.signinAllowed_ ? html`
-           <cr-link-row id="manage-google-account"
-               label="$i18n{manageGoogleAccount}"
--              ?hidden="${!this.shouldShowGoogleAccount_}"
-+              hidden
-               @click="${this.onGoogleAccountClick_}" external>
-           </cr-link-row>
+     ${this.signinAllowed_ ? html`
+       <cr-link-row id="manage-google-account" label="$i18n{manageGoogleAccount}"
+-          ?hidden="${!this.shouldShowGoogleAccount_}"
++          hidden
+           @click="${this.onGoogleAccountClick_}" external>
+       </cr-link-row>
  
 --- a/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
 +++ b/chrome/browser/resources/settings/autofill_page/autofill_page.html.ts
-@@ -10,7 +10,7 @@
+@@ -10,14 +10,15 @@
    return html`<!--_html_template_start_-->
  <h1 id="title">$i18n{autofillPageTitle}</h1>
  <div id="subtitle" class="secondary">$i18n{yourSavedInfoPageDescription}</div>
@@ -94,16 +92,16 @@
  
  <h2 id="autofillPageTitle" class="section-header">
    $i18n{autofillPageTitle}
-@@ -18,7 +18,7 @@
+ </h2>
  <div class="card-container" @data-category-click="${this.onDataCategoryClick_}"
      @data-chip-click="${this.onDataChipClick_}">
-   <category-reference-card card-title="$i18n{localPasswordManager}"
--      is-external
+-  <category-reference-card card-title="$i18n{localPasswordManager}" is-external
++  <category-reference-card card-title="$i18n{localPasswordManager}"
 +      hidden is-external
        .categoryId="${this.hierarchy_.passwordManager.id}"
        .chips="${this.getVisibleChips_(this.hierarchy_.passwordManager.chips)}">
    </category-reference-card>
-@@ -68,7 +68,7 @@
+@@ -67,7 +68,7 @@
    <collapsible-autofill-settings-card></collapsible-autofill-settings-card>
  </settings-section>
  
@@ -114,7 +112,7 @@
          @click="${this.onPasswordManagerRelatedServiceClick_}"
 --- a/chrome/browser/resources/settings/search_page/search_page.html.ts
 +++ b/chrome/browser/resources/settings/search_page/search_page.html.ts
-@@ -83,6 +83,14 @@
+@@ -86,6 +86,14 @@
        `}
      ` : ''}
  

@@ -12,7 +12,7 @@
  #include <algorithm>
  #include <memory>
  #include <optional>
-@@ -120,6 +122,20 @@
+@@ -121,6 +123,20 @@
  static TabDragController* g_tab_drag_controller = nullptr;
  
  namespace {
@@ -33,7 +33,7 @@
  
  // A dragged window is forced to be a bit smaller than maximized bounds during a
  // drag. This prevents the dragged browser widget from getting maximized at
-@@ -1050,6 +1066,12 @@
+@@ -1051,6 +1067,12 @@
  
    CHECK(attached_context_, base::NotFatalUntil::M162);
  
@@ -46,7 +46,7 @@
    TabDragContext* target_context = source_context_;
    if (detach_behavior_ == DetachBehavior::kDetachable) {
      auto [alive, context, drop_target] = GetDragTargetForPoint(point_in_screen);
-@@ -2103,6 +2125,8 @@
+@@ -2121,6 +2143,8 @@
    base::WeakPtr<TabDragController> ref(weak_factory_.GetWeakPtr());
    DragState previous_state = current_state_;
    current_state_ = DragState::kStopped;
@@ -55,7 +55,7 @@
    attached_context_tabs_closed_tracker_.reset();
  
    bring_to_front_timer_.Stop();
-@@ -2152,7 +2176,16 @@
+@@ -2170,7 +2194,16 @@
              return;
            }
          }
@@ -74,7 +74,7 @@
    } else if (drag_data_.tab_drag_data_.size() > 1) {
 --- a/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
 +++ b/chrome/browser/ui/views/tabs/groups/tab_group_editor_bubble_view.cc
-@@ -76,6 +76,7 @@
+@@ -75,6 +75,7 @@
  #include "components/strings/grit/components_strings.h"
  #include "components/tab_groups/tab_group_color.h"
  #include "components/tab_groups/tab_group_id.h"
@@ -82,7 +82,7 @@
  #include "components/tab_groups/tab_group_visual_data.h"
  #include "components/tabs/public/tab_group.h"
  #include "components/vector_icons/vector_icons.h"
-@@ -663,6 +664,23 @@
+@@ -619,6 +620,23 @@
        simple_menu_items_.push_back(AddChildView(BuildAskGeminiButton()));
      }
      AddChildView(BuildSeparator());

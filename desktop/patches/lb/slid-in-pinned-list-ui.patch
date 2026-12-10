@@ -4,7 +4,7 @@
 # collapsed, so the width decides (lb::PinnedTabsAsList).
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -97,6 +97,7 @@
+@@ -96,6 +96,7 @@
  #include "ui/views/view.h"
  #include "ui/views/view_class_properties.h"
  #include "ui/views/view_utils.h"
@@ -12,7 +12,7 @@
  #include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"  // Little Browser
  
-@@ -539,6 +540,13 @@
+@@ -577,6 +578,13 @@
  
  void TabView::Layout(PassKey) {
    LayoutSuperclass<views::View>(this);
@@ -26,7 +26,7 @@
    alert_indicator_->UpdateAlertIndicatorAnimation();
    if (orientation_ == TabStripOrientation::kHorizontal) {
      icon_->ResizeDiscardIndicatorRadiusForWidth(
-@@ -1251,8 +1259,8 @@
+@@ -1307,8 +1315,8 @@
      return;
    }
  

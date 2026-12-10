@@ -22,7 +22,7 @@
      Auto-verify
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -2310,20 +2310,20 @@
+@@ -2319,20 +2319,20 @@
      <message name="IDS_SETTINGS_SITE_SETTINGS_CUSTOMIZED_BEHAVIORS_DESCRIPTION_SHORT" desc="Short description for the site settings exceptions.">
        Sites listed below follow a custom setting
      </message>
@@ -51,7 +51,7 @@
      </message>
      <message name="IDS_SETTINGS_SITE_SETTINGS_AR_DESCRIPTION" desc="Description of the augmented reality content setting.">
        Sites usually track your camera position for AR features, like games or heads-up directions
-@@ -3172,8 +3172,8 @@
+@@ -3183,8 +3183,8 @@
      <message name="IDS_SETTINGS_SITE_SETTINGS_ADS_BLOCK_BLOCKLISTED_SINGULAR" desc="A subtitle for the ‘Ads’ setting, shown if a website is known to show ads that have a poor user experience (intrusive, misleading) and is blocked from showing ads by Chrome.">
        Site shows intrusive or misleading ads
      </message>

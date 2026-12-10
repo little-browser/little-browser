@@ -1,9 +1,8 @@
 # The view half of pinned-tab-sleep.patch (Views and WebUI), which says why. One patch never mixes
 # engine and view code (desktop/patches/README.md).
-
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -97,6 +97,7 @@
+@@ -96,6 +96,7 @@
  #include "ui/views/view.h"
  #include "ui/views/view_class_properties.h"
  #include "ui/views/view_utils.h"
@@ -11,7 +10,7 @@
  
  namespace {
  constexpr int kFocusRingInset = 0.0f;
-@@ -1212,6 +1213,18 @@
+@@ -1268,6 +1269,18 @@
    UpdateTitle(tab_data_.title, tab_data_.should_render_loading_title);
    alert_indicator_->TransitionToAlertState(tab_data_.alert_state);
    SetHoverCardDataFrom(tab_data_);
@@ -30,7 +29,7 @@
  }
  
  void TabView::SetDataForTesting(const tabs::TabData& data) {
-@@ -1261,7 +1274,9 @@
+@@ -1317,7 +1330,9 @@
          ThemeProperties::SHOULD_FILL_BACKGROUND_TAB_COLOR);
    }
    TabStyle::TabColors colors = tab_styling()->CalculateTargetColors();
@@ -41,7 +40,7 @@
    close_button_->SetColors(colors);
    alert_indicator_->OnParentTabButtonColorChanged();
  
-@@ -1283,6 +1298,12 @@
+@@ -1339,6 +1354,12 @@
  void TabView::CloseButtonPressed(const ui::Event& event) {
    CHECK(collection_node_);
  
@@ -103,7 +102,7 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_TAB_TAB_CLOSE_BUTTON_H_
 --- a/chrome/browser/ui/views/tabs/tab/tab_icon.cc
 +++ b/chrome/browser/ui/views/tabs/tab/tab_icon.cc
-@@ -237,6 +237,12 @@
+@@ -238,6 +238,12 @@
            static_cast<int>(contents_bounds.height() * hiding_fraction_),
        std::min(gfx::kFaviconSize, contents_bounds.width()),
        std::min(gfx::kFaviconSize, contents_bounds.height()));
@@ -116,7 +115,7 @@
  
    // Don't paint the attention indicator during the loading animation.
    if (!GetShowingLoadingAnimation() && GetShowingAttentionIndicator() &&
-@@ -251,6 +257,17 @@
+@@ -252,6 +258,17 @@
    if (GetShowingLoadingAnimation()) {
      PaintLoadingAnimation(canvas, icon_bounds);
    }
@@ -136,9 +135,9 @@
  void TabIcon::OnBoundsChanged(const gfx::Rect& previous_bounds) {
 --- a/chrome/browser/ui/views/tabs/tab/tab_icon.h
 +++ b/chrome/browser/ui/views/tabs/tab/tab_icon.h
-@@ -60,6 +60,10 @@
-   // used to render the tab icon.
-   void SetData(const tabs::TabData& data);
+@@ -61,6 +61,10 @@
+   // paint to a layer.
+   void SetData(const tabs::TabData& data, bool can_paint_to_layer);
  
 +  // Little Browser: paints the icon faded (a sleeping pinned tab).
 +  void SetLbDimmed(bool dimmed);
@@ -147,7 +146,7 @@
    // Sets whether this tab is currently active.
    void SetActiveState(bool is_active);
  
-@@ -200,6 +204,7 @@
+@@ -204,6 +208,7 @@
    // due to a change in the discard status or a change to the pref, because
    // we don't want to animate the discard ring in the latter case.
    bool is_discarded_ = false;

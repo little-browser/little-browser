@@ -3,7 +3,7 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -133,6 +133,7 @@
+@@ -134,6 +134,7 @@
  #include "media/audio/audio_manager.h"
  #include "media/base/localized_strings.h"
  #include "lb/browser/adblock/ad_blocker.h"
@@ -11,7 +11,7 @@ diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_brows
  #include "net/base/data_url.h"
  #include "net/base/module/net_module.h"
  #include "pdf/buildflags.h"
-@@ -1724,6 +1725,8 @@
+@@ -1755,6 +1756,8 @@
    g_browser_process->subresource_filter_ruleset_service();
    // Little Browser: keeps the ad blocker's filter lists fresh (chromium/lb/browser/adblock).
    lb::StartAdBlocker();

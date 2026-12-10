@@ -4,6 +4,8 @@
 # these patches exist only for building and running without it), the Chrome Web Store, and on
 # both platforms Chromium's own toolchains. Each entry says why. See desktop/README.md.
 core/inox-patchset/0001-fix-building-without-safebrowsing.patch
+# Also takes out a dependency missing-dependencies.patch adds at a path Chromium no longer has;
+# lb/ungoogled-download-file-types-dep.patch points it at the proto's folder instead.
 core/ungoogled-chromium/fix-building-without-safebrowsing.patch
 # Mostly Safe Browsing, but also drops Screen AI / translation sandbox params that disable-ai.patch
 # needs on macOS — that part is carried as lb/macos-no-ai-sandbox-params.patch.

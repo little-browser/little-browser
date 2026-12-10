@@ -28,8 +28,8 @@ Android UI is **Java code in our own tree, on top of Chromium's own Android mode
 hooked in by thin patches, the way the desktop sidebar sits on upstream's vertical tabs. We don't
 fork Chromium's Android UI: we replace the toolbar and tab switcher on phones with our own views and
 reuse what Chromium already has (tab model, tab groups, pinned tabs, vertical tabs, the
-link-preview sheet, Custom Tabs, page info, settings). These are all in Chromium 157's Android
-app, the version `chromium/VERSIONS` pins.
+link-preview sheet, Custom Tabs, page info, settings). These are all in the Android app of the
+Chromium version `chromium/VERSIONS` pins.
 
 ### What is shared, and where
 

@@ -9,7 +9,8 @@
 Every .cc file in the //lb:model, //lb:engine, //lb:prefs and //lb:page_names targets
 (chromium/lb/BUILD.gn, TESTED_TARGETS) needs a <name>_unittest.cc next to it, listed in lb_unittests, with at least one
 TEST. The lb_core target must list exactly the .rs files of core/lb-core/src, so the browser
-builds (and lb_core_unittests runs) all of lb-core. Every Java class of the Android shell
+builds (and lb_core_unittests runs) all of lb-core, and none of them may have a #[should_panic]
+test: Chromium's official builds abort on a panic at once, so such a test can't pass there. Every Java class of the Android shell
 (chromium/lb/android/java/src) needs a <Name>Test.java at the same path under
 chromium/lb/android/junit/src, listed in lb_junit_tests (chromium/lb/android/BUILD.gn), with at
 least one @Test. CI runs this on every push; it needs no Chromium tree. The tests themselves run
@@ -75,6 +76,22 @@ def core_source_problems(build_gn: str, core_src: Path) -> list[str]:
     return problems
 
 
+# An attribute line that makes a test expect a panic, on its own or through cfg_attr.
+SHOULD_PANIC = re.compile(r"^\s*#\[\s*(should_panic\b|cfg_attr\s*\([^\]]*\bshould_panic\b)")
+
+
+def should_panic_problems(core_src: Path) -> list[str]:
+    """Each #[should_panic] test in `core_src`: Chromium's official builds compile Rust with
+    panic=immediate-abort, so such a test dies in lb_core_unittests instead of passing."""
+    problems = []
+    for path in sorted(core_src.rglob("*.rs")):
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if SHOULD_PANIC.match(line):
+                problems.append(f"{CORE_GN_PREFIX}{path.relative_to(core_src).as_posix()}:{number}: "
+                                "#[should_panic] can't pass in lb_core_unittests")
+    return problems
+
+
 def java_test_problems(android: Path) -> list[str]:
     """What is missing for the Android shell's Java tests: each class under java/src needs its
     <Name>Test.java under junit/src, listed in lb_junit_tests and with an @Test."""
@@ -129,6 +146,8 @@ def main() -> int:
             problems.append(f"{test}: listed in lb_unittests but missing")
     core_problems = core_source_problems(build_gn, CORE_SRC)
     problems += core_problems
+    panic_problems = should_panic_problems(CORE_SRC)
+    problems += panic_problems
     java_problems = java_test_problems(ANDROID)
     problems += java_problems
     for problem in dict.fromkeys(problems):
@@ -139,6 +158,8 @@ def main() -> int:
             + " needs unit tests"
             " (chromium/lb/AGENTS.md, Tests)"
             + ("; lb_core lists lb-core's files (chromium/lb/BUILD.gn)" if core_problems else "")
+            + ("; Chromium's official builds abort on a panic, so test a function that returns the"
+               " error instead of using #[should_panic] (core/AGENTS.md)" if panic_problems else "")
             + ("; each Android shell class needs a Robolectric test" if java_problems else "")
             + ".",
             file=sys.stderr,

@@ -13,8 +13,8 @@
 +#include "lb/browser/ui/views/peek/peek.h"
  
  #include "base/check_deref.h"
- #include "base/feature_list.h"
-@@ -579,6 +581,13 @@
+ #include "base/command_line.h"
+@@ -615,6 +617,13 @@
      CHECK(window, base::NotFatalUntil::M162);
      return window->OpenURLFromTab(source, params,
                                    std::move(navigation_handle_callback));
@@ -27,8 +27,8 @@
 +    return peek;
    }
  
-   // If the source is already split, navigate the other pane instead of
-@@ -721,6 +730,15 @@
+   tabs::TabInterface* const source_tab =
+@@ -741,6 +750,15 @@
      }
    }
  

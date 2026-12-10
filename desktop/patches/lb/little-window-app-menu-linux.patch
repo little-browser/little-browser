@@ -14,7 +14,7 @@
  #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
  #include "components/bookmarks/common/bookmark_pref_names.h"
  #include "components/contextual_tasks/public/features.h"
-@@ -2073,6 +2075,10 @@
+@@ -2083,6 +2085,10 @@
        return IncognitoModePrefs::IsIncognitoTypeAllowed(
            browser_->GetProfile(),
            IncognitoModePrefs::IncognitoModeType::kStandard);
@@ -25,7 +25,7 @@
      case kOtherDeviceTabsMenuPlaceholder:
        return base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu);
      default:
-@@ -2197,6 +2203,13 @@
+@@ -2207,6 +2213,13 @@
      }
    }
  

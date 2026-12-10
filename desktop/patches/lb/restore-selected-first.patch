@@ -12,7 +12,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
  
  #include <stddef.h>
-@@ -1102,7 +1103,13 @@
+@@ -1108,7 +1109,13 @@
      // base::Time) can be mapped onto the TimeTicks timeline WebContents wants.
      const base::Time now = base::Time::Now();
      const base::TimeTicks now_ticks = base::TimeTicks::Now();

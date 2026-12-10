@@ -19,7 +19,7 @@
  - (void)willPowerOff:(NSNotification*)inNotification;
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -737,6 +737,9 @@
+@@ -738,6 +738,9 @@
  
    // This will be true after receiving a NSWorkspaceWillPowerOffNotification.
    BOOL _isPoweringOff;
@@ -29,7 +29,7 @@
  
    // This will be true after receiving a |-applicationWillTerminate:| event.
    BOOL _isShuttingDown;
-@@ -1021,30 +1024,48 @@
+@@ -1022,30 +1025,48 @@
      return ConfirmQuitResultNotPrompted;
    }
  
@@ -97,7 +97,7 @@
  }
  
  // Handles the NSApplicationWillTerminateNotification notification. (Note to
-@@ -1988,11 +2009,8 @@
+@@ -1991,11 +2012,8 @@
  // the app menu right above the Quit menu item. This method will refresh the
  // display of that item depending on the preference state.
  - (void)updateConfirmToQuitPrefMenuItem:(NSMenuItem*)item {
@@ -128,7 +128,7 @@
  void BrowserProcessPlatformPart::PreMainMessageLoopRun() {
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -431,7 +431,7 @@
+@@ -413,7 +413,7 @@
          Pressing Tab on a webpage highlights links, as well as form fields
        </message>
        <message name="IDS_SETTINGS_WARN_BEFORE_QUITTING_PREF" desc="The documentation string of the 'Warn Before Quitting' preference which is also available in the Chrome app menu.">

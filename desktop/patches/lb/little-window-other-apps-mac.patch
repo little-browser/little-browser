@@ -12,7 +12,7 @@
  #include "net/base/apple/url_conversions.h"
  #include "net/base/filename_util.h"
  #include "ui/base/base_window.h"
-@@ -2641,7 +2642,7 @@
+@@ -2644,7 +2645,7 @@
    [AppController.sharedController setLastProfile:profile];
  }
  
@@ -21,7 +21,7 @@
                                           Profile* profile) {
    if (!profile)
      return;  // No suitable profile to open the URLs, do nothing.
-@@ -2649,6 +2650,13 @@
+@@ -2652,6 +2653,13 @@
    if (profile->IsIncognitoProfile()) {
      profile = ProfileManager::MaybeForceOffTheRecordMode(
          profile->GetOriginalProfile());

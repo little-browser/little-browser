@@ -28,7 +28,7 @@
                    .remove_if(is_pwa),
 --- a/chrome/browser/ui/cocoa/history_menu_bridge.mm
 +++ b/chrome/browser/ui/cocoa/history_menu_bridge.mm
-@@ -150,6 +150,11 @@
+@@ -156,6 +156,11 @@
    // Clear the history menu before rebuilding.
    NSMenu* menu = HistoryMenu();
    ClearMenuSection(menu, kRecentlyClosed);
