@@ -150,6 +150,9 @@ bool JoinReplace::TakeForRestore() {
   return false;
 }
 
+PendingPhrase::PendingPhrase() = default;
+PendingPhrase::~PendingPhrase() = default;
+
 bool KeepsMirrorTarget(SyncState state, int asked_group, int group) {
   return state == SyncState::kOn && asked_group == group;
 }

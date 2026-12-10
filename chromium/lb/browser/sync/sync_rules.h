@@ -178,6 +178,9 @@ class JoinReplace {
 // was being made gets them when it opens again, since the old phrase stopped working.
 class PendingPhrase {
  public:
+  PendingPhrase();
+  ~PendingPhrase();
+
   void Made(std::vector<std::string> words) { words_ = std::move(words); }
   const std::vector<std::string>& words() const { return words_; }
   // A page showed them, the phrase was removed, or sync went off.
