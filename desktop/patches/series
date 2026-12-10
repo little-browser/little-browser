@@ -4,6 +4,7 @@
 # A reason that starts with a platform tag, as in "# [mac] …", is for that platform only (one of
 # desktop/platforms/). A patch never mixes engine and view code; desktop/patches/README.md has the
 # rules, which chromium/scripts/check_series.py checks.
+lb/ungoogled-download-file-types-dep.patch # ungoogled's download file types dependency at Chromium 159's path (we skip the patch that removes it)
 lb/ungoogled-remove-uneeded-ui.patch # ungoogled's remove-uneeded-ui.patch, rebased onto our tree (we skip the patch it builds on)
 lb/ungoogled-remove-uneeded-ui-ui.patch # ungoogled's remove-uneeded-ui.patch, rebased onto our tree (we skip the patch it builds on) (UI)
 lb/safe-browsing-standard-only-ui.patch # standard protection only, local hash-prefix DB, no reporting (UI)

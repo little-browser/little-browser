@@ -1,0 +1,14 @@
+# ungoogled-chromium's missing-dependencies.patch adds a dependency on the download file types
+# proto at its old path; its fix-building-without-safebrowsing.patch, which we skip, takes the line
+# out again. Chromium 159 keeps the proto in file_type_policies/proto.
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -1056,7 +1056,7 @@
+       "//components/resources",
+       "//components/safe_browsing:buildflags",
+       "//components/safe_browsing/content/browser/web_ui",
+-      "//components/safe_browsing/content/common/proto:download_file_types_proto",
++      "//components/safe_browsing/content/common/file_type_policies/proto:download_file_types_proto",
+       "//components/safe_browsing/core/common/proto:csd_proto",
+       "//components/search_engines",
+       "//components/services/unzip/public/cpp",
