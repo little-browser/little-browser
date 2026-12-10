@@ -10,7 +10,7 @@
 # opened at its top shows Profiles, and its menu selects Profiles too.
 --- a/chrome/browser/resources/settings/BUILD.gn
 +++ b/chrome/browser/resources/settings/BUILD.gn
-@@ -346,6 +346,15 @@
+@@ -337,6 +337,15 @@
      "people_page/people_page.ts",
      "people_page/people_page_index.html.ts",
      "people_page/people_page_index.ts",
@@ -26,7 +26,7 @@
      "people_page/signout_dialog.html.ts",
      "people_page/signout_dialog.ts",
      "people_page/sync_account_control.html.ts",
-@@ -648,6 +657,10 @@
+@@ -698,6 +707,10 @@
      "people_page/manage_profile.css",
      "people_page/people_page.css",
      "people_page/people_page_index.css",
@@ -39,34 +39,34 @@
      "people_page/sync_controls.css",
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -12,6 +12,8 @@
+@@ -11,6 +11,8 @@
    return html`<!--_html_template_start_-->
  <settings-section page-title="$i18n{peoplePageTitle}">
-       <div>
-+        <!-- Little Browser: every profile, each managed from here. -->
-+        <settings-lb-profiles-list></settings-lb-profiles-list>
+   <div>
++    <!-- Little Browser: every profile, each managed from here. -->
++    <settings-lb-profiles-list></settings-lb-profiles-list>
  
  <if expr="not is_chromeos">
-         ${false && this.shouldShowSyncAccountControl_() ? html`
-@@ -27,7 +29,7 @@
-           </settings-sync-account-control>
-         ` : ''}
+     ${false && this.shouldShowSyncAccountControl_() ? html`
+@@ -23,7 +25,7 @@
+       </settings-sync-account-control>
+     ` : ''}
  
--        ${this.shouldLinkToProfileRow_() ? html`
-+        ${false && this.shouldLinkToProfileRow_() ? html`
-           <div id="profile-row" class="cr-row first two-line"
-               ?actionable="${this.isProfileActionable_}"
-               @click="${this.onProfileClick_}">
-@@ -119,7 +121,8 @@
-           </cr-link-row>
-         ` : ''}
+-    ${this.shouldLinkToProfileRow_() ? html`
++    ${false && this.shouldLinkToProfileRow_() ? html`
+       <div id="profile-row" class="cr-row first two-line"
+           ?actionable="${this.isProfileActionable_}"
+           @click="${this.onProfileClick_}">
+@@ -108,7 +110,8 @@
+       </cr-link-row>
+     ` : ''}
  
--        <cr-link-row id="importDataDialogTrigger"
-+        <!-- Little Browser: import is each profile's (lb_spaces/lb_profile_page.ts). -->
-+        <cr-link-row id="importDataDialogTrigger" hidden
-             label="$i18n{importTitle}"
-             @click="${this.onImportDataClick_}">
-         </cr-link-row>
+-    <cr-link-row id="importDataDialogTrigger" label="$i18n{importTitle}"
++    <!-- Little Browser: import is each profile's (lb_spaces/lb_profile_page.ts). -->
++    <cr-link-row id="importDataDialogTrigger" hidden label="$i18n{importTitle}"
+         @click="${this.onImportDataClick_}">
+     </cr-link-row>
+ 
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
 @@ -11,6 +11,7 @@
@@ -79,14 +79,14 @@
  import '../controls/settings_toggle_button.js';
 --- a/chrome/browser/resources/settings/people_page/people_page_index.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page_index.html.ts
-@@ -29,6 +29,10 @@
-        data-parent-view-id="parent"
-        route-path="${this.routes_.MANAGE_PROFILE.path}">
-    </settings-manage-profile>
-+   <settings-lb-profile-page slot="view" id="lbProfile"
-+       data-parent-view-id="parent"
-+       route-path="${this.routes_.LB_PROFILE.path}">
-+   </settings-lb-profile-page>
+@@ -28,6 +28,10 @@
+       data-parent-view-id="parent"
+       route-path="${this.routes_.MANAGE_PROFILE.path}">
+   </settings-manage-profile>
++  <settings-lb-profile-page slot="view" id="lbProfile"
++      data-parent-view-id="parent"
++      route-path="${this.routes_.LB_PROFILE.path}">
++  </settings-lb-profile-page>
  </if>
  
    ${this.replaceSyncPromosWithSignInPromos_ ? html`
@@ -114,7 +114,16 @@
            // Nothing to do. Other parent elements are responsible for updating
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -154,6 +154,10 @@
+@@ -158,6 +158,8 @@
+   r.IMPORT_DATA = parent.createChild('/importData');
+   r.IMPORT_DATA.isNavigableDialog = true;
+   r.MANAGE_PROFILE = parent.createChild('/manageProfile');
++  // Little Browser: one profile's page (lb_spaces/lb_profile_page.ts).
++  r.LB_PROFILE = parent.createChild('/profile');
+   // </if>
+ 
+   r.SYNC = parent.createChild('/syncSetup');
+@@ -189,6 +191,10 @@
    }
  
    const visibility = pageVisibility || {};
@@ -123,20 +132,11 @@
 +  // Profiles.
 +  r.LB_SPACES = r.BASIC.createSection('/spaces', 'lbSpaces', 'Spaces');
  
-   if (visibility.people !== false) {
-     r.PEOPLE = r.BASIC.createSection(
-@@ -168,6 +172,8 @@
-     r.IMPORT_DATA = r.PEOPLE.createChild('/importData');
-     r.IMPORT_DATA.isNavigableDialog = true;
-     r.MANAGE_PROFILE = r.PEOPLE.createChild('/manageProfile');
-+    // Little Browser: one profile's page (lb_spaces/lb_profile_page.ts).
-+    r.LB_PROFILE = r.PEOPLE.createChild('/profile');
-     // </if>
- 
-     r.SYNC = r.PEOPLE.createChild('/syncSetup');
+   if (isSettingsRefresh2026Enabled) {
+     if (visibility.home !== false) {
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
-@@ -48,6 +48,8 @@
+@@ -51,6 +51,8 @@
    PASSKEYS: Route;
    PAYMENTS: Route;
    PEOPLE: Route;
@@ -145,22 +145,6 @@
    PERFORMANCE: Route;
    PRELOADING: Route;
    PRIVACY: Route;
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -21,6 +21,13 @@
-     </div>
-   ` : ''}
- 
-+  <div slot="view" id="lbSpaces">
-+    ${this.renderPlugin_(this.routes_.LB_SPACES) ? html`
-+      <settings-lb-spaces-page-index ?in-search-mode="${this.inSearchMode_}">
-+      </settings-lb-spaces-page-index>
-+    ` : ''}
-+  </div>
-+
-   ${this.showPage_(this.pageVisibility_?.privacy) ? html`
-     <div slot="view" id="privacy">
-       ${this.renderPlugin_(this.routes_.PRIVACY) ? html`
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -15,6 +15,7 @@
@@ -171,20 +155,6 @@
  import '../performance_page/performance_page_index.js';
  import '../privacy_page/privacy_page_index.js';
  import '../reset_page/reset_profile_banner.js';
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -15,6 +15,11 @@
-           <span class="menu-label">$i18n{peoplePageTitle}</span>
-           <cr-ripple></cr-ripple>
-         </a>
-+        <a role="menuitem" id="lbSpaces" href="/spaces" class="cr-nav-menu-item">
-+          <cr-icon icon="cr:devices"></cr-icon>
-+          <span class="menu-label">Spaces</span>
-+          <cr-ripple></cr-ripple>
-+        </a>
-         <a role="menuitem" id="autofill" href="/autofill"
-             @click="${this.onAutofillClick_}"
-             class="cr-nav-menu-item"
 --- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
 +++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
 @@ -25,6 +25,7 @@
@@ -195,7 +165,7 @@
  import type {Route} from '../router.js';
  import {RouteObserverMixinLit, Router} from '../router.js';
  
-@@ -105,6 +106,11 @@
+@@ -117,6 +118,11 @@
    }
  
    override currentRouteChanged(newRoute: Route) {
@@ -218,7 +188,7 @@
  
  #include <stddef.h>
  
-@@ -336,6 +338,8 @@
+@@ -332,6 +334,8 @@
        std::make_unique<CaptionsHandler>(profile->GetPrefs()));
    AddSettingsPageUIHandler(std::make_unique<DefaultBrowserHandler>());
    AddSettingsPageUIHandler(std::make_unique<ManageProfileHandler>(profile));
@@ -1408,3 +1378,33 @@
 +
 +customElements.define(
 +    SettingsLbSpacesPageIndexElement.is, SettingsLbSpacesPageIndexElement);
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -43,6 +43,13 @@
+     </div>
+   ` : ''}
+ 
++  <div slot="view" id="lbSpaces">
++    ${this.renderPlugin_(this.routes_.LB_SPACES) ? html`
++      <settings-lb-spaces-page-index ?in-search-mode="${this.inSearchMode_}">
++      </settings-lb-spaces-page-index>
++    ` : ''}
++  </div>
++
+   ${this.showPage_(this.pageVisibility_?.privacy) ? html`
+     <div slot="view" id="privacy">
+       ${this.renderPlugin_(this.routes_.PRIVACY) ? html`
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -35,6 +35,11 @@
+         <cr-ripple></cr-ripple>
+       </a>
+     `}
++    <a role="menuitem" id="lbSpaces" href="/spaces" class="cr-nav-menu-item">
++      <cr-icon icon="cr:devices"></cr-icon>
++      <span class="menu-label">Spaces</span>
++      <cr-ripple></cr-ripple>
++    </a>
+     <a role="menuitem" id="autofill" href="/autofill"
+         @click="${this.onAutofillClick_}" class="cr-nav-menu-item" ?hidden="${
+             this.shouldHideMenuItem_(this.pageVisibility_?.yourSavedInfo)}">

@@ -11,7 +11,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -381,6 +383,8 @@
+@@ -383,6 +385,8 @@
      pinned_toolbar_actions_container_ = AddChildView(
          std::make_unique<PinnedToolbarActionsContainer>(browser_view_, this));
      pinned_toolbar_actions_ = pinned_toolbar_actions_container_;

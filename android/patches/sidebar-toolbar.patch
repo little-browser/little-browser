@@ -8,11 +8,12 @@
 # page's frame (app.littlebrowser.lb.shell.PageFrame, which page-frame.patch draws) and has it on
 # then, but in fullscreen.
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-@@ -1524,6 +1524,10 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
-                             && mToolbarManager.areAnyToolbarComponentsMissingForWidth(
-                                     ToolbarUtils.APP_MENU_ICON_ROW_COMPONENTS);
+@@ -1532,6 +1532,10 @@
+                     mToolbarManager.areAnyToolbarComponentsMissingForWidth(
+                             ToolbarUtils.APP_MENU_ICON_ROW_COMPONENTS);
              shouldShowIconRow = widthOnTabletBelowMinimum || appMenuIconsHiddenForWidth;
 +            // Little Browser: with the toolbar folded into the tablet sidebar, its bookmark star,
 +            // forward, page info and reload are nowhere else, so the menu's icon row has them.
@@ -21,9 +22,10 @@
          }
  
          final boolean isMenuButtonOnTop = mToolbarManager != null;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -343,6 +343,20 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+@@ -348,6 +348,20 @@
  
      // Little Browser: the phone shell (app.littlebrowser.lb.shell); null in an incognito window.
      private @Nullable LbPhoneShell mLbShell;
@@ -44,7 +46,7 @@
      private final RootUiTabObserver mRootUiTabObserver;
      private final SettableNonNullObservableSupplier<Boolean> mIsVerticalTabsActiveSupplier =
              ObservableSuppliers.createNonNull(false);
-@@ -891,6 +905,38 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+@@ -908,6 +922,38 @@
              mLbShell.destroy();
              mLbShell = null;
          }
@@ -80,12 +82,12 @@
 +            mLbPageFrame.destroy();
 +            mLbPageFrame = null;
 +        }
+ 
          if (mVerticalTabsPreferenceListener != null) {
              ContextUtils.getAppSharedPreferences()
-                     .unregisterOnSharedPreferenceChangeListener(mVerticalTabsPreferenceListener);
-@@ -1340,6 +1386,158 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
-                             mTabContentManagerSupplier,
-                             lbRecreated);
+@@ -1363,6 +1409,158 @@
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW)) {
+             scheduleInAppUpdateDeferredStartup();
          }
 +        // Little Browser: on tablets the toolbar folds into the sidebar while it shows vertical
 +        // tabs (docs/ux.md §10, Tablets); the sidebar's own toolbar asks Chromium's for the rest.
@@ -242,7 +244,7 @@
  
          mAdvancedProtectionCoordinator =
                  new AdvancedProtectionCoordinator(mWindowAndroid, PrivacySettings.class);
-@@ -2572,6 +2770,8 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+@@ -2682,6 +2880,8 @@
                  mToolbarManager.setVerticalTabsAutoHiddenSupplier(
                          mVerticalTabsSideUiCoordinator.getIsAutoHiddenSupplier());
              }
@@ -251,11 +253,10 @@
          }
  
          mSideUiStateProviderSupplier.onAvailable(
-@@ -3516,4 +3716,19 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
-     public @Nullable TabSearchOverlayCoordinator getTabSearchOverlayCoordinatorForTesting() {
+@@ -3655,6 +3855,21 @@
          return mTabSearchOverlayCoordinator;
      }
-+
+ 
 +    /**
 +     * Little Browser: folds the toolbar and frames the page again when the rail loses or gets room
 +     * beside the page, once both the rail and the fold exist.
@@ -270,10 +271,14 @@
 +                .addSyncObserver(mLbAutoHiddenObserver);
 +        update.run();
 +    }
- }
++
+     @Nullable InAppUpdateController getInAppUpdateControllerForTesting() {
+         return mInAppUpdateController;
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-@@ -3993,6 +3993,14 @@ public class ToolbarManager
+@@ -3994,6 +3994,14 @@
          return mBackPressStateSupplier;
      }
  
@@ -288,9 +293,10 @@
      /** Returns {@link LocationBar}. */
      public LocationBar getLocationBar() {
          return mLocationBar;
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
-@@ -1227,6 +1227,22 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+@@ -1228,6 +1228,22 @@
          }
      }
  
@@ -313,9 +319,10 @@
      @Override
      public boolean onTouchEvent(MotionEvent event) {
          // Don't eat the event if we don't have a handler.
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
-@@ -162,6 +162,11 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -164,6 +164,11 @@
      /** Token used to block the tab strip transition when find in page toolbar is showing. */
      private int mFindToolbarToken = TokenHolder.INVALID_TOKEN;
  
@@ -327,7 +334,7 @@
      private final int mIndexOfLocationBarInToolbar;
      private int mLayerYOffset = UNSPECIFIED_TOOLBAR_OFFSET;
      private boolean mIsHairlineVisible = true;
-@@ -518,6 +523,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -537,6 +542,7 @@
                              mToolbarLayout.getProgressBar());
              layoutManager.addSceneOverlay(mOverlayCoordinator);
              mToolbarLayout.setOverlayCoordinator(mOverlayCoordinator);
@@ -335,7 +342,7 @@
              if (mToolbarLayout.isToolbarHairlineSuppressed()) {
                  mOverlayCoordinator.onToolbarHairlineSuppressedChanged(true);
              }
-@@ -732,6 +738,8 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -762,6 +768,8 @@
       */
      public void handleFindLocationBarStateChange(boolean showing) {
          mToolbarLayout.handleFindLocationBarStateChange(showing);
@@ -344,7 +351,7 @@
          if (mTabStripTransitionCoordinator != null) {
              if (showing) {
                  mFindToolbarToken =
-@@ -950,6 +958,9 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -980,6 +988,9 @@
       */
      public void onUrlFocusChange(boolean hasFocus) {
          mToolbarLayout.onUrlFocusChange(hasFocus);
@@ -354,7 +361,7 @@
          if (mTabStripTransitionCoordinator != null) {
              mTabStripTransitionCoordinator.onUrlFocusChange(hasFocus);
          }
-@@ -1080,11 +1091,57 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -1110,11 +1121,57 @@
          return mControlContainer.getToolbarHeight();
      }
  
@@ -412,9 +419,10 @@
          return TopControlVisibility.VISIBLE;
      }
  
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
-@@ -118,6 +118,11 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
+@@ -118,6 +118,11 @@
          mMediator.setManualVisibility(visible);
      }
  
@@ -426,9 +434,10 @@
      /** @param xOffset The x offset of the toolbar. */
      public void setXOffset(float xOffset) {
          mMediator.setXOffset(xOffset);
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
-@@ -590,10 +590,19 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+@@ -590,10 +590,19 @@
          mCaptureResourceIdSupplier.removeObserver(mOnCaptureResourceIdSupplierChange);
      }
  

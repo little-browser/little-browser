@@ -13,8 +13,8 @@
  #include "chrome/browser/ui/web_applications/app_browser_controller.h"
  #include "chrome/common/pref_names.h"
 @@ -65,6 +66,7 @@
- #include "components/remote_cocoa/common/native_widget_ns_window_host.mojom.h"
- #include "components/viz/common/frame_timing_details.h"
+ #include "components/web_distiller/content/browser/distillable_page_utils.h"
+ #include "components/web_distiller/core/url_utils.h"
  #include "components/web_modal/web_contents_modal_dialog_host.h"
 +#include "lb/browser/little_window/little_window_rules.h"
  #include "ui/accessibility/platform/ax_platform_node.h"
@@ -41,7 +41,7 @@
        *titlebar_height += kWebAppMenuMargin * 2;
      }
    } else {
-@@ -745,15 +759,22 @@
+@@ -755,15 +769,22 @@
                           NSWindowStyleMaskTitled | NSWindowStyleMaskResizable;
      params->window_title_hidden = true;
    } else if (browser_view_->GetIsNormalType() ||
@@ -89,7 +89,7 @@
  
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -351,6 +351,9 @@
+@@ -352,6 +352,9 @@
  #include "ui/gfx/geometry/size.h"
  #include "ui/gfx/scoped_canvas.h"
  #include "ui/gfx/scrollbar_size.h"
@@ -99,7 +99,7 @@
  #include "ui/views/accessibility/view_accessibility.h"
  #include "ui/views/accessibility/view_accessibility_utils.h"
  #include "ui/views/animation/compositor_animation_runner.h"
-@@ -434,6 +437,20 @@
+@@ -436,6 +439,20 @@
  // treated as clicks to the frame, rather than clicks to the tab.
  const int kTabShadowSize = 2;
  
@@ -120,7 +120,7 @@
  #if BUILDFLAG(IS_CHROMEOS)
  // UMA histograms that record animation smoothness for tab loading animation.
  constexpr char kTabLoadingSmoothnessHistogramName[] =
-@@ -4087,7 +4104,14 @@
+@@ -4137,7 +4154,14 @@
      // Invert the transformation done in GetSavedWindowPlacement().
      gfx::Size client_size = GetFrameView()->GetBoundsForClientView().size();
      if (IsToolbarVisible()) {
@@ -136,7 +136,7 @@
      }
      saved_bounds.set_size(client_size);
    }
-@@ -4113,8 +4137,12 @@
+@@ -4163,8 +4187,12 @@
        // its desired height, since the toolbar is considered part of the
        // window's client area as far as GetWindowBoundsForClientBounds is
        // concerned...
@@ -150,7 +150,7 @@
      }
  
      gfx::Rect rect =
-@@ -4853,6 +4881,17 @@
+@@ -4902,6 +4930,17 @@
      }
    }
  

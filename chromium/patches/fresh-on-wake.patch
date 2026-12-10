@@ -9,13 +9,13 @@
 # is left alone, so nothing is sent again.
 --- a/content/browser/renderer_host/navigation_controller_impl.cc
 +++ b/content/browser/renderer_host/navigation_controller_impl.cc
-@@ -5131,6 +5131,13 @@
+@@ -5150,6 +5150,13 @@
                    ->IsInitialEntryNotForSynchronousAboutBlank()) {
      pending_entry_ = entries_[last_committed_entry_index_].get();
      pending_entry_index_ = last_committed_entry_index_;
 +    // Little Browser: a page discarded in place (Android) loads again as a
 +    // restore, as one restored into new contents does, so it too asks the
-+    // server whether it changed (UpdateLoadFlagsWithCacheFlags). Not one sent
++    // server whether it changed (CalculateCacheLoadFlags). Not one sent
 +    // with POST: that would ask to send it again.
 +    if (!pending_entry_->GetHasPostData()) {
 +      pending_entry_->set_restore_type(RestoreType::kRestored);
@@ -25,7 +25,7 @@
          /*initiator_rfh=*/nullptr,
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -166,6 +166,7 @@
+@@ -165,6 +165,7 @@
  #include "net/base/is_potentially_trustworthy.h"
  #include "net/base/load_flags.h"
  #include "net/base/net_errors.h"
@@ -33,24 +33,24 @@
  #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
  #include "net/base/schemeful_site.h"
  #include "net/base/url_util.h"
-@@ -323,7 +324,13 @@
-       *load_flags |= net::LOAD_BYPASS_CACHE;
-       break;
+@@ -329,7 +330,13 @@
+     case blink::mojom::NavigationType::RELOAD_BYPASSING_CACHE:
+       return net::LOAD_BYPASS_CACHE;
      case blink::mojom::NavigationType::RESTORE:
--      *load_flags |= net::LOAD_SKIP_CACHE_VALIDATION;
+-      return net::LOAD_SKIP_CACHE_VALIDATION;
 +      // Little Browser: a page that loads again (a sleeping or restored tab
 +      // shown, a space's tabs) asks the server whether it changed, instead of
 +      // showing the copy it had then. Its state (scroll, forms) comes back as
 +      // before. Offline it is the copy it had, as without this.
-+      *load_flags |= net::NetworkChangeNotifier::IsOffline()
-+                         ? net::LOAD_SKIP_CACHE_VALIDATION
-+                         : net::LOAD_VALIDATE_CACHE;
-       break;
++      return net::NetworkChangeNotifier::IsOffline()
++                 ? net::LOAD_SKIP_CACHE_VALIDATION
++                 : net::LOAD_VALIDATE_CACHE;
      case blink::mojom::NavigationType::RESTORE_WITH_POST:
-       *load_flags |=
+       return net::LOAD_ONLY_FROM_CACHE | net::LOAD_SKIP_CACHE_VALIDATION;
+     case blink::mojom::NavigationType::SAME_DOCUMENT:
 --- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
 +++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-@@ -212,9 +212,16 @@
+@@ -211,9 +211,16 @@
      case WebFrameLoadType::kReplaceCurrentItem:
        return mojom::FetchCacheMode::kDefault;
      case WebFrameLoadType::kBackForward:

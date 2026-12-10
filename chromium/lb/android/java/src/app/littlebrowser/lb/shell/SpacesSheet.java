@@ -23,6 +23,7 @@ import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 
 import app.littlebrowser.lb.profiles.Profiles;
@@ -371,9 +372,10 @@ final class SpacesSheet implements BottomSheetContent {
     @Override
     public void destroy() {}
 
+    // Opened by a tap on the space button, so it shows over a sheet that opened by itself.
     @Override
-    public int getPriority() {
-        return ContentPriority.HIGH;
+    public BottomSheetType getSheetType() {
+        return new BottomSheetType.Builder().setUserInitiated(true).build();
     }
 
     @Override

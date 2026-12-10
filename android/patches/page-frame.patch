@@ -5,9 +5,10 @@
 # (page-frame-native.patch), which the status and navigation bars take too, but in the tab
 # switcher. The window makes the frame (sidebar-toolbar.patch).
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
-@@ -1211,6 +1211,10 @@ public class CompositorViewHolder extends FrameLayout
+@@ -1248,6 +1248,10 @@
              horizontalViewportInsets =
                      sideUiLeftMargin + sideUiSpecs.getReservedWidth(AnchorSide.RIGHT);
          }
@@ -15,10 +16,10 @@
 +        int lbFrameMargin = app.littlebrowser.lb.shell.PageFrame.sideMarginPx(mActivity);
 +        sideUiLeftMargin += lbFrameMargin;
 +        horizontalViewportInsets += 2 * lbFrameMargin;
-         ContentView cv = getContentView();
-         if (cv != null) cv.setContentOffsetXPix(sideUiLeftMargin);
- 
-@@ -1690,7 +1694,9 @@ public class CompositorViewHolder extends FrameLayout
+         if (ChromeFeatureList.sSkipDetachedTabResizeOnSizeChanged.isEnabled()) {
+             view.setContentOffsetXPix(sideUiLeftMargin);
+         } else {
+@@ -1731,7 +1735,9 @@
          // TODO(b/496307238): verify if need to explicitly trigger repositionTabViewForSideUi again
          // after layout params are set.
          if (layoutParams == null) return;
@@ -29,7 +30,7 @@
          if (isLiveResize) {
              mView.setTranslationX(leftReservedWidth - layoutParams.leftMargin);
              return;
-@@ -1698,8 +1704,24 @@ public class CompositorViewHolder extends FrameLayout
+@@ -1739,8 +1745,24 @@
          // Drop any translation left over from a live resize drag.
          mView.setTranslationX(0);
          layoutParams.leftMargin = leftReservedWidth;
@@ -55,7 +56,7 @@
      }
  
      /** Calls {@code #setClipToPadding(false)} for the current tab's View subtree. */
-@@ -1743,7 +1765,11 @@ public class CompositorViewHolder extends FrameLayout
+@@ -1784,7 +1806,11 @@
       * on the left, without resizing the web contents.
       */
      private void applySideUiContentOffsetX(SideUiSpecs sideUiSpecs) {
@@ -68,7 +69,7 @@
          mLayoutManager.setContentOffsetX(leftSideUiWidth);
          ContentView contentView = getContentView();
          if (contentView != null) contentView.setContentOffsetXPix(leftSideUiWidth);
-@@ -1868,6 +1894,28 @@ public class CompositorViewHolder extends FrameLayout
+@@ -1909,6 +1935,28 @@
              outRect.left += sideUiSpecs.getReservedWidth(AnchorSide.LEFT);
              outRect.right -= sideUiSpecs.getReservedWidth(AnchorSide.RIGHT);
          }
@@ -97,9 +98,10 @@
      }
  
      @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-@@ -493,8 +493,28 @@ public class StaticLayout extends Layout {
+@@ -493,8 +493,28 @@
          super.updateSceneLayer(
                  viewport, contentViewport, tabContentManager, resourceManager, browserControls);
          assert mSceneLayer != null;
@@ -128,9 +130,10 @@
      @Override
      public int getLayoutType() {
          return LayoutType.BROWSING;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
-@@ -56,6 +56,9 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -56,6 +56,9 @@
                  model.get(LayoutTab.CONTENT_OFFSET_Y)
                          + model.get(LayoutTab.RENDER_Y) * LayoutTab.sDpToPx;
  
@@ -140,7 +143,7 @@
          // Check isActiveLayout to prevent pushing a TAB_ID for a static layer that may already be
          // invalidated by the next layout.
          StaticTabSceneLayerJni.get()
-@@ -71,6 +74,21 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -71,6 +74,21 @@
                          model.get(LayoutTab.CONTENT_OFFSET_TAG));
      }
  
@@ -162,7 +165,7 @@
      /**
       * Set {@link TabContentManager}.
       *
-@@ -110,5 +128,8 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -110,5 +128,8 @@
  
          void setTabContentManager(
                  long nativeStaticTabSceneLayer, TabContentManager tabContentManager);
@@ -171,9 +174,10 @@
 +                long nativeStaticTabSceneLayer, float cornerRadius, int color, int shadow);
      }
  }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-@@ -866,7 +866,16 @@ public class NewTabPage
+@@ -896,7 +896,16 @@
          final int topControlsDistanceToRest =
                  mBrowserControlsStateProvider.getContentOffset()
                          - mBrowserControlsStateProvider.getTopControlsHeight();
@@ -191,9 +195,10 @@
  
          final int bottomMargin =
                  mBrowserControlsStateProvider.getBottomControlsHeight()
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
-@@ -470,6 +470,19 @@ class TabbedNavigationBarColorController
+@@ -470,6 +470,19 @@
          updateNavigationBarColor(/* forceShowDivider= */ false, /* disableAnimation= */ false);
      }
  
@@ -213,7 +218,7 @@
      /**
       * Update the scrim color on the navigation bar.
       *
-@@ -483,6 +496,10 @@ class TabbedNavigationBarColorController
+@@ -483,6 +496,10 @@
      private @ColorInt int getNavigationBarColor(boolean forceDarkNavigationBar) {
          if (mOverviewMode && mOverviewColorSupplier.get() != null) {
              return mOverviewColorSupplier.get();
@@ -224,7 +229,7 @@
          } else if (useBottomAttachedUiColor()) {
              return mBottomAttachedUiColor;
          } else if (useActiveTabColor()) {
-@@ -499,6 +516,9 @@ class TabbedNavigationBarColorController
+@@ -499,6 +516,9 @@
      int getNavigationBarDividerColor(boolean forceDarkNavigationBar, boolean forceShowDivider) {
          if (mOverviewMode && mOverviewColorSupplier.get() != null) {
              return mOverviewColorSupplier.get();
@@ -234,9 +239,10 @@
          } else if (!forceShowDivider && useBottomAttachedUiColor()) {
              return mBottomAttachedUiColor;
          } else if (!forceShowDivider && useActiveTabColor()) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
-@@ -589,6 +589,14 @@ public class StatusBarColorController
+@@ -589,6 +589,14 @@
              return baseStatusBarColor;
          }
  
@@ -251,9 +257,10 @@
          if (mIsTablet) {
              return mTabStripHiddenOnTablet
                      ? mToolbarColor
+diff --git a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
 --- a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
 +++ b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
-@@ -54,6 +54,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+@@ -54,6 +54,7 @@
          LayerType.BOTTOM_CHIN,
          LayerType.BOTTOM_SHEET,
          LayerType.BOTTOM_APP_BAR,
@@ -261,7 +268,7 @@
          LayerType.TEST_BOTTOM_LAYER
      })
      public @interface LayerType {
-@@ -69,6 +70,9 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+@@ -69,6 +70,9 @@
          // content up in PEEK state.
          int BOTTOM_SHEET = 6;
          int BOTTOM_APP_BAR = 7;
@@ -271,7 +278,7 @@
  
          // Layer that's used for testing.
          int TEST_BOTTOM_LAYER = 100;
-@@ -126,6 +130,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+@@ -126,6 +130,7 @@
      // The pre-defined stack order for different bottom controls.
      private static final @LayerType int[] STACK_ORDER =
              new int[] {
@@ -279,9 +286,10 @@
                  LayerType.BOTTOM_SHEET,
                  LayerType.PROGRESS_BAR,
                  LayerType.READ_ALOUD_PLAYER,
+diff --git a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java
 --- a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java
 +++ b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/TopControlsStacker.java
-@@ -54,6 +54,7 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+@@ -54,6 +54,7 @@
          TopControlType.PROGRESS_BAR,
          TopControlType.TAB_SHARING_TOOLBAR,
          TopControlType.TOP_SCALP,
@@ -289,7 +297,7 @@
      })
      public @interface TopControlType {
          int STATUS_INDICATOR = 0;
-@@ -64,6 +65,9 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+@@ -64,6 +65,9 @@
          int PROGRESS_BAR = 5;
          int TAB_SHARING_TOOLBAR = 6;
          int TOP_SCALP = 7;
@@ -299,7 +307,7 @@
      }
  
      // LINT.ThenChange(:TopControlTypeName)
-@@ -136,6 +140,7 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+@@ -136,6 +140,7 @@
                  TopControlType.HAIRLINE,
                  TopControlType.TAB_SHARING_TOOLBAR,
                  TopControlType.PROGRESS_BAR,
@@ -307,7 +315,7 @@
              };
  
      /** Helper class used to mark state for {@link #requestLayerUpdatePost(boolean).} */
-@@ -875,6 +880,8 @@ public class TopControlsStacker implements BrowserControlsStateProvider.Observer
+@@ -875,6 +880,8 @@
                  return "TAB_SHARING_TOOLBAR";
              case TopControlType.TOP_SCALP:
                  return "TOP_SCALP";

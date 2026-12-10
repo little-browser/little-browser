@@ -3,7 +3,7 @@
 # "Cast, save and share" still installs it.
 --- a/chrome/browser/ui/web_applications/pwa_install_page_action.cc
 +++ b/chrome/browser/ui/web_applications/pwa_install_page_action.cc
-@@ -165,11 +165,9 @@
+@@ -174,11 +174,9 @@
      return;
    }
  

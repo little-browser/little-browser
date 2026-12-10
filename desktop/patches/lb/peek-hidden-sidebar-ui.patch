@@ -25,7 +25,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_edge_watcher.h"
  #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
-@@ -1058,7 +1060,15 @@
+@@ -1067,7 +1069,15 @@
    }
    const gfx::Rect window = widget->GetWindowBoundsInScreen();
    display::Screen* screen = display::Screen::Get();
@@ -44,7 +44,7 @@
  
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-@@ -144,7 +144,19 @@
+@@ -143,7 +143,19 @@
    // on); the layout keeps Chromium's column of icons otherwise.
    bool lb_slides_in() const {
      return state_controller_->IsExpandOnHoverEnabled();
@@ -64,7 +64,7 @@
    // Little Browser: for --lb-sidebar-demo=hidden-sidebar, the pointer as if it
    // were in (true) or out of (false) the zone left of the window; nullopt: where
    // it really is.
-@@ -310,6 +322,8 @@
+@@ -313,6 +325,8 @@
    // the window (lb::SidebarEdgeWatcher), and the demo's stand-in pointer.
    std::unique_ptr<lb::SidebarEdgeWatcher> lb_edge_watcher_;
    std::optional<bool> lb_pointer_near_edge_for_testing_;

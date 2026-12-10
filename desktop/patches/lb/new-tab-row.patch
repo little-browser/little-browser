@@ -6,7 +6,7 @@
 # only when unpinned tabs follow, so the last pinned row (a group's header pill) never touches it.
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-@@ -46,6 +46,11 @@
+@@ -51,6 +51,11 @@
  
    views::Separator* GetTabsSeparator() const { return tabs_separator_; }
  
@@ -18,18 +18,18 @@
    PinnedTabContainerView* GetPinnedTabsContainer() const;
    UnpinnedTabContainerView* GetUnpinnedTabsContainer() const;
    TabScrollButtonContainer* GetScrollButtonContainer() const;
-@@ -149,6 +154,8 @@
-   raw_ptr<views::ScrollView> unpinned_tabs_scroll_view_ = nullptr;
-   raw_ptr<UnpinnedTabContainerView> unpinned_tabs_container_view_ = nullptr;
+@@ -200,6 +205,8 @@
+   raw_ptr<HorizontalTabStripOverflowIndicatorView>
+       unpinned_right_overflow_indicator_ = nullptr;
    raw_ptr<TabScrollButtonContainer> tab_scroll_button_container_ = nullptr;
 +  // Little Browser: see SetLbNewTabRow().
 +  raw_ptr<views::View> lb_new_tab_row_ = nullptr;
-   bool is_collapsed_ = false;
-   int leading_overlap_ = 0;
  
+   bool is_first_window_presentation_ = true;
+   bool is_collapsed_ = false;
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-@@ -461,6 +461,14 @@
+@@ -650,6 +650,14 @@
    PrefService* prefs = GetPrefs();
    return prefs ? prefs->GetBoolean(prefs::kTabScrollButtonsPinnedToTabstrip)
                 : true;
@@ -46,9 +46,9 @@
  void TabStripView::SetLeadingOverlap(int leading_overlap) {
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -249,6 +249,11 @@
-   int total_host_width =
-       has_unpinned ? std::max(pinned_bounds.right(), x) : pinned_bounds.right();
+@@ -229,6 +229,11 @@
+       has_unpinned ? std::max(pinned_bounds.right(), x)
+                    : pinned_bounds.right() + pinned_trailing_overflow_padding;
  
 +  // Little Browser: the "+ New Tab" row is for the vertical tab strip only.
 +  if (views::View* lb_row = tab_strip_view->lb_new_tab_row()) {
@@ -58,7 +58,7 @@
    layouts.host_size = gfx::Size(total_host_width, container_height);
    return layouts;
  }
-@@ -286,16 +291,27 @@
+@@ -266,16 +271,27 @@
    const int unpinned_preferred_height =
        unpinned_tabs_scroll_view->GetPreferredSize(size_bounds).height();
  
@@ -91,7 +91,7 @@
        remaining_height -= region_vertical_padding;
      }
      if (should_show_separator) {
-@@ -330,7 +346,9 @@
+@@ -310,7 +326,9 @@
    if (pinned_container_bounds.height()) {
      y += pinned_container_bounds.height();
      // Add padding only if there are pinned and unpinned tabs.
@@ -102,7 +102,7 @@
        y += region_vertical_padding;
      }
    }
-@@ -348,6 +366,13 @@
+@@ -328,6 +346,13 @@
    layouts.child_layouts.emplace_back(tabs_separator, should_show_separator,
                                       separator_bounds);
  

@@ -6,7 +6,7 @@
 # get, where they are tiles. A tab's corners, and so its clip, follow its border.
 --- a/chrome/browser/ui/views/tabs/common/split_tab_view.h
 +++ b/chrome/browser/ui/views/tabs/common/split_tab_view.h
-@@ -47,6 +47,7 @@
+@@ -48,6 +48,7 @@
    void OnMouseExited(const ui::MouseEvent& event) override;
    void OnMouseMoved(const ui::MouseEvent& event) override;
    void OnPaint(gfx::Canvas* canvas) override;
@@ -14,7 +14,7 @@
  
    // LayoutDelegate:
    views::ProposedLayout CalculateProposedLayout(
-@@ -66,6 +67,12 @@
+@@ -71,6 +72,12 @@
  
    const TabCollectionNode* collection_node() const { return collection_node_; }
  
@@ -34,19 +34,19 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/tab_style.h"
 +#include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"  // Little Browser
+ #include "chrome/browser/ui/views/tabs/common/child_view_targeter_delegate.h"
  #include "chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h"
  #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
- #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
-@@ -100,7 +101,7 @@
+@@ -108,7 +109,7 @@
  }
  
  void SplitTabView::OnPaint(gfx::Canvas* canvas) {
--  if (pinned_) {
+-  if (orientation_ == TabStripOrientation::kVertical && pinned_) {
 +  if (IsOneTile()) {
      const auto children = collection_node_
                                ? collection_node_->GetDirectChildren()
                                : TabCollectionNode::ChildViews();
-@@ -206,10 +207,31 @@
+@@ -254,10 +255,31 @@
    pinned_ = tabs[0]->IsPinned();
  
    UpdateBorder();
@@ -63,7 +63,7 @@
 +
 +bool SplitTabView::IsOneTile(std::optional<int> width) const {
 +  if (orientation_ == TabStripOrientation::kHorizontal) {
-+    return pinned_;
++    return false;
 +  }
 +  // As wide as a tab of the collapsed strip (TabView::CollapsedWidth).
 +  const int collapsed_width =
@@ -74,12 +74,12 @@
  }
  
  void SplitTabView::UpdateBorder() {
--  if (pinned_) {
+-  if (orientation_ == TabStripOrientation::kVertical && pinned_) {
 +  if (IsOneTile()) {
      const bool is_frame_active =
          GetWidget() ? GetWidget()->ShouldPaintAsActive() : true;
      SetBorder(views::CreateRoundedRectBorder(
-@@ -325,7 +347,9 @@
+@@ -358,7 +380,9 @@
    }
  
    const int border_thickness =
@@ -90,7 +90,7 @@
            ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness)
            : 0;
  
-@@ -365,7 +389,10 @@
+@@ -398,7 +422,10 @@
    } else {
      int y = 0;
      for (auto* child : children) {
@@ -102,7 +102,7 @@
        bounds.set_y(y);
        bounds.set_width(size_bounds.width().value());
        bounds.set_height(bounds.height());
-@@ -387,6 +414,7 @@
+@@ -420,6 +447,7 @@
        state == tabs::VerticalTabStripCollapseState::kCollapsed;
    if (collapsed_ != collapsed) {
      collapsed_ = collapsed;
@@ -112,7 +112,7 @@
  }
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -146,6 +146,14 @@
+@@ -145,6 +145,14 @@
    }
    return std::make_unique<TabViewHorizontalLayout>();
  }
@@ -127,7 +127,7 @@
  }  // namespace
  
  class TabStyleViewDelegateImpl : public TabStyleViewDelegate {
-@@ -541,11 +549,16 @@
+@@ -579,11 +587,16 @@
  void TabView::Layout(PassKey) {
    LayoutSuperclass<views::View>(this);
    // Little Browser: a pinned tab in a hidden sidebar slid in over the page is a list row, not an
@@ -148,17 +148,18 @@
    }
    alert_indicator_->UpdateAlertIndicatorAnimation();
    if (orientation_ == TabStripOrientation::kHorizontal) {
-@@ -844,7 +857,8 @@
+@@ -890,7 +903,9 @@
  void TabView::OnPaint(gfx::Canvas* canvas) {
    // Split pinned tabs have a merged background that is rendered in
    // `SplitTabView`.
--  if (pinned_ && split_) {
+-  if (orientation_ == TabStripOrientation::kVertical && pinned_ && split_) {
 +  // Little Browser: only where it is one tile (InOneTileSplit).
-+  if (pinned_ && split_ && InOneTileSplit(this)) {
++  if (orientation_ == TabStripOrientation::kVertical && pinned_ && split_ &&
++      InOneTileSplit(this)) {
      return;
    }
  
-@@ -1267,8 +1281,10 @@
+@@ -1321,8 +1336,10 @@
      return;
    }
  

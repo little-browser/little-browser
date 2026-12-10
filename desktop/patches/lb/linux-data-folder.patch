@@ -5,7 +5,7 @@
 # /usr/share/little-browser/extensions.
 --- a/chrome/common/chrome_paths.cc
 +++ b/chrome/common/chrome_paths.cc
-@@ -56,7 +56,8 @@
+@@ -59,7 +59,8 @@
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
      FILE_PATH_LITERAL("/usr/share/google-chrome/extensions");
  #else
@@ -15,7 +15,7 @@
  #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
  
  #endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
-@@ -476,8 +477,9 @@
+@@ -479,8 +480,9 @@
        cur = base::FilePath(FILE_PATH_LITERAL(
            "/etc/opt/chrome_for_testing/native-messaging-hosts"));
  #else
@@ -28,7 +28,7 @@
        break;
 --- a/chrome/common/chrome_paths_linux.cc
 +++ b/chrome/common/chrome_paths_linux.cc
-@@ -95,7 +95,8 @@
+@@ -96,8 +96,9 @@
  #elif BUILDFLAG(GOOGLE_CHROME_BRANDING)
    std::string data_dir_basename = "google-chrome";
  #else
@@ -36,6 +36,7 @@
 +  // Little Browser: its own folder, not real Chromium's.
 +  std::string data_dir_basename = "little-browser";
  #endif
+   // LINT.ThenChange(//chrome/installer/linux/snap/build.py:ConfigDirName)
    *result = config_dir.Append(data_dir_basename + GetChannelSuffixForDataDir());
    return true;
 --- a/components/policy/core/common/policy_paths.cc

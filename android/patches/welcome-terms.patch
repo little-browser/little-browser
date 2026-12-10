@@ -1,17 +1,18 @@
 # Little Browser (Android): the welcome screen's "Terms of Service" link opens our terms of use
 # (littlebrowser.app/terms, the address welcome-terms-url.patch adds), not Google's.
 
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
 --- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
 +++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
-@@ -70,7 +70,6 @@
+@@ -67,7 +67,6 @@
  import org.chromium.ui.modelutil.PropertyModel;
  import org.chromium.ui.text.ChromeClickableSpan;
  import org.chromium.ui.text.SpanApplier;
 -import org.chromium.ui.util.ColorUtils;
  import org.chromium.ui.util.TokenHolder;
  
- import java.lang.annotation.Retention;
-@@ -1055,11 +1054,8 @@
+ import java.util.ArrayList;
+@@ -1099,11 +1098,8 @@
          final ChromeClickableSpan clickableTermsOfServiceSpan =
                  new ChromeClickableSpan(
                          mContext,

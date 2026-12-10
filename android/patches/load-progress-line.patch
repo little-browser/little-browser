@@ -3,9 +3,10 @@
 # and as the composited bar: the static tab scene draws it with the page
 # (load-progress-line-native.patch), and the window draws it again as it changes.
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-@@ -439,6 +439,8 @@ public class StaticLayout extends Layout {
+@@ -439,6 +439,8 @@
      }
  
      private void updateOffsetTag() {
@@ -14,7 +15,7 @@
          // LINT.IfChange(updateOffsetTag)
          var offsetTag =
                  mNeedsOffsetTag.get() && mOffsetTagsInfo != null
-@@ -509,12 +511,66 @@ public class StaticLayout extends Layout {
+@@ -509,12 +511,66 @@
                      app.littlebrowser.lb.shell.PageFrame.shadowPx(lbActivity));
              mSceneLayer.update(mModel);
          }
@@ -81,9 +82,10 @@
      @Override
      public int getLayoutType() {
          return LayoutType.BROWSING;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/StaticTabSceneLayer.java
-@@ -59,6 +59,18 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -59,6 +59,18 @@
          // Little Browser: the page's frame first, which the tab layer is drawn in.
          StaticTabSceneLayerJni.get()
                  .setFrame(mNativePtr, mLbFrameCorner, mLbFrameColor, mLbFrameShadow);
@@ -102,7 +104,7 @@
          // Check isActiveLayout to prevent pushing a TAB_ID for a static layer that may already be
          // invalidated by the next layout.
          StaticTabSceneLayerJni.get()
-@@ -85,6 +97,40 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -85,6 +97,40 @@
          mLbFrameShadow = shadow;
      }
  
@@ -143,7 +145,7 @@
      private float mLbFrameCorner;
      private int mLbFrameColor;
      private int mLbFrameShadow;
-@@ -131,5 +177,16 @@ public class StaticTabSceneLayer extends SceneLayer {
+@@ -131,5 +177,16 @@
  
          void setFrame(
                  long nativeStaticTabSceneLayer, float cornerRadius, int color, int shadow);
@@ -160,9 +162,10 @@
 +                @Nullable OffsetTag barOffsetTag);
      }
  }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -1386,6 +1386,17 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+@@ -1405,6 +1405,17 @@
                              mTabContentManagerSupplier,
                              lbRecreated);
          }
@@ -177,12 +180,13 @@
 +                        if (lbCompositor != null) lbCompositor.requestRender();
 +                    });
 +        }
-         // Little Browser: on tablets the toolbar folds into the sidebar while it shows vertical
-         // tabs (docs/ux.md §10, Tablets); the sidebar's own toolbar asks Chromium's for the rest.
-         // The page is framed by a margin while the sidebar shows, but in fullscreen (PageFrame).
+ 
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW)) {
+             scheduleInAppUpdateDeferredStartup();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-@@ -3993,6 +3993,15 @@ public class ToolbarManager
+@@ -3994,6 +3994,15 @@
          return mBackPressStateSupplier;
      }
  
@@ -198,9 +202,10 @@
      /**
       * Little Browser: what the location bar shows for the shown page (its address and security),
       * for the tablet sidebar's address row, which takes the folded toolbar's place.
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
-@@ -524,6 +524,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -543,6 +543,7 @@
              layoutManager.addSceneOverlay(mOverlayCoordinator);
              mToolbarLayout.setOverlayCoordinator(mOverlayCoordinator);
              mOverlayCoordinator.setFoldedIntoSidebar(isFoldedAway());
@@ -208,7 +213,7 @@
              if (mToolbarLayout.isToolbarHairlineSuppressed()) {
                  mOverlayCoordinator.onToolbarHairlineSuppressedChanged(true);
              }
-@@ -1100,6 +1101,18 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -1130,6 +1131,18 @@
          lbUpdateFolded();
      }
  
@@ -227,9 +232,10 @@
      /** Little Browser: whether the toolbar is folded away now, not shown for typing or Find. */
      public boolean isFoldedAway() {
          return mLbFold.isFoldedAway();
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
-@@ -123,6 +123,11 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
+@@ -123,6 +123,11 @@
          mMediator.setFoldedIntoSidebar(folded);
      }
  
@@ -241,9 +247,10 @@
      /** @param xOffset The x offset of the toolbar. */
      public void setXOffset(float xOffset) {
          mMediator.setXOffset(xOffset);
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayMediator.java
-@@ -522,6 +522,7 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+@@ -522,6 +522,7 @@
  
      /** Update the state of the composited progress bar. */
      private void updateProgress() {
@@ -251,7 +258,7 @@
          // Tablets have their own version of a progress "spinner".
          if (!ChromeFeatureList.sAndroidAnimatedProgressBarInBrowser.isEnabled() && isTablet()) {
              return;
-@@ -598,6 +599,20 @@ public class TopToolbarOverlayMediator implements ThemeColorObserver {
+@@ -598,6 +599,20 @@
          updateVisibility();
      }
  

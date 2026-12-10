@@ -207,7 +207,7 @@
  
    // Views that go into the content area above
    // --------------
-@@ -907,6 +914,9 @@
+@@ -899,6 +906,9 @@
                base::Unretained(this)));
  
    OnCollapseStateChanged(state_controller_->GetCollapseState());

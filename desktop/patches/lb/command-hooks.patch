@@ -7,7 +7,6 @@
 # Hooks: the command controller's entry point (keyboard, menus) and the new-tab action (the
 # vertical strip's button, the app menu). chrome::NewTab itself is untouched: other callers
 # (new tab group, web-app launch, AppleScript) need it to really add a tab.
-
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -4,6 +4,8 @@
@@ -19,8 +18,8 @@
  #include <stddef.h>
  
  #include <algorithm>
-@@ -659,6 +661,13 @@
-     WindowOpenDisposition disposition,
+@@ -661,6 +663,13 @@
+     ui::mojom::WindowOpenDisposition disposition,
      std::optional<actions::ActionInvocationContext> context,
      base::TimeTicks time_stamp) {
 +  // Little Browser: our own commands, which Chromium's command table doesn't
@@ -33,7 +32,7 @@
    if (!SupportsCommand(id) || !IsCommandEnabled(id)) {
      return false;
    }
-@@ -676,6 +685,12 @@
+@@ -678,6 +687,12 @@
  
    DCHECK(IsCommandEnabled(id)) << "Invalid/disabled command " << id;
  
@@ -48,7 +47,7 @@
  }
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
-@@ -111,6 +111,7 @@
+@@ -113,6 +113,7 @@
  #include "chrome/browser/ui/bookmarks/bookmark_utils.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
@@ -56,7 +55,7 @@
  #include "chrome/browser/ui/browser_element_identifiers.h"
  #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
  #include "chrome/browser/ui/browser_window.h"
-@@ -1361,6 +1362,11 @@
+@@ -1424,6 +1425,11 @@
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -65,6 +64,6 @@
 +                if (lb::HandleNewTab(bwi)) {
 +                  return;
 +                }
-                 chrome::NewTab(bwi, NewTabTypes::kNewTabCommand);
-               },
-               bwi))
+                 const NewTabTypes new_tab_type =
+                     context.GetProperty(chrome::kActionInvocationSourceKey) ==
+                             chrome::ActionInvocationSource::kViewButton

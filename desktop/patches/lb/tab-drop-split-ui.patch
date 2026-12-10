@@ -18,7 +18,7 @@
 # (//lb:model).
 --- a/chrome/browser/ui/views/tabs/common/BUILD.gn
 +++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
-@@ -97,6 +97,7 @@
+@@ -101,6 +101,7 @@
    ]
  
    deps = [
@@ -36,7 +36,7 @@
  
  #include "base/auto_reset.h"
  #include "base/callback_list.h"
-@@ -12,6 +13,8 @@
+@@ -13,6 +14,8 @@
  #include "base/notreached.h"
  #include "base/time/time.h"
  #include "base/types/to_address.h"
@@ -45,8 +45,8 @@
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/tab_style.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-@@ -21,8 +24,18 @@
- #include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
+@@ -23,8 +26,18 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
  #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
  #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -64,7 +64,7 @@
  #include "ui/gfx/geometry/point.h"
  #include "ui/gfx/geometry/vector2d.h"
  #include "ui/views/controls/scroll_view.h"
-@@ -153,6 +166,8 @@
+@@ -167,6 +180,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragExited(const gfx::Point& point_in_screen) {
@@ -73,7 +73,7 @@
    ResetDragState();
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -160,6 +175,8 @@
+@@ -174,6 +189,8 @@
  }
  
  void DraggedTabsContainer::OnTabDragEnded() {
@@ -82,10 +82,12 @@
    // By the time `OnTabDragEnded()` is invoked, `TabDragHandler::IsDragging()`
    // is already false, so explicitly allow layout animations for the dragged
    // views to animate into their final slots.
-@@ -175,6 +192,242 @@
-   return true;
- }
+@@ -187,8 +204,244 @@
  
+ bool DraggedTabsContainer::CanDropTab() {
+   return true;
++}
++
 +void DraggedTabsContainer::HandleTabDrop(
 +    TabDragTarget::DragController& controller) {
 +  // Little Browser: dropped on a lit tab, the two become a split view, the
@@ -132,8 +134,8 @@
 +            tabs::TabHandle(*lb_split_hold_->dragged())));
 +  }
 +  LbClearSplitHold();
-+}
-+
+ }
+ 
 +bool DraggedTabsContainer::LbHoldForSplit(const gfx::Rect& dragged_tab_bounds) {
 +  // The dragged tab, when the drag is of one tab.
 +  const tabs::TabInterface* dragged = nullptr;
@@ -325,7 +327,7 @@
  void DraggedTabsContainer::HandleTabDragEnteredContainer() {
    last_move_drag_x_ = std::nullopt;
    CHECK(collection_node_);
-@@ -240,6 +493,8 @@
+@@ -254,6 +507,8 @@
      TabDragTarget::DragController& controller) {
    CHECK(dragging_views_.empty());
    last_move_drag_x_ = std::nullopt;
@@ -334,7 +336,7 @@
  
    auto* scroll_view = GetScrollViewForContainer();
    CHECK(scroll_view);
-@@ -711,6 +966,12 @@
+@@ -774,6 +1029,12 @@
      }
    }
  
@@ -383,7 +385,7 @@
    base::CallbackListSubscription RegisterWillDestroyCallback(
        base::OnceClosure callback) final;
  
-@@ -277,6 +288,24 @@
+@@ -287,6 +298,24 @@
  
    // True while resetting drag state in ResetDragState().
    bool is_resetting_drag_state_ = false;

@@ -17,8 +17,8 @@ diff --git a/components/gcm_driver/android/java/src/org/chromium/components/gcm_
 +            return new GCMDriver(nativeGCMDriverAndroid);
          }
          sInstance = new GCMDriver(nativeGCMDriverAndroid);
-         // TODO(crbug.com/40620351): This has been in added in M75 to migrate the
-@@ -75,8 +77,7 @@
+         return sInstance;
+@@ -71,8 +73,7 @@
       */
      @CalledByNative
      private void destroy() {

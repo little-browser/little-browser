@@ -2,10 +2,9 @@
 # Local State's spaces, saved tabs and filter-list download time, each profile's active space and
 # first-run questions, and our defaults for Chromium's profile prefs once Chromium has registered
 # them (pref_defaults.h). On the desktop also import's Local State and the desktop's own prefs.
-
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -63,6 +63,8 @@
+@@ -65,6 +65,8 @@
  #include "chrome/browser/prefs/chrome_pref_service_factory.h"
  #include "chrome/browser/prefs/incognito_mode_prefs.h"
  #include "chrome/browser/prefs/session_startup_pref.h"
@@ -14,7 +13,7 @@
  #include "chrome/browser/preloading/prefetch/prefetch_service/prefetch_origin_decider.h"
  #include "chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_service.h"
  #include "chrome/browser/preloading/preloading_prefs.h"
-@@ -1718,6 +1720,11 @@
+@@ -1784,6 +1786,11 @@
    // Call outs to individual subsystems that register Local State (browser-wide)
    // prefs en masse. See RegisterProfilePrefs for per-profile prefs. Please
    // keep this list alphabetized.
@@ -26,7 +25,7 @@
  #if BUILDFLAG(IS_ANDROID)
    accessibility::AccessibilityPrefsController::RegisterLocalStatePrefs(
        registry);
-@@ -2046,6 +2053,7 @@
+@@ -2108,6 +2115,7 @@
  void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
                            const std::string& locale) {
    TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");
@@ -34,8 +33,8 @@
    // User prefs. Please keep this list alphabetized.
    AccessibilityLabelsService::RegisterProfilePrefs(registry);
    registry->RegisterBooleanPref(prefs::kRendererAccessibilityEnabled, true);
-@@ -2510,6 +2518,8 @@
-   side_panel_prefs::RegisterProfilePrefs(registry);
+@@ -2573,6 +2581,8 @@
+       webauthn::pref_names::kEnclaveFailedPINAttemptsCount, 0);
  
    tabs::RegisterProfilePrefs(registry);
 +  // Little Browser: the desktop's own profile prefs and tab-group defaults.
@@ -43,7 +42,7 @@
  
    CertificateManagerPageHandler::RegisterProfilePrefs(registry);
  
-@@ -2593,6 +2603,8 @@
+@@ -2656,6 +2666,8 @@
  void RegisterUserProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
                                const std::string& locale) {
    RegisterProfilePrefs(registry, locale);

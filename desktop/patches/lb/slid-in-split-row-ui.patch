@@ -5,15 +5,15 @@
 # arrow follow the same rule.
 --- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-@@ -30,6 +30,7 @@
- #include "ui/views/view.h"
+@@ -32,6 +32,7 @@
  #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_targeter.h"
  #include "ui/views/view_utils.h"
 +#include "lb/browser/tabs/sidebar_width.h"  // Little Browser
  #include "ui/views/widget/widget.h"
  
  SplitTabView::SplitTabView(TabCollectionNode* collection_node)
-@@ -331,12 +332,14 @@
+@@ -364,12 +365,14 @@
    // Layout children in order. Children will have their preferred height and
    // fill available width. If unbounded or uncollapsed and both children fit on
    // one row they will share it, otherwise they will be stacked vertically.
@@ -36,26 +36,24 @@
        bool is_first_child = x == 0;
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -1052,7 +1052,15 @@
+@@ -1104,7 +1104,13 @@
  }
  
  views::BubbleAnchor TabView::GetAnchor() {
--  if (split_ && !collapsed_) {
-+  // Little Browser: in the vertical strip a split view's tabs share a row by
-+  // its width alone, slid in too (lb::SplitTabsSideBySide); the card anchors to
-+  // the row wherever they share one, so it opens beside both.
-+  if (split_ &&
-+      (orientation_ == TabStripOrientation::kVertical
-+           ? lb::SplitTabsSideBySide(
-+                 parent()->width(),
-+                 GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth))
-+           : !collapsed_)) {
+-  if (orientation_ == TabStripOrientation::kVertical && split_ && !collapsed_) {
++  // Little Browser: a split view's tabs share a row by its width alone, slid in
++  // too (lb::SplitTabsSideBySide); the card anchors to the row wherever they
++  // share one, so it opens beside both.
++  if (orientation_ == TabStripOrientation::kVertical && split_ &&
++      lb::SplitTabsSideBySide(
++          parent()->width(),
++          GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth))) {
      return views::BubbleAnchor(parent());
    }
    return views::BubbleAnchor(this);
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -713,8 +713,14 @@
+@@ -706,8 +706,14 @@
      // In the expanded view, pinned and split tabs will have an arrow pointing
      // down at the tab. We don't support dropping a tab in the middle of a
      // split view.

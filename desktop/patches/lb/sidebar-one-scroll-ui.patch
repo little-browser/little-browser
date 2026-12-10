@@ -24,7 +24,7 @@
  
  #include <algorithm>
  #include <optional>
-@@ -921,10 +922,41 @@
+@@ -914,10 +915,41 @@
  }
  
  void VerticalTabStripRegionView::AddTabStripView(
@@ -68,7 +68,7 @@
                                 views::MaximumFlexSizeRule::kPreferred));
    view->SetProperty(
        views::kMarginsKey,
-@@ -979,6 +1011,16 @@
+@@ -972,6 +1004,16 @@
    omnibox_tab_helper_observation_.Reset();
    ResetExpandOnHoverTimers();
    is_expanded_on_hover_ = false;
@@ -85,7 +85,7 @@
    return BaseTabStripRegionView::RemoveTabStripView(view);
  }
  
-@@ -1030,7 +1072,11 @@
+@@ -1023,7 +1065,11 @@
    // Tabs should be draggable from the top of the tab strip to the bottom of the
    // tab strip's max size, saving space for the bottom button container and
    // padding.
@@ -98,7 +98,7 @@
    tab_strip_draggable_bounds.set_height(
        GetBoundsInScreen().bottom() -
        bottom_button_container_->GetMinimumSize().height() -
-@@ -1070,6 +1116,14 @@
+@@ -1079,6 +1125,14 @@
    }
    return lb::InSidebarOutsideZone(pointer, window,
                                    screen->GetDisplayMatching(window).bounds());
@@ -123,7 +123,7 @@
  #include "ui/views/controls/resize_area_delegate.h"
  #include "ui/views/focus/focus_manager.h"
  #include "ui/views/layout/delegating_layout_manager.h"
-@@ -156,6 +157,9 @@
+@@ -155,6 +156,9 @@
      lb_pointer_for_testing_ = pointer;
      UpdateExpandOnHoverState();
    }
@@ -133,7 +133,7 @@
    void LbSetOverPage(bool over_page) { lb_over_page_ = over_page; }
    // Little Browser: for --lb-sidebar-demo=hidden-sidebar, the pointer as if it
    // were in (true) or out of (false) the zone left of the window; nullopt: where
-@@ -235,6 +239,8 @@
+@@ -237,6 +241,8 @@
    // Little Browser: shows or hides the resize area and sets its width
    // (lb::SidebarResizeAreaFor).
    void LbUpdateResizeArea(bool collapsed);
@@ -142,7 +142,7 @@
    // Little Browser: whether the pointer is in the zone just left of the window
    // that slides a hidden sidebar in, as hovering the strip does
    // (lb::InSidebarOutsideZone).
-@@ -324,6 +330,10 @@
+@@ -327,6 +333,10 @@
    std::optional<bool> lb_pointer_near_edge_for_testing_;
    bool lb_over_page_ = false;
    std::optional<gfx::Point> lb_pointer_for_testing_;
@@ -155,7 +155,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
 +++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
-@@ -153,7 +153,7 @@
+@@ -165,7 +165,7 @@
    gfx::Rect dragged_bounds_in_container =
        GetDraggingViewsBoundsAtPoint(point_in_container);
  
@@ -163,8 +163,8 @@
 +  auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    scroll_handler_.OnDraggedTabPositionUpdated(
-       *scroll_view, views::View::ConvertRectToTarget(
-@@ -169,7 +169,7 @@
+       *scroll_view,
+@@ -183,7 +183,7 @@
    LbClearSplitHold();  // Little Browser: left this container
    lb_row_under_drag_ = nullptr;
    ResetDragState();
@@ -173,7 +173,7 @@
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -183,7 +183,7 @@
+@@ -197,7 +197,7 @@
    auto animate_layout =
        collection_node_->GetController()->ScopedAnimateLayout();
    ResetDragState();
@@ -182,7 +182,7 @@
    CHECK(scroll_view);
    scroll_handler_.StopScrolling(*scroll_view);
  }
-@@ -496,7 +496,7 @@
+@@ -510,7 +510,7 @@
    LbClearSplitHold();  // Little Browser
    lb_row_under_drag_ = nullptr;
  
@@ -191,7 +191,7 @@
    CHECK(scroll_view);
    on_scrolled_subscription_ =
        scroll_view->AddContentsScrolledCallback(base::BindRepeating(
-@@ -768,6 +768,12 @@
+@@ -818,6 +818,12 @@
    gfx::Rect bounding_box_for_point = dragging_views_bounds_;
    bounding_box_for_point.Offset(point_in_container.OffsetFromOrigin());
    return bounding_box_for_point;
@@ -204,7 +204,7 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsBounds() const {
-@@ -809,10 +815,16 @@
+@@ -868,11 +874,17 @@
  }
  
  gfx::Rect DraggedTabsContainer::GetDraggingViewsClampingBounds() const {
@@ -212,12 +212,13 @@
 +  const auto* scroll_view = GetOutermostScrollView(base::to_address(host_view_));
    CHECK(scroll_view);
    gfx::Rect clamping_bounds = views::View::ConvertRectToTarget(
-       scroll_view, base::to_address(host_view_), scroll_view->GetLocalBounds());
+       scroll_view, base::to_address(host_view_),
+       GetScrollViewUnmaskedBounds(scroll_view));
 +  // Little Browser: and within the container's own list, whose scroll view
 +  // clips what is drawn outside it (the sidebar's one scroll view is larger).
 +  if (const auto* list = GetScrollViewForContainer(); list && list != scroll_view) {
 +    clamping_bounds.Intersect(views::View::ConvertRectToTarget(
-+        list, base::to_address(host_view_), list->GetLocalBounds()));
++        list, base::to_address(host_view_), GetScrollViewUnmaskedBounds(list)));
 +  }
    if (drag_layout_ != DragLayout::kHorizontal) {
      clamping_bounds.set_width(
@@ -232,8 +233,8 @@
 +  // dragged views are drawn (GetDraggingViewsClampingBounds).
 +  gfx::Rect GetDraggingViewsBoundsClamped() const;
  
-  protected:
-   struct DraggedViewVisualData {
+   // Returns the bounds of the first and last dragging views, adjusted to
+   // `point_in_container`. The returned bounds are not clamped to the container
 --- a/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 @@ -3,6 +3,7 @@
@@ -244,7 +245,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -752,6 +753,13 @@
+@@ -838,6 +839,13 @@
        CHECK(scroll_view);
        scroll_synchronizers_.push_back(
            scroll_view->EnableScrollSynchronization());
@@ -260,9 +261,9 @@
  
 --- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
-@@ -60,16 +60,10 @@
- // The amount of padding between the label and any sync icon.
- constexpr int kSyncIconLabelPadding = 2;
+@@ -121,16 +121,10 @@
+   return 0;
+ }
  
 +// Little Browser: the outermost one, the one that scrolls in the vertical strip
 +// (GetOutermostScrollView).
@@ -282,8 +283,8 @@
  void ConfigureEditorBubbleButton(views::LabelButton* button) {
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_utils.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_utils.cc
-@@ -40,23 +40,33 @@
-   return nullptr;
+@@ -55,25 +55,35 @@
+       GetTabStripView(static_cast<const views::View*>(view)));
  }
  
 +views::ScrollView* GetOutermostScrollView(views::View* view) {
@@ -329,6 +330,8 @@
 -  return scroll_view->IsHorizontalContentOverflowing() && dx >= dy;
 +  return false;
  }
+ 
+ void AcquireViewLayer(views::View* view) {
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_utils.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_utils.h
 @@ -15,6 +15,7 @@
@@ -339,7 +342,7 @@
  class View;
  }
  
-@@ -30,6 +31,12 @@
+@@ -31,6 +32,12 @@
  
  // Returns true if the `ScrollView` ancestor of `view` is scrollable along the
  // primary direction of the given `kGestureScrollBegin` `event`.
@@ -354,10 +357,12 @@
                          const ui::GestureEvent& event);
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-@@ -161,6 +161,32 @@
+@@ -222,8 +222,34 @@
+   base::OnceClosure on_reached_target_size_cb_;
+   base::ScopedMultiSourceObservation<views::View, views::ViewObserver>
        observations_{this};
- };
- 
++};
++
 +namespace {
 +
 +// Little Browser: in the vertical strip the pinned and unpinned lists don't
@@ -370,8 +375,8 @@
 +  bool OnMouseWheel(const ui::MouseWheelEvent& event) override { return false; }
 +  void OnScrollEvent(ui::ScrollEvent* event) override {}
 +  void OnGestureEvent(ui::GestureEvent* event) override {}
-+};
-+
+ };
+ 
 +std::unique_ptr<views::ScrollView> LbMakeListScrollView(
 +    TabStripOrientation orientation) {
 +  if (orientation == TabStripOrientation::kVertical) {
@@ -387,9 +392,9 @@
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -177,8 +203,7 @@
-   SetLayoutManager(std::make_unique<TabStripViewLayout>(orientation_));
-   SetProperty(views::kElementIdentifierKey, kTabStripElementId);
+@@ -243,8 +269,7 @@
+   GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
+   GetViewAccessibility().SetIsMultiselectable(true);
  
 -  pinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
 -      views::ScrollView::ScrollWithLayers::kEnabled));
@@ -397,7 +402,7 @@
    SetScrollViewProperties(pinned_tabs_scroll_view_);
  
    auto* const tabs_separator = AddChildView(std::make_unique<FrameSeparator>());
-@@ -186,8 +211,8 @@
+@@ -252,8 +277,8 @@
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
@@ -408,7 +413,7 @@
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
  
    if (orientation_ == TabStripOrientation::kHorizontal) {
-@@ -486,8 +511,10 @@
+@@ -711,8 +736,10 @@
  }
  
  void TabStripView::SetIsAnimatingSize(bool is_animating) {
@@ -420,7 +425,7 @@
      // Scrollbars are not visible in the horizontal orientation so only update
      // for the vertical orientation.
      if (scroll_view && orientation_ == TabStripOrientation::kVertical) {
-@@ -688,6 +715,25 @@
+@@ -957,6 +984,25 @@
      } else {
        // Always exit with overflow visuals enabled.
        EnableOverflowVisuals(scroll_view);
@@ -448,7 +453,7 @@
    }
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -260,7 +260,16 @@
+@@ -240,7 +240,16 @@
  
  views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
      const TabStripView* tab_strip_view,
@@ -468,7 +473,7 @@
        tab_strip_view->pinned_tabs_scroll_view();
 --- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
-@@ -159,7 +159,10 @@
+@@ -170,7 +170,10 @@
    // the dragged views' bottom bound.
    int dragged_view_bottom = 0;
    if (TabGroupView().IsGroupFocused() && TabGroupView().IsHandlingDrag()) {

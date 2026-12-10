@@ -14,7 +14,7 @@
  #include <algorithm>
  #include <cmath>
  #include <memory>
-@@ -2061,6 +2065,10 @@
+@@ -2071,6 +2075,10 @@
    }
  
    switch (command_id) {
@@ -25,7 +25,7 @@
      case IDC_NEW_INCOGNITO_WINDOW:
        return IncognitoModePrefs::IsIncognitoTypeAllowed(
            browser_->GetProfile(),
-@@ -2191,7 +2199,17 @@
+@@ -2201,7 +2209,17 @@
  
    AddSeparator(ui::NORMAL_SEPARATOR);
  
@@ -43,7 +43,7 @@
    sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
        this, browser()->GetProfile(),
        BrowserWindow::FromBrowser(browser())->GetColorProvider()));
-@@ -2206,6 +2224,7 @@
+@@ -2216,6 +2234,7 @@
    SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
                        profile_submenu_model->accessible_name());
    AddSeparator(ui::SPACING_SEPARATOR);

@@ -77,7 +77,7 @@
  #include "chrome/common/chrome_switches.h"
  #include "chrome/common/chrome_version.h"
  #include "chrome/common/crash_keys.h"
-@@ -1587,6 +1588,17 @@
+@@ -1594,6 +1595,17 @@
    // Initialize the user data dir for any process type that needs it.
    if (chrome::ProcessNeedsProfileDir(process_type)) {
      InitializeUserDataDir(base::CommandLine::ForCurrentProcess());
@@ -97,7 +97,7 @@
    // Register component_updater PathProvider after DIR_USER_DATA overridden by
 --- a/chrome/app/BUILD.gn
 +++ b/chrome/app/BUILD.gn
-@@ -175,6 +175,7 @@
+@@ -186,6 +186,7 @@
      "//chrome/renderer",
      "//chrome/utility",
      "//components/crash/core/app",

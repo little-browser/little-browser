@@ -9,7 +9,7 @@
 # (lb::KeepsSidebarOutForPopup), watched until nothing does.
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -39,6 +39,7 @@
+@@ -40,6 +40,7 @@
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "lb/browser/ui/views/frame/contents_card.h"
  #include "lb/browser/tabs/sidebar_width.h"
@@ -17,7 +17,7 @@
  #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
  #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_background_blur_backdrop.h"
-@@ -456,7 +457,11 @@
+@@ -460,7 +461,11 @@
    layout.min_content_width = kContentsContainerMinimumWidth;
  
    // Get information about the vertical tabstrip, if present.
@@ -30,7 +30,7 @@
    int min_vertical_tab_strip_width = 0;
    int preferred_vertical_tab_strip_width = 0;
    if (layout_data_->tab_strip_type == TabStripType::kVertical) {
-@@ -714,7 +719,9 @@
+@@ -718,7 +723,9 @@
  
  gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumMainAreaSize(
      const BrowserLayoutParams& params) const {
@@ -99,7 +99,7 @@
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
-@@ -361,7 +362,11 @@
+@@ -359,7 +360,11 @@
      if (child == content_area_view_) {
        for (views::View* grandchild : child->children()) {
          if (grandchild->GetVisible() && IsHitInView(grandchild, point)) {
@@ -112,9 +112,9 @@
          }
        }
      } else if (IsHitInView(child, point)) {
-@@ -1063,8 +1068,37 @@
+@@ -1072,8 +1077,37 @@
        is_expanded_on_hover_, resize_area_->is_resizing());
-   resize_area_->SetVisible(area.visible);
+   resize_area_->SetVisible(ShouldShowResizeArea());
    resize_area_width_ = area.wide ? kResizeAreaWidth : kCollapsedResizeAreaWidth;
 +  // With the toolbar in it, the window's buttons show only while the sidebar
 +  // does (lb/browser/ui/views/sidebar/sidebar_toolbar.h).
@@ -147,10 +147,10 @@
 +  return keep;
 +}
 +
- void VerticalTabStripRegionView::UpdateExpandOnHoverState(
-     std::optional<bool> hovered) {
-   // If not collapsed, then we shouldn't be in or entering the expand on hover
-@@ -1117,6 +1151,7 @@
+ void VerticalTabStripRegionView::HandlePaintAsActiveChanged() {
+   constexpr base::TimeDelta kPaintAsActiveDebounceDelay =
+       base::Milliseconds(50);
+@@ -1143,6 +1177,7 @@
        !suppress_expand_on_hover_ &&
        state_controller_->IsExpandOnHoverEnabled() &&
        (hovered.value_or(IsMouseHovered()) || LbPointerNearEdge() ||
@@ -160,7 +160,7 @@
    if (!should_expand) {
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-@@ -158,6 +158,11 @@
+@@ -157,6 +157,11 @@
    }
  
    views::ResizeArea* resize_area_for_testing() { return resize_area_; }
@@ -172,17 +172,17 @@
    tabs::VerticalTabStripState target_collapse_state_for_testing() {
      return target_collapse_state_;
    }
-@@ -222,6 +227,9 @@
+@@ -224,6 +229,9 @@
    // that slides a hidden sidebar in, as hovering the strip does
    // (lb::InSidebarOutsideZone).
    bool LbPointerNearEdge() const;
 +  // Little Browser: whether a popup from the toolbar in a slid-in hidden sidebar
 +  // (a bubble anchored in it, or a menu) keeps it out (lb::KeepsSidebarOutForPopup).
 +  bool LbKeepsOutForPopup();
+   void HandlePaintAsActiveChanged();
    void UpdateExpandOnHoverState(std::optional<bool> hovered = std::nullopt);
    void OnMouseVelocityHeuristicInterval();
-   void CalculateMouseVelocityForExpandOnHover();
-@@ -302,6 +310,7 @@
+@@ -305,6 +313,7 @@
    // the window (lb::SidebarEdgeWatcher), and the demo's stand-in pointer.
    std::unique_ptr<lb::SidebarEdgeWatcher> lb_edge_watcher_;
    std::optional<bool> lb_pointer_near_edge_for_testing_;
@@ -192,25 +192,25 @@
    std::unique_ptr<TabHoverCardController::ScopedHideHoverCardLock>
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -4,6 +4,8 @@
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
- 
-+#include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
 +
++#include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
+ 
  #include "lb/browser/ui/views/frame/load_progress_line.h"
  #include "lb/browser/ui/views/little_window/little_window.h"
- 
-@@ -749,6 +751,8 @@
- void ToolbarView::OnVerticalTabStripModeChanged(
-     tabs::VerticalTabStripStateController* controller) {
-   should_display_vertical_tabs_ = controller->ShouldDisplayVerticalTabs();
+@@ -741,6 +743,8 @@
+   if (toolbar_webview_) {
+     toolbar_webview_->SetDraggableRegionsEnabled(should_display_vertical_tabs_);
+   }
 +  // Little Browser: the toolbar goes into the sidebar, or back above the page.
 +  lb::PlaceToolbarSoon(browser_view_);
    UpdateGlicButtonVisibility();
    UpdateGlicActorVisibility();
    // Invalidate the layout cache so responsive buttons (forward, home, split,
-@@ -1525,6 +1529,11 @@
+@@ -1537,6 +1541,11 @@
    // Call super implementation to ensure layout manager and child layouts
    // happen.
    LayoutSuperclass<AccessiblePaneView>(this);
@@ -222,7 +222,7 @@
  }
  
  void ToolbarView::OnThemeChanged() {
-@@ -1795,6 +1804,24 @@
+@@ -1781,6 +1790,24 @@
        interior_margin.set_right(0);
      }
    }
@@ -247,7 +247,7 @@
    layout_manager_->SetInteriorMargin(interior_margin);
  
    // Extend buttons to the window edge if we're either in a maximized or
-@@ -2007,7 +2034,9 @@
+@@ -1921,7 +1948,9 @@
  
    CHECK(location_bar_);
  
@@ -260,7 +260,7 @@
  
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
-@@ -97,14 +97,23 @@
+@@ -80,9 +80,12 @@
  
  void VerticalTabStripTopContainer::Layout(PassKey) {
    LayoutSuperclass<views::View>(this);
@@ -275,6 +275,8 @@
 +  }
  }
  
+ void VerticalTabStripTopContainer::VisibilityChanged(views::View* starting_from,
+@@ -115,6 +118,12 @@
  views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
      const views::SizeBounds& size_bounds) const {
    views::ProposedLayout layout;
@@ -290,14 +292,14 @@
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -235,6 +235,7 @@
- #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions_container.h"
  #include "chrome/browser/ui/views/toolbar/reload_control.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_glic_button_interface.h"
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 +#include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_view.h"
  #include "chrome/browser/ui/views/update_recommended_message_box.h"
-@@ -1273,6 +1274,12 @@
+@@ -1275,6 +1276,12 @@
            : 0;
    if (toolbar_ && ShouldDrawVerticalTabStrip()) {
      info.toolbar_minimum_height = toolbar_->GetMinimumSize().height();

@@ -4,15 +4,12 @@
 # The upstream tests of what this removes check that it is gone instead.
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
-@@ -2549,12 +2549,7 @@
+@@ -2554,9 +2554,7 @@
  }
  
  void ToggleTabSearchPin(BrowserWindowInterface* browser) {
 -  PrefService* prefs = browser->GetProfile()->GetPrefs();
 -  const bool is_pinned = prefs->GetBoolean(prefs::kTabSearchPinnedToTabstrip);
--  base::RecordAction(base::UserMetricsAction(
--      is_pinned ? "TabStripComboButton.TabSearch.Unpinned"
--                : "TabStripComboButton.TabSearch.Pinned"));
 -  prefs->SetBoolean(prefs::kTabSearchPinnedToTabstrip, !is_pinned);
 +  // Little Browser: tab search is always in the strip; nothing unpins it.
  }

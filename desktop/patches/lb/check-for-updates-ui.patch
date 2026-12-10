@@ -5,7 +5,7 @@
 # (chromium/lb/browser/update/updater_mac.mm). The label is an English literal, as lb's strings are.
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
-@@ -60,6 +60,10 @@
+@@ -56,6 +56,10 @@
  <if expr="not is_chromeos">
      <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
      <span id="buttonContainer" ?hidden="${!this.showButtonContainer_}">
@@ -26,7 +26,7 @@
        showButtonContainer_: {type: Boolean},
        showRelaunch_: {type: Boolean},
        // </if>
-@@ -121,7 +122,12 @@
+@@ -123,7 +124,12 @@
          endOfLine: loadTimeData.getBoolean('aboutObsoleteEndOfTheLine'),
        };
    protected accessor showUpdateStatus_: boolean = false;
@@ -40,7 +40,7 @@
    protected accessor showRelaunch_: boolean = false;
    // </if>
  
-@@ -164,7 +170,8 @@
+@@ -168,7 +174,8 @@
      if (changedPrivateProperties.has('showRelaunch_')) {
        // Hide the button container if all buttons are hidden, otherwise the
        // container displays an unwanted border (see separator class).
@@ -50,7 +50,7 @@
      }
    }
    // </if>
-@@ -228,6 +235,10 @@
+@@ -232,6 +239,10 @@
      this.performRestart(RestartType.RELAUNCH);
    }
  
@@ -63,7 +63,7 @@
      if (this.obsoleteSystemInfo_.endOfLine) {
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
-@@ -379,6 +379,7 @@
+@@ -393,6 +393,7 @@
        "mac_system_settings_handler.cc",
        "settings_utils_mac.mm",
      ]
@@ -101,8 +101,8 @@
                            base::Unretained(this)));
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -140,6 +140,9 @@
- #include "ui/base/window_open_disposition.h"
+@@ -144,6 +144,9 @@
+ #include "ui/base/webui/web_ui_util.h"
  #include "ui/strings/grit/ui_strings.h"
  #include "ui/webui/webui_util.h"
 +#if BUILDFLAG(IS_MAC)
@@ -111,7 +111,7 @@
  
  #if BUILDFLAG(IS_CHROMEOS)
  #include "ash/constants/ash_features.h"
-@@ -370,6 +373,14 @@
+@@ -366,6 +369,14 @@
    std::u16string browser_version = VersionUI::GetAnnotatedVersionStringForUi();
  
    html_source->AddString("aboutBrowserVersion", browser_version);

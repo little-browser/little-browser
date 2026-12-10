@@ -4,7 +4,7 @@
 # AppController sets up no profile menu controller.
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -1982,6 +1982,11 @@
+@@ -1985,6 +1985,11 @@
  - (void)initProfileMenu {
    NSMenu* mainMenu = [NSApp mainMenu];
    NSMenuItem* profileMenu = [mainMenu itemWithTag:IDC_PROFILE_MAIN_MENU];

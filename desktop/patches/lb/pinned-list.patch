@@ -28,7 +28,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -1115,6 +1115,7 @@
+@@ -1167,6 +1167,7 @@
      collapsed_ = collapsed;
      InvalidateLayout();
    }
@@ -36,7 +36,7 @@
  }
  
  void TabView::OnTabStateChanged() {
-@@ -1235,7 +1236,8 @@
+@@ -1291,7 +1292,8 @@
      return;
    }
  
@@ -100,7 +100,7 @@
  
 --- a/chrome/browser/ui/views/tabs/common/tab_collection_node_browsertest.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_collection_node_browsertest.cc
-@@ -711,7 +711,10 @@
+@@ -710,7 +710,10 @@
        pinned_collection_node()->view());
    ASSERT_NE(pinned_view, nullptr);
  
@@ -112,7 +112,7 @@
  
    tabs::VerticalTabStripStateController::From(browser())->RequestCollapse(true);
    ASSERT_TRUE(base::test::RunUntil([&]() {
-@@ -722,7 +725,8 @@
+@@ -721,7 +724,8 @@
    tabs::VerticalTabStripStateController::From(browser())->RequestCollapse(
        false);
    ASSERT_TRUE(base::test::RunUntil([&]() {

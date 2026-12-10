@@ -3,7 +3,7 @@
 # names it "Personal" instead.
 --- a/chrome/browser/ui/startup/first_run_service.cc
 +++ b/chrome/browser/ui/startup/first_run_service.cc
-@@ -188,12 +188,10 @@
+@@ -190,12 +190,10 @@
                                        signin::ConsentLevel::kSignin));
      profile_name_resolver_->RunWithProfileName(base::BindOnce(
          &FirstRunService::FinishProfileSetUp, weak_ptr_factory_.GetWeakPtr()));

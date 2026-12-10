@@ -7,7 +7,7 @@
 
 --- a/components/safe_browsing/core/common/features.cc
 +++ b/components/safe_browsing/core/common/features.cc
-@@ -387,9 +387,11 @@
+@@ -412,9 +412,11 @@
  BASE_FEATURE(kGoogleStandardDeviceBoundSessionCredentials,
               base::FEATURE_DISABLED_BY_DEFAULT);
  
@@ -20,7 +20,7 @@
  constexpr base::FeatureParam<std::string> kHashPrefixRealTimeLookupsRelayUrl{
      &kHashPrefixRealTimeLookups,
      "SafeBrowsingHashPrefixRealTimeLookupsRelayUrl",
-@@ -414,7 +416,7 @@
+@@ -445,7 +447,7 @@
  
  BASE_FEATURE(kHashPrefixRealTimeLookupsSamplePing,
               "SafeBrowsingHashPrefixRealTimeLookupsSamplePing",

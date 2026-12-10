@@ -4,7 +4,7 @@
 # confirm-every-quit.patch has it.
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -434,6 +434,11 @@
+@@ -416,6 +416,11 @@
          Show warning before quitting with ⌘Q
        </message>
      </if>
@@ -18,7 +18,7 @@
      <message name="IDS_SETTINGS_ADVANCED" desc="Name of the settings page which displays advanced preferences.">
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -323,6 +323,11 @@
+@@ -322,6 +322,11 @@
          label="$i18n{warnBeforeQuitting}">
      </settings-toggle-button>
  </if>
@@ -32,7 +32,7 @@
        pref-key="browser.split_view_drag_and_drop_enabled"
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -695,6 +695,10 @@
+@@ -654,6 +654,10 @@
  #if BUILDFLAG(IS_MAC)
        {"tabsToLinks", IDS_SETTINGS_TABS_TO_LINKS_PREF},
        {"warnBeforeQuitting", IDS_SETTINGS_WARN_BEFORE_QUITTING_PREF},

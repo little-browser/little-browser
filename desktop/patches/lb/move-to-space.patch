@@ -6,7 +6,7 @@
 # private windows keep Chromium's items.
 --- a/chrome/browser/ui/tabs/tab_menu_model.cc
 +++ b/chrome/browser/ui/tabs/tab_menu_model.cc
-@@ -74,6 +74,7 @@
+@@ -72,6 +72,7 @@
  #include "extensions/common/extension_features.h"
  #endif
  
@@ -14,7 +14,7 @@
  #include "lb/browser/ui/tabs/tab_custom_data.h"  // Little Browser
  
  using base::UserMetricsAction;
-@@ -501,7 +502,18 @@
+@@ -484,7 +485,18 @@
      }
    }
  
@@ -22,8 +22,8 @@
 +  // Little Browser: a window with spaces moves tabs to another space, not to
 +  // another window (lb/browser/ui/tabs/move_to_space_menu.h).
 +  if (lb::HasMoveToSpaceMenu(tab_strip_)) {
-+    add_to_existing_window_submenu_ =
-+        lb::CreateMoveToSpaceMenu(tab_strip_, index);
++    add_to_existing_window_submenu_ = lb::CreateMoveToSpaceMenu(
++        tab_strip_, tab_strip_->GetIndexOfTab(context_tab_ptr));
 +    if (add_to_existing_window_submenu_) {
 +      AddSubMenu(TabStripModel::CommandMoveToExistingWindow,
 +                 lb::MoveToSpaceLabel(num_tabs),
@@ -33,4 +33,4 @@
 +                 tab_strip_->profile())) {
      // Create submenu with existing windows
      add_to_existing_window_submenu_ = ExistingWindowSubMenuModel::Create(
-         delegate(), tab_menu_model_delegate_, tab_strip_, index);
+         delegate(), tab_menu_model_delegate_, tab_strip_, context_tab);
