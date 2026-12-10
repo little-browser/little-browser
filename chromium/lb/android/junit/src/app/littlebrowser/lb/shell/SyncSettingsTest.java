@@ -877,6 +877,7 @@ public class SyncSettingsTest {
         verify(mSync).recoveryPhraseShown();
     }
 
+    @SuppressWarnings("unchecked")
     @Test
     public void aFailedPhraseIsSaidAndTheServiceHasNothingToForget() {
         SyncSettings.makePhrase();
