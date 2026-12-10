@@ -124,7 +124,7 @@
 +            model.set(
 +                    SuggestionViewProperties.TEXT_LINE_2_TEXT,
 +                    new SuggestionSpannable(row.subtitle));
-+            model.set(SuggestionViewProperties.CONTENT_DESCRIPTION, row.title);
++            model.set(SuggestionViewProperties.CONTENT_DESCRIPTION_SUPPLIER, () -> row.title);
 +            var icon = ContextCompat.getDrawable(mContext, R.drawable.ic_globe_24dp);
 +            if (icon != null) {
 +                model.set(
@@ -132,7 +132,7 @@
 +                        new OmniboxDrawableState(
 +                                icon,
 +                                /* useRoundedCorners= */ false,
-+                                /* isLarge= */ false,
++                                OmniboxDrawableState.IconSize.SMALL,
 +                                /* allowTint= */ true));
 +            }
 +            model.set(
