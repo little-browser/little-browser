@@ -145,7 +145,8 @@ android_library("shell_java") {
 # Robolectric tests on the build host, no emulator (android/scripts/build.sh builds and runs them).
 # The native methods are replaced with fakes: these test the Java side of each bridge, and the
 # rules behind it are tested in lb-core and lb_unittests. patches/ tests what our Java patches to
-# Chromium change.
+# Chromium change; a class a patch adds that only its own package can reach is tested in that
+# package (org/chromium/...).
 # Chromium's Java resources link only as a whole (the tab UI's name Chrome's app's, the shared
 # theme the web app header's), so the tests take them all, as Chrome's own tests do, through
 # chrome_junit_tests_helper.
@@ -212,6 +213,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/tabs/TabNamesTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabRulesTest.java",
     "junit/src/app/littlebrowser/lb/toolbar/ToolbarFoldTest.java",
+    "junit/src/org/chromium/chrome/browser/omnibox/suggestions/LbTabRowsProcessorTest.java",
   ]
   deps = [
     ":java",
@@ -234,6 +236,7 @@ robolectric_binary("lb_junit_tests") {
     "//chrome/browser/tab:java",
     "//chrome/browser/tab_ui/android:java",
     "//chrome/browser/tabmodel:java",
+    "//chrome/browser/ui/android/omnibox:java",
     "//chrome/browser/ui/android/toolbar:core_java",
     "//chrome/browser/settings:java",
     "//components/browser_ui/bottomsheet/android:java",
