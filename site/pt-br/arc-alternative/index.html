@@ -86,7 +86,7 @@
           "name": "O que n\u00e3o existe no Little Browser?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Os Boosts, os Easels e os recursos de IA do Arc. Por enquanto, ele tamb\u00e9m s\u00f3 roda em Macs; as vers\u00f5es para Windows, Linux, iPhone e Android ainda n\u00e3o est\u00e3o dispon\u00edveis."
+            "text": "Os Boosts, Easels, Notes, a visualiza\u00e7\u00e3o de m\u00eddia da Library, o Air Traffic Control, a barra lateral \u00e0 direita e os recursos de IA do Arc. Por enquanto, ele tamb\u00e9m s\u00f3 roda em Macs; as vers\u00f5es para Windows, Linux, iPhone e Android ainda n\u00e3o est\u00e3o dispon\u00edveis."
           }
         }
       ]
@@ -198,28 +198,39 @@
       <table class="cmp">
         <thead><tr><th>No Arc</th><th>No Little Browser</th></tr></thead>
         <tbody>
-          <tr><td>Barra lateral com abas verticais</td><td>O mesmo layout, construído sobre as abas verticais do próprio Chromium. Ela se esconde e desliza sobre a página quando você precisa.</td></tr>
-          <tr><td>Espaços</td><td><a href="/pt-br/features/spaces">Espaços</a>, cada um com suas próprias abas, ícone e cor. Alterne com <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd> ou deslizando dois dedos na barra lateral. Um espaço pode usar um perfil próprio para manter os logins separados.</td></tr>
-          <tr><td>Abas fixadas e Favoritos</td><td>Abas fixadas, por espaço.</td></tr>
-          <tr><td>Pastas</td><td>Grupos de abas: sequências de abas com nome e recolhíveis, entre as abas de hoje ou as fixadas.</td></tr>
-          <tr><td>Peek (Shift+clique em um link)</td><td><a href="/pt-br/features/peek">Peek</a>: o mesmo gesto. Abra como aba sem recarregar, ou em tela dividida.</td></tr>
-          <tr><td>Little Arc</td><td>A janela pequena: uma janela sem abas, para um link vindo de um chat ou uma consulta rápida. <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>.</td></tr>
-          <tr><td>Barra de comandos</td><td>A barra de comandos: <kbd>⌘</kbd> <kbd>T</kbd> e <kbd>⌘</kbd> <kbd>L</kbd> pesquisam abas, favoritos, histórico e comandos em um só lugar.</td></tr>
-          <tr><td>Tela dividida</td><td>A tela dividida do Chromium, duas abas lado a lado.</td></tr>
+          <tr><td>Barra lateral com abas verticais</td><td>O mesmo layout, construído sobre as abas verticais do próprio Chromium, com a barra de ferramentas no topo da barra lateral: o botão da barra lateral, voltar, avançar, recarregar, Pesquisar guias e o menu em uma linha, e o domínio do site na linha de baixo. Nada fica acima da página.</td></tr>
+          <tr><td>Barra lateral oculta</td><td>Esconda a <a href="/pt-br/features/sidebar">barra lateral</a> com o botão dela. Encoste o ponteiro na borda esquerda da janela e ela desliza sobre a página.</td></tr>
+          <tr><td>Espaços</td><td><a href="/pt-br/features/spaces">Espaços</a>, cada um com suas próprias abas, ícone de emoji e tom de cor. Alterne com <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd>, os ícones de espaço no rodapé da barra lateral, a barra de comandos ou deslizando dois dedos na barra lateral, e arraste os ícones para reordená-los. Alternar entre os espaços de um mesmo perfil congela as abas que você deixa até você voltar.</td></tr>
+          <tr><td>Perfis</td><td>Os espaços compartilham um perfil, Personal, até você querer mais. Um espaço pode usar um perfil próprio para manter logins, cookies e histórico separados, e então mostra um selo de cadeado com o nome do perfil.</td></tr>
+          <tr><td>Um espaço em várias janelas</td><td>Abra uma nova janela a partir de uma e ela mostra o mesmo espaço, com as mesmas abas fixadas e abertas, que continuam iguais conforme você abre, fixa, move ou fecha abas em qualquer uma das janelas.</td></tr>
+          <tr><td>Abas fixadas</td><td><a href="/pt-br/features/tabs">Abas fixadas</a>, por espaço. Fechar uma aberta a faz hibernar em vez de removê-la, e ela volta à sua própria página, que <b>Edit Link…</b> altera.</td></tr>
+          <tr><td>Favoritos</td><td>Seus Favoritos do Arc são importados como abas fixadas no topo do primeiro espaço que você importar do perfil do Arc deles.</td></tr>
+          <tr><td>Abas não fixadas que se arquivam sozinhas</td><td>As abas de hoje. Uma que você não usa há 7 dias (ou 24 horas, 30 dias ou nunca, como preferir) vai para o arquivo, onde fica por 30 dias e volta com um clique. A barra de comandos também encontra abas arquivadas.</td></tr>
+          <tr><td>Pastas</td><td><a href="/pt-br/features/tab-groups">Grupos de abas</a>: sequências de abas com nome e recolhíveis, entre as abas de hoje ou as fixadas.</td></tr>
+          <tr><td>Peek (Shift+clique em um link)</td><td><a href="/pt-br/features/peek">Peek</a>: o mesmo gesto. Uma etiqueta acima do cartão indica o site, para que a página dele não se passe pela que está embaixo. Abra como aba sem recarregar, ou em tela dividida.</td></tr>
+          <tr><td>Little Arc</td><td>A <a href="/pt-br/features/little-window">janela pequena</a>, para uma consulta rápida (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>) ou um link de outro app: sem abas, com 90% do tamanho da janela sobre a qual abre, com <b>Copy URL</b> e <b>Open in ‹space›</b> para manter a página como aba.</td></tr>
+          <tr><td>Barra de comandos</td><td>A <a href="/pt-br/features/command-bar">barra de comandos</a>: <kbd>⌘</kbd> <kbd>T</kbd> e <kbd>⌘</kbd> <kbd>L</kbd> pesquisam abas abertas em todos os espaços do seu perfil, favoritos, histórico e comandos em um só lugar. Ela não pede sugestões a nenhum mecanismo de busca enquanto você digita.</td></tr>
+          <tr><td>Tela dividida</td><td>A tela dividida do Chromium, duas abas lado a lado. Como no Arc, arraste uma aba sobre outra e segure por um instante para formar o par.</td></tr>
+          <tr><td>Picture-in-picture</td><td>Clique com o botão direito em um vídeo e escolha <b>Picture-in-picture</b> para que ele continue tocando em uma janela flutuante acima de tudo. Um site que oferece isso, como uma videochamada, pode passar para ela sozinho quando você troca de aba; na primeira vez, a janela flutuante pergunta se você quer continuar permitindo isso.</td></tr>
+          <tr><td>Deslizar para voltar e avançar</td><td>Deslize dois dedos para o lado sobre a página para voltar ou avançar. Sobre a barra lateral, o mesmo gesto troca de espaço.</td></tr>
+          <tr><td>Copy URL</td><td><b>Copy URL</b> na barra de comandos, ou o botão em uma janela pequena. O Little Browser remove parâmetros de rastreamento como utm_source e fbclid de todo endereço que você abre, então o link que você copia sai limpo.</td></tr>
+          <tr><td>Renomear abas</td><td>Clique com o botão direito em qualquer aba e escolha <b>Rename Tab…</b>. O nome permanece depois de reiniciar.</td></tr>
+          <tr><td>Sincronização</td><td>A <a href="/pt-br/features/sync">sincronização</a>, em beta, mantém seus espaços, abas fixadas, abas abertas e favoritos iguais em todos os dispositivos, criptografados antes de sair de cada um, sem conta.</td></tr>
           <tr><td>Extensões do Chrome</td><td>Extensões da Chrome Web Store (Manifest V3). Suas extensões do Arc são oferecidas para reinstalação quando você importa.</td></tr>
         </tbody>
       </table>
 
       <h2>Levando suas abas, espaços e favoritos</h2>
       <p>O Little Browser oferece a importação na primeira execução e, depois, pela barra de comandos (“Importar de outro navegador”). Do Arc, ele traz seus espaços (e os perfis por trás deles), abas abertas, abas fixadas e Favoritos, favoritos, histórico, atalhos de busca e extensões. Você escolhe o que vem junto. Continuar conectado é opcional, e as senhas ficam com o seu gerenciador de senhas. O Arc pode continuar aberto durante a importação.</p>
+      <p>Cada espaço do Arc vem com seu nome, seu emoji se tiver um, e a cor mais próxima das do Little Browser; um com o mesmo nome de um espaço vazio daqui, como Personal na primeira execução, preenche esse espaço. Suas abas fixadas continuam fixadas e na ordem, suas pastas fixadas viram grupos de abas fixados (uma pasta dentro de outra entra no grupo da pasta de fora), e suas outras abas viram abas de hoje. Os Favoritos de cada perfil do Arc viram abas fixadas no topo do primeiro espaço que você importar dele. As abas importadas hibernam até você clicar nelas, então uma importação grande não carrega nada de início.</p>
       <p>As configurações do próprio Arc também podem salvar suas abas como uma lista de links (Arc › Ajustes › Avançado › Exportar dados), o que vale a pena fazer antes de 22 de dezembro.</p>
 
       <h2>O que é diferente</h2>
       <ul>
-        <li><b>Sem conta, sem telemetria.</b> Seu histórico, suas abas e suas senhas ficam no seu dispositivo. Veja a <a href="/privacy">política de privacidade</a>.</li>
+        <li><b>Sem conta, sem telemetria.</b> Seu histórico e suas abas ficam nos seus dispositivos, e a sincronização só os transmite com criptografia de ponta a ponta. Veja a <a href="/privacy">política de privacidade</a>.</li>
         <li><b>Código aberto.</b> O código está no <a href="https://github.com/little-browser/little-browser" rel="noopener">GitHub</a> sob a MPL-2.0.</li>
         <li><b>Bloqueio de anúncios e rastreadores integrado</b> e padrões mais rígidos que os do Chromium original.</li>
-        <li><b>Sem recursos de IA.</b> Também não tem Boosts nem Easels.</li>
+        <li><b>Sem recursos de IA.</b> Também deixa de fora Boosts, Easels, Notes, a visualização de mídia da Library, o Air Traffic Control e a barra lateral à direita.</li>
         <li><b>Ainda no começo.</b> É uma versão beta, só para Macs. Versões para Windows, Linux e celulares ainda não existem.</li>
       </ul>
 
@@ -229,7 +240,7 @@
       <details class="faq"><summary>Posso importar meus espaços e abas do Arc?</summary><p>Sim. A importação do Little Browser lê os espaços, perfis, abas abertas, abas fixadas e Favoritos do Arc, além de favoritos, histórico, atalhos de busca e extensões. Importe enquanto o Arc ainda estiver instalado, ou seja, antes de 22 de dezembro de 2026.</p></details>
       <details class="faq"><summary>O Little Browser tem Peek?</summary><p>Sim. Shift+clique em um link para abri-lo em um cartão sobre a página que você está lendo, como no Arc. <a href="/pt-br/features/peek">Saiba mais sobre o Peek</a>.</p></details>
       <details class="faq"><summary>O Little Browser precisa de uma conta?</summary><p>Não. Não há conta, nem login, nem telemetria. A sincronização entre dispositivos também não precisa de conta.</p></details>
-      <details class="faq"><summary>O que não existe no Little Browser?</summary><p>Os Boosts, os Easels e os recursos de IA do Arc. Por enquanto, ele também só roda em Macs; as versões para Windows, Linux, iPhone e Android ainda não estão disponíveis.</p></details>
+      <details class="faq"><summary>O que não existe no Little Browser?</summary><p>Os Boosts, Easels, Notes, a visualização de mídia da Library, o Air Traffic Control, a barra lateral à direita e os recursos de IA do Arc. Por enquanto, ele também só roda em Macs; as versões para Windows, Linux, iPhone e Android ainda não estão disponíveis.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/pt-br/downloads">Baixar o Little Browser</a>

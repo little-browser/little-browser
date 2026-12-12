@@ -415,9 +415,11 @@ specified but not built. How Android gets each macOS feature, and how far each i
   on-device console for quick checks.
 
 ### 7.10 Picture-in-Picture
-- Desktop: Chromium video PiP and Document PiP are built in. We add (a) a "pop-out" button that
-  appears on hover over any playing video, and (b) **auto-PiP** when you switch tab/space while a
-  video is playing (per-site setting, on by default for video sites).
+- Desktop: Chromium video PiP and Document PiP are built in, and so is Chromium's automatic PiP for
+  a site that registers for it (a video call, say): switching tabs pops it out, and the first time
+  its window asks whether to keep allowing that (the "auto-picture-in-picture" site setting). We add
+  (a) a "pop-out" button that appears on hover over any playing video, and (b) **auto-PiP** for any
+  playing video when you switch tab/space (per-site setting, on by default for video sites).
 - Android: Chromium's PiP when leaving the app during video; extend it to non-fullscreen video.
 - iOS: `allowsPictureInPictureMediaPlayback`, an `AVAudioSession` in playback mode and the "Audio,
   AirPlay and Picture in Picture" background mode (iOS requires this mode for PiP itself; we do
@@ -931,7 +933,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | macOS desktop | Builds and runs: sidebar, spaces and profiles, pinned tabs as a list, command bar, search-engine and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker (network filtering), Peek, the little window, Safe Browsing (standard), branding, quit warning, the updater (Sparkle; in releases packaged with the update key), import from other browsers, tracking-parameter stripping, element hiding, auto-archive, sync and Send to device |
 | Linux (x64, arm64) desktop | Builds in CI, with its unit tests, but hasn't been run as a browser yet: its platform entry (on ungoogled-chromium-portablelinux), its data folder and keyring name, the CI jobs that build both architectures on the x64 build runners (arm64's tests run on an arm64 runner), and the Linux halves of the macOS features (import, the window buttons in the title row, the hidden sidebar's edge, the little window's menu item and shortcut, the space keys, the quit warning) |
 | Windows desktop | Not built: its platform recipe isn't wired up |
-| Auto-PiP, on-demand Widevine | Specified, not built |
+| Our auto-PiP for any video, on-demand Widevine | Specified, not built |
 | `lb-core` | Data model, sync records with their merge and tree reading (§8.3), the sync file format and keys over a platform `Crypto` trait (§8.5), the sync store client and a whole check of it for the shells to send (§8.8), one device's side of a route: change files, read markers, snapshots, devices and epochs, and when to check (§8.4, §8.7, §8.8), pairing by a typed code over CPace (§8.6), the recovery phrase (§8.7), the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores are set up on AWS and wait for the first deploy |

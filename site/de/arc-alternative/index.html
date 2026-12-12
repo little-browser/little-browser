@@ -86,7 +86,7 @@
           "name": "Was fehlt in Little Browser?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Arcs Boosts, Easels und KI-Funktionen. Au\u00dferdem l\u00e4uft er vorerst nur auf Macs; Versionen f\u00fcr Windows, Linux, iPhone und Android gibt es noch nicht."
+            "text": "Arcs Boosts, Easels, Notes, die Medienansicht der Library, Air Traffic Control, die Seitenleiste auf der rechten Seite und KI-Funktionen. Au\u00dferdem l\u00e4uft er vorerst nur auf Macs; Versionen f\u00fcr Windows, Linux, iPhone und Android gibt es noch nicht."
           }
         }
       ]
@@ -198,28 +198,39 @@
       <table class="cmp">
         <thead><tr><th>In Arc</th><th>In Little Browser</th></tr></thead>
         <tbody>
-          <tr><td>Seitenleiste mit vertikalen Tabs</td><td>Dasselbe Layout, gebaut auf den vertikalen Tabs von Chromium. Sie lässt sich ausblenden und schiebt sich über die Seite, wenn du sie brauchst.</td></tr>
-          <tr><td>Spaces</td><td><a href="/de/features/spaces">Spaces</a>, jeder mit eigenen Tabs, Symbol und Farbe. Wechsle mit <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd> oder per Zwei-Finger-Wischen auf der Seitenleiste. Ein Space kann ein eigenes Profil nutzen, um Anmeldungen getrennt zu halten.</td></tr>
-          <tr><td>Angeheftete Tabs und Favoriten</td><td>Angeheftete Tabs, pro Space.</td></tr>
-          <tr><td>Ordner</td><td>Tab-Gruppen: benannte, einklappbare Reihen von Tabs, zwischen den heutigen Tabs oder den angehefteten.</td></tr>
-          <tr><td>Peek (Shift+Klick auf einen Link)</td><td><a href="/de/features/peek">Peek</a>: dieselbe Geste. Öffne die Vorschau ohne Neuladen als Tab oder in der geteilten Ansicht.</td></tr>
-          <tr><td>Little Arc</td><td>Das kleine Fenster: ein kleines Fenster ohne Tabs, für einen Link aus einem Chat oder eine schnelle Suche. <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>.</td></tr>
-          <tr><td>Befehlsleiste</td><td>Die Befehlsleiste: <kbd>⌘</kbd> <kbd>T</kbd> und <kbd>⌘</kbd> <kbd>L</kbd> durchsuchen Tabs, Lesezeichen, Verlauf und Befehle an einer Stelle.</td></tr>
-          <tr><td>Geteilte Ansicht</td><td>Die geteilte Ansicht von Chromium: zwei Tabs nebeneinander.</td></tr>
+          <tr><td>Seitenleiste mit vertikalen Tabs</td><td>Dasselbe Layout, gebaut auf den vertikalen Tabs von Chromium, mit der Symbolleiste oben in der Seitenleiste: der Seitenleisten-Schalter, Zurück, Vor, Neu laden, Tab-Suche und das Menü in einer Zeile, die Domain der Website in der Zeile darunter. Über der Seite liegt nichts.</td></tr>
+          <tr><td>Ausgeblendete Seitenleiste</td><td>Blende die <a href="/de/features/sidebar">Seitenleiste</a> mit ihrem Schalter aus. Halte den Zeiger am linken Fensterrand, und sie schiebt sich über die Seite.</td></tr>
+          <tr><td>Spaces</td><td><a href="/de/features/spaces">Spaces</a>, jeder mit eigenen Tabs, Emoji-Symbol und Farbton. Wechsle mit <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd>, den Space-Symbolen in der Fußzeile der Seitenleiste, der Befehlsleiste oder per Zwei-Finger-Wischen auf der Seitenleiste, und ordne die Symbole per Ziehen neu an. Wechselst du zwischen den Spaces eines Profils, werden die Tabs, die du verlässt, eingefroren, bis du zurückkommst.</td></tr>
+          <tr><td>Profile</td><td>Spaces teilen sich ein Profil, Personal, bis du mehr willst. Ein Space kann ein eigenes Profil nutzen, um Anmeldungen, Cookies und Verlauf getrennt zu halten, und zeigt dann ein Schloss-Badge mit dem Namen des Profils.</td></tr>
+          <tr><td>Ein Space in mehreren Fenstern</td><td>Öffne aus einem ein neues Fenster, und es zeigt denselben Space mit denselben angehefteten und offenen Tabs, die gleich bleiben, während du in einem der beiden Fenster Tabs öffnest, anheftest, verschiebst oder schließt.</td></tr>
+          <tr><td>Angeheftete Tabs</td><td><a href="/de/features/tabs">Angeheftete Tabs</a>, pro Space. Schließt du einen offenen, geht er schlafen, statt entfernt zu werden, und er kehrt zu seiner eigenen Seite zurück, die du mit <b>Edit Link…</b> änderst.</td></tr>
+          <tr><td>Favoriten</td><td>Deine Arc-Favoriten werden als angeheftete Tabs oben im ersten Space importiert, den du aus ihrem Arc-Profil importierst.</td></tr>
+          <tr><td>Nicht angeheftete Tabs, die sich selbst archivieren</td><td>Die Tabs von heute. Ein Tab, den du 7 Tage lang nicht benutzt hast (oder 24 Stunden, 30 Tage oder nie, wie du willst), wandert ins Archiv, bleibt dort 30 Tage und kommt mit einem Klick zurück. Die Befehlsleiste findet auch archivierte Tabs.</td></tr>
+          <tr><td>Ordner</td><td><a href="/de/features/tab-groups">Tab-Gruppen</a>: benannte, einklappbare Reihen von Tabs, zwischen den Tabs von heute oder den angehefteten.</td></tr>
+          <tr><td>Peek (Shift+Klick auf einen Link)</td><td><a href="/de/features/peek">Peek</a>: dieselbe Geste. Ein Etikett über der Karte nennt die Website, sodass ihre Seite nicht für die darunter durchgehen kann. Öffne sie ohne Neuladen als Tab oder in der geteilten Ansicht.</td></tr>
+          <tr><td>Little Arc</td><td>Das <a href="/de/features/little-window">kleine Fenster</a>, zum schnellen Nachschlagen (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>) oder für einen Link aus einer anderen App: ohne Tabs, 90 % so groß wie das Fenster, über dem es sich öffnet, mit <b>Copy URL</b> und <b>Open in ‹space›</b>, um die Seite als Tab zu behalten.</td></tr>
+          <tr><td>Befehlsleiste</td><td>Die <a href="/de/features/command-bar">Befehlsleiste</a>: <kbd>⌘</kbd> <kbd>T</kbd> und <kbd>⌘</kbd> <kbd>L</kbd> durchsuchen offene Tabs in allen Spaces deines Profils, Lesezeichen, Verlauf und Befehle an einer Stelle. Sie fragt beim Tippen keine Suchmaschine nach Vorschlägen.</td></tr>
+          <tr><td>Geteilte Ansicht</td><td>Die geteilte Ansicht von Chromium: zwei Tabs nebeneinander. Wie in Arc ziehst du einen Tab auf einen anderen und hältst ihn kurz dort, um sie zu koppeln.</td></tr>
+          <tr><td>Bild im Bild</td><td>Klicke mit der rechten Maustaste auf ein Video und wähle <b>Bild im Bild</b>, damit es in einem schwebenden Fenster über allem anderen weiterläuft. Eine Website, die das anbietet, etwa ein Videoanruf, kann beim Tabwechsel von selbst dorthin wechseln; beim ersten Mal fragt das schwebende Fenster, ob du das weiterhin erlauben möchtest.</td></tr>
+          <tr><td>Wischen für Zurück und Vor</td><td>Wische mit zwei Fingern seitlich über die Seite, um zurück- oder vorzugehen. Über der Seitenleiste wechselt dieselbe Geste den Space.</td></tr>
+          <tr><td>Copy URL</td><td><b>Copy URL</b> in der Befehlsleiste oder die Schaltfläche in einem kleinen Fenster. Little Browser entfernt Tracking-Parameter wie utm_source und fbclid aus jeder Adresse, die du öffnest, sodass der Link, den du kopierst, sauber ist.</td></tr>
+          <tr><td>Tabs umbenennen</td><td>Klicke mit der rechten Maustaste auf einen Tab und wähle <b>Rename Tab…</b>. Der Name bleibt auch nach Neustarts erhalten.</td></tr>
+          <tr><td>Synchronisierung</td><td>Die <a href="/de/features/sync">Synchronisierung</a>, noch in der Beta, hält deine Spaces, angehefteten Tabs, offenen Tabs und Lesezeichen auf jedem Gerät gleich, verschlüsselt, bevor sie es verlassen, ohne Konto.</td></tr>
           <tr><td>Chrome-Erweiterungen</td><td>Erweiterungen aus dem Chrome Web Store (Manifest V3). Deine Arc-Erweiterungen werden beim Import zur erneuten Installation angeboten.</td></tr>
         </tbody>
       </table>
 
       <h2>Tabs, Spaces und Lesezeichen mitnehmen</h2>
       <p>Little Browser bietet den Import beim ersten Start an, später über die Befehlsleiste („Aus anderem Browser importieren“). Von Arc übernimmt er deine Spaces (und die zugehörigen Profile), geöffnete Tabs, angeheftete Tabs und Favoriten, Lesezeichen, Verlauf, Suchkürzel und Erweiterungen. Du entscheidest, was mitkommt. Angemeldet zu bleiben ist optional, und Passwörter bleiben bei deinem Passwortmanager. Arc kann beim Import geöffnet bleiben.</p>
+      <p>Jeder Arc-Space kommt mit seinem Namen, seinem Emoji, falls er eins hat, und der nächstliegenden Farbe von Little Browser herüber; einer, der wie ein leerer Space hier heißt, so wie Personal beim ersten Start, füllt stattdessen diesen Space. Seine angehefteten Tabs bleiben angeheftet und in Reihenfolge, seine angehefteten Ordner werden zu angehefteten Tab-Gruppen (ein Ordner in einem Ordner kommt in die Gruppe des äußeren), und seine übrigen Tabs werden zu Tabs von heute. Die Favoriten jedes Arc-Profils werden zu angehefteten Tabs oben im ersten Space, den du daraus importierst. Importierte Tabs schlafen, bis du sie anklickst, deshalb lädt ein großer Import zunächst gar nichts.</p>
       <p>In den Einstellungen von Arc kannst du deine Tabs auch als Linkliste speichern (Arc › Einstellungen › Erweitert › Daten exportieren). Das lohnt sich vor dem 22. Dezember.</p>
 
       <h2>Was anders ist</h2>
       <ul>
-        <li><b>Kein Konto, keine Telemetrie.</b> Verlauf, Tabs und Passwörter bleiben auf deinem Gerät. Siehe die <a href="/privacy">Datenschutzerklärung</a>.</li>
+        <li><b>Kein Konto, keine Telemetrie.</b> Verlauf und Tabs bleiben auf deinen Geräten, und die Synchronisierung überträgt sie nur Ende-zu-Ende-verschlüsselt. Siehe die <a href="/privacy">Datenschutzerklärung</a>.</li>
         <li><b>Open Source.</b> Der Code liegt auf <a href="https://github.com/little-browser/little-browser" rel="noopener">GitHub</a> unter der MPL-2.0.</li>
         <li><b>Eingebauter Werbe- und Tracker-Blocker</b> und strengere Voreinstellungen als bei Chromium.</li>
-        <li><b>Keine KI-Funktionen.</b> Auch Boosts und Easels gibt es nicht.</li>
+        <li><b>Keine KI-Funktionen.</b> Boosts, Easels, Notes, die Medienansicht der Library, Air Traffic Control und die Seitenleiste auf der rechten Seite lässt er ebenfalls weg.</li>
         <li><b>Noch früh.</b> Es ist eine Beta, nur für Macs. Versionen für Windows, Linux und Mobilgeräte gibt es noch nicht.</li>
       </ul>
 
@@ -229,7 +240,7 @@
       <details class="faq"><summary>Kann ich meine Arc-Spaces und Tabs importieren?</summary><p>Ja. Der Import von Little Browser liest Arcs Spaces, Profile, geöffnete Tabs, angeheftete Tabs und Favoriten sowie Lesezeichen, Verlauf, Suchkürzel und Erweiterungen. Importiere, solange Arc noch installiert ist, also vor dem 22. Dezember 2026.</p></details>
       <details class="faq"><summary>Hat Little Browser Peek?</summary><p>Ja. Mit Shift+Klick auf einen Link öffnest du ihn wie in Arc in einer Karte über der Seite, die du gerade liest. <a href="/de/features/peek">Mehr zu Peek</a>.</p></details>
       <details class="faq"><summary>Braucht Little Browser ein Konto?</summary><p>Nein. Es gibt kein Konto, keine Anmeldung und keine Telemetrie. Auch die Synchronisierung zwischen Geräten braucht kein Konto.</p></details>
-      <details class="faq"><summary>Was fehlt in Little Browser?</summary><p>Arcs Boosts, Easels und KI-Funktionen. Außerdem läuft er vorerst nur auf Macs; Versionen für Windows, Linux, iPhone und Android gibt es noch nicht.</p></details>
+      <details class="faq"><summary>Was fehlt in Little Browser?</summary><p>Arcs Boosts, Easels, Notes, die Medienansicht der Library, Air Traffic Control, die Seitenleiste auf der rechten Seite und KI-Funktionen. Außerdem läuft er vorerst nur auf Macs; Versionen für Windows, Linux, iPhone und Android gibt es noch nicht.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/de/downloads">Little Browser herunterladen</a>

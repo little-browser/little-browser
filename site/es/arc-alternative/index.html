@@ -86,7 +86,7 @@
           "name": "\u00bfQu\u00e9 no tiene Little Browser?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Los Boosts, los Easels y las funciones de IA de Arc. Adem\u00e1s, por ahora solo funciona en Mac; las versiones para Windows, Linux, iPhone y Android todav\u00eda no est\u00e1n disponibles."
+            "text": "Los Boosts, Easels, Notes, la vista de medios de la Library y Air Traffic Control de Arc, la barra lateral a la derecha y las funciones de IA. Adem\u00e1s, por ahora solo funciona en Mac; las versiones para Windows, Linux, iPhone y Android todav\u00eda no est\u00e1n disponibles."
           }
         }
       ]
@@ -198,28 +198,39 @@
       <table class="cmp">
         <thead><tr><th>En Arc</th><th>En Little Browser</th></tr></thead>
         <tbody>
-          <tr><td>Barra lateral con pestañas verticales</td><td>El mismo diseño, basado en las pestañas verticales de Chromium. Se oculta, y aparece deslizándose sobre la página cuando la necesitas.</td></tr>
-          <tr><td>Espacios</td><td><a href="/es/features/spaces">Espacios</a>, cada uno con sus propias pestañas, icono y color. Cambia con <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd> o con un deslizamiento de dos dedos sobre la barra lateral. Un espacio puede usar su propio perfil para mantener separados los inicios de sesión.</td></tr>
-          <tr><td>Pestañas fijadas y Favoritos</td><td>Pestañas fijadas, por espacio.</td></tr>
-          <tr><td>Carpetas</td><td>Grupos de pestañas: series de pestañas con nombre y plegables, entre las pestañas de hoy o las fijadas.</td></tr>
-          <tr><td>Peek (Shift+clic en un enlace)</td><td><a href="/es/features/peek">Peek</a>: el mismo gesto. Ábrelo como pestaña sin recargar, o en vista dividida.</td></tr>
-          <tr><td>Little Arc</td><td>La ventana pequeña: una ventana reducida sin pestañas, para un enlace de un chat o una consulta rápida. <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>.</td></tr>
-          <tr><td>Barra de comandos</td><td>La barra de comandos: <kbd>⌘</kbd> <kbd>T</kbd> y <kbd>⌘</kbd> <kbd>L</kbd> buscan pestañas, marcadores, historial y comandos desde un solo lugar.</td></tr>
-          <tr><td>Vista dividida</td><td>La vista dividida de Chromium, dos pestañas una junto a la otra.</td></tr>
+          <tr><td>Barra lateral con pestañas verticales</td><td>La misma disposición, basada en las pestañas verticales de Chromium, con la barra de herramientas arriba de la barra lateral: el interruptor de la barra lateral, atrás, adelante, recargar, Buscar pestañas y el menú en una fila, y el dominio del sitio en la fila de debajo. Nada queda por encima de la página.</td></tr>
+          <tr><td>Barra lateral oculta</td><td>Oculta la <a href="/es/features/sidebar">barra lateral</a> con su botón. Apoya el puntero en el borde izquierdo de la ventana y se desliza sobre la página.</td></tr>
+          <tr><td>Espacios</td><td><a href="/es/features/spaces">Espacios</a>, cada uno con sus propias pestañas, icono emoji y tono de color. Cambia con <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd>, los iconos de espacio del pie de la barra lateral, la barra de comandos o un deslizamiento de dos dedos sobre la barra lateral, y arrastra los iconos para reordenarlos. Al cambiar entre los espacios de un mismo perfil, las pestañas que dejas quedan congeladas hasta que vuelves.</td></tr>
+          <tr><td>Perfiles</td><td>Los espacios comparten un perfil, Personal, hasta que quieras más. Un espacio puede usar su propio perfil para mantener separados los inicios de sesión, las cookies y el historial, y entonces muestra una insignia de candado con el nombre del perfil.</td></tr>
+          <tr><td>Un espacio en varias ventanas</td><td>Abre una ventana nueva desde una y muestra el mismo espacio, con las mismas pestañas fijadas y abiertas, que se mantienen iguales mientras abres, fijas, mueves o cierras pestañas en cualquiera de las dos ventanas.</td></tr>
+          <tr><td>Pestañas fijadas</td><td><a href="/es/features/tabs">Pestañas fijadas</a>, por espacio. Al cerrar una abierta se duerme en lugar de quitarse, y vuelve a su propia página, que se cambia con <b>Edit Link…</b>.</td></tr>
+          <tr><td>Favoritos</td><td>Tus Favoritos de Arc se importan como pestañas fijadas al principio del primer espacio que importes desde su perfil de Arc.</td></tr>
+          <tr><td>Pestañas sin fijar que se archivan solas</td><td>Las pestañas de hoy. Una que no has usado en 7 días (o 24 horas, 30 días o nunca, como elijas) pasa al archivo, donde se queda 30 días y vuelve con un clic. La barra de comandos también encuentra las pestañas archivadas.</td></tr>
+          <tr><td>Carpetas</td><td><a href="/es/features/tab-groups">Grupos de pestañas</a>: series de pestañas con nombre y plegables, entre las pestañas de hoy o las fijadas.</td></tr>
+          <tr><td>Peek (Shift+clic en un enlace)</td><td><a href="/es/features/peek">Peek</a>: el mismo gesto. Una etiqueta sobre la tarjeta indica el sitio, para que su página no pueda pasar por la que hay debajo. Ábrelo como pestaña sin recargar, o en vista dividida.</td></tr>
+          <tr><td>Little Arc</td><td>La <a href="/es/features/little-window">ventana pequeña</a>, para una consulta rápida (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>) o un enlace desde otra app: sin pestañas, con el 90 % del tamaño de la ventana sobre la que se abre, y con <b>Copy URL</b> y <b>Open in ‹space›</b> para conservar la página como pestaña.</td></tr>
+          <tr><td>Barra de comandos</td><td>La <a href="/es/features/command-bar">barra de comandos</a>: <kbd>⌘</kbd> <kbd>T</kbd> y <kbd>⌘</kbd> <kbd>L</kbd> buscan en las pestañas abiertas de todos los espacios de tu perfil, los marcadores, el historial y los comandos desde un solo lugar. No pide sugerencias a ningún motor de búsqueda mientras escribes.</td></tr>
+          <tr><td>Vista dividida</td><td>La vista dividida de Chromium, dos pestañas una junto a la otra. Como en Arc, arrastra una pestaña sobre otra y mantenla un momento para emparejarlas.</td></tr>
+          <tr><td>Imagen en imagen</td><td>Haz clic derecho en un vídeo y elige <b>Imagen en imagen</b> para que siga reproduciéndose en una ventana flotante por encima de todo lo demás. Un sitio que lo ofrezca, como una videollamada, puede pasar a ella por sí solo al cambiar de pestaña; la primera vez, su ventana flotante pregunta si quieres seguir permitiéndolo.</td></tr>
+          <tr><td>Deslizar para ir atrás y adelante</td><td>Desliza dos dedos de lado sobre la página para ir atrás o adelante. Sobre la barra lateral, el mismo gesto cambia de espacio.</td></tr>
+          <tr><td>Copy URL</td><td><b>Copy URL</b> en la barra de comandos, o el botón de una ventana pequeña. Little Browser elimina los parámetros de rastreo como utm_source y fbclid de cada dirección que abres, así que el enlace que copias queda limpio.</td></tr>
+          <tr><td>Cambiar el nombre de las pestañas</td><td>Haz clic derecho en cualquier pestaña y elige <b>Rename Tab…</b>. El nombre se mantiene tras reiniciar.</td></tr>
+          <tr><td>Sincronización</td><td>La <a href="/es/features/sync">sincronización</a>, en beta, mantiene tus espacios, pestañas fijadas, pestañas abiertas y marcadores iguales en todos tus dispositivos, cifrados antes de salir de cada uno, sin cuenta.</td></tr>
           <tr><td>Extensiones de Chrome</td><td>Extensiones de la Chrome Web Store (Manifest V3). Tus extensiones de Arc se ofrecen para reinstalar al importar.</td></tr>
         </tbody>
       </table>
 
       <h2>Cómo traer tus pestañas, espacios y marcadores</h2>
       <p>Little Browser ofrece importar en el primer arranque, y más tarde desde la barra de comandos («Importar desde otro navegador»). Desde Arc trae tus espacios (y los perfiles que hay detrás), pestañas abiertas, pestañas fijadas y Favoritos, marcadores, historial, atajos de búsqueda y extensiones. Tú eliges qué se trae. Mantener las sesiones iniciadas es opcional, y las contraseñas se quedan con tu gestor de contraseñas. Arc puede seguir abierto mientras importas.</p>
+      <p>Cada espacio de Arc llega con su nombre, su emoji si lo tiene y el color más cercano de los de Little Browser; uno que se llame como un espacio vacío de aquí, como Personal en el primer arranque, llena ese espacio en su lugar. Sus pestañas fijadas siguen fijadas y en orden, sus carpetas fijadas pasan a ser grupos de pestañas fijados (una carpeta dentro de otra se une al grupo de la exterior), y sus demás pestañas pasan a ser pestañas de hoy. Los Favoritos de cada perfil de Arc pasan a ser pestañas fijadas al principio del primer espacio que importes de él. Las pestañas importadas duermen hasta que haces clic en ellas, así que una importación grande no carga nada de entrada.</p>
       <p>Los propios ajustes de Arc también pueden guardar tus pestañas como una lista de enlaces (Arc › Ajustes › Avanzado › Exportar datos), algo que conviene hacer antes del 22 de diciembre.</p>
 
       <h2>Qué es diferente</h2>
       <ul>
-        <li><b>Sin cuenta, sin telemetría.</b> Tu historial, tus pestañas y tus contraseñas se quedan en tu dispositivo. Consulta la <a href="/privacy">política de privacidad</a>.</li>
+        <li><b>Sin cuenta, sin telemetría.</b> Tu historial y tus pestañas se quedan en tus dispositivos, y la sincronización solo los transmite cifrados de extremo a extremo. Consulta la <a href="/privacy">política de privacidad</a>.</li>
         <li><b>Código abierto.</b> El código está en <a href="https://github.com/little-browser/little-browser" rel="noopener">GitHub</a> con licencia MPL-2.0.</li>
         <li><b>Bloqueo de anuncios y rastreadores integrado</b>, y ajustes por defecto más estrictos que los de Chromium estándar.</li>
-        <li><b>Sin funciones de IA.</b> Tampoco tiene Boosts ni Easels.</li>
+        <li><b>Sin funciones de IA.</b> Tampoco incluye Boosts, Easels, Notes, la vista de medios de la Library, Air Traffic Control ni la barra lateral a la derecha.</li>
         <li><b>Es pronto.</b> Es una beta, solo para Mac. Aún no existen versiones para Windows, Linux ni móvil.</li>
       </ul>
 
@@ -229,7 +240,7 @@
       <details class="faq"><summary>¿Puedo importar mis espacios y pestañas de Arc?</summary><p>Sí. La importación de Little Browser lee los espacios, perfiles, pestañas abiertas, pestañas fijadas y Favoritos de Arc, además de marcadores, historial, atajos de búsqueda y extensiones. Importa mientras Arc siga instalado, es decir, antes del 22 de diciembre de 2026.</p></details>
       <details class="faq"><summary>¿Little Browser tiene Peek?</summary><p>Sí. Haz Shift+clic en un enlace para abrirlo en una tarjeta sobre la página que estás leyendo, como en Arc. <a href="/es/features/peek">Más sobre Peek</a>.</p></details>
       <details class="faq"><summary>¿Little Browser necesita una cuenta?</summary><p>No. No hay cuenta, ni inicio de sesión, ni telemetría. La sincronización entre dispositivos tampoco necesita cuenta.</p></details>
-      <details class="faq"><summary>¿Qué no tiene Little Browser?</summary><p>Los Boosts, los Easels y las funciones de IA de Arc. Además, por ahora solo funciona en Mac; las versiones para Windows, Linux, iPhone y Android todavía no están disponibles.</p></details>
+      <details class="faq"><summary>¿Qué no tiene Little Browser?</summary><p>Los Boosts, Easels, Notes, la vista de medios de la Library y Air Traffic Control de Arc, la barra lateral a la derecha y las funciones de IA. Además, por ahora solo funciona en Mac; las versiones para Windows, Linux, iPhone y Android todavía no están disponibles.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/es/downloads">Descargar Little Browser</a>

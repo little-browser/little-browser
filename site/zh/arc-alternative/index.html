@@ -86,7 +86,7 @@
           "name": "Little Browser \u6ca1\u6709\u4ec0\u4e48\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u6ca1\u6709 Arc \u7684 Boost\u3001Easel \u548c AI \u529f\u80fd\u3002\u76ee\u524d\u4e5f\u53ea\u80fd\u5728 Mac \u4e0a\u8fd0\u884c\uff0cWindows\u3001Linux\u3001iPhone \u548c Android \u7248\u672c\u6682\u4e0d\u63d0\u4f9b\u3002"
+            "text": "\u6ca1\u6709 Arc \u7684 Boost\u3001Easel\u3001Notes\u3001Library \u7684\u5a92\u4f53\u89c6\u56fe\u3001Air Traffic Control\u3001\u628a\u4fa7\u8fb9\u680f\u653e\u5728\u53f3\u4fa7\u7684\u9009\u9879\u548c AI \u529f\u80fd\u3002\u76ee\u524d\u4e5f\u53ea\u80fd\u5728 Mac \u4e0a\u8fd0\u884c\uff0cWindows\u3001Linux\u3001iPhone \u548c Android \u7248\u672c\u6682\u4e0d\u63d0\u4f9b\u3002"
           }
         }
       ]
@@ -198,28 +198,39 @@
       <table class="cmp">
         <thead><tr><th>在 Arc 中</th><th>在 Little Browser 中</th></tr></thead>
         <tbody>
-          <tr><td>带垂直标签页的侧边栏</td><td>同样的布局，基于 Chromium 自带的垂直标签页。可以隐藏，需要时滑入网页上方。</td></tr>
-          <tr><td>空间</td><td><a href="/zh/features/spaces">空间</a>，各有自己的标签页、图标和颜色。用 <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd> 或在侧边栏上双指滑动切换。空间可以使用独立的配置文件，让各自的登录互不干扰。</td></tr>
-          <tr><td>固定标签页和常用项</td><td>固定标签页，按空间保存。</td></tr>
-          <tr><td>文件夹</td><td>标签页组：有名称、可折叠的一组标签页，可放在今日标签页中，也可放在固定标签页里。</td></tr>
-          <tr><td>Peek（Shift+点击链接）</td><td><a href="/zh/features/peek">Peek</a>：同样的操作。可以不重新加载直接转为标签页，也可以在分屏中打开。</td></tr>
-          <tr><td>Little Arc</td><td>小窗口：没有标签页的小窗口，适合聊天里的链接或临时查个东西。<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>。</td></tr>
-          <tr><td>命令栏</td><td>命令栏：<kbd>⌘</kbd> <kbd>T</kbd> 和 <kbd>⌘</kbd> <kbd>L</kbd> 在同一处搜索标签页、书签、历史记录和命令。</td></tr>
-          <tr><td>分屏</td><td>Chromium 自带的分屏，两个标签页并排显示。</td></tr>
+          <tr><td>带垂直标签页的侧边栏</td><td>同样的布局，基于 Chromium 自带的垂直标签页，工具栏位于侧边栏顶部：侧边栏开关、后退、前进、刷新、标签页搜索和菜单排在一行，下面一行是网站域名。页面上方什么也没有。</td></tr>
+          <tr><td>隐藏侧边栏</td><td>用开关隐藏<a href="/zh/features/sidebar">侧边栏</a>。把指针停在窗口左边缘，它就会滑入页面上方。</td></tr>
+          <tr><td>空间</td><td><a href="/zh/features/spaces">空间</a>，各有自己的标签页、表情符号图标和颜色。用 <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd>、侧边栏底部的空间图标、命令栏或在侧边栏上双指滑动切换，也可以拖动图标重新排序。在同一配置文件的空间之间切换时，你离开的空间里的标签页会冻结，直到你回来。</td></tr>
+          <tr><td>配置文件</td><td>在你需要更多之前，各空间共用一个配置文件“Personal”。空间也可以使用独立的配置文件，让登录、Cookie 和历史记录互相分开，并显示带配置文件名称的小锁标记。</td></tr>
+          <tr><td>一个空间，多个窗口</td><td>从一个窗口打开新窗口，它会显示同一个空间，固定标签页和打开的标签页也都相同；无论在哪个窗口中打开、固定、移动或关闭标签页，两个窗口都会保持一致。</td></tr>
+          <tr><td>固定标签页</td><td><a href="/zh/features/tabs">固定标签页</a>，按空间保存。关闭已打开的固定标签页时，它只会休眠而不会被移除，并会回到自己的页面，可用<b>Edit Link…</b>更改。</td></tr>
+          <tr><td>常用项</td><td>你的 Arc 常用项会作为固定标签页导入，放在从其所属 Arc 配置文件导入的第一个空间的顶部。</td></tr>
+          <tr><td>会自动归档的未固定标签页</td><td>今日标签页。7 天没用过的标签页（也可以选择 24 小时、30 天或从不）会移入归档，在那里保留 30 天，点一下即可恢复。命令栏也能找到已归档的标签页。</td></tr>
+          <tr><td>文件夹</td><td><a href="/zh/features/tab-groups">标签页组</a>：有名称、可折叠的一组标签页，可放在今日标签页或固定标签页中。</td></tr>
+          <tr><td>Peek（Shift+点击链接）</td><td><a href="/zh/features/peek">Peek</a>：同样的操作。卡片上方的标签会标出网站名称，所以它的页面不会被误认为下方的页面。可以不重新加载直接转为标签页，也可以在分屏中打开。</td></tr>
+          <tr><td>Little Arc</td><td><a href="/zh/features/little-window">小窗口</a>，用于快速查找（<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>）或打开来自其他应用的链接：没有标签页，大小为其所在窗口的 90%，带有<b>Copy URL</b>和<b>Open in ‹space›</b>，可把页面保留为标签页。</td></tr>
+          <tr><td>命令栏</td><td><a href="/zh/features/command-bar">命令栏</a>：<kbd>⌘</kbd> <kbd>T</kbd> 和 <kbd>⌘</kbd> <kbd>L</kbd> 在同一处搜索你的配置文件中所有空间里打开的标签页、书签、历史记录和命令。输入时不会向任何搜索引擎请求建议。</td></tr>
+          <tr><td>分屏</td><td>Chromium 自带的分屏，两个标签页并排显示。和 Arc 一样，把一个标签页拖到另一个上并停留片刻，即可将它们配对。</td></tr>
+          <tr><td>画中画</td><td>右键点击视频并选择<b>画中画</b>，即可在一个位于所有内容之上的小窗口中继续播放。支持此功能的网站（例如视频通话）在切换标签页时可以自动弹出小窗口；第一次弹出时，小窗口会询问是否继续允许。</td></tr>
+          <tr><td>滑动后退和前进</td><td>在页面上双指横向滑动即可后退或前进。在侧边栏上，同样的滑动会切换空间。</td></tr>
+          <tr><td>Copy URL</td><td>命令栏中的<b>Copy URL</b>，或小窗口中的按钮。Little Browser 会从你打开的每个地址中去除 utm_source 和 fbclid 等跟踪参数，所以你复制的链接是干净的。</td></tr>
+          <tr><td>重命名标签页</td><td>右键点击任意标签页，选择<b>Rename Tab…</b>。名称在重启后依然保留。</td></tr>
+          <tr><td>同步</td><td><a href="/zh/features/sync">同步</a>（测试版）让你的空间、固定标签页、打开的标签页和书签在每台设备上保持一致，数据在离开设备前即已加密，无需账户。</td></tr>
           <tr><td>Chrome 扩展程序</td><td>Chrome Web Store 扩展程序（Manifest V3）。导入时，会提示你重新安装 Arc 中的扩展程序。</td></tr>
         </tbody>
       </table>
 
       <h2>迁移标签页、空间和书签</h2>
       <p>Little Browser 在首次运行时提供导入，之后也可以从命令栏（“从其他浏览器导入”）进入。从 Arc 导入时，会带上你的空间（以及它们对应的配置文件）、打开的标签页、固定标签页和常用项、书签、历史记录、搜索快捷方式和扩展程序。带什么由你选择。保持登录状态需要主动选择，密码仍由你的密码管理器保管。导入时 Arc 可以保持打开。</p>
+      <p>每个 Arc 空间都会带上名称、表情符号（如果有）以及 Little Browser 中最接近的颜色；如果它与这里的某个空空间同名（比如首次运行时的“Personal”），就会填入那个空间，而不是新建一个。固定标签页保持固定且顺序不变，固定文件夹变成固定标签页组（文件夹中的文件夹会并入外层文件夹的组），其他标签页变成今日标签页。每个 Arc 配置文件的常用项会成为你从该配置文件导入的第一个空间顶部的固定标签页。导入的标签页在你点击之前会保持休眠，所以即使大量导入，也不会加载任何内容。</p>
       <p>Arc 自己的设置也能把标签页保存为链接列表（Arc › 设置 › 高级 › 导出数据），建议在 12 月 22 日之前做好。</p>
 
       <h2>有什么不同</h2>
       <ul>
-        <li><b>无需账户，无遥测。</b>历史记录、标签页和密码都留在你的设备上。参见<a href="/privacy">隐私政策</a>。</li>
+        <li><b>无需账户，无遥测。</b>历史记录和标签页都留在你的设备上，同步时也只以端到端加密的形式传输。参见<a href="/privacy">隐私政策</a>。</li>
         <li><b>开源。</b>代码在 <a href="https://github.com/little-browser/little-browser" rel="noopener">GitHub</a> 上，采用 MPL-2.0 许可。</li>
         <li><b>内置广告和跟踪器拦截</b>，默认设置比原版 Chromium 更严格。</li>
-        <li><b>没有 AI 功能。</b>也没有 Boost 或 Easel。</li>
+        <li><b>没有 AI 功能。</b>也没有 Boost、Easel、Notes、Library 的媒体视图、Air Traffic Control，以及把侧边栏放在右侧的选项。</li>
         <li><b>还处于早期。</b>目前是测试版，仅支持 Mac。Windows、Linux 和移动版本尚不存在。</li>
       </ul>
 
@@ -229,7 +240,7 @@
       <details class="faq"><summary>可以导入 Arc 的空间和标签页吗？</summary><p>可以。Little Browser 的导入功能会读取 Arc 的空间、配置文件、打开的标签页、固定标签页和常用项，以及书签、历史记录、搜索快捷方式和扩展程序。请在 Arc 仍然安装时导入，也就是 2026 年 12 月 22 日之前。</p></details>
       <details class="faq"><summary>Little Browser 有 Peek 吗？</summary><p>有。Shift+点击链接，页面会像在 Arc 中一样，以卡片形式出现在你正在阅读的页面上方。<a href="/zh/features/peek">进一步了解 Peek</a>。</p></details>
       <details class="faq"><summary>Little Browser 需要账户吗？</summary><p>不需要。没有账户，无需登录，也没有遥测。设备间同步也不需要账户。</p></details>
-      <details class="faq"><summary>Little Browser 没有什么？</summary><p>没有 Arc 的 Boost、Easel 和 AI 功能。目前也只能在 Mac 上运行，Windows、Linux、iPhone 和 Android 版本暂不提供。</p></details>
+      <details class="faq"><summary>Little Browser 没有什么？</summary><p>没有 Arc 的 Boost、Easel、Notes、Library 的媒体视图、Air Traffic Control、把侧边栏放在右侧的选项和 AI 功能。目前也只能在 Mac 上运行，Windows、Linux、iPhone 和 Android 版本暂不提供。</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/zh/downloads">下载 Little Browser</a>

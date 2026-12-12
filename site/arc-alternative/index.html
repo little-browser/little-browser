@@ -85,7 +85,7 @@
           "name": "What isn\u2019t in Little Browser?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Arc\u2019s Boosts, Easels and AI features. It also runs only on Macs for now; Windows, Linux, iPhone and Android versions are not available yet."
+            "text": "Arc\u2019s Boosts, Easels, Notes, the Library\u2019s media view, Air Traffic Control, a sidebar on the right and AI features. It also runs only on Macs for now; Windows, Linux, iPhone and Android versions are not available yet."
           }
         }
       ]
@@ -196,28 +196,39 @@
       <table class="cmp">
         <thead><tr><th>In Arc</th><th>In Little Browser</th></tr></thead>
         <tbody>
-          <tr><td>Sidebar with vertical tabs</td><td>The same layout, built on Chromium’s own vertical tabs. It hides, and slides in over the page when you need it.</td></tr>
-          <tr><td>Spaces</td><td><a href="/features/spaces">Spaces</a>, each with its own tabs, icon and colour. Switch with <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd> or a two-finger swipe on the sidebar. A space can use its own profile to keep logins apart.</td></tr>
-          <tr><td>Pinned tabs and Favorites</td><td>Pinned tabs, per space.</td></tr>
-          <tr><td>Folders</td><td>Tab groups: named, collapsible runs of tabs, among today’s tabs or the pinned ones.</td></tr>
-          <tr><td>Peek (Shift+click a link)</td><td><a href="/features/peek">Peek</a>: the same gesture. Open it as a tab without a reload, or in split view.</td></tr>
-          <tr><td>Little Arc</td><td>The little window: a small window with no tabs, for a link from a chat or a quick look-up. <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>.</td></tr>
-          <tr><td>Command bar</td><td>The command bar: <kbd>⌘</kbd> <kbd>T</kbd> and <kbd>⌘</kbd> <kbd>L</kbd> search tabs, bookmarks, history and commands from one place.</td></tr>
-          <tr><td>Split view</td><td>Chromium’s split view, two tabs side by side.</td></tr>
+          <tr><td>Sidebar with vertical tabs</td><td>The same layout, built on Chromium’s own vertical tabs, with the toolbar at the top of the sidebar: the sidebar toggle, back, forward, reload, Tab Search and the menu on one row, and the site’s domain on the row under it. Nothing sits above the page.</td></tr>
+          <tr><td>Hidden sidebar</td><td>Hide the <a href="/features/sidebar">sidebar</a> with its toggle. Rest the pointer on the window’s left edge and it slides in over the page.</td></tr>
+          <tr><td>Spaces</td><td><a href="/features/spaces">Spaces</a>, each with its own tabs, emoji icon and colour tint. Switch with <kbd>⌃</kbd> <kbd>1</kbd>…<kbd>9</kbd>, the space icons in the sidebar’s footer, the command bar or a two-finger swipe on the sidebar, and drag the icons to reorder them. Switching between the spaces of one profile freezes the tabs you leave until you come back.</td></tr>
+          <tr><td>Profiles</td><td>Spaces share one profile, Personal, until you want more. A space can use its own profile to keep logins, cookies and history apart, and then shows a lock badge with the profile’s name.</td></tr>
+          <tr><td>One Space in several windows</td><td>Open a new window from one and it shows the same space, with the same pinned and open tabs, kept in step as you open, pin, move or close tabs in either window.</td></tr>
+          <tr><td>Pinned tabs</td><td><a href="/features/tabs">Pinned tabs</a>, per space. Closing an open one puts it to sleep instead of removing it, and it goes back to its own page, which <b>Edit Link…</b> changes.</td></tr>
+          <tr><td>Favourites</td><td>Your Arc Favourites import as pinned tabs at the top of the first space you import from their Arc profile.</td></tr>
+          <tr><td>Unpinned tabs that archive themselves</td><td>Today’s tabs. One you haven’t used for 7 days (or 24 hours, 30 days or never, as you choose) goes to the archive, where it stays for 30 days and comes back with a click. The command bar finds archived tabs too.</td></tr>
+          <tr><td>Folders</td><td><a href="/features/tab-groups">Tab groups</a>: named, collapsible runs of tabs, among today’s tabs or the pinned ones.</td></tr>
+          <tr><td>Peek (Shift+click a link)</td><td><a href="/features/peek">Peek</a>: the same gesture. A label above the card names the site, so its page can’t pass for the one under it. Open it as a tab without a reload, or in split view.</td></tr>
+          <tr><td>Little Arc</td><td>The <a href="/features/little-window">little window</a>, for a quick look-up (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd>) or a link from another app: no tabs, 90% of the size of the window it opens over, with <b>Copy URL</b> and <b>Open in ‹space›</b> to keep the page as a tab.</td></tr>
+          <tr><td>Command bar</td><td>The <a href="/features/command-bar">command bar</a>: <kbd>⌘</kbd> <kbd>T</kbd> and <kbd>⌘</kbd> <kbd>L</kbd> search open tabs in every space of your profile, bookmarks, history and commands from one place. It asks no search engine for suggestions as you type.</td></tr>
+          <tr><td>Split view</td><td>Chromium’s split view, two tabs side by side. As in Arc, drag a tab onto another one and hold it there for a moment to pair them.</td></tr>
+          <tr><td>Picture in Picture</td><td>Right-click a video and choose <b>Picture in Picture</b> to keep it playing in a small window above everything else. A site that offers it, such as a video call, can pop out by itself when you switch tabs; the first time, its small window asks whether to keep allowing that.</td></tr>
+          <tr><td>Swipe back and forward</td><td>Swipe two fingers sideways over the page to go back or forward. Over the sidebar, the same swipe switches space.</td></tr>
+          <tr><td>Copy URL</td><td><b>Copy URL</b> in the command bar, or the button in a little window. Little Browser strips tracking parameters such as utm_source and fbclid from every address you open, so the link you copy is clean.</td></tr>
+          <tr><td>Renaming tabs</td><td>Right-click any tab and choose <b>Rename Tab…</b>. The name stays through restarts.</td></tr>
+          <tr><td>Sync</td><td><a href="/features/sync">Sync</a>, in beta, keeps your spaces, pinned tabs, open tabs and bookmarks the same on every device, encrypted before they leave it, with no account.</td></tr>
           <tr><td>Chrome extensions</td><td>Chrome Web Store extensions (Manifest V3). Your Arc extensions are offered for reinstall when you import.</td></tr>
         </tbody>
       </table>
 
       <h2>Moving your tabs, spaces and bookmarks</h2>
       <p>Little Browser offers to import on first run, and later from the command bar (“Import from another browser”). From Arc it brings your spaces (and the profiles behind them), open tabs, pinned tabs and Favourites, bookmarks, history, search shortcuts and extensions. You choose what comes along. Staying signed in is opt-in, and passwords stay with your password manager. Arc can stay open while you import.</p>
+      <p>Each Arc space comes over with its name, its emoji if it has one, and the nearest of Little Browser’s colours; one named like an empty space here, as Personal is at first run, fills that space instead. Its pinned tabs stay pinned and in order, its pinned folders become pinned tab groups (a folder inside a folder joins the outer one’s group), and its other tabs become today’s tabs. Each Arc profile’s Favourites become pinned tabs at the top of the first space you import from it. Imported tabs sleep until you click them, so a big import loads nothing at once.</p>
       <p>Arc’s own settings can also save your tabs as a list of links (Arc › Settings › Advanced › Export Data), which is worth doing before December 22.</p>
 
       <h2>What's different</h2>
       <ul>
-        <li><b>No account, no telemetry.</b> Your history, tabs and passwords stay on your device. See the <a href="/privacy">privacy policy</a>.</li>
+        <li><b>No account, no telemetry.</b> Your history and tabs stay on your devices, and sync carries them only end-to-end encrypted. See the <a href="/privacy">privacy policy</a>.</li>
         <li><b>Open source.</b> The code is on <a href="https://github.com/little-browser/little-browser" rel="noopener">GitHub</a> under MPL-2.0.</li>
         <li><b>Built-in ad and tracker blocking</b>, and stricter defaults than stock Chromium.</li>
-        <li><b>No AI features.</b> It also has no Boosts or Easels.</li>
+        <li><b>No AI features.</b> It also leaves out Boosts, Easels, Notes, the Library’s media view, Air Traffic Control and a sidebar on the right.</li>
         <li><b>Early.</b> It is a beta, for Macs only. Windows, Linux and mobile versions don't exist yet.</li>
       </ul>
 
@@ -227,7 +238,7 @@
       <details class="faq"><summary>Can I import my Arc spaces and tabs?</summary><p>Yes. Little Browser’s import reads Arc’s spaces, profiles, open tabs, pinned tabs and Favourites, plus bookmarks, history, search shortcuts and extensions. Import while Arc is still installed, which is before December 22, 2026.</p></details>
       <details class="faq"><summary>Does Little Browser have Peek?</summary><p>Yes. Shift+click a link to open it in a card over the page you’re reading, as in Arc. <a href="/features/peek">More about Peek</a>.</p></details>
       <details class="faq"><summary>Does Little Browser need an account?</summary><p>No. There’s no account, no sign-in and no telemetry. Sync between devices needs no account either.</p></details>
-      <details class="faq"><summary>What isn’t in Little Browser?</summary><p>Arc’s Boosts, Easels and AI features. It also runs only on Macs for now; Windows, Linux, iPhone and Android versions are not available yet.</p></details>
+      <details class="faq"><summary>What isn’t in Little Browser?</summary><p>Arc’s Boosts, Easels, Notes, the Library’s media view, Air Traffic Control, a sidebar on the right and AI features. It also runs only on Macs for now; Windows, Linux, iPhone and Android versions are not available yet.</p></details>
 
       <div class="ctas">
         <a class="btn primary" href="/downloads">Download Little Browser</a>
