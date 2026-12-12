@@ -17,7 +17,7 @@ See [docs/design.md §4.1](../docs/design.md#41-desktop-how-we-fork-chromium).
 | `scripts/fetch.sh` | Download + prepare the source tree into `build/src` (`--platform <name>`; default: this machine's) |
 | `scripts/brand_assets.sh` | Install the shared product logos from the repo's `branding/exports`; each platform entry adds its own icons (macOS `app.icns` + `Assets.car` via `actool`) |
 | `scripts/build.sh` | Generate args and build with GN + Ninja (`--dev` for the fast dev build) |
-| `scripts/linux-build-host.sh` | Prepare a CI container on the Linux build runners: fetch tools and sccache (`desktop`: also ninja and clang-format for the Linux desktop build) |
+| `scripts/linux-build-host.sh` | Prepare a CI container on the Linux build runners: fetch tools, and sccache built with our patches (`chromium/scripts/build-sccache.sh`) (`desktop`: also ninja and clang-format for the Linux desktop build) |
 | `scripts/linux-unit-tests.sh` | Run our unit tests of a Linux release build, on a machine of its architecture |
 | `scripts/run.sh` | Launch a build with a separate developer profile (macOS and Linux: each entry's `platform_run`) |
 | `scripts/upstream.sh`, `release-bot.sh`, `macos-host.sh` | Release automation (CI); see `AGENTS.md` |

@@ -1,0 +1,48 @@
+# Little Browser: sccache caches compiles that set AllocToken's mode. Chromium (159 on) turns on
+# AllocToken (-fsanitize=alloc-token) for every platform and passes its mode through -Xclang, a
+# cc1 flag sccache refused, so it cached no compile at all. The flag joins its known clang
+# arguments as one that changes the output, so it counts in the cache key. Applies to sccache's
+# crates.io release (chromium/scripts/build-sccache.sh). Proposed upstream to mozilla/sccache.
+
+diff --git a/src/compiler/clang.rs b/src/compiler/clang.rs
+index 36069f1..89b2c07 100644
+--- a/src/compiler/clang.rs
++++ b/src/compiler/clang.rs
+@@ -222,6 +222,7 @@ counted_array!(pub static ARGS: [ArgInfo<gcc::ArgData>; _] = [
+     take_arg!("-dsym-dir", OsString, CanBeSeparated, TooHard),
+     take_arg!("-dumpdir", OsString, CanBeSeparated, TooHard),
+     flag!("-emit-pch", PassThroughFlag),
++    take_arg!("-falloc-token-mode", OsString, Concatenated(b'='), PassThrough),
+     take_arg!("-fauto-profile", PathBuf, Concatenated(b'='), ExtraHashFile),
+     flag!("-fbuiltin-module-map", TooHardFlag),
+     take_arg!("-fcodegen-data-generate", OsString, Concatenated(b'='), TooHard),
+@@ -1022,6 +1023,29 @@ mod test {
+         );
+     }
+ 
++    #[test]
++    fn test_parse_xclang_falloc_token_mode() {
++        // Chromium passes AllocToken's mode through -Xclang (a cc1 flag) next to the driver's
++        // -fsanitize=alloc-token.
++        let a = parses!(
++            "-c",
++            "foo.c",
++            "-o",
++            "foo.o",
++            "-fsanitize=alloc-token",
++            "-Xclang",
++            "-falloc-token-mode=typefunchashpointersplit"
++        );
++        assert_eq!(
++            ovec![
++                "-fsanitize=alloc-token",
++                "-Xclang",
++                "-falloc-token-mode=typefunchashpointersplit"
++            ],
++            a.common_args
++        );
++    }
++
+     #[test]
+     fn test_parse_xclang_fopenmp() {
+         // Apple clang's driver rejects -fopenmp, so CMake's FindOpenMP passes it to the

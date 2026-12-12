@@ -47,7 +47,7 @@ def bash(script, env=None, check=True):
     return result
 
 
-# Models sccache 0.19's server commands as a build uses them: --show-stats always succeeds (it
+# Models sccache's server commands as a build uses them: --show-stats always succeeds (it
 # starts no server), --start-server fails when the cache is unreachable (UNREACHABLE set), and
 # --stop-server fails when no server runs. Each call is logged with the idle timeout it sees.
 FAKE_SCCACHE = """#!/bin/sh

@@ -11,6 +11,8 @@ where").
 | `lb/` | Our own code, linked into the Chromium tree as `src/lb` (`lb/README.md`, `lb/AGENTS.md`) |
 | `patches/series` | Engine patches for features every Chromium platform has, in order; applied before the platform's own series. Engine code only: view halves are in `desktop/patches`, Java in `android/patches` (`desktop/patches/README.md`) |
 | `scripts/lib.sh` | Helpers of the desktop and Android fetch and build scripts: clones, the series for a platform, GN args, gn + ninja, sccache, the CI build log, and the desktop platform-entry loader; tested by `test_lib_sh.py` |
+| `sccache/` | Our patches to sccache, which every Chromium build's compiler cache runs: without them it caches none of Chromium's compiles (each patch says why) |
+| `scripts/build-sccache.sh` | Builds that sccache from its pinned crates.io release, for CI's Linux build hosts and for machines that read CI's cache; tested by `test_build_sccache.py` |
 | `scripts/rebrand_strings.py` | Renames the product in Chromium's string files and re-keys their translations; with `--chrome` "Chrome" and "Google Chrome" too, as both platforms run it; tested by `test_rebrand_strings.py` |
 | `scripts/check_series.py` | CI gate: the shared, desktop and Android series' layers and platform tags, and an order that gives each patch one set of line numbers on every desktop platform |
 | `scripts/check_patches.py` | The shared and desktop series apply to a clean desktop tree, no fuzz or offset (about a minute, no re-fetch; `desktop/AGENTS.md`); `--refresh` rewrites the line numbers of hunks that only moved |

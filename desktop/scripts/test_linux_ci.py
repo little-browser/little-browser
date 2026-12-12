@@ -132,8 +132,10 @@ class BuildHostTest(unittest.TestCase):
         write(os.path.join(bin_dir, "uname"), "#!/bin/sh\necho x86_64\n", executable=True)
         write(os.path.join(bin_dir, "apt-get"), f'#!/bin/sh\necho "$*" >> {shlex.quote(log)}\n',
               executable=True)
-        # The sccache download fails: the packages are all this test is after.
+        # The sccache download fails: the packages, and that it builds sccache, are all this test
+        # is after.
         write(os.path.join(bin_dir, "curl"), "#!/bin/sh\nexit 22\n", executable=True)
+        write(os.path.join(bin_dir, "cargo"), "#!/bin/sh\nexit 101\n", executable=True)
         env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
         result = subprocess.run(["bash", os.path.join(SCRIPTS, "linux-build-host.sh"), *args],
                                 capture_output=True, text=True, env=env)
@@ -146,16 +148,25 @@ class BuildHostTest(unittest.TestCase):
     def test_desktop_adds_ninja_and_clang_format(self):
         _, installs = self.run_host("desktop")
         self.assertEqual(len(installs), 1)
-        for package in ("ninja-build", "clang-format", "curl", "git"):
+        for package in ("ninja-build", "clang-format", "curl", "git", "cargo"):
             self.assertIn(package, installs[0])
 
     def test_without_an_argument_the_fetch_and_install_build_deps_tools_only(self):
         _, installs = self.run_host()
         self.assertEqual(len(installs), 1)
-        for package in ("git", "python3", "sudo", "lsb-release"):
+        for package in ("git", "python3", "sudo", "lsb-release", "cargo"):
             self.assertIn(package, installs[0])
         for package in ("ninja-build", "clang-format"):
             self.assertNotIn(package, installs[0])
+
+    def test_it_builds_our_sccache_after_the_packages(self):
+        # Ubuntu's cargo, from the packages, builds sccache with our patches into the PATH.
+        result, _ = self.run_host()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("couldn't download sccache-", result.stderr)
+        with open(os.path.join(SCRIPTS, "linux-build-host.sh")) as f:
+            self.assertRegex(f.read(), r'(?m)^"\$\(dirname "\$0"\)/\.\./\.\./chromium/scripts/'
+                                       r'build-sccache\.sh" /usr/local/bin$')
 
     def test_anything_else_is_refused_before_it_installs(self):
         result, installs = self.run_host("ios")

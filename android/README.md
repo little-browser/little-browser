@@ -138,8 +138,14 @@ which a maintainer makes and puts in your `~/.aws/credentials` as the `lb-cache`
 orinta-build infrastructure repo, little-browser README, "Compiler cache on our own machines").
 It never writes to the cache, and can't reach the release builds' `sccache/release/`.
 
-Put sccache 0.19.0 on your `PATH` (the version `desktop/scripts/linux-build-host.sh` installs in
-CI), then build with, in place of `<bucket>`, the `LB_SCCACHE_BUCKET` CI/CD variable:
+Build CI's sccache, with our patches, onto your `PATH` (it needs cargo, Rust 1.91 or later; a
+stock sccache caches none of Chromium's compiles):
+
+```bash
+chromium/scripts/build-sccache.sh ~/.local/bin
+```
+
+Then build with, in place of `<bucket>`, the `LB_SCCACHE_BUCKET` CI/CD variable:
 
 ```bash
 export LB_CC_WRAPPER=sccache AWS_PROFILE=lb-cache SCCACHE_BUCKET=<bucket> SCCACHE_REGION=ap-southeast-2 \
