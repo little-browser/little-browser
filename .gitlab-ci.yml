@@ -77,6 +77,20 @@ core:
     - cargo clippy --all-targets -- -D warnings
     - cargo test
 
+# lb-core's Swift bindings (ios/lb-core-ffi) build and pass their tests against this lb-core, on
+# every push: plain Rust, so a change to lb-core that breaks iOS fails before it merges.
+ios-ffi:
+  extends: .check
+  tags: [lb-linux]
+  image: rust:1-slim
+  before_script:
+    - rustup component add clippy rustfmt
+  script:
+    - cd ios/lb-core-ffi
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets -- -D warnings
+    - cargo test --locked
+
 # Gate: lb-core's tests must cover at least LB_MIN_LINE_COVERAGE percent of its lines.
 core-coverage:
   extends: .check
@@ -98,6 +112,14 @@ lb-tests:
   script:
     - python3 -I chromium/scripts/check_lb_tests.py
 
+# Gate: every Swift source of the iOS app has tests (they run in ios-arm64 below).
+ios-tests:
+  extends: .check
+  tags: [lb-linux]
+  image: python:3-slim
+  script:
+    - python3 -I ios/scripts/check_ios_tests.py
+
 # Unit tests of the release scripts (download counts, the update feed, release notes, publishing,
 # GitLab's release, the Homebrew cask) and the sync store's deploy script.
 script-tests:
@@ -115,6 +137,7 @@ script-tests:
     - python3 -I -m unittest discover -s desktop/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s android/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s server/sync-store/scripts -p 'test_*.py'
+    - python3 -I -m unittest discover -s ios/scripts -p 'test_*.py'
 
 # sign.sh's and signing-keys.sh's tests with the real keytool, jarsigner and apksigner, as the
 # Android release jobs install them; here they must not skip.
@@ -146,7 +169,7 @@ scripts:
   tags: [lb-linux]
   image: koalaman/shellcheck-alpine:stable
   script:
-    - shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh   # also reports syntax errors; the image has no bash
+    - shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh ios/scripts/*.sh   # also reports syntax errors; the image has no bash
 
 # Gate: no patch for every platform mixes engine and view code, shared patches hold engine code
 # only, platform-only patches are tagged and come after the others on the same files
@@ -267,6 +290,37 @@ auto-tag:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
     - when: manual
       allow_failure: true
+
+# The iOS app (docs/ios-ui.md, "Testing"): lb-core-ffi's checks, LBRules' tests, and the app's
+# unit and UI tests on an iPhone simulator, on the Apple silicon Mac. That runner takes protected
+# refs only, so this runs on main when iOS or lb-core changes, and by hand on other protected
+# refs; it isn't offered elsewhere, where no runner could take it. Merge requests and other
+# branches have ios-ffi and ios-tests. It shares the release jobs' checkout, so its
+# clean keeps their build tree and third_party/ as macos-x64-package's does.
+ios-arm64:
+  stage: build
+  tags: [lb-macos-arm64]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: [ios/**/*, core/lb-core/**/*, core/Cargo.toml, branding/exports/ios/**/*, .gitlab-ci.yml]
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+      allow_failure: true
+  timeout: 1h
+  variables:
+    GIT_DEPTH: 1
+    GIT_CLEAN_FLAGS: -ffdx -e desktop/build/ -e desktop/third_party/
+  before_script:
+    - rustup component add clippy rustfmt
+    - rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+  script:
+    - ios/scripts/test.sh
+  artifacts:
+    paths: [ios/build/*.xcresult]
+    when: on_failure
+    expire_in: 14 days
 
 # Only with the EC2 Mac (LB_MACOS_HOST "ec2"): allocate (or reuse) its host for this release, start
 # the builder on it, attach its data volume if one is configured. The arm64 jobs below wait in

@@ -12,7 +12,8 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 > the built-in ad blocker, tracking-parameter stripping, Safe Browsing in standard mode, import from
 > other browsers, auto-archive and built-in updates. Android builds and has the ad blocker, spaces, Peek and the
 > little window, and is catching up with macOS ([what's left](docs/android-ui.md)). Linux builds in
-> CI but hasn't been run as a browser yet. Windows and iOS don't exist yet. Sync is built on macOS
+> CI but hasn't been run as a browser yet. iOS has its skeleton ([plan](docs/ios-ui.md)); Windows
+> doesn't exist yet. Sync is built on macOS
 > and Android, through Little Browser's servers, end-to-end encrypted: a device joins by typing an
 > 8-digit code another device shows, and they sync profiles, bookmarks, spaces with their pinned
 > and open tabs, the archive, settings, addresses, history and the extensions list, and send pages
@@ -24,6 +25,7 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 - [Screen layout & interaction](docs/ux.md) — the UX specification
 - [Desktop UI](docs/desktop-ui.md) — how the sidebar is built on Chromium's Views
 - [Android UI](docs/android-ui.md) — the Android shell, what it shares with desktop and what is left
+- [iOS UI](docs/ios-ui.md) — the iOS app: what it shares, macOS → iOS, testing, the App Store
 - [Widevine](docs/legal/widevine.md) and [Safe Browsing](docs/legal/safe-browsing.md) — the Google licences and access we need
 
 ## Repository layout
@@ -38,7 +40,7 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 | `branding/` | Logo masters and the icon export |
 | `site/` | The static website |
 | `android/` | Android build of the Chromium fork: GN args, patches (privacy and the hooks for our shell), fetch/build scripts |
-| `ios/` | Placeholder |
+| `ios/` | The iOS and iPadOS app on WKWebView: its skeleton, lb-core's Swift bindings, build and test scripts |
 
 ## Contributing
 

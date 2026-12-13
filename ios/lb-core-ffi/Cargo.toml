@@ -1,0 +1,29 @@
+[package]
+name = "lb-core-ffi"
+description = "Little Browser: lb-core's Swift bindings for iOS, through UniFFI"
+edition = "2021"
+license = "MPL-2.0"
+version = "0.0.1"
+publish = false
+
+# Its own workspace, so UniFFI stays out of core/'s lockfile: lb-core takes only crates Chromium
+# vendors (docs/ios-ui.md, "What is shared, and where").
+[workspace]
+
+[lib]
+name = "lb_core_ffi"
+crate-type = ["lib", "staticlib"]
+
+# The binding generator, run by ios/scripts/build-core.sh with `--features cli`; the library built
+# for iOS goes without UniFFI's command line.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+lb-core = { path = "../../core/lb-core" }
+uniffi = "0.33"

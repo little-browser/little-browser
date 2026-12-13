@@ -1,0 +1,4 @@
+[bindings.swift]
+module_name = "LBCore"
+ffi_module_name = "LBCoreFFI"
+ffi_module_filename = "LBCoreFFI"

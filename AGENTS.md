@@ -10,7 +10,8 @@ Little Browser: a minimal, private browser with an Arc-like sidebar. It is a Chr
 ungoogled-chromium for desktop and on Chromium itself for Android, and uses WebKit on iOS. The macOS desktop build runs;
 Android builds Chromium's own app with our privacy patches and app ID, and its shell and parity
 with macOS are specified in `docs/android-ui.md`. Linux builds in CI, where its unit tests run, but
-hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't exist yet.
+hasn't been run as a browser yet (`docs/design.md` §11); iOS has its skeleton, planned in
+`docs/ios-ui.md`; Windows doesn't exist yet.
 
 | Path | What |
 |---|---|
@@ -18,16 +19,16 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 | `chromium/` | Shared by every Chromium platform: `lb/`, our own C++ code, linked into the Chromium tree as `src/lb`; `patches/`, the engine patches they all apply; `VERSIONS`, the Chromium version pins |
 | `core/` | `lb-core`, the shared Rust library (data model, sync, import readers; later the blocker) |
 | `server/sync-store/` | The sync store (Rust): Little Browser's servers for sync, and the standalone store anyone can run |
-| `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android), `legal/` |
+| `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android), `ios-ui.md` (the iOS app's plan, what it shares, macOS → iOS, App Store), `legal/` |
 | `branding/`, `site/`, `site-i18n/` | Logo masters and icon export; the static website and its translations (`site/AGENTS.md`) |
 | `android/` | Android build of the Chromium fork: GN args, privacy patches, fetch/build scripts (Linux x64 hosts) |
-| `ios/` | Placeholder |
+| `ios/` | The iOS and iPadOS app (Swift on WKWebView): its skeleton, lb-core's UniFFI bindings, build and test scripts; planned in `docs/ios-ui.md` |
 | `prototypes/` | Throw-away HTML sketches for trying UX before it is specified and built (`android-phone/`: the phone shell; `android-tablet/`: the tablet sidebar); never shipped or tested |
 
 ## Before you change things
 
 - **Read the spec first.** Product behaviour is specified in `docs/ux.md`, and architecture in
-  `docs/design.md`, `docs/desktop-ui.md` and `docs/android-ui.md`. If code and docs disagree, find
+  `docs/design.md`, `docs/desktop-ui.md`, `docs/android-ui.md` and `docs/ios-ui.md`. If code and docs disagree, find
   out which is right and fix the other in the same change.
 - **Docs and code describe the present.** No decision logs, history, "used to", dated notes or
   spike write-ups. When a decision changes, rewrite the text so it states what is true now; git
@@ -63,12 +64,16 @@ python3 -m unittest discover -s chromium/scripts -p 'test_*.py'  # the shared sc
 python3 -m unittest discover -s desktop/scripts -p 'test_*.py'   # the desktop scripts' own tests
 python3 -m unittest discover -s android/scripts -p 'test_*.py'   # the Android scripts' own tests
 python3 -m unittest discover -s server/sync-store/scripts -p 'test_*.py'  # the sync store's deploy script
+cd ios/lb-core-ffi && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+python3 -m unittest discover -s ios/scripts -p 'test_*.py'      # the iOS scripts' own tests
+ios/scripts/check_ios_tests.py             # gate: every iOS Swift source has tests
 node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js  # the website's download logic and home page demo
-shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh
+shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh ios/scripts/*.sh
 android/scripts/fetch.sh --patches-only   # after changing chromium/patches, android/patches or chromium/VERSIONS
 ```
 
-Chromium builds are not part of the per-push checks; see `desktop/AGENTS.md`.
+Chromium builds are not part of the per-push checks; see `desktop/AGENTS.md`. The iOS app builds
+and tests with `ios/scripts/test.sh` on a Mac (`ios/README.md`).
 
 ## Commits
 

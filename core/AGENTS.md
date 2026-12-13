@@ -60,14 +60,16 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
   track and strips them from an address (`docs/design.md` §5). Add a parameter only if it never
   changes what a page shows: there is no per-site exception.
 - **Dependencies.** Only `serde_json`, pinned to the version and features Chromium vendors,
-  because the desktop build compiles the core with Chromium's crates. Any other crate (uniffi,
-  adblock-rust, rusqlite, a CRDT library, iroh) needs a justification in `docs/design.md` before
+  because the desktop build compiles the core with Chromium's crates. Any other crate (adblock-rust, a
+  CRDT library, iroh; uniffi and rusqlite go in `ios/lb-core-ffi` and `core/lb-store` instead,
+  `docs/ios-ui.md`, never here) needs a justification in `docs/design.md` before
   it goes into `Cargo.toml`, and for desktop it must be one Chromium vendors. Crypto comes from
   the platform through a trait (`docs/design.md` §8.5); RustCrypto crates are dev-dependencies for
   `tests/crypto.rs`, never normal dependencies, and no unit test in `src/` may use them.
 - **Bindings.** Desktop and Android link lb-core through `chromium/lb/core_bridge` (`cxx` bridges:
   `lib.rs` for import, `rules.rs` and `tabs.rs` for the rules; built with Chromium's toolchain,
   which also runs these tests as `lb_core_unittests`), Android's Java through Chromium's JNI on
-  top; iOS will use UniFFI (`docs/android-ui.md`). A new `.rs` file
+  top; iOS uses UniFFI through its own crate, `ios/lb-core-ffi`, so uniffi never comes here
+  (`docs/ios-ui.md`). A new `.rs` file
   goes in the `lb_core` target's sources in `chromium/lb/BUILD.gn`. Keep the public API small and
   easy to bind: plain data types, no lifetimes in public signatures.

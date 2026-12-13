@@ -26,3 +26,11 @@ desktop/out/
 # Android Chromium working trees (huge — never commit)
 android/build/
 android/third_party/
+
+# iOS: lb-core's xcframework and its Swift, written by ios/scripts/build-core.sh; Xcode's output
+ios/LBCore/LBCoreFFI.xcframework/
+ios/LBCore/Sources/LBCore/LBCore.swift
+ios/build/
+xcuserdata/
+.swiftpm/
+.build/

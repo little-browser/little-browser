@@ -525,7 +525,7 @@ groups, Teal makes cyan); the group menu changes it.
 ## 10. Mobile (phones)
 
 Same model as desktop — profiles, spaces, pinned and today tabs — arranged for one thumb.
-Everything touched often sits in the bottom third. Built on Android; there is no iOS app yet.
+Everything touched often sits in the bottom third. Built on Android; the iOS app is planned in [ios-ui.md](ios-ui.md).
 
 ```
 ┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
@@ -1117,7 +1117,7 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
     finishes and unreadable after 10 minutes in any case; our servers see the two devices'
     addresses, none of your data).
   - *Settings → Sync*: *Change where devices meet*.
-- **iOS** (iPhone and iPad): the whole app. On iPhone, holding a link shows the system link
-  preview (UIContextMenu via `WKUIDelegate`) with our actions (Open in New Tab, also a tap on the
-  preview; Open in Background; Copy Link; Share); iPad uses the desktop sidebar layout at
-  ~700 pt and wider; there is no little window on iOS.
+- **iOS** (iPhone and iPad): all but the skeleton (`ios-ui.md`). Holding a link opens Peek's
+  sheet (Preview page, through `WKUIDelegate`'s link menu); a link from another app, with Little
+  Browser as the default browser, opens in the little window, a sheet over the browser, since iOS
+  lets no app show over another; iPad uses the desktop sidebar layout at ~700 pt and wider.

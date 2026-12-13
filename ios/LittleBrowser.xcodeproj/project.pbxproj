@@ -1,0 +1,504 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+/* Begin PBXBuildFile section */
+		A30929B0A94C1F68EE7E941B /* LBCore in Frameworks */ = {isa = PBXBuildFile; productRef = C1FA56AE147527BC8463E931 /* LBCore */; };
+		37326986360A937DFA4A46D6 /* LBRules in Frameworks */ = {isa = PBXBuildFile; productRef = F9A51AD52DDCC301592D85D0 /* LBRules */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8F34435FBE7453B91BCCC313 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 173FEB50ADBA89A6C8F193E1;
+			remoteInfo = LittleBrowser;
+		};
+		FDCB29F9C30B40CED91A5019 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 173FEB50ADBA89A6C8F193E1;
+			remoteInfo = LittleBrowser;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		DC8307682BC14417137E22B2 /* LittleBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LittleBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		349F683CF41D0BB64A416AF4 /* LittleBrowserTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LittleBrowserTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9B02EDF6E03B62C5F69B9997 /* LittleBrowserUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LittleBrowserUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		5E1A4C0B2D8F49A7B3C61E02 /* Exceptions for "LittleBrowser" folder in "LittleBrowser" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 173FEB50ADBA89A6C8F193E1 /* LittleBrowser */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		2D46B937D79D79E51F4FEE8C /* LittleBrowser */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5E1A4C0B2D8F49A7B3C61E02 /* Exceptions for "LittleBrowser" folder in "LittleBrowser" target */,
+			);
+			path = LittleBrowser;
+			sourceTree = "<group>";
+		};
+		2395232E7EC1C06C15ADCF5B /* LittleBrowserTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LittleBrowserTests;
+			sourceTree = "<group>";
+		};
+		7DD7CF696E9C1673A57CD24E /* LittleBrowserUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LittleBrowserUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		63455286FD5586887482386F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A30929B0A94C1F68EE7E941B /* LBCore in Frameworks */,
+				37326986360A937DFA4A46D6 /* LBRules in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		68947E33CF30B4C3E5E3DC0C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1CFA80087CC07CCFC4EEADBA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		EDA6D6223944636B9C5B54AA = {
+			isa = PBXGroup;
+			children = (
+				2D46B937D79D79E51F4FEE8C /* LittleBrowser */,
+				2395232E7EC1C06C15ADCF5B /* LittleBrowserTests */,
+				7DD7CF696E9C1673A57CD24E /* LittleBrowserUITests */,
+				FBDC4F23F93125BBEEAE800C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DC8307682BC14417137E22B2 /* LittleBrowser.app */,
+				349F683CF41D0BB64A416AF4 /* LittleBrowserTests.xctest */,
+				9B02EDF6E03B62C5F69B9997 /* LittleBrowserUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		173FEB50ADBA89A6C8F193E1 /* LittleBrowser */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FC5D7F5E8ED99501BF438497 /* Build configuration list for PBXNativeTarget "LittleBrowser" */;
+			buildPhases = (
+				6C9A0ADC523609E6AABF423B /* Sources */,
+				63455286FD5586887482386F /* Frameworks */,
+				3FE72CE27F70B7D14FD59039 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				2D46B937D79D79E51F4FEE8C /* LittleBrowser */,
+			);
+			name = LittleBrowser;
+			packageProductDependencies = (
+				C1FA56AE147527BC8463E931 /* LBCore */,
+				F9A51AD52DDCC301592D85D0 /* LBRules */,
+			);
+			productName = LittleBrowser;
+			productReference = DC8307682BC14417137E22B2 /* LittleBrowser.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6B32BD078A8B100AF38691A0 /* LittleBrowserTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D41837AAC705A03998B64364 /* Build configuration list for PBXNativeTarget "LittleBrowserTests" */;
+			buildPhases = (
+				F9F84AEF1DF04EC62DFC6809 /* Sources */,
+				68947E33CF30B4C3E5E3DC0C /* Frameworks */,
+				4D76607D1F60BD5966E7B3F4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AFBEE0209F637541DC661248 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2395232E7EC1C06C15ADCF5B /* LittleBrowserTests */,
+			);
+			name = LittleBrowserTests;
+			packageProductDependencies = (
+			);
+			productName = LittleBrowserTests;
+			productReference = 349F683CF41D0BB64A416AF4 /* LittleBrowserTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		0BA134D4CACF59397C49AE25 /* LittleBrowserUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EF55C457065A8D3872D85B6A /* Build configuration list for PBXNativeTarget "LittleBrowserUITests" */;
+			buildPhases = (
+				6DBD5977571B949F9BF7F51A /* Sources */,
+				1CFA80087CC07CCFC4EEADBA /* Frameworks */,
+				806A71E05ACD0777B32CC907 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				357F5C15C6660E07336DBD87 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7DD7CF696E9C1673A57CD24E /* LittleBrowserUITests */,
+			);
+			name = LittleBrowserUITests;
+			packageProductDependencies = (
+			);
+			productName = LittleBrowserUITests;
+			productReference = 9B02EDF6E03B62C5F69B9997 /* LittleBrowserUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					6B32BD078A8B100AF38691A0 = {
+						TestTargetID = 173FEB50ADBA89A6C8F193E1;
+					};
+					0BA134D4CACF59397C49AE25 = {
+						TestTargetID = 173FEB50ADBA89A6C8F193E1;
+					};
+				};
+			};
+			buildConfigurationList = 9B2E7601E1E7A4FC8BF6B642 /* Build configuration list for PBXProject "LittleBrowser" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = EDA6D6223944636B9C5B54AA;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				E08544E2EA356EE66D6FBF1B /* XCLocalSwiftPackageReference "LBCore" */,
+				0DF3BC635501D5F91BAE810E /* XCLocalSwiftPackageReference "LBRules" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				173FEB50ADBA89A6C8F193E1 /* LittleBrowser */,
+				6B32BD078A8B100AF38691A0 /* LittleBrowserTests */,
+				0BA134D4CACF59397C49AE25 /* LittleBrowserUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3FE72CE27F70B7D14FD59039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D76607D1F60BD5966E7B3F4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		806A71E05ACD0777B32CC907 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6C9A0ADC523609E6AABF423B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9F84AEF1DF04EC62DFC6809 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6DBD5977571B949F9BF7F51A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AFBEE0209F637541DC661248 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 173FEB50ADBA89A6C8F193E1 /* LittleBrowser */;
+			targetProxy = 8F34435FBE7453B91BCCC313 /* PBXContainerItemProxy */;
+		};
+		357F5C15C6660E07336DBD87 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 173FEB50ADBA89A6C8F193E1 /* LittleBrowser */;
+			targetProxy = FDCB29F9C30B40CED91A5019 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3AE0E2681D6023FECF049041 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		52C4F52405CD1263BC92B0B5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		568A48908AB748ACD4995E28 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Little Browser";
+				INFOPLIST_FILE = LittleBrowser/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2369F785ECBC0E26542AC1C8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Little Browser";
+				INFOPLIST_FILE = LittleBrowser/Info.plist;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		4FE5B74A7286D44B5C7E2254 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LittleBrowser.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LittleBrowser";
+			};
+			name = Debug;
+		};
+		19224BC4D759F554C4AD7DAE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LittleBrowser.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LittleBrowser";
+			};
+			name = Release;
+		};
+		5AA020D47D8FE6BDB9EDF8D8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = LittleBrowser;
+			};
+			name = Debug;
+		};
+		8412FDF758DC23722D81EEB5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = app.littlebrowser.browser.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = LittleBrowser;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9B2E7601E1E7A4FC8BF6B642 /* Build configuration list for PBXProject "LittleBrowser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3AE0E2681D6023FECF049041 /* Debug */,
+				52C4F52405CD1263BC92B0B5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FC5D7F5E8ED99501BF438497 /* Build configuration list for PBXNativeTarget "LittleBrowser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				568A48908AB748ACD4995E28 /* Debug */,
+				2369F785ECBC0E26542AC1C8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D41837AAC705A03998B64364 /* Build configuration list for PBXNativeTarget "LittleBrowserTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4FE5B74A7286D44B5C7E2254 /* Debug */,
+				19224BC4D759F554C4AD7DAE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EF55C457065A8D3872D85B6A /* Build configuration list for PBXNativeTarget "LittleBrowserUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5AA020D47D8FE6BDB9EDF8D8 /* Debug */,
+				8412FDF758DC23722D81EEB5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		E08544E2EA356EE66D6FBF1B /* XCLocalSwiftPackageReference "LBCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = LBCore;
+		};
+		0DF3BC635501D5F91BAE810E /* XCLocalSwiftPackageReference "LBRules" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = LBRules;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C1FA56AE147527BC8463E931 /* LBCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LBCore;
+		};
+		F9A51AD52DDCC301592D85D0 /* LBRules */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LBRules;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

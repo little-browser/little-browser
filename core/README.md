@@ -23,6 +23,7 @@ Archived tabs list's rows), and the search engine and password manager choices (
 `password_manager.rs`); the import readers for Chrome-family browsers and Arc
 ([docs/ux.md §13](../docs/ux.md)). One dependency, `serde_json`.
 
-Not built yet: sync through the user's own storage (sync through Little Browser's servers is
-built), the conversion of filter lists to WebKit's content-blocker format for iOS, and the UniFFI
-bindings.
+iOS reaches it through UniFFI, in a crate of its own (`ios/lb-core-ffi`,
+[docs/ios-ui.md](../docs/ios-ui.md)). Not built yet: sync through the user's own storage (sync
+through Little Browser's servers is built), the conversion of filter lists to WebKit's
+content-blocker format for iOS, and iOS's store, also a crate of its own (`core/lb-store`).

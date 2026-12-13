@@ -6,8 +6,8 @@ license.workspace = true
 version.workspace = true
 
 # Only crates Chromium vendors, at its versions and features, so the desktop build compiles the
-# same code (docs/design.md §4.4). Not added yet: uniffi (Swift/Kotlin bindings), rusqlite. Sync
-# needs no crate here: its crypto comes from the platform through a trait (docs/design.md §8.5).
+# same code (docs/design.md §4.4). iOS's uniffi and rusqlite go in their own crates, never here
+# (docs/ios-ui.md). Sync needs no crate here: its crypto comes from the platform through a trait (docs/design.md §8.5).
 [dependencies]
 # Reads other browsers' JSON files for import.
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }

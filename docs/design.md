@@ -169,7 +169,8 @@ Linux x64 only. Where it falls short of section 5 is listed in `android/README.m
 
 ### 4.3 iOS
 
-Swift app, `WKWebView`, UIKit for the browser chrome (SwiftUI for settings). Key building blocks:
+Swift app, `WKWebView`, UIKit for the browser chrome (SwiftUI for settings); how it is built,
+what it shares and how it reaches the App Store are in [ios-ui.md](ios-ui.md). Key building blocks:
 `WKContentRuleList` (compiled from the same filter lists by the Rust core), `WKWebsiteDataStore`
 (persistent per profile / `nonPersistent()` for incognito), navigation policy decisions that strip
 tracking parameters with the core's rules, `WKUserScript` for cosmetic tweaks, `isInspectable` for
@@ -198,10 +199,16 @@ Safari Web Inspector.
   keep their saved forms and their own types around them; the Chromium platforms reach them
   through `chromium/lb/core_bridge/rules.rs` and `tabs.rs`, and Android's Java through JNI on top
   (`chromium/lb/android`).
-- Storage: SQLite per profile.
+- Storage: SQLite per profile, in `core/lb-store`, a crate beside lb-core, for iOS, which has no
+  engine models to keep a profile's data; desktop and Android keep Chromium's models and don't
+  link it.
+- Sync's service, its mirrors' rules and the other sync rules on plain types move from the
+  Chromium layer into lb-core before iOS syncs, the shells keeping only their own types around
+  them, so iOS syncs with the same code ([ios-ui.md](ios-ui.md), "What is shared, and where").
 - Crypto for sync (§8.5) comes from the platform through a small `Crypto` trait: BoringSSL on
   desktop and Android, CryptoKit on iOS. lb-core's cargo tests implement it with RustCrypto
-  crates, which are dev-dependencies only and never reach the browser.
+  crates, which are dev-dependencies only and never reach the browser through lb-core; the one
+  RustCrypto code that ships is iOS's CPace, in `ios/lb-core-ffi`, since CryptoKit has none (§8.6).
 - **In the desktop build** the core is compiled by Chromium's own Rust toolchain as a GN
   `rust_static_library` (`fetch.sh` links `src/lb_core` to `core/lb-core`, as it links `src/lb`).
   The C++ binding is a separate small crate in `chromium/lb` with a `cxx` bridge of plain structs,
@@ -287,7 +294,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Spaces & profiles | ✅ | 🟡 swipe between | 🟡 swipe between |
 | Peek (link preview overlay) | ✅ Shift+click | 🟡 long-press → sheet | 🟡 long-press → sheet |
 | Tab position left/top | ✅ | 🟡 address bar top/bottom | 🟡 address bar top/bottom |
-| Little window | ✅ | 🟡 as Custom Tabs provider | ⏳ |
+| Little window | ✅ | 🟡 as Custom Tabs provider | 🟡 a sheet in the app, for links from other apps |
 | Import from other browsers | ✅ | 🟡 file / via sync | 🟡 file / via sync |
 | Incognito | ✅ | ✅ | ✅ |
 | Form autofill | ✅ addresses | 🟡 OS autofill + addresses | 🟡 OS AutoFill |
@@ -295,7 +302,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Picture-in-Picture | ✅ | ✅ | ✅ |
 | Streaming-site compatibility | ✅ | ✅ | ✅ |
 | Update check and prompt | ✅ | 🟡 via the app store | 🟡 via the App Store |
-| Sync (§8) | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ⏳ types a group's 8 digits to join, with a CPace of its own, since CryptoKit has none (§8.6) |
+| Sync (§8) | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ⏳ shows a group's 8 digits to add a device; types a group's 8 digits to join, with a CPace of its own, since CryptoKit has none (§8.6) |
 
 ### 7.1 Spaces and profiles
 - A **space** = name, icon/colour, its own pinned and today tabs, and the **profile** it runs in.
@@ -737,7 +744,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   because CryptoKit lacks it; per-file keys make it unnecessary.
 - **Where the code is.** lb-core defines a small `Crypto` trait. Desktop and Android implement it
   with BoringSSL through the `cxx` bridge, iOS with CryptoKit, and lb-core's cargo tests with
-  RustCrypto crates as dev-dependencies, which never reach the browser (§4.4). One set of test
+  RustCrypto crates as dev-dependencies, which never reach the browser through lb-core (§4.4;
+  iOS's CPace is RustCrypto's, in `ios/lb-core-ffi`). One set of test
   vectors runs against every implementation: the standards' own (`sync::crypto::known_answers`)
   and the format's (the derived keys and a sealed file, `sync::crypto::format_vectors`), each
   run on every `Crypto` implementation (`core/lb-core/tests/crypto.rs` for RustCrypto's).
@@ -749,8 +757,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Adding a device.** Pairing goes one way, the same on every platform: the device that already
   syncs shows an 8-digit code (*Add a device*), and the new device's user types it (*Join with
   another device*). The code works once, for 10 minutes. The first 3 digits pick the group's
-  **pairing slot**; all 8 are the password of CPace (CPACE-X25519-SHA512, in BoringSSL on both
-  ends, through `Crypto::pake`), a password-authenticated key exchange.
+  **pairing slot**; all 8 are the password of CPace (CPACE-X25519-SHA512, through `Crypto::pake`:
+  BoringSSL's on desktop and Android, RustCrypto's in `ios/lb-core-ffi` on iOS), a
+  password-authenticated key exchange.
   1. The group's device puts its CPace message in the slot. The new device reads it and answers
      with its own and its hello (its name, platform, public key and its own write token for the
      sync store), sealed with a key derived from the key the two now share.
@@ -769,7 +778,7 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   take part in an exchange, which ends it; the welcome's keys are sealed to the new device as well
   (`pairing.rs`). The group's device picks other digits when their slot is in use.
   A device that already syncs refuses a code: it says it already syncs. iOS's CryptoKit has no
-  CPace, so an iPhone or iPad needs one of its own to pair.
+  CPace, so an iPhone or iPad pairs with one of its own, in Rust (ios-ui.md).
 - **Where the pairing slot is.** With Little Browser's servers, on the sync store (§8.8), which
   deletes it when pairing finishes. With own storage, a file in the shared folder by default, so the group never
   touches our servers. The new device first asks for the folder. Each step then takes as long as
@@ -964,9 +973,10 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores are set up on AWS and wait for the first deploy |
 | Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine and ads settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
-| iOS | Not started |
+| iOS | The skeleton: lb-core through UniFFI, the Xcode project, one page with the address bar, its tests and the `ios-arm64` CI job; the rest and its order of work are in [ios-ui.md](ios-ui.md) |
 
-The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS and sync.
+The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS (ios-ui.md,
+"Order of work"), then sync through the user's own storage.
 Android comes first because it shares the engine and the Chromium layer with desktop, so each
 desktop feature costs it a shell, not a rewrite. From then on a feature is built for every
 platform supported at the time (AGENTS.md).
@@ -1010,7 +1020,8 @@ Little Browser is open source. What that means in practice:
 
 | Job | Runs on | When |
 |---|---|---|
-| Fast checks: Rust core, script lint, `patch-check` and `android-patch-check`, release bot | `lb-linux`: small AWS Linux spot | Every push and merge request |
+| Fast checks: Rust core and iOS's bindings (`ios-ffi`), script lint and tests, the iOS test gate (`ios-tests`), `patch-check` and `android-patch-check`, release bot | `lb-linux`: small AWS Linux spot | Every push and merge request |
+| iOS app (`ios-arm64`): `ios/scripts/test.sh`, the app's unit and UI tests on an iPhone simulator | `lb-macos-arm64`, in the release jobs' checkout, keeping their `desktop/build/` and `desktop/third_party/` | `main` when `ios/`, lb-core or the iOS icon changes; by hand on other protected refs |
 | Sync store: checks (with DynamoDB Local and an S3-compatible server as services), the Lambda build, deploy and an end-to-end test | `lb-linux`; deploys on `lb-linux-protected` | Checks when `server/sync-store/` changes; `main` deploys the dev store and tests it, `sync-store-v*` tags deploy the prod store |
 | Chromium build, macOS arm64 and x64 | Macs of our own, one per architecture, each building natively: `lb-macos-arm64` (Apple silicon) and `lb-macos-x64` (Intel), shell runners with a local compiler cache. The Apple silicon Mac signs both architectures' builds (§14, step 5), through a GitLab ID token (`LB_MACOS_SIGNING_ROLE_ARN`). Or, with `LB_MACOS_HOST` `ec2`, arm64 on an EC2 Mac host (mac2-m2pro) allocated per release by the `macos-arm64-host` job | **Release tags only**: hours per version bump; the x64 build is started by hand, as an Intel Mac's cold build takes over 15 hours |
 | Chromium build, Linux x64 and arm64 / Windows | 64 vCPU AWS **spot** instances (300–400 GB disk), one job per host. Linux builds both architectures on the x64 runners, because Chromium's clang and Rust exist for x64 hosts only: arm64 is cross-compiled against Chromium's arm64 sysroot, as Google builds Chrome for arm64 Linux. Its unit tests run natively on a Graviton runner (`lb-linux-arm64-build`, the `linux-arm64-tests` job), from the build job's test binaries. `lb-linux-build` / `lb-windows-build` for merge requests, `lb-linux-release` / `lb-windows-release` for protected refs | Linux (`linux-x64`, `linux-arm64`, `linux-arm64-tests`): every merge request that touches the browser, otherwise manual; release tags join with the Linux packages. Windows: once its recipe exists |

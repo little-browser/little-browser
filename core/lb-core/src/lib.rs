@@ -9,7 +9,7 @@
 //! parameters, the search engine and password manager choices), sync and import from other
 //! browsers. The Chromium builds
 //! link it through `cxx` (desktop, and Android, whose Java reaches it through Chromium's JNI on
-//! top); iOS will through UniFFI → Swift, not built yet. See `docs/design.md` §4.4, §5, §7.6 and §8.
+//! top); iOS through UniFFI → Swift (`ios/lb-core-ffi`). See `docs/design.md` §4.4, §5, §7.6 and §8.
 
 pub mod adblock;
 pub mod archive;
