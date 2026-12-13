@@ -71,8 +71,7 @@ class AndroidCiTest(unittest.TestCase):
     def test_x64_is_manual(self):
         self.assertNotIn("rules:", self.jobs["android-x64"])
         self.assertRegex(self.jobs[".android"],
-                         r"(?m)^  rules:\n    - if: \$CI_COMMIT_TAG =~ /.*/\n      when: never\n"
-                         r"    - when: manual\n      allow_failure: true\n  script:")
+                         r"(?m)^    - when: manual\n      allow_failure: true\n  script:")
 
     # ------------------------------------------------------------------ the release chain
     TAG_RULE = re.compile(r"(?m)^    - if: \$CI_COMMIT_TAG =~ (/.*/)$")
@@ -87,24 +86,32 @@ class AndroidCiTest(unittest.TestCase):
         return m.group(1) if m else None
 
     # A release tag builds on the release runners, never the merge-request ones, whose cache a
-    # merge request can write.
+    # merge request can write; every other pipeline on the merge-request ones. The runner comes from
+    # the workflow's rules, since a job's tags are expanded from pipeline variables.
     def test_a_release_tag_builds_on_the_release_runners(self):
         rule = self.tag_rule(".android")
-        self.assertRegex(self.jobs[".android"], re.escape(rule) + r"\n      when: never")
-        block = self.jobs[".android-release"]
-        self.assertRegex(block, r"(?m)^  extends: \[\.android, \.linux-chromium-release\]$")
-        self.assertEqual(self.tag_rule(".android-release"), rule)
-        self.assertNotIn("when: manual", block)
-        self.assertIn("tags: [lb-linux-release]", self.jobs[".linux-chromium-release"])
+        block = self.jobs[".android"]
+        self.assertIn("  tags: [$LB_ANDROID_RUNNER]\n", block)
+        self.assertRegex(block, r"(?m)^  rules:\n    - if: \$CI_COMMIT_TAG =~ " + re.escape(rule) +
+                         r"\n      variables:\n        SCCACHE_S3_KEY_PREFIX: sccache/release/\n"
+                         r"      needs: \[\]\n    - when: manual$")
         self.assertIn("SCCACHE_S3_KEY_PREFIX: sccache/release/", self.jobs[".linux-chromium-release"])
-        self.assertIn("android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab", self.jobs[".android"])
+        self.assertIn("tags: [lb-linux-release]", self.jobs[".linux-chromium-release"])
+        workflow = self.jobs["workflow"]
+        runners = re.findall(r"(?m)^    - if: (.+)\n(?:      when: never.*\n)?"
+                             r"(?:      variables: \{LB_ANDROID_RUNNER: (\S+)\}\n)?", workflow)
+        self.assertEqual(runners, [
+            ('$CI_PIPELINE_SOURCE == "merge_request_event"', "lb-linux-build"),
+            ('$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"', ""),
+            ("$CI_COMMIT_BRANCH", "lb-linux-build"),
+            ("$CI_COMMIT_TAG =~ " + rule, "lb-linux-release"),
+            ("$CI_COMMIT_TAG", "lb-linux-build")])
+        self.assertIn("android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab", block)
 
     def test_each_cpus_chain(self):
         for cpu in ("arm64", "x64"):
-            self.assertIn("extends: .android-release", self.jobs[f"android-{cpu}-release"])
-            self.assertEqual(self.field(f"android-{cpu}-release", "LB_ANDROID_CPU"), cpu)
             # The APK's publishing needs only the package job, never Google Play's.
-            chain = [(f"android-{cpu}-package", ".android-package", f"android-{cpu}-release"),
+            chain = [(f"android-{cpu}-package", ".android-package", f"android-{cpu}"),
                      (f"android-{cpu}-internal", ".android-internal", f"android-{cpu}-package"),
                      (f"publish-android-{cpu}", ".android-publish", f"android-{cpu}-package"),
                      (f"play-android-{cpu}", ".android-play", f"publish-android-{cpu}"),

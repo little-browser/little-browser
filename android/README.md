@@ -247,9 +247,9 @@ exactly: no fuzz.
   uploaded for the same release. It extends `.linux-chromium`, the template every Linux-hosted Chromium build uses:
   a fresh `ubuntu:26.04` prepared by `desktop/scripts/linux-build-host.sh`, and sccache with its
   cache in S3 (`LB_CC_WRAPPER=sccache`, `sccache/mr/`).
-- On a release tag, `android-<cpu>-release` builds each CPU on the release runner instead
-  (`lb-linux-release`, `sccache/release/`), with the version code and App Bundle, and starts that
-  CPU's release chain (Release, below), waiting for no other job.
+- On a release tag, the same `android-<cpu>` jobs build each CPU on the release runner instead
+  (`lb-linux-release`, `sccache/release/`; the workflow's rules pick the runner), with the version
+  code and App Bundle, and start that CPU's release chain (Release, below), waiting for no other job.
 - `android-signing-tests` runs `sign.sh`'s and `signing-keys.sh`'s tests with the real keytool,
   jarsigner and apksigner, installed as the release jobs install them (`release-host.sh`), on
   every pipeline; the other script tests skip them where those tools are missing.
@@ -258,7 +258,7 @@ exactly: no fuzz.
 
 A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for each CPU:
 
-1. `android-<cpu>-release`: `build.sh` with `LB_RELEASE`, which puts the revision into the
+1. `android-<cpu>`: `build.sh` with `LB_RELEASE`, which puts the revision into the
    version code, `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;
    the ABI digit is 4 for arm64 and 9 for x64, Chromium's for its CHROME_HIGH builds, so a build
    without a release, ChromePublic's own 2 and 8, is below every release), and builds
