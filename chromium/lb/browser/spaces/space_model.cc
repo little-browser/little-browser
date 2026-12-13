@@ -240,10 +240,13 @@ bool IsBlankTabUrl(const GURL& url) {
          spec.starts_with("chrome-native://newtab");  // Android's new-tab page
 }
 
-bool IsUntouchedTabUrl(const GURL& url) {
+bool IsWelcomePageUrl(const GURL& url) {
   const GURL welcome(kWelcomePageUrl);
-  return IsBlankTabUrl(url) ||
-         (url.scheme() == welcome.scheme() && url.host() == welcome.host());
+  return url.scheme() == welcome.scheme() && url.host() == welcome.host();
+}
+
+bool IsUntouchedTabUrl(const GURL& url) {
+  return IsBlankTabUrl(url) || IsWelcomePageUrl(url);
 }
 
 base::DictValue SavedTabToDict(const SavedTab& tab) {

@@ -124,6 +124,9 @@ MoveDestination MoveDestinationFor(bool shown);
 // Browser.
 inline constexpr char kWelcomePageUrl[] = "chrome://welcome/";
 
+// Whether `url` is the welcome page, with or without its path.
+bool IsWelcomePageUrl(const GURL& url);
+
 // A page nobody has used yet: empty, about:blank or the new-tab page (Android's too).
 bool IsBlankTabUrl(const GURL& url);
 

@@ -480,5 +480,12 @@ TEST(SpaceModelTest, UntouchedTabsForImport) {
   EXPECT_FALSE(IsUntouchedTabUrl(GURL("https://welcome/")));
 }
 
+TEST(SpaceModelTest, TheWelcomePageWithOrWithoutItsPath) {
+  EXPECT_TRUE(IsWelcomePageUrl(GURL("chrome://welcome/")));
+  EXPECT_TRUE(IsWelcomePageUrl(GURL("chrome://welcome")));
+  EXPECT_FALSE(IsWelcomePageUrl(GURL("https://welcome/")));
+  EXPECT_FALSE(IsWelcomePageUrl(GURL("chrome://newtab/")));
+}
+
 }  // namespace
 }  // namespace lb

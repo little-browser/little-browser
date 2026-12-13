@@ -297,6 +297,35 @@ TEST(PinnedRecordsTest, AnEmptyTodayTargetClosesTheSyncedTabsAndABadOneNothing) 
   }
 }
 
+// The welcome page is the desktop's own page, which Android can't open: it stays on the device
+// that opened it, never a today tab's record.
+TEST(PinnedRecordsTest, TheWelcomePageStaysOnItsDevice) {
+  // It doesn't go up, nor get an id to go up with, and an old id of its own is cleared.
+  EXPECT_EQ(Nodes(TodayNodesJson("s1", {Loose("chrome://welcome/"), Loose("https://a.example/")}))
+                .size(),
+            1u);
+  const std::vector<SavedTab> given =
+      WithTodaySyncIds({Today("chrome://welcome/"), Loose("chrome://welcome", "old")});
+  EXPECT_EQ(SyncIds(given), (std::vector<std::string>{"", ""}));
+
+  // A synced target doesn't close it here: it stays, after the synced tabs.
+  SavedTab welcome = Loose("chrome://welcome/", "old");
+  welcome.active = true;
+  const std::vector<SavedTab> applied = WithSyncedTodayTabs(
+      {welcome}, TodayNodesJson("s1", {Loose("https://a.example/")}));
+  ASSERT_EQ(Urls(applied),
+            (std::vector<std::string>{"https://a.example/", "chrome://welcome/"}));
+  EXPECT_TRUE(applied[1].active);
+
+  // A welcome page record an older device sent opens nothing.
+  base::ListValue nodes = Nodes(TodayNodesJson(
+      "s1", {Loose("https://a.example/"), Loose("https://welcome.example/", "w")}));
+  ASSERT_EQ(nodes.size(), 2u);
+  nodes[1].GetDict().FindDict("fields")->Set("link", "chrome://welcome/");
+  EXPECT_EQ(Urls(WithSyncedTodayTabs({}, base::WriteJson(nodes).value_or(""))),
+            (std::vector<std::string>{"https://a.example/"}));
+}
+
 TEST(PinnedRecordsTest, ATabKeepsTheLaterOfItsOwnLastUseAndTheRecords) {
   const base::Time hour5 = base::Time::FromMillisecondsSinceUnixEpoch(5 * 3600000.0);
   const base::Time hour9 = base::Time::FromMillisecondsSinceUnixEpoch(9 * 3600000.0);

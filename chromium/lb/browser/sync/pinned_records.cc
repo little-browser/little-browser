@@ -95,7 +95,7 @@ std::optional<std::vector<Wanted>> ReadWanted(const std::string& tabs_json) {
     const std::string* title = dict.FindString("title");
     const std::string* name = dict.FindString("name");
     GURL url(link ? *link : std::string());
-    if (!url.is_valid()) {
+    if (!url.is_valid() || IsWelcomePageUrl(url)) {
       continue;
     }
     const std::string* id = dict.FindString("id");
@@ -123,8 +123,13 @@ bool IsTargetList(std::string_view target_nodes_json) {
   return nodes && nodes->is_list();
 }
 
+// A today tab that syncs: not the welcome page, the desktop's own, which stays on its device.
+bool Syncs(const SavedTab& tab) {
+  return !tab.pinned && !IsWelcomePageUrl(tab.url);
+}
+
 bool Synced(const SavedTab& tab) {
-  return !tab.pinned && !tab.custom.sync_id.empty();
+  return Syncs(tab) && !tab.custom.sync_id.empty();
 }
 
 // Splits whose tabs aren't each other's neighbours in one group (or none) any more come apart.
@@ -246,7 +251,7 @@ std::vector<int> MatchPinnedTabs(const std::vector<GURL>& live, const std::vecto
 std::string TodayNodesJson(std::string_view space_id, const std::vector<SavedTab>& tabs) {
   base::ListValue list;
   for (const SavedTab& tab : tabs) {
-    if (!tab.pinned) {
+    if (Syncs(tab)) {
       list.Append(TabJson(tab.url, tab.title, tab).Set("used", Ms(tab.last_used)));
     }
   }
@@ -259,9 +264,11 @@ std::vector<SavedTab> WithTodaySyncIds(std::vector<SavedTab> tabs) {
   std::vector<SavedTab*> today;
   std::vector<std::string> ids;
   for (SavedTab& tab : tabs) {
-    if (!tab.pinned) {
+    if (Syncs(tab)) {
       today.push_back(&tab);
       ids.push_back(tab.custom.sync_id);
+    } else if (!tab.pinned) {
+      tab.custom.sync_id.clear();
     }
   }
   const std::vector<bool> needs = NeedsNewSyncId(ids);
@@ -331,7 +338,11 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
   }
   for (const SavedTab& tab : tabs) {
     if (!tab.pinned && !Synced(tab)) {
-      result.push_back(tab);
+      SavedTab kept = tab;
+      if (!Syncs(kept)) {
+        kept.custom.sync_id.clear();
+      }
+      result.push_back(std::move(kept));
     }
   }
   KeepSplitsOfNeighbours(result);

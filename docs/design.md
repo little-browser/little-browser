@@ -901,7 +901,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 |---|---|---|
 | Bookmarks | On | |
 | Spaces and pinned tabs | On | Spaces (and profiles, which always sync), pinned tabs and pinned groups; same place and order on every device; space layout only on desktop; logins don't sync |
-| Open tabs and groups | On | Today tabs, today groups and the archive; same place and order on every device; the page a tab shows, the shown tab, split views and whether a group is collapsed stay on each device |
+| Open tabs and groups | On | Today tabs, today groups and the archive; same place and order on every device; the page a tab shows, the shown tab, split views and whether a group is collapsed stay on each device, and so does a tab on the desktop's welcome page |
 | Settings | On | Platform-specific settings stay local |
 | Autofill addresses | On | While the profile saves and fills addresses |
 | History | On | The last 30 days |
