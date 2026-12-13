@@ -6,7 +6,7 @@
 # Point the Homebrew cask at a newly published macOS build: rewrite Casks/little-browser.rb on the
 # main branch of our tap, github.com/little-browser/homebrew-tap, from the releases.json the
 # website reads (homebrew_cask.py), and push it if it changed. CI only (the
-# `homebrew-macos-<arch>` job after that build's publish job).
+# `macos-<arch>-homebrew` job after that build's publish job).
 #
 #   desktop/scripts/publish-homebrew.sh <version> <build>      e.g. 157.0.8103.78-3 macos-arm64
 #

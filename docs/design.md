@@ -1130,13 +1130,13 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    newest. A release is a security release when `LB_SECURITY_RELEASE=1` is set on its first
    publish job, or, unset, when it is on a newer Chromium version than its platform's release
    before it. Without a `.update.json` (no update key yet) the release is a download only.
-   Android's `publish-android-<cpu>` (`android/scripts/publish-android.sh`) puts the signed APK
+   Android's `android-<cpu>-publish` (`android/scripts/publish-android.sh`) puts the signed APK
    on the downloads host and in `releases.json` the same way (stored once: it has no update
    feed), adds it to our F-Droid repository (`fdroid-repo.sh`: fdroidserver's index, signed with
    `little-browser/signing/fdroid-repo`, offering each CPU's newest two releases, with the store
    listing as its description). It needs only the package job, never Google Play, so the APK is
    out on the downloads host and in the F-Droid repository whether Play is set up or not. Then a
-   person runs `play-android-<cpu>` (`play-android.sh promote`), which moves the bundle the
+   person runs `android-<cpu>-play` (`play-android.sh promote`), which moves the bundle the
    internal job uploaded (or uploads it, if Play hasn't got it) to Google Play's `LB_PLAY_TRACK`
    track (`play.py`: production when unset; the closed test track before Play grants production
    access), with the notes its publish job put in `releases.json` as its "What's new", for
@@ -1151,7 +1151,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    A release's files are never replaced or deleted; the F-Droid repository keeps copies of each
    CPU's newest two APKs only, deleting older ones once its new index is served. Later: the exact build arguments and an SBOM
    alongside. Nothing is rebuilt.
-8. **Homebrew.** Once a macOS build is public, its `homebrew-macos-<arch>` job
+8. **Homebrew.** Once a macOS build is public, its `macos-<arch>-homebrew` job
    (`desktop/scripts/publish-homebrew.sh`) points the cask at it: people install with
    `brew install --cask little-browser/tap/little-browser`, from our tap,
    `github.com/little-browser/homebrew-tap`. The job writes the whole cask from the published

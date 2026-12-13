@@ -6,7 +6,7 @@
 # Add a release's signed APK to our F-Droid repository, which keeps an APK from our website up to
 # date: people add https://downloads.littlebrowser.app/fdroid/repo (with the repository key's
 # fingerprint) to F-Droid, or to another F-Droid client, once. CI only (the manual
-# `publish-android-<cpu>` jobs on release tags), with the release role.
+# `android-<cpu>-publish` jobs on release tags), with the release role.
 #
 #   android/scripts/fdroid-repo.sh <version> <LittleBrowser-android-<cpu>.apk>
 #

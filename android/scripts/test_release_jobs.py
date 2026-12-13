@@ -280,7 +280,7 @@ class PlayTest(Jobs):
             {"platform": "android", "arch": "x64"}]}])
         result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("publish-android-arm64 publishes it first", result.stderr)
+        self.assertIn("android-arm64-publish publishes it first", result.stderr)
         self.assertEqual(self.log(), [])
 
     def test_promote_without_play_fails(self):

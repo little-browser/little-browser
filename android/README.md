@@ -272,13 +272,13 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for 
    as it does until Play has the app's first build, and no other job needs it. Play takes one
    edit at a time per account, so every job that talks to Play shares the `downloads` resource
    group with the publish jobs.
-4. `publish-android-<cpu>` (manual, after testing; needs only the package job):
+4. `android-<cpu>-publish` (manual, after testing; needs only the package job):
    `publish-android.sh` puts the APK on `downloads.littlebrowser.app` and in `releases.json`
    (`desktop/scripts/publish-release.sh`), from where the website offers it, and adds it to our
    F-Droid repository (`fdroid-repo.sh`). Google Play doesn't have to be set up for it. Run again
    after a failure, it skips what is done, as the bucket shows it: the APK listed in
    `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
-5. `play-android-<cpu>` (manual, after the publish job): `play-android.sh promote` moves the
+5. `android-<cpu>-play` (manual, after the publish job): `play-android.sh promote` moves the
    build to Google Play's `LB_PLAY_TRACK` track with the notes the publish job put in
    `releases.json` (uploading the bundle first if Play doesn't have it), and sends the store
    listing. With `LB_DRY_RUN=1` it only says what it would send. A track holding a release Play
@@ -287,7 +287,7 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for 
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
    code it runs: run x64's before arm64's, or those Chromebooks get the new arm64 build, under
    translation, until x64's joins it (`play.py` warns when that happens).
-6. `release-android-<cpu>`, after the publish job: GitLab's release for the tag lists the build.
+6. `android-<cpu>-release`, after the publish job: GitLab's release for the tag lists the build.
 
 People who download the APK add our F-Droid repository once, in F-Droid or another client
 (Droid-ify, Neo Store, Obtainium), which then updates it:

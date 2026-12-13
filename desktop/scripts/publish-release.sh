@@ -45,7 +45,7 @@
 # flag are set by its first published build: a later build joins them, and stops if
 # LB_RELEASE_NOTES or LB_SECURITY_RELEASE is set, since they would change nothing. GitLab's
 # release for the tag is written afterwards from the published releases.json (gitlab_release.py,
-# the `release-macos-<arch>` job); the script waits for CloudFront to serve the new one, and only
+# the `macos-<arch>-release` job); the script waits for CloudFront to serve the new one, and only
 # warns if that wait fails, since the build is out by then.
 #
 # Needs LB_DOWNLOADS_BUCKET, LB_DOWNLOADS_DISTRIBUTION and LB_DOWNLOADS_URL (CI/CD variables

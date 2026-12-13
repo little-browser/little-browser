@@ -27,15 +27,15 @@ class HomebrewCiTest(unittest.TestCase):
             cls.jobs = jobs(f.read())
 
     def test_a_job_per_macos_architecture_after_its_publish(self):
-        homebrew = sorted(j for j in self.jobs if j.startswith("homebrew-"))
-        self.assertEqual(homebrew, ["homebrew-macos-arm64", "homebrew-macos-x64"])
+        homebrew = sorted(j for j in self.jobs if j.endswith("-homebrew"))
+        self.assertEqual(homebrew, ["macos-arm64-homebrew", "macos-x64-homebrew"])
         for arch in ("arm64", "x64"):
-            block = self.jobs["homebrew-macos-" + arch]
+            block = self.jobs["macos-%s-homebrew" % arch]
             self.assertRegex(block, r"(?m)^  extends: \.homebrew$")
-            self.assertRegex(block, r"(?m)^  needs: \[publish-macos-%s\]$" % arch)
+            self.assertRegex(block, r"(?m)^  needs: \[macos-%s-publish\]$" % arch)
             self.assertRegex(block, r"(?m)^    LB_BUILD: macos-%s$" % arch)
             # The publish job it follows exists and publishes the same architecture.
-            self.assertRegex(self.jobs["publish-macos-" + arch], r"(?m)^    LB_ARCH: %s$" % arch)
+            self.assertRegex(self.jobs["macos-%s-publish" % arch], r"(?m)^    LB_ARCH: %s$" % arch)
 
     def test_the_template_runs_the_script_on_release_tags_with_the_taps_role(self):
         block = self.jobs[".homebrew"]
@@ -54,7 +54,7 @@ class HomebrewCiTest(unittest.TestCase):
     def test_the_builds_are_ones_the_script_takes(self):
         with open(PUBLISH) as f:
             accepted = re.search(r"\^macos-\(([\w|]+)\)\$", f.read()).group(1).split("|")
-        for job in ("homebrew-macos-arm64", "homebrew-macos-x64"):
+        for job in ("macos-arm64-homebrew", "macos-x64-homebrew"):
             build = re.search(r"(?m)^    LB_BUILD: macos-(\S+)$", self.jobs[job]).group(1)
             self.assertIn(build, accepted, job)
 

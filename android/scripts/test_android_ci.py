@@ -113,16 +113,16 @@ class AndroidCiTest(unittest.TestCase):
             # The APK's publishing needs only the package job, never Google Play's.
             chain = [(f"android-{cpu}-package", ".android-package", f"android-{cpu}"),
                      (f"android-{cpu}-internal", ".android-internal", f"android-{cpu}-package"),
-                     (f"publish-android-{cpu}", ".android-publish", f"android-{cpu}-package"),
-                     (f"play-android-{cpu}", ".android-play", f"publish-android-{cpu}"),
-                     (f"release-android-{cpu}", ".release", f"publish-android-{cpu}")]
+                     (f"android-{cpu}-publish", ".android-publish", f"android-{cpu}-package"),
+                     (f"android-{cpu}-play", ".android-play", f"android-{cpu}-publish"),
+                     (f"android-{cpu}-release", ".release", f"android-{cpu}-publish")]
             for job, template, before in chain:
                 self.assertIn(f"extends: {template}", self.jobs[job], job)
                 self.assertRegex(self.jobs[job], rf"(?m)^  needs: \[{re.escape(before)}\]$", job)
-            for job in (f"android-{cpu}-package", f"android-{cpu}-internal", f"publish-android-{cpu}",
-                        f"play-android-{cpu}"):
+            for job in (f"android-{cpu}-package", f"android-{cpu}-internal", f"android-{cpu}-publish",
+                        f"android-{cpu}-play"):
                 self.assertEqual(self.field(job, "LB_ANDROID_CPU"), cpu, job)
-            self.assertEqual(self.field(f"release-android-{cpu}", "LB_BUILD"), f"android-{cpu}")
+            self.assertEqual(self.field(f"android-{cpu}-release", "LB_BUILD"), f"android-{cpu}")
 
     def test_package_and_publish(self):
         rule = self.tag_rule(".android")

@@ -11,7 +11,7 @@
 #       internal track, where our own testers get it within minutes. Without a service account key
 #       (Play isn't set up yet) nothing is sent, with a warning.
 #   android/scripts/play-android.sh promote <release> <cpu>
-#       The manual `play-android-<cpu>` job, after publish-android.sh: the bundle moves to
+#       The manual `android-<cpu>-play` job, after publish-android.sh: the bundle moves to
 #       LB_PLAY_TRACK (production by default; Play's closed test track, "alpha", until Play grants
 #       production access), with the release's notes from releases.json, and the store listing
 #       is sent again (android/listing). A bundle Play doesn't have is uploaded first. With
@@ -56,7 +56,7 @@ aws s3 cp --only-show-errors "s3://$LB_DOWNLOADS_BUCKET/releases.json" "$TMP/rel
 jq -e --arg v "$RELEASE" --arg a "$CPU" \
   'any(.releases[]; .version == $v and any(.files[]; .platform == "android" and .arch == $a))' \
   "$TMP/releases.json" >/dev/null ||
-  die "releases.json doesn't list $RELEASE's android-$CPU APK: publish-android-$CPU publishes it first"
+  die "releases.json doesn't list $RELEASE's android-$CPU APK: android-$CPU-publish publishes it first"
 jq -r --arg v "$RELEASE" '.releases[] | select(.version == $v) | .notes // [] | .[]' \
   "$TMP/releases.json" > "$TMP/notes"
 PROMOTE=(promote --release "$RELEASE" --version-code "$CODE" --track "$TRACK" --notes "$TMP/notes"

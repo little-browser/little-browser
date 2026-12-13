@@ -34,7 +34,11 @@
 #
 # Of the Chromium build jobs, only the Android ones have run; the macOS ones haven't run yet.
 
-stages: [check, provision, build, package, publish]
+# publish: the builds on our downloads; release: GitLab's release and the Homebrew cask, once a
+# build is public; stores: the app stores; deploy: our own services and website, which follow
+# main and sync-store-v* tags, never a browser release. Each release job names the jobs it needs
+# and starts once they are done, so a stage only groups jobs on the pipeline's page.
+stages: [check, provision, build, package, publish, release, stores, deploy]
 
 # LB_ANDROID_RUNNER: the runner the Android builds take (.android). Set here, for the whole pipeline,
 # because a job's tags are expanded from pipeline variables: a release tag's on the release runners,
@@ -619,7 +623,7 @@ android-x64-package:
 # (android/README.md, "Release"), so its failure fails nothing else. Play takes one edit at a time
 # per account, so every job that runs play.py shares the downloads resource group.
 .android-internal:
-  stage: publish
+  stage: stores
   tags: [lb-linux-protected]
   image: ubuntu:26.04
   resource_group: downloads
@@ -675,13 +679,13 @@ android-x64-internal:
   script:
     - desktop/scripts/publish-release.sh "${CI_COMMIT_TAG#v}" "desktop/build/LittleBrowser-macos-$LB_ARCH.dmg"
 
-publish-macos-arm64:
+macos-arm64-publish:
   extends: .publish
   needs: [macos-arm64-package]
   variables:
     LB_ARCH: arm64
 
-publish-macos-x64:
+macos-x64-publish:
   extends: .publish
   needs: [macos-x64-package]
   variables:
@@ -715,13 +719,13 @@ publish-macos-x64:
   after_script:
     - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
 
-publish-android-arm64:
+android-arm64-publish:
   extends: .android-publish
   needs: [android-arm64-package]
   variables:
     LB_ANDROID_CPU: arm64
 
-publish-android-x64:
+android-x64-publish:
   extends: .android-publish
   needs: [android-x64-package]
   variables:
@@ -732,7 +736,7 @@ publish-android-x64:
 # releases.json, and the store listing (play-android.sh promote). Manual, after the APK is out:
 # Play can come later than the website, once it is set up.
 .android-play:
-  stage: publish
+  stage: stores
   tags: [lb-linux-protected]
   image: ubuntu:26.04
   resource_group: downloads      # one Google Play edit at a time
@@ -754,15 +758,15 @@ publish-android-x64:
   after_script:
     - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
 
-play-android-arm64:
+android-arm64-play:
   extends: .android-play
-  needs: [publish-android-arm64]
+  needs: [android-arm64-publish]
   variables:
     LB_ANDROID_CPU: arm64
 
-play-android-x64:
+android-x64-play:
   extends: .android-play
-  needs: [publish-android-x64]
+  needs: [android-x64-publish]
   variables:
     LB_ANDROID_CPU: x64
 
@@ -770,7 +774,7 @@ play-android-x64:
 # each later one updates it, with the notes and the builds out so far from the live
 # releases.json (desktop/scripts/gitlab_release.py), so whichever runs last lists them all.
 .release:
-  stage: publish
+  stage: release
   tags: [lb-linux]
   image: python:3-slim
   resource_group: gitlab-release
@@ -782,27 +786,27 @@ play-android-x64:
     # LB_BUILD: the build its publish job put out, which releases.json must list first.
     - python3 -I desktop/scripts/gitlab_release.py "$CI_COMMIT_TAG" "$LB_BUILD" "$LB_DOWNLOADS_URL/releases.json"
 
-release-macos-arm64:
+macos-arm64-release:
   extends: .release
-  needs: [publish-macos-arm64]
+  needs: [macos-arm64-publish]
   variables:
     LB_BUILD: macos-arm64
 
-release-macos-x64:
+macos-x64-release:
   extends: .release
-  needs: [publish-macos-x64]
+  needs: [macos-x64-publish]
   variables:
     LB_BUILD: macos-x64
 
-release-android-arm64:
+android-arm64-release:
   extends: .release
-  needs: [publish-android-arm64]
+  needs: [android-arm64-publish]
   variables:
     LB_BUILD: android-arm64
 
-release-android-x64:
+android-x64-release:
   extends: .release
-  needs: [publish-android-x64]
+  needs: [android-x64-publish]
   variables:
     LB_BUILD: android-x64
 
@@ -814,7 +818,7 @@ release-android-x64:
 # which only v* tag jobs can assume, with this job's GitLab ID token.
 .homebrew:
   extends: .aws
-  stage: publish
+  stage: release
   resource_group: homebrew-tap   # one push to the tap at a time
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
@@ -834,15 +838,15 @@ release-android-x64:
   after_script:
     - rm -f "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
 
-homebrew-macos-arm64:
+macos-arm64-homebrew:
   extends: .homebrew
-  needs: [publish-macos-arm64]
+  needs: [macos-arm64-publish]
   variables:
     LB_BUILD: macos-arm64
 
-homebrew-macos-x64:
+macos-x64-homebrew:
   extends: .homebrew
-  needs: [publish-macos-x64]
+  needs: [macos-x64-publish]
   variables:
     LB_BUILD: macos-x64
 
@@ -850,7 +854,7 @@ homebrew-macos-x64:
 # host's logs (no IP addresses or user agents in them), published as stats.json for the website.
 download-stats:
   extends: .aws
-  stage: publish
+  stage: deploy
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $LB_SCHEDULE == "download-stats"
   before_script:
@@ -917,7 +921,7 @@ sync-store-lambda:
 
 sync-store-dev:
   extends: .aws                  # release role: deploys the dev and prod store functions
-  stage: publish
+  stage: deploy
   needs: [sync-store-lambda]
   resource_group: sync-store-dev
   rules: !reference [.sync-store-branches, rules]
@@ -929,7 +933,7 @@ sync-store-dev:
 
 # A whole sync and pairing round against the dev store just deployed (store/tests/live.rs).
 sync-store-e2e:
-  stage: publish
+  stage: deploy
   tags: [lb-linux]
   image: rust:1-slim
   needs: [sync-store-dev]
@@ -941,7 +945,7 @@ sync-store-e2e:
 
 sync-store-prod:
   extends: .aws
-  stage: publish
+  stage: deploy
   needs:                         # on a branch, only once the dev store passed its test
     - sync-store-lambda
     - { job: sync-store-e2e, optional: true }
@@ -961,7 +965,7 @@ sync-store-prod:
 
 site:
   extends: .aws
-  stage: publish
+  stage: deploy
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
       changes: [site/**/*]

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
 # Publish a release's Android build for one CPU, after internal testing: CI only (the manual
-# `publish-android-<cpu>` job on release tags), after fetch-secrets.sh, with the release role.
+# `android-<cpu>-publish` job on release tags), after fetch-secrets.sh, with the release role.
 #
 #   android/scripts/publish-android.sh <release> <cpu>
 #
@@ -15,7 +15,7 @@
 #      whether it is a security release, from LB_RELEASE_NOTES and LB_SECURITY_RELEASE);
 #   2. the APK in our F-Droid repository, done once the repository's index lists it
 #      (fdroid-repo.sh).
-# Google Play is the play-android-<cpu> job's, after this one (play-android.sh): the APK goes out
+# Google Play is the android-<cpu>-play job's, after this one (play-android.sh): the APK goes out
 # whether Play is set up or not. LB_DRY_RUN=1 runs both steps as dry runs, which upload nothing.
 #
 # Reads android/build/LittleBrowser-android-<cpu>.apk (the package job's). Needs what
