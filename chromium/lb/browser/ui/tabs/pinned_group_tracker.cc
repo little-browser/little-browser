@@ -27,7 +27,6 @@
 #include "components/tabs/public/tab_group.h"
 #include "content/public/browser/web_contents.h"
 #include "lb/browser/spaces/space_model.h"
-#include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
@@ -115,10 +114,7 @@ std::vector<tabs::TabInterface*> TabOrSplitOf(const TabStripModel& model, tabs::
 bool PinnedGroupsShown(BrowserWindowInterface* browser) {
   const tabs::VerticalTabStripStateController* state =
       browser ? tabs::VerticalTabStripStateController::From(browser) : nullptr;
-  return state && PinnedGroupsShownFor(
-                      state->ShouldDisplayVerticalTabs(),
-                      state->GetCollapseState() != tabs::VerticalTabStripCollapseState::kExpanded,
-                      state->IsExpandOnHoverEnabled());
+  return state && state->ShouldDisplayVerticalTabs();
 }
 
 PinnedGroupTracker::PinnedGroupTracker(BrowserWindowInterface* browser,
@@ -777,7 +773,7 @@ PinnedGroupTracker* PinnedGroupTrackerFor(const tabs::TabInterface* tab) {
 }
 
 bool IsInCollapsedPinnedGroup(const tabs::TabInterface* tab) {
-  // With tabs on top or the strip collapsed, a pinned group's tabs show as ordinary pinned tabs.
+  // With tabs on top, a pinned group's tabs show as ordinary pinned tabs.
   BrowserWindowInterface* browser =
       tab ? const_cast<tabs::TabInterface*>(tab)->GetBrowserWindowInterface() : nullptr;
   if (!PinnedGroupsShown(browser)) {
@@ -796,7 +792,7 @@ bool AddToNewPinnedGroup(const std::vector<tabs::TabInterface*>& tabs) {
   }
   BrowserWindowInterface* browser = tabs.front()->GetBrowserWindowInterface();
   SidebarController* controller = browser ? SidebarController::FromBrowser(browser) : nullptr;
-  // With tabs on top or in the collapsed strip no pinned group would show: Chromium's own.
+  // With tabs on top no pinned group would show: Chromium's own.
   if (!controller || !PinnedGroupsShown(browser)) {
     return false;
   }
@@ -834,7 +830,7 @@ bool TogglePinnedGroup(const std::vector<tabs::TabInterface*>& tabs) {
 
 void PinTabGroup(BrowserWindowInterface* browser, const tab_groups::TabGroupId& group) {
   SidebarController* controller = browser ? SidebarController::FromBrowser(browser) : nullptr;
-  // With tabs on top or in the collapsed strip no pinned group would show.
+  // With tabs on top no pinned group would show.
   if (controller && PinnedGroupsShown(browser)) {
     controller->pinned_groups().PinTabGroup(group);
   }

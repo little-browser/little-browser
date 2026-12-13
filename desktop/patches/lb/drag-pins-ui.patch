@@ -31,23 +31,38 @@
    // it.
 --- a/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
 +++ b/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
-@@ -153,7 +153,15 @@
+@@ -153,7 +153,16 @@
  
    auto animate_layout = GetController()->ScopedAnimateLayout();
  
 -  if (pin_state_changed) {
 +  // Little Browser: a dragged tab whose pin state changes (a drag across the vertical strip's
-+  // pinned area, or its revert) keeps its node and view, because the drag holds on to them.
++  // pinned area, or its revert once the drag has stopped) keeps its node and view, because the
++  // drag holds on to them.
 +  const TabCollectionNode* const moved_node =
 +      src_parent_node->GetNodeForHandle(moved_node_handle);
 +  const bool is_dragged_node =
-+      moved_node && moved_node->view() &&
-+      GetController()->GetDragHandler().IsViewDragging(*moved_node->view());
++      pin_state_changed && moved_node && moved_node->view() &&
++      GetController()->GetDragHandler().LbHoldsDraggedView(*moved_node->view());
 +
 +  if (pin_state_changed && !is_dragged_node) {
      // Pin state change is treated as a remove and add instead of an attach and
      // detach since we have separate concurrent animations in each container.
      src_parent_node->RemoveChild(GetPassKey(), moved_node_handle,
+--- a/chrome/browser/ui/views/tabs/common/tab_drag_handler.h
++++ b/chrome/browser/ui/views/tabs/common/tab_drag_handler.h
+@@ -86,6 +86,11 @@
+   // dragged.
+   bool IsViewDragging(const views::View& view) const;
+ 
++  // Little Browser: whether `view` belongs to a node the drag holds, also once the drag has
++  // stopped and is being reverted or dropped, when IsViewDragging() is false. A dragged tab
++  // whose pin state changes keeps its view while this holds (root_tab_collection_node.cc).
++  bool LbHoldsDraggedView(const views::View& view) const;
++
+   // Returns true if there is an ongoing drag that includes a pinned tab.
+   bool IsDraggingPinnedTabs() const;
+ 
 --- a/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 @@ -361,6 +361,31 @@
@@ -82,6 +97,28 @@
    int target_index;
    std::optional<tab_groups::TabGroupId> target_group_id;
    if (node.type() == TabCollectionNode::Type::GROUP) {
+@@ -434,6 +434,21 @@
+   return false;
+ }
+ 
++// Little Browser: see the header.
++bool TabDragHandler::LbHoldsDraggedView(const views::View& view) const {
++  if (!drag_controller_ || drag_controller_->attached_context() != this) {
++    return false;
++  }
++  for (const TabDragData& tab_data :
++       drag_controller_->GetSessionData().tab_drag_data_) {
++    if (tab_data.attached_view &&
++        &view == GetDraggedViewForAttachedView(tab_data.attached_view)) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ bool TabDragHandler::IsDraggingPinnedTabs() const {
+   if (!drag_controller_) {
+     return false;
 --- a/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ b/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 @@ -1553,7 +1553,8 @@

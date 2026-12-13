@@ -97,6 +97,9 @@ void StyleButton(views::LabelButton* button, const std::u16string& name) {
   button->SetMaxSize(gfx::Size(kButtonSize, kButtonSize));
   button->SetBorder(nullptr);
   button->SetEnabledTextColors(ui::kColorSysOnSurfaceSubtle);
+  // The sidebar draws on a layer that isn't opaque (the space's tint shows through), where Views
+  // allows no subpixel text.
+  button->SetTextSubpixelRenderingEnabled(false);
   button->SetTooltipText(name);
   button->GetViewAccessibility().SetName(name);
 }

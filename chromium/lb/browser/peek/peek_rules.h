@@ -156,6 +156,10 @@ struct PeekWindowGrab {
 // UI), if the sidebar is hidden and slides in: the pointer there slides it in over the Peek, so
 // that edge doesn't resize the window.
 enum class PeekSidebarEdge { kNone, kLeft, kRight };
+// That edge for a window: none unless it has the sidebar (vertical tabs, not tabs on top) and the
+// sidebar is hidden; then the side the strip's middle `strip_x` is on, against the window's
+// middle `window_x` (screen coordinates).
+PeekSidebarEdge PeekSidebarEdgeFor(bool vertical_tabs, bool hidden, int strip_x, int window_x);
 
 // What a press at `point` on the backdrop grabs of the window, `window` big; `point` is in the
 // window's coordinates.

@@ -1361,17 +1361,16 @@ class Peek : public content::WebContentsDelegate,
   }
   // Where the Peek's widget lies: over the whole window, but right of a hidden sidebar slid in
   // over the page, which shows above it (PeekWidgetBounds).
-  // The window edge the hidden sidebar's band lies along, if the sidebar is hidden and slides in:
-  // the pointer there slides it in, so that edge doesn't resize the window.
+  // The window edge the hidden sidebar's band lies along, if the window has the sidebar and it is
+  // hidden: the pointer there slides it in, so that edge doesn't resize the window.
   PeekSidebarEdge SidebarEdge() const {
     auto* state = browser_ ? tabs::VerticalTabStripStateController::From(browser_) : nullptr;
-    if (!strip_ || !state || !state->IsCollapsed() || !strip_->lb_slides_in()) {
+    if (!strip_ || !state) {
       return PeekSidebarEdge::kNone;
     }
-    const gfx::Rect window = browser_widget_->GetWindowBoundsInScreen();
-    return strip_->GetBoundsInScreen().CenterPoint().x() <= window.CenterPoint().x()
-               ? PeekSidebarEdge::kLeft
-               : PeekSidebarEdge::kRight;
+    return PeekSidebarEdgeFor(state->ShouldDisplayVerticalTabs(), state->IsCollapsed(),
+                              strip_->GetBoundsInScreen().CenterPoint().x(),
+                              browser_widget_->GetWindowBoundsInScreen().CenterPoint().x());
   }
   gfx::Rect WidgetBounds() const {
     return PeekWidgetBounds(

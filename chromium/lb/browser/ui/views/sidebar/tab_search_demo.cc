@@ -15,13 +15,10 @@
 #include "chrome/browser/ui/browser_element_identifiers.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
-#include "chrome/browser/ui/views/frame/browser_view.h"
-#include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "lb/browser/demo/demo_report.h"
 #include "ui/base/interaction/element_identifier.h"
-#include "ui/base/models/menu_model.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/views/controls/menu/menu_controller.h"
 #include "ui/views/view.h"
@@ -57,18 +54,6 @@ void CheckNoMenu(base::WeakPtr<Profile> profile, std::string detail) {
              detail + " right_click_menu=" + (menu_open ? "1" : "0"));
 }
 
-// Whether `browser`'s window menu (a right-click on the title area) has the tab search toggle.
-bool WindowMenuHasTabSearchToggle(BrowserWindowInterface* browser) {
-  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
-  ui::MenuModel* menu = view ? view->browser_widget()->GetSystemMenuModel() : nullptr;
-  for (size_t i = 0; menu && i < menu->GetItemCount(); ++i) {
-    if (menu->GetCommandIdAt(i) == IDC_TAB_SEARCH_TOGGLE_PIN) {
-      return true;
-    }
-  }
-  return false;
-}
-
 // In the second window: the saved "unpinned" was cleared, the button is shown, the toggle
 // command does nothing, the window menu has no toggle, and a right-click opens no menu.
 void CheckSecondWindow(base::WeakPtr<Profile> profile,
@@ -92,7 +77,8 @@ void CheckSecondWindow(base::WeakPtr<Profile> profile,
     chrome::ExecuteCommand(browser, IDC_TAB_SEARCH_TOGGLE_PIN);
   }
   const bool still_pinned = IsPinned(profile.get());
-  const bool window_menu_toggle = browser && WindowMenuHasTabSearchToggle(browser);
+  const bool window_menu_toggle =
+      browser && WindowMenuHasForDemo(browser, IDC_TAB_SEARCH_TOGGLE_PIN);
   std::string detail = std::string("cleared=") + (cleared ? "1" : "0") +
                        " shown=" + (shown ? "1" : "0") +
                        " pinned_after_toggle=" + (still_pinned ? "1" : "0") +

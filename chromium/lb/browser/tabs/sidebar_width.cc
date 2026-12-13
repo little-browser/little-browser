@@ -30,13 +30,6 @@ SidebarWidths LayOutSidebar(const ChromiumSidebarWidths& chromium) {
   // Hidden, the page leaves the edge band beside it only as a card, whose margins it matches; a
   // page without one (fullscreen) takes the whole width, the band invisible over it.
   const int hidden_inset = chromium.page_is_card ? kHiddenSidebarEdgeWidth : 0;
-  if (!chromium.slides_in) {
-    // Nothing would slide a hidden sidebar in: Chromium's own, column of icons and all.
-    widths.page_inset = std::max(0, chromium.strip);
-    widths.strip = widths.page_inset;
-    widths.drawn = true;
-    return widths;
-  }
   if (chromium.shown || range <= 0) {
     // Shown, or no room between the two widths to map: Chromium's own.
     widths.page_inset = std::max(0, chromium.strip);
@@ -69,20 +62,16 @@ SidebarWidths LayOutSidebar(const ChromiumSidebarWidths& chromium) {
   return widths;
 }
 
-SidebarResizeArea SidebarResizeAreaFor(bool collapsed,
-                                       bool slides_in,
-                                       bool slid_in,
-                                       bool resizing) {
-  return {.visible = !collapsed || !slides_in || slid_in || resizing,
-          .wide = !collapsed || slid_in};
+SidebarResizeArea SidebarResizeAreaFor(bool collapsed, bool slid_in, bool resizing) {
+  return {.visible = !collapsed || slid_in || resizing, .wide = !collapsed || slid_in};
 }
 
 bool ResizesSlidInSidebar(bool collapsed, bool slid_in) {
   return collapsed && slid_in;
 }
 
-bool SlidInTopRow(bool collapsed, bool slides_in, int width, int snap_width) {
-  return collapsed && slides_in && width >= snap_width;
+bool SlidInTopRow(bool collapsed, int width, int snap_width) {
+  return collapsed && width >= snap_width;
 }
 
 int SlidInSidebarWidth(int proposed, int min, int max) {
@@ -99,10 +88,6 @@ bool SplitTabsSideBySide(std::optional<int> width, int min_tab_width) {
 
 bool SplitTabsAsOneTile(bool pinned, bool collapsed, int width, int collapsed_width) {
   return pinned && !PinnedTabsAsList(collapsed, width, collapsed_width);
-}
-
-bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover) {
-  return vertical && (!collapsed || expands_on_hover);
 }
 
 int SectionHeadingHeight(bool pinned_section, bool compact, int height, int compact_gap) {

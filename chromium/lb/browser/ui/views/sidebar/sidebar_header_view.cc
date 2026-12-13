@@ -101,6 +101,9 @@ SidebarHeaderView::SidebarHeaderView(std::unique_ptr<SidebarController> controll
   // Active space.
   space_label_ = AddChildView(std::make_unique<views::Label>());
   space_label_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  // The sidebar draws on a layer that isn't opaque (the space's tint shows through), where Views
+  // allows no subpixel text.
+  space_label_->SetSubpixelRenderingEnabled(false);
   space_label_->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
   space_label_->SetFontList(
       gfx::FontList().DeriveWithSizeDelta(-1).DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));

@@ -194,6 +194,8 @@ void LogPinnedRows(BrowserWindowInterface* browser) {
   }
 }
 
+// Logs the window's tabs after a drag-pins step: each title, with [P] when pinned and [G] when
+// grouped.
 void LogTabs(BrowserWindowInterface* browser, const char* step) {
   TabStripModel* model = browser->GetTabStripModel();
   std::string line;
@@ -203,6 +205,13 @@ void LogTabs(BrowserWindowInterface* browser, const char* step) {
             (tab->GetGroup() ? "[G]" : "") + " ";
   }
   VLOG(1) << "drag-pins " << step << ": " << line;
+}
+
+// Whether drag-pins' cancelled drag crossed the line, unpinning its tab, and Esc left the tabs as
+// they were, in order and pin state.
+bool& DragPinsCancelKeptTabs() {
+  static bool kept = false;
+  return kept;
 }
 
 // Favourite URLs and titles that profiles from earlier builds may still hold. Nothing reads
@@ -2997,11 +3006,31 @@ void SidebarController::SeedDemoData() {
                     LogTabs(browser, "group->pinned");
                     break;
                   }
-                  case 3: {  // A pinned tab down to the bottom, then Esc.
-                    SimulateTabDragForDemo(browser, model->GetTabAtIndex(0),
-                                           DragPathForDemo(center_y(0), center_y(last) + 40),
-                                           false);
+                  case 3: {  // A pinned tab down to the bottom, then Esc: nothing changes.
+                    LogTabs(browser, "before the cancelled drag");
+                    std::vector<std::pair<const tabs::TabInterface*, bool>> before;
+                    for (int i = 0; i < model->count(); ++i) {
+                      before.emplace_back(model->GetTabAtIndex(i),
+                                          model->GetTabAtIndex(i)->IsPinned());
+                    }
+                    tabs::TabInterface* const dragged = model->GetTabAtIndex(0);
+                    TabView* const row = FindTabViewForDemo(browser, dragged);
+                    // The drag crosses the line, unpinning the tab, so Esc has a pin to put back.
+                    const bool crossed =
+                        row &&
+                        StartViewDragForDemo(row,
+                                             DragPathForDemo(center_y(0), center_y(last) + 40)) &&
+                        !dragged->IsPinned();
+                    if (row) {
+                      EndTabDragForDemo(browser, /*drop=*/false);
+                    }
                     LogTabs(browser, "pinned->down, cancelled");
+                    std::vector<std::pair<const tabs::TabInterface*, bool>> after;
+                    for (int i = 0; i < model->count(); ++i) {
+                      after.emplace_back(model->GetTabAtIndex(i),
+                                         model->GetTabAtIndex(i)->IsPinned());
+                    }
+                    DragPinsCancelKeptTabs() = crossed && after == before;
                     break;
                   }
                   case 4: {  // The first pinned tab down to the bottom.
@@ -3031,10 +3060,15 @@ void SidebarController::SeedDemoData() {
                       }
                     }
                     LogTabs(browser, "jump group->pinned");
+                    // The last step: every drag ran (a crash would leave no result).
+                    ReportDemo("drag-pins", DragPinsCancelKeptTabs(),
+                               std::string("cancelled_drag_kept_tabs=") +
+                                   (DragPinsCancelKeptTabs() ? "1" : "0"));
                     break;
                   }
                 }
               };
+              FailDemoAfter("drag-pins", base::Seconds(30));
               for (int which = 0; which < 8; ++which) {
                 base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
                     FROM_HERE, base::BindOnce(step, self, which), base::Seconds(3 + which));

@@ -10,18 +10,13 @@ namespace lb {
 namespace {
 
 TEST(ToolbarPlaceTest, ANormalWindowWithTheSidebarHasItInTheSidebar) {
-  EXPECT_EQ(ToolbarPlaceFor(/*normal_window=*/true, /*vertical_tabs=*/true, /*column=*/false),
+  EXPECT_EQ(ToolbarPlaceFor(/*normal_window=*/true, /*vertical_tabs=*/true),
             ToolbarPlace::kSidebar);
 }
 
 TEST(ToolbarPlaceTest, PopupsAndTabsOnTopKeepChromiumsRow) {
-  EXPECT_EQ(ToolbarPlaceFor(false, true, false), ToolbarPlace::kTopRow);  // a little window
-  EXPECT_EQ(ToolbarPlaceFor(true, false, false), ToolbarPlace::kTopRow);  // tabs on top
-}
-
-TEST(ToolbarPlaceTest, ChromiumsColumnOfIconsKeepsChromiumsRow) {
-  // Hidden with expand on hover off: a 56 px column, too narrow for the toolbar.
-  EXPECT_EQ(ToolbarPlaceFor(true, true, /*column=*/true), ToolbarPlace::kTopRow);
+  EXPECT_EQ(ToolbarPlaceFor(false, true), ToolbarPlace::kTopRow);  // a little window
+  EXPECT_EQ(ToolbarPlaceFor(true, false), ToolbarPlace::kTopRow);  // tabs on top
 }
 
 TEST(ToolbarPlaceTest, WindowButtonsHideWithAHiddenSidebar) {

@@ -125,8 +125,8 @@ lb/browser/tabs/restore_order.*     the order session restore adds a window's ta
 lb/browser/tabs/toolbar_place.*     where the toolbar goes (sidebar or Chromium's row), window buttons, popups
 lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge band, slid in (full height) to
                                     the user's width, resized while slid in, its resize area; pinned
-                                    tabs as a list slid in, where pinned groups show, when a split
-                                    view's tabs share a row, when a pinned split view is one
+                                    tabs as a list slid in, the sections' heading heights, when a
+                                    split view's tabs share a row, when a pinned split view is one
                                     outlined tile (unit tested)
 lb/browser/tabs/split_focus.*       a split view's page focused: whether its tab becomes the window's
                                     active tab, not when it is another window's (unit tested)
@@ -340,9 +340,9 @@ buttons, the split view's tabs side by side in one row), makes the pinned tabs a
 save the width and keep its resize area), then lets go as the pointer
 leaves (it must slide out), puts a stand-in pointer just left of the window (it must slide in,
 when the window is active; otherwise the log says it wasn't checked) and takes it away (it must
-slide out), turns expand on hover off (it must be Chromium's column of icons, with its toggle
-in it, the split view's icons one above the other, the pinned one an outlined tile two pinned tiles tall, the toolbar on Chromium's row above the page
-and the window buttons off the page) and puts the sidebar back as it was (the split view side by
+slide out), tries to turn expand on hover off (it must stay on, its command disabled and the
+toggle without a menu, the sidebar still hidden, not Chromium's column of icons) and puts the
+sidebar back as it was (the split view side by
 side again, the pinned one drawn as the today one, then their tabs closed); a width saved narrower than the sidebar's minimum must come back
 at the minimum;
 `=sidebar-toolbar` checks the toolbar is at the top of the sidebar with the address under its
@@ -470,7 +470,9 @@ the window once more, and checks the update window stayed above it each time. Sp
 state in the app's user defaults, not the profile: a version skipped there, or put off with
 "Later" within the day, isn't shown, so give the feed a version never answered;
 `=drag-pins` drags tabs with synthetic mouse events across "Tabs" both ways, into and
-out of a tab group, as single jumps and with Esc, logging the tabs after each drag;
+out of a tab group, as single jumps and with Esc, logging the tabs after each drag (with
+`--vmodule=sidebar_controller=1`); it passes when every drag ran, and the one cancelled with Esc,
+of a pinned tab dragged down across "Tabs", unpinned it on the way and left the tabs as they were;
 `=web-store` opens an extension's Chrome Web Store page, presses "Add to …" and accepts the
 prompt (it must install from the store, and the page must get an empty referrer chain),
 `=extension-update`, run again on that profile, checks the store for an update to it as the

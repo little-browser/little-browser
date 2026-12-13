@@ -121,13 +121,6 @@ TEST(SidebarWidthTest, OnlyASlidInSidebarIsOverThePage) {
                    .over_page);
   // Shown while slid in: over the page until the page has made room for it.
   EXPECT_TRUE(Lay(kCollapsed + (kWidth - kCollapsed) / 2, 0.5).over_page);
-  // Without expand on hover nothing slides in: Chromium's column of icons, beside the page.
-  EXPECT_FALSE(LayOutSidebar({.strip = kCollapsed,
-                              .collapsed = kCollapsed,
-                              .uncollapsed = kWidth,
-                              .slide_in = 1.0,
-                              .slides_in = false})
-                   .over_page);
 }
 
 // In fullscreen the page has no inset, so the band is over the page too. A slide that has only
@@ -177,16 +170,6 @@ TEST(SidebarWidthTest, ShowingASlidInSidebarKeepsItsWidth) {
   }
 }
 
-TEST(SidebarWidthTest, WithoutExpandOnHoverAHiddenSidebarIsChromiumsColumn) {
-  // Nothing would slide it in, so it stays visible and takes its room, as Chromium's does.
-  const SidebarWidths widths = LayOutSidebar(
-      {.strip = kCollapsed, .collapsed = kCollapsed, .uncollapsed = kWidth, .slides_in = false});
-  EXPECT_EQ(widths.page_inset, kCollapsed);
-  EXPECT_EQ(widths.strip, kCollapsed);
-  EXPECT_TRUE(widths.drawn);
-  EXPECT_FALSE(widths.full_height);
-}
-
 // The pointer up to 60 pt left of the window, within its height, slides a hidden sidebar in.
 TEST(SidebarWidthTest, OutsideZoneIsLeftOfTheWindowWithinItsHeight) {
   const gfx::Rect window(300, 100, 1200, 800);
@@ -224,18 +207,17 @@ TEST(SidebarWidthTest, OutsideZoneStaysOnTheWindowsDisplay) {
 
 TEST(SidebarWidthTest, ResizeArea) {
   // Shown: Chromium's full-width area.
-  EXPECT_EQ(SidebarResizeAreaFor(false, true, false, false),
+  EXPECT_EQ(SidebarResizeAreaFor(/*collapsed=*/false, /*slid_in=*/false, /*resizing=*/false),
             (SidebarResizeArea{.visible = true, .wide = true}));
   // Hidden and not slid in: none (the band only slides the sidebar in).
-  EXPECT_EQ(SidebarResizeAreaFor(true, true, false, false), SidebarResizeArea());
+  EXPECT_EQ(SidebarResizeAreaFor(true, false, false), SidebarResizeArea());
   // Slid in, also once a resize is done (the strip stays collapsed): full width.
-  EXPECT_EQ(SidebarResizeAreaFor(true, true, true, false),
+  EXPECT_EQ(SidebarResizeAreaFor(true, true, false),
             (SidebarResizeArea{.visible = true, .wide = true}));
   // A drag under way keeps it.
-  EXPECT_TRUE(SidebarResizeAreaFor(true, true, false, true).visible);
-  // Chromium's column of icons (expand on hover off): its narrow area.
-  EXPECT_EQ(SidebarResizeAreaFor(true, false, false, false),
-            (SidebarResizeArea{.visible = true, .wide = false}));
+  EXPECT_TRUE(SidebarResizeAreaFor(true, false, true).visible);
+  // ...narrow until the strip slides in.
+  EXPECT_FALSE(SidebarResizeAreaFor(true, false, true).wide);
 }
 
 TEST(SidebarWidthTest, ResizesSlidInSidebar) {
@@ -247,13 +229,12 @@ TEST(SidebarWidthTest, ResizesSlidInSidebar) {
 }
 
 TEST(SidebarWidthTest, SlidInSidebarHasOneTopRow) {
-  EXPECT_TRUE(SlidInTopRow(/*collapsed=*/true, /*slides_in=*/true, /*width=*/kWidth, 91));
-  EXPECT_TRUE(SlidInTopRow(true, true, 91, 91));
+  EXPECT_TRUE(SlidInTopRow(/*collapsed=*/true, /*width=*/kWidth, 91));
+  EXPECT_TRUE(SlidInTopRow(true, 91, 91));
   // Still narrow while it slides in: Chromium's column.
-  EXPECT_FALSE(SlidInTopRow(true, true, 90, 91));
-  // Shown: Chromium lays its row out. Hidden without sliding in: Chromium's column of icons.
-  EXPECT_FALSE(SlidInTopRow(false, true, kWidth, 91));
-  EXPECT_FALSE(SlidInTopRow(true, false, kWidth, 91));
+  EXPECT_FALSE(SlidInTopRow(true, 90, 91));
+  // Shown: Chromium lays its row out.
+  EXPECT_FALSE(SlidInTopRow(false, kWidth, 91));
 }
 
 TEST(SidebarWidthTest, SlidInSidebarResizesBetweenMinAndMax) {
@@ -303,18 +284,6 @@ TEST(SidebarWidthTest, OnlyAPinnedSplitViewAmongTilesIsOneTile) {
   // Not pinned: never one tile, at any width.
   EXPECT_FALSE(SplitTabsAsOneTile(false, false, 280, 40));
   EXPECT_FALSE(SplitTabsAsOneTile(false, true, 40, 40));
-}
-
-TEST(SidebarWidthTest, PinnedGroupsShowWhereTheSidebarShowsAList) {
-  EXPECT_TRUE(PinnedGroupsShownFor(/*vertical=*/true, /*collapsed=*/false,
-                                   /*expands_on_hover=*/false));
-  EXPECT_TRUE(PinnedGroupsShownFor(true, false, true));
-  // Hidden, it slides in over the page with its groups.
-  EXPECT_TRUE(PinnedGroupsShownFor(true, true, true));
-  // Chromium's column of icons, and tabs on top: ordinary pinned tabs.
-  EXPECT_FALSE(PinnedGroupsShownFor(true, true, false));
-  EXPECT_FALSE(PinnedGroupsShownFor(false, false, true));
-  EXPECT_FALSE(PinnedGroupsShownFor(false, true, true));
 }
 
 TEST(SidebarWidthTest, SectionHeadingsShowInTheSidebarAndLeaveAGapInTheStrip) {

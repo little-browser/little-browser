@@ -18,7 +18,7 @@
      <message name="IDS_SETTINGS_ADVANCED" desc="Name of the settings page which displays advanced preferences.">
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -322,6 +322,11 @@
+@@ -315,6 +315,11 @@
          label="$i18n{warnBeforeQuitting}">
      </settings-toggle-button>
  </if>

@@ -1,0 +1,50 @@
+# The view half of always-slide-in.patch, which says why: the sidebar toggle has no right-click
+# menu, the window's menu has no Expand on Hover, and Settings › Appearance no toggle for it.
+--- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
++++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
+@@ -229,16 +229,7 @@
+       model->SetElementIdentifierAt(
+           model->GetIndexOfCommandId(IDC_TOGGLE_VERTICAL_TABS_COLLAPSE).value(),
+           kToggleVerticalTabsCollapseElementId);
+-
+-      model->AddItemWithStringId(
+-          IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER,
+-          controller->IsExpandOnHoverEnabled()
+-              ? IDS_VERTICAL_TABS_DISABLE_EXPAND_ON_HOVER
+-              : IDS_VERTICAL_TABS_ENABLE_EXPAND_ON_HOVER);
+-      model->SetElementIdentifierAt(
+-          model->GetIndexOfCommandId(IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER)
+-              .value(),
+-          kToggleVerticalTabsExpandOnHoverElementId);
++      // Little Browser: no Expand on Hover; a hidden sidebar always slides in.
+     } else {
+       model->AddItemWithStringId(IDC_TOGGLE_VERTICAL_TABS,
+                                  switch_to_vertical_id);
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -170,13 +170,6 @@
+     </div>
+     <div class="list-frame indented-toggles"
+         ?hidden="${!this.verticalTabsEnabledPref_?.value}">
+-      ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
+-        <settings-toggle-button id="showVerticalTabsExpandOnHover"
+-            pref-key="vertical_tabs.expand_on_hover"
+-            label="$i18n{showVerticalTabsExpandOnHover}">
+-        </settings-toggle-button>
+-      ` : ''}
+-
+       ${this.showEverythingMenuToggle_() ? html`
+         <settings-toggle-button id="showEverythingMenuButton"
+             pref-key="everything_menu.pinned_to_tabstrip"
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+@@ -52,7 +52,8 @@
+   SetLayoutManager(std::make_unique<views::DelegatingLayoutManager>(this));
+ 
+   collapse_button_ = AddChildButtonFor(kActionToggleCollapseVertical);
+-  collapse_button_->set_context_menu_controller(this);
++  // Little Browser: the toggle has no menu; its one item turned off expand on
++  // hover, which is always on (a hidden sidebar always slides in).
+   collapse_button_->SetProperty(views::kElementIdentifierKey,
+                                 kVerticalTabStripCollapseButtonElementId);
+ 

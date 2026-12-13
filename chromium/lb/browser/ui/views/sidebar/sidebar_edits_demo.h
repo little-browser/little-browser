@@ -20,13 +20,13 @@ namespace lb {
 // must widen it in place, keep it hidden, become the sidebar's width and leave its resize area; let
 // go, with the pointer leaving it, it slides out again. A stand-in pointer just left of the window
 // must slide it in (when the window is active; otherwise the log says it wasn't checked), and
-// taking it away must slide it out. With expand on hover off it must be Chromium's column of icons.
-// The sidebar is put back as it was. A today split view of two tabs it adds first must be side by
-// side in one row shown and slid in, and one above the other in the column of icons. Two pinned
-// tabs it adds become a split view once it is slid in, which must be drawn as the today one in the
-// list, each tab clipped to its own shape, and be one outlined tile two pinned tiles tall in the
-// column. It closes their tabs at the end. With --lb-ui-snapshot-sidebar=<png> it captures the
-// slid-in sidebar after the drag instead, leaving its tabs in the profile.
+// taking it away must slide it out. Turning expand on hover off must do nothing: it stays on, its
+// command disabled and the toggle without a menu, and the sidebar stays hidden rather than
+// Chromium's column of icons. The sidebar is put back as it was. A today split view of two tabs it
+// adds first must be side by side in one row shown and slid in. Two pinned tabs it adds become a
+// split view once it is slid in, which must be drawn as the today one in the list, each tab
+// clipped to its own shape. It closes their tabs at the end. With --lb-ui-snapshot-sidebar=<png> it
+// captures the slid-in sidebar after the drag instead, leaving its tabs in the profile.
 //
 // --lb-sidebar-demo=tab-names: names a tab and checks its row, the tab menu's items, the command
 // bar's rename and the session data; pins it and checks its link: on a page left from it, the

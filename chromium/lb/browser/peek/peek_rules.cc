@@ -197,6 +197,13 @@ PeekSiteLabel PeekSiteLabelFor(const GURL& url, security_state::SecurityLevel le
   return label;
 }
 
+PeekSidebarEdge PeekSidebarEdgeFor(bool vertical_tabs, bool hidden, int strip_x, int window_x) {
+  if (!vertical_tabs || !hidden) {
+    return PeekSidebarEdge::kNone;
+  }
+  return strip_x <= window_x ? PeekSidebarEdge::kLeft : PeekSidebarEdge::kRight;
+}
+
 PeekWindowGrab PeekWindowGrabAt(const gfx::Point& point,
                                 const gfx::Size& window,
                                 bool fullscreen,

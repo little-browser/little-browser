@@ -15,10 +15,9 @@ enum class ToolbarPlace {
 };
 
 // A normal window with the sidebar has its toolbar in the sidebar, and nothing above the page,
-// also in fullscreen, where the sidebar stays. Little windows and other popups, and tabs on top,
-// keep Chromium's row, and so does a sidebar hidden with expand on hover off (`column`): it is
-// Chromium's column of icons then, too narrow for the toolbar.
-ToolbarPlace ToolbarPlaceFor(bool normal_window, bool vertical_tabs, bool column);
+// also in fullscreen, where the sidebar stays, and hidden, where it slides in. Little windows and
+// other popups, and tabs on top, keep Chromium's row.
+ToolbarPlace ToolbarPlaceFor(bool normal_window, bool vertical_tabs);
 
 // Whether the window's buttons (close, minimise, zoom) show. With the toolbar in the sidebar
 // there is no row above the page for them: while the sidebar is hidden and hasn't slid in, they

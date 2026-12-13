@@ -40,8 +40,7 @@ std::unique_ptr<views::View> CreateSidebarToolbarSlot();
 
 // Puts `browser_view`'s toolbar where lb::ToolbarPlaceFor says, now or (Soon) once the current
 // event is done: never during a layout. Hooks: the sidebar's creation, the strip's mode
-// (ToolbarView::OnVerticalTabStripModeChanged), and its collapse and expand-on-hover state
-// (UpdateSidebarWindowButtons).
+// (ToolbarView::OnVerticalTabStripModeChanged) and its collapse state (UpdateSidebarWindowButtons).
 void PlaceToolbar(BrowserView* browser_view);
 void PlaceToolbarSoon(BrowserView* browser_view);
 
@@ -80,8 +79,8 @@ views::View* AddressExtensionsOf(views::View* location_bar);
 // A hidden sidebar (hidden-sidebar-ui.patch) with the toolbar in it: `region` is the sidebar,
 // `sidebar_hidden` whether it is hidden (collapsed, sliding in), `slid_in` whether it is out over
 // the page. The window's buttons show only while the sidebar does (lb::WindowButtonsShown); the
-// state is kept, so moving the toolbar applies it again. Also moves the toolbar above the page
-// while the sidebar is Chromium's column of icons (expand on hover off), and back.
+// state is kept, so moving the toolbar applies it again. Also puts the toolbar where it belongs
+// if that changed unseen (PlaceToolbar).
 void UpdateSidebarWindowButtons(views::View* region, bool sidebar_hidden, bool slid_in);
 // Shows or hides `widget`'s window buttons (close, minimise, zoom). macOS: sidebar_toolbar_mac.mm.
 void SetWindowButtonsShown(views::Widget* widget, bool shown);

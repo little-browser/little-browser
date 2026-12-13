@@ -87,6 +87,8 @@ lb/peek-hidden-sidebar-ui.patch       # a hidden sidebar slides in above an open
 lb/check-for-updates-ui.patch         # About and the app menu have Check for Updates, in a release packaged with the updater
 lb/tab-drop-split-ui.patch            # a tab dragged onto another tab and held there makes a split view
 lb/sidebar-one-scroll-ui.patch        # the sidebar scrolls as a whole: the headings, pinned tabs and today's tabs together
+lb/always-slide-in.patch              # a hidden sidebar always slides in: no Expand on Hover to turn off
+lb/always-slide-in-ui.patch           # no Expand on Hover in the toggle's menu, the window's menu or Settings (UI)
 lb/quit-warning-linux.patch           # [linux] Settings may change the quit warning's pref
 lb/quit-warning-linux-ui.patch        # [linux] Settings › Appearance has Show warning before quitting (UI)
 lb/spaces-menu-mac.patch             # [mac] the menu bar has Spaces (switch, new, manage) in place of Profiles

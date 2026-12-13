@@ -18,8 +18,7 @@ namespace lb {
 // as a column of icons beside the page. Ours is only a band this wide at the window's left edge:
 // the page leaves it, so the window's background shows there as it does right of and below the
 // page (as wide as that margin, lb::kContentsCardInset), and the pointer on it slides the sidebar
-// in (Chromium's expand on hover). With expand on hover turned off nothing would slide it in, so
-// it stays Chromium's column of icons.
+// in (Chromium's expand on hover, always on: patches/lb/always-slide-in.patch).
 inline constexpr int kHiddenSidebarEdgeWidth = 8;
 
 // The pointer also slides it in from just outside the window: up to this far left of the window's
@@ -47,8 +46,6 @@ struct ChromiumSidebarWidths {
   // Chromium shows the strip and isn't animating it: its width is the strip's, also when a
   // narrow window gives it less than `uncollapsed`.
   bool shown = false;
-  // Expand on hover is on, so a hidden sidebar can slide in.
-  bool slides_in = true;
   // The page is an inset card (lb::ContentsCardBounds, not in fullscreen): a hidden sidebar's band
   // shows beside it as the window's background, as the card's other margins do. Without the card
   // the page takes the whole width and the band lies, invisible, over it.
@@ -67,7 +64,7 @@ struct SidebarWidths {
   bool drawn = false;
   // Whether the strip runs the window's full height, over the toolbar row too: while it is only
   // the edge band (so the whole edge slides it in) and while it is slid in over the page. Beside
-  // the page (shown, or Chromium's column of icons), Chromium places its top.
+  // the page (shown), Chromium places its top.
   bool full_height = false;
   // Whether the strip lies over the page: a hidden sidebar slid in (or sliding), wider than the
   // room the page leaves it and than the edge band. A Peek over the window leaves it above
@@ -83,15 +80,14 @@ struct SidebarWidths {
 SidebarWidths LayOutSidebar(const ChromiumSidebarWidths& chromium);
 
 // The strip's resize area: whether it shows, and whether it is the full width (or Chromium's
-// narrow one on a collapsed strip). It shows on a shown sidebar, on a slid-in one, on Chromium's
-// column of icons (expand on hover off) and during a drag; `slid_in` is Chromium's expand on
-// hover state.
+// narrow one on a collapsed strip). It shows on a shown sidebar, on a slid-in one and during a
+// drag; `slid_in` is Chromium's expand on hover state.
 struct SidebarResizeArea {
   bool visible = false;
   bool wide = false;
   bool operator==(const SidebarResizeArea&) const = default;
 };
-SidebarResizeArea SidebarResizeAreaFor(bool collapsed, bool slides_in, bool slid_in, bool resizing);
+SidebarResizeArea SidebarResizeAreaFor(bool collapsed, bool slid_in, bool resizing);
 
 // Whether a drag of the strip's edge that starts now resizes a slid-in hidden sidebar (in place,
 // staying hidden) rather than the shown one. Decided once, when the drag starts: the strip can
@@ -101,10 +97,10 @@ bool ResizesSlidInSidebar(bool collapsed, bool slid_in);
 // Whether a sidebar's top row (the sidebar toggle and Tab Search) is a slid-in hidden sidebar's:
 // one row of buttons, as on a shown sidebar, starting right of the window controls, since the
 // slid-in strip runs the window's full height under them. Chromium sees a collapsed strip and would
-// stack the buttons in a column. Slid in means collapsed, sliding in (expand on hover on) and, on
-// the way, already at least `snap_width` wide (Chromium's collapse snap width); narrower, the
-// buttons are still Chromium's column, as while the shown sidebar animates.
-bool SlidInTopRow(bool collapsed, bool slides_in, int width, int snap_width);
+// stack the buttons in a column. Slid in means collapsed and, on the way, already at least
+// `snap_width` wide (Chromium's collapse snap width); narrower, the buttons are still Chromium's
+// column, as while the shown sidebar animates.
+bool SlidInTopRow(bool collapsed, int width, int snap_width);
 
 // The width a sidebar slid in over the page takes when the user drags its edge to `proposed`:
 // between Chromium's `min` and `max`. Unlike the shown sidebar, it never snaps to hidden (it
@@ -129,12 +125,6 @@ bool SplitTabsSideBySide(std::optional<int> width, int min_tab_width);
 // tabs are tiles (PinnedTabsAsList). In the list, pinned or not, a split view is two tabs drawn
 // apart with a small gap between them (docs/ux.md §6).
 bool SplitTabsAsOneTile(bool pinned, bool collapsed, int width, int collapsed_width);
-
-// Whether a window has pinned groups (their headers, Pin Group, grouping pinned tabs into one):
-// with vertical tabs, while the sidebar is shown or hidden but slides in over the page, where it
-// shows them. With tabs on top, or a collapsed strip that stays Chromium's column of icons (expand
-// on hover off), a pinned group's tabs are ordinary pinned tabs.
-bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover);
 
 // How tall a section's heading is (docs/ux.md §2): `height` for "Pinned" and "Tabs" in the
 // sidebar; in the collapsed strip (`compact`) "Pinned" takes none and "Tabs" only `compact_gap`,

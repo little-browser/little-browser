@@ -1,0 +1,62 @@
+# Little Browser: a hidden sidebar always slides in over the page (docs/ux.md §2): Chromium's "Expand on hover"
+# is always on, whatever an earlier build saved, and its command is disabled, so the sidebar never
+# stays Chromium's column of icons. No promo tells how to turn it off. The view half,
+# always-slide-in-ui.patch, takes the toggle out of the menus and Settings.
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1864,8 +1864,9 @@
+   command_updater_->UpdateCommandEnabled(IDC_NAME_WINDOW, true);
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_VERTICAL_TABS, true);
+   command_updater_->UpdateCommandEnabled(IDC_VERTICAL_TABS_SEND_FEEDBACK, true);
++  // Little Browser: a hidden sidebar always slides in; nothing turns that off.
+   command_updater_->UpdateCommandEnabled(
+-      IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER, true);
++      IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER, false);
+   command_updater_->UpdateCommandEnabled(IDC_TOGGLE_VERTICAL_TABS_COLLAPSE,
+                                          true);
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+@@ -66,14 +66,9 @@
+       base::BindRepeating(&VerticalTabStripStateControllerImpl::OnModeChanged,
+                           base::Unretained(this)));
+ 
+-  is_expand_on_hover_enabled_ =
+-      pref_service_->GetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled);
+-
+-  pref_change_registrar_.Add(
+-      prefs::kVerticalTabsExpandOnHoverEnabled,
+-      base::BindRepeating(
+-          &VerticalTabStripStateControllerImpl::OnExpandOnHoverEnabledChanged,
+-          base::Unretained(this)));
++  // Little Browser: a hidden sidebar always slides in (docs/ux.md §2), never
++  // stays a column of icons, whatever an earlier build saved.
++  is_expand_on_hover_enabled_ = true;
+ 
+   if (restored_state_collapsed.has_value()) {
+     SetCollapsed(restored_state_collapsed.value());
+@@ -235,7 +230,7 @@
+ 
+ void VerticalTabStripStateControllerImpl::SetExpandOnHoverEnabled(
+     bool enabled) {
+-  pref_service_->SetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled, enabled);
++  // Little Browser: always on (above).
+ }
+ 
+ bool VerticalTabStripStateControllerImpl::IsResizing() const {
+@@ -408,14 +403,7 @@
+ }
+ 
+ void VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH() {
+-  if (ShouldDisplayVerticalTabs() &&
+-      GetCollapseState() != VerticalTabStripCollapseState::kExpanded &&
+-      pref_service_->FindPreference(prefs::kVerticalTabsExpandOnHoverEnabled)
+-          ->IsDefaultValue()) {
+-    BrowserUserEducationInterface::From(&*browser_window_)
+-        ->MaybeShowFeaturePromo(
+-            feature_engagement::kIPHVerticalTabsExpandOnHoverFeature);
+-  }
++  // Little Browser: no promo telling how to turn it off; it can't be.
+ }
+ 
+ void VerticalTabStripStateControllerImpl::MaybeShowDelayedToast(

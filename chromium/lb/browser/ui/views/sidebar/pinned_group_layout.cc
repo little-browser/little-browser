@@ -205,6 +205,9 @@ PinnedGroupHeaderView::PinnedGroupHeaderView(SidebarController* controller, std:
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
   title_ = AddChildView(std::make_unique<views::Label>());
   title_->SetAutoColorReadabilityEnabled(false);
+  // The sidebar draws on a layer that isn't opaque (the space's tint shows through), where Views
+  // allows no subpixel text.
+  title_->SetSubpixelRenderingEnabled(false);
   title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   title_->SetElideBehavior(gfx::ELIDE_TAIL);
   title_->SetCanProcessEventsWithinSubtree(false);
@@ -216,6 +219,7 @@ PinnedGroupHeaderView::PinnedGroupHeaderView(SidebarController* controller, std:
   layout->SetFlexForView(rename_, 1);
   count_ = AddChildView(std::make_unique<views::Label>());
   count_->SetAutoColorReadabilityEnabled(false);
+  count_->SetSubpixelRenderingEnabled(false);
   count_->SetCanProcessEventsWithinSubtree(false);
   chevron_ = AddChildView(std::make_unique<views::ImageView>());
   chevron_->SetCanProcessEventsWithinSubtree(false);

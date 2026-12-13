@@ -9,6 +9,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
 #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
 #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
@@ -20,6 +21,7 @@
 #include "lb/browser/ui/views/importer/import_dialog.h"
 #include "lb/browser/ui/views/password/password_manager_choice_dialog.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
+#include "ui/base/models/menu_model.h"
 #include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
@@ -80,6 +82,17 @@ content::WebContents* ActiveContentsForDemo(BrowserWindowInterface* browser) {
 
 views::View* WindowViewForDemo(BrowserWindowInterface* browser) {
   return BrowserView::GetBrowserViewForBrowser(browser);
+}
+
+bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
+  ui::MenuModel* menu = view ? view->browser_widget()->GetSystemMenuModel() : nullptr;
+  for (size_t i = 0; menu && i < menu->GetItemCount(); ++i) {
+    if (menu->GetCommandIdAt(i) == command) {
+      return true;
+    }
+  }
+  return false;
 }
 
 TabView* FindTabViewForDemo(BrowserWindowInterface* browser, const tabs::TabInterface* tab) {

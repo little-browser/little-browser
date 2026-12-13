@@ -56,16 +56,17 @@ pointer moves on an X connection of its own, as Chromium's `XUserInputMonitor` h
 none, so there only the margin counts) has the strip re-check on each move; Chromium's own rule then slides it in once the pointer slows
 down, only in the active window (no row has any width inside it). Chromium's expand on hover
 then slides it in over the page, to the user's width instead of Chromium's default; showing the
-sidebar while it is slid in keeps the strip at that width while the page's inset grows. With
-expand on hover turned off, `LayOutSidebar` leaves Chromium's collapsed strip as it is, a column of
-icons. The resize area follows `lb::SidebarResizeAreaFor`: it also shows, full width, while the
+sidebar while it is slid in keeps the strip at that width while the page's inset grows. Expand on
+hover is always on (`patches/lb/always-slide-in.patch`; `always-slide-in-ui.patch` takes its
+toggle out of the toggle's right-click menu, the window's menu and Settings), so a hidden sidebar
+never stays Chromium's column of icons. The resize area follows `lb::SidebarResizeAreaFor`: it also shows, full width, while the
 strip is slid in, including after a resize (setting the width notifies a collapse change). Whether
 a drag of the edge resizes a slid-in sidebar is decided once, when it starts
 (`lb::ResizesSlidInSidebar`); such a drag starts from the sidebar's width, holds a keep-expanded
 lock, never uncollapses the strip, and on letting go saves the width as the sidebar's
 (`lb::SlidInSidebarWidth`, never narrower than Chromium's minimum); if the sidebar is shown
 meanwhile, the drag ends there. So the compact form and the collapsed strip's icon tiles only show
-for an instant while the strip animates, or with expand on hover off. Chromium still calls a
+for an instant while the strip animates. Chromium still calls a
 slid-in strip collapsed, so where it decides by that, the width decides instead: pinned tabs are
 rows (`lb::PinnedTabsAsList`, `patches/lb/slid-in-pinned-list-ui.patch`) and a split view's two
 tabs share a row (`lb::SplitTabsSideBySide`, `patches/lb/slid-in-split-row-ui.patch`, which the
@@ -294,7 +295,8 @@ among the today tabs, since Chromium's model has no pinned groups; dropped above
 from `TabDragController::EndDragImpl` in `pinned-groups.patch`). While it is held there, a line
 shows that place (`lb::OnTabGroupDragged`, from `TabDragController::ContinueDragging`). Upstream
 rebuilds a tab's view when its pin state changes, which would free the views the drag holds, so a
-dragged tab keeps its view; Esc restores the original pin state. `patches/lb/no-tab-detach.patch`
+dragged tab keeps its view for as long as the drag holds it (`TabDragHandler::LbHoldsDraggedView`),
+also while Esc reverts it to its original pin state. `patches/lb/no-tab-detach.patch`
 makes a dragged tab never detach into a new window.
 
 **Toolbar in the sidebar.** In a normal window with vertical tabs, Chromium's whole `ToolbarView`
@@ -303,9 +305,8 @@ moves into the strip, at the top of its content area (`lb::PlaceToolbar`,
 `lb/browser/tabs/toolbar_place.h`, unit tested). Moving the view itself keeps every pointer to it
 valid: bubbles anchored to its buttons, the app menu, the extensions container, the omnibox. It is
 moved when the sidebar is built, whenever the strip's mode changes (tabs on top) and when the
-strip's collapse or expand-on-hover state changes (`lb::UpdateSidebarWindowButtons`), never during
-a layout; little windows, tabs on top and a sidebar hidden with expand on hover off (Chromium's
-column of icons, too narrow for it) keep it in the top container, where Chromium lays it out.
+strip's collapse state changes (`lb::UpdateSidebarWindowButtons`), never during a layout; little
+windows and tabs on top keep it in the top container, where Chromium lays it out.
 `patches/lb/sidebar-toolbar-ui.patch` hooks it in: `ToolbarView` keeps its FlexLayout for the
 buttons, takes the location bar out of it (a flexible spacer keeps the trailing buttons at the end)
 and lays the location bar out on its own row under them (`lb::LayOutSidebarAddressRow`), with its

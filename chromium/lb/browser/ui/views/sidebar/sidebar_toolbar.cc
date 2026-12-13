@@ -15,7 +15,6 @@
 #include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
 #include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
 #include "chrome/browser/ui/layout_constants.h"
-#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
 #include "chrome/browser/ui/views/frame/browser_frame_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -260,11 +259,8 @@ void ApplyWindowButtons(BrowserView* browser_view) {
 
 // The toolbar's place for the window as it is now (ToolbarPlaceFor).
 ToolbarPlace WantedPlace(BrowserView* browser_view) {
-  auto* state = tabs::VerticalTabStripStateController::From(browser_view->browser());
-  return ToolbarPlaceFor(
-      browser_view->browser()->GetType() == BrowserWindowInterface::TYPE_NORMAL,
-      browser_view->ShouldDrawVerticalTabStrip(),
-      state && state->IsCollapsed() && !state->IsExpandOnHoverEnabled());
+  return ToolbarPlaceFor(browser_view->browser()->GetType() == BrowserWindowInterface::TYPE_NORMAL,
+                         browser_view->ShouldDrawVerticalTabStrip());
 }
 
 // Entering or leaving fullscreen: the row's inset for the window buttons is measured again in
@@ -488,8 +484,8 @@ void UpdateSidebarWindowButtons(views::View* region, bool sidebar_hidden, bool s
   browser_view->SetProperty(kSidebarButtonsKey,
                             std::make_unique<SidebarButtonsState>(sidebar_hidden, slid_in));
   ApplyWindowButtons(browser_view);
-  // Hidden with expand on hover off, the sidebar is Chromium's column of icons, too narrow for
-  // the toolbar: it goes above the page, and comes back when the sidebar does.
+  // Where the toolbar goes may have changed with nothing telling the mode hook, as when fullscreen
+  // without immersive mode hides the strip (Linux): every collapse change looks again.
   if (WantedPlace(browser_view) != PlaceOf(browser_view)) {
     PlaceToolbarSoon(browser_view);
   }

@@ -99,10 +99,9 @@ Sidebar zones, top to bottom:
   Wayland tells an app nothing about the pointer outside its windows, so there only the margin
   slides the sidebar in. Dragging its edge while it is slid in resizes it there; it stays hidden, and the new
   width is the sidebar's when it is shown again. Showing it while it is slid in keeps it at its
-  width while the page makes room. With Chromium's "Expand on hover" turned off (the toggle's
-  right-click menu), nothing would slide a hidden sidebar in, so it stays Chromium's column of
-  icons beside the page instead, too narrow for the toolbar: the toolbar is then a row above the
-  page, as with tabs on top, and goes back into the sidebar when the sidebar is shown.
+  width while the page makes room. A hidden sidebar always slides in, never staying a column
+  of icons beside the page: Chromium's "Expand on hover" is always on, with no toggle for it in
+  the menus or Settings.
 - **Sidebar width** is draggable, shown or slid in, from 312 px, just room for the title row's
   buttons, to 600 px. It opens at 312 px.
 - **Load progress**: while the shown page loads, a thin line (2 px) in the window's colour runs
@@ -358,10 +357,9 @@ The centre of the browser. A floating palette in the middle of the window.
   leaves it; dropped between two groups, or between a
   group's tabs, it lands there (joining the group only when dropped inside it).
 - **Split view** is Chromium's own: two tabs side by side in one sidebar row, also in a hidden
-  sidebar slid in over the page; they stack only where the row is too narrow for two tabs, as in
-  the column of icons with expand on hover off. Pinned or not, its tabs look like two tabs a small
-  gap apart; only in the column of icons is a pinned split view one outlined tile, as pinned tabs
-  are tiles there. The footer's ＋ menu (New split view) pairs the
+  sidebar slid in over the page; they stack only where the row is too narrow for two tabs, for an
+  instant as the sidebar animates. Pinned or not, its tabs look like two tabs a small gap apart.
+  The footer's ＋ menu (New split view) pairs the
   current page with a new tab; Chromium's tab menu adds more ways.
   **Drag a tab onto another tab** to pair them, as in Arc: hold the dragged tab over the middle of
   the other one for about 0.3 s, and that tab lights up; drop it there and the two become a split
@@ -410,8 +408,8 @@ Named, collapsible runs of tabs — Arc-style folders — among today's tabs or 
   group's tabs shows over the bar: home shows the groups.
 - **Android tablets**: holding a group's header in the sidebar gives Chromium's group menu (its
   name, colour and actions) with *Pin Group* added. The pinned tabs there are Chromium's, with no
-  group headers, so a pinned group's tabs show as ordinary pinned tabs, as in the desktop's column
-  of icons, and they are unpinned one at a time.
+  group headers, so a pinned group's tabs show as ordinary pinned tabs, as with tabs on top on the
+  desktop, and they are unpinned one at a time.
 
 **Pinned groups** — a group in the pinned area. Its tabs are pinned tabs: they stay, and closing
 one puts it to sleep. It looks and works like any group: name, colour, collapsing and Ungroup are
@@ -433,9 +431,8 @@ Close Group; a double click on the header renames it too.
   colour. Once all its tabs are asleep the menu offers **Remove group** instead, which removes the
   group with its tabs.
 - A hidden sidebar slid in over the page shows its pinned tabs and pinned groups as the shown
-  sidebar does. With tabs on top, and in Chromium's column of icons (a hidden sidebar with expand
-  on hover off), a pinned group's tabs show as ordinary pinned tabs, in order, and grouping pinned
-  tabs there makes a today group, as Chromium does.
+  sidebar does. With tabs on top, a pinned group's tabs show as ordinary pinned tabs, in order,
+  and grouping pinned tabs there makes a today group, as Chromium does.
 - Extensions see a pinned group's tabs as pinned tabs in no group (`chrome.tabGroups` lists only
   today groups).
 

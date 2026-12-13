@@ -518,5 +518,16 @@ TEST(PeekRulesTest, NavigatingThePageItselfIsNoPopup) {
   }
 }
 
+TEST(PeekRulesTest, OnlyAHiddenSidebarHasAnEdge) {
+  EXPECT_EQ(PeekSidebarEdgeFor(/*vertical_tabs=*/true, /*hidden=*/true, 4, 600),
+            PeekSidebarEdge::kLeft);
+  // A right-to-left UI has it on the right.
+  EXPECT_EQ(PeekSidebarEdgeFor(true, true, 1196, 600), PeekSidebarEdge::kRight);
+  // Shown, it isn't a band the pointer slides in.
+  EXPECT_EQ(PeekSidebarEdgeFor(true, false, 4, 600), PeekSidebarEdge::kNone);
+  // Tabs on top: no sidebar, even if the strip was left collapsed.
+  EXPECT_EQ(PeekSidebarEdgeFor(false, true, 4, 600), PeekSidebarEdge::kNone);
+}
+
 }  // namespace
 }  // namespace lb

@@ -6,8 +6,8 @@
 
 namespace lb {
 
-ToolbarPlace ToolbarPlaceFor(bool normal_window, bool vertical_tabs, bool column) {
-  return normal_window && vertical_tabs && !column ? ToolbarPlace::kSidebar : ToolbarPlace::kTopRow;
+ToolbarPlace ToolbarPlaceFor(bool normal_window, bool vertical_tabs) {
+  return normal_window && vertical_tabs ? ToolbarPlace::kSidebar : ToolbarPlace::kTopRow;
 }
 
 bool WindowButtonsShown(ToolbarPlace place, bool sidebar_hidden, bool slid_in, bool fullscreen) {

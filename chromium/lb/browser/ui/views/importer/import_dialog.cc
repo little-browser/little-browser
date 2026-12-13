@@ -207,7 +207,9 @@ class ImportDialog : public BrowserModalDialog, public ui::SelectFileDialog::Lis
     views::SetCascadingRadioGroupView(body_, views::kCascadingRadioGroupView);
     auto scroll = std::make_unique<views::ScrollView>();
     scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
-    scroll->SetBackgroundColor(std::nullopt);  // the dialog's own background shows through
+    // The dialog's own colour, so the scroll view draws on an opaque layer, where Views allows
+    // the labels' subpixel text.
+    scroll->SetBackgroundColor(ui::kColorDialogBackground);
     scroll->ClipHeightTo(0, kMaxBodyHeight);
     scroll->SetContents(std::move(body));
     scroll_ = scroll.get();

@@ -64,6 +64,7 @@
 #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.h"
 #include "chrome/browser/ui/views/toolbar/reload_button.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+#include "chrome/common/pref_names.h"
 #include "components/find_in_page/find_types.h"
 #include "components/omnibox/browser/location_bar_model.h"
 #include "components/prefs/pref_service.h"
@@ -257,7 +258,7 @@ HiddenRun& TheHiddenRun() {
   return *run;
 }
 
-void HiddenWithoutHover();
+void HiddenCantStayAColumn();
 void HiddenSplitSlidIn();
 void HiddenFromOutside();
 void HiddenLeftOutside();
@@ -309,12 +310,18 @@ void HiddenLeftOutside() {
   run.detail += " | left outside: " + run.State(region);
   run.Expect(!region->is_expanded_on_hover() && region->width() == kHiddenSidebarEdgeWidth,
              "slides out once the pointer leaves the zone");
-  region->LbSetPointerNearEdgeForTesting(std::nullopt);
-  // With expand on hover off nothing would slide it in: it stays Chromium's column of icons.
+  // The stand-in pointer stays away from the edge until the next step is done, so the real one
+  // can't slide the sidebar in meanwhile.
+  // Turning expand on hover off would leave it Chromium's column of icons: nothing can, and a
+  // profile an earlier build saved it off in opens its windows with it on.
   if (auto* state = tabs::VerticalTabStripStateController::From(run.browser.get())) {
     state->SetExpandOnHoverEnabled(false);
   }
-  PostDemoTask(base::BindOnce(&HiddenWithoutHover), base::Seconds(1));
+  chrome::ExecuteCommand(run.browser.get(), IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER);
+  Profile* profile = run.browser->GetProfile();
+  profile->GetPrefs()->SetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled, false);
+  chrome::NewEmptyWindow(profile);
+  PostDemoTask(base::BindOnce(&HiddenCantStayAColumn), base::Seconds(2));
 }
 
 void HiddenShownAgain() {
@@ -335,7 +342,7 @@ void HiddenShownAgain() {
   ReportDemo(kHiddenMode, run.ok, run.detail);
 }
 
-void HiddenWithoutHover() {
+void HiddenCantStayAColumn() {
   HiddenRun& run = TheHiddenRun();
   VerticalTabStripRegionView* region = run.browser ? Region(run.browser.get()) : nullptr;
   auto* state =
@@ -344,37 +351,36 @@ void HiddenWithoutHover() {
     ReportDemo(kHiddenMode, false, "the window went away");
     return;
   }
-  run.detail += " | no hover: " + run.State(region);
-  run.Expect(region->width() == tabs::kVerticalTabStripCollapsedWidth,
-             "Chromium's column without expand on hover");
-  run.Expect(run.SplitArrangement() == HiddenRun::SplitRows::kStacked,
-             "a split view's icons one above the other");
-  const std::string pinned = run.PinnedSplitLook();
-  run.Expect(pinned == "tile", "a pinned split view one outlined tile: " + pinned);
-  run.Expect(region->layer()->opacity() == 1.0f, "drawn without expand on hover");
-  run.Expect(PageLeft(run.browser.get()) >= tabs::kVerticalTabStripCollapsedWidth - 1,
-             "the column takes its room");
-  // The toolbar doesn't fit the column: it is Chromium's row above the page, and the column has
-  // its toggle back, drawn inside it; the window buttons are on that row, off the page.
-  BrowserView* view = BrowserView::GetBrowserViewForBrowser(run.browser.get());
-  views::View* toggle = region->GetTopContainer()->GetCollapseButton();
-  const gfx::Rect toggle_bounds =
-      views::View::ConvertRectToTarget(toggle, region, toggle->GetLocalBounds());
-  const gfx::Rect close = CloseButtonBoundsForTesting(region->GetWidget());
-  const gfx::Rect card = view->multi_contents_view()->ConvertRectToWidget(
-      view->multi_contents_view()->GetLocalBounds());
-  run.detail += " toggle=" + toggle_bounds.ToString() + " close=" + close.ToString() +
-                " card=" + card.ToString();
-  run.Expect(
-      !IsToolbarInSidebar(view->toolbar()) && view->toolbar()->parent() == view->top_container(),
-      "toolbar above the page in the column");
-  run.Expect(toggle->parent() == region->GetTopContainer() && toggle->IsDrawn() &&
-                 region->GetLocalBounds().Contains(toggle_bounds),
-             "the column's toggle in it");
-  run.Expect(WindowButtonsShownForTesting(region->GetWidget()) && !close.Intersects(card),
-             "window buttons off the page");
+  run.detail += " | turned off: " + run.State(region);
+  run.Expect(state->IsExpandOnHoverEnabled(), "expand on hover stays on");
+  run.Expect(!chrome::IsCommandEnabled(run.browser.get(), IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER),
+             "no command turns it off");
+  run.Expect(!region->GetTopContainer()->GetCollapseButton()->context_menu_controller(),
+             "the toggle has no menu");
+  run.Expect(region->width() == kHiddenSidebarEdgeWidth && !region->is_expanded_on_hover(),
+             "still hidden");
+  run.Expect(!WindowMenuHasForDemo(run.browser.get(), IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER),
+             "the window menu has no Expand on Hover");
+  // The window opened with the pref saved off.
+  BrowserWindowInterface* second = nullptr;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* window) {
+    if (window != run.browser.get() && window->GetProfile() == run.browser->GetProfile()) {
+      second = window;
+      return false;
+    }
+    return true;
+  });
+  auto* second_state = second ? tabs::VerticalTabStripStateController::From(second) : nullptr;
+  run.Expect(second_state && second_state->IsExpandOnHoverEnabled(),
+             "on in a window opened with it saved off");
+  run.Expect(second && !WindowMenuHasForDemo(second, IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER),
+             "no Expand on Hover in that window's menu");
+  if (second) {
+    second->GetWindow()->Close();
+  }
+  run.browser->GetProfile()->GetPrefs()->ClearPref(prefs::kVerticalTabsExpandOnHoverEnabled);
+  region->LbSetPointerNearEdgeForTesting(std::nullopt);
   // Leave the sidebar as it was.
-  state->SetExpandOnHoverEnabled(true);
   state->SetUncollapsedWidth(run.width);
   state->RequestCollapse(false);
   PostDemoTask(base::BindOnce(&HiddenShownAgain), base::Seconds(1));
@@ -1497,7 +1503,6 @@ void ToolbarPlaced() {
   RunFirstCommandBarResultForTesting(base::UTF8ToUTF16(run.page.spec()));  // closes the bar
   // Hidden: the window's buttons go with the sidebar.
   auto* state = tabs::VerticalTabStripStateController::From(run.browser.get());
-  state->SetExpandOnHoverEnabled(true);
   state->RequestCollapse(true);
   run.toggle_opacity = 1.0f;
   WatchToggleOpacity(60);  // about a second, the animation's length and more

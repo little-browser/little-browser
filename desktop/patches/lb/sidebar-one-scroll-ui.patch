@@ -99,7 +99,7 @@
    tab_strip_draggable_bounds.set_height(
        GetBoundsInScreen().bottom() -
        bottom_button_container_->GetMinimumSize().height() -
-@@ -1079,6 +1126,14 @@
+@@ -1074,6 +1121,14 @@
    }
    return lb::InSidebarOutsideZone(pointer, window,
                                    screen->GetDisplayMatching(window).bounds());
@@ -124,7 +124,7 @@
  #include "ui/views/controls/resize_area_delegate.h"
  #include "ui/views/focus/focus_manager.h"
  #include "ui/views/layout/delegating_layout_manager.h"
-@@ -155,6 +156,9 @@
+@@ -150,6 +151,9 @@
      lb_pointer_for_testing_ = pointer;
      UpdateExpandOnHoverState();
    }
@@ -134,7 +134,7 @@
    void LbSetOverPage(bool over_page) { lb_over_page_ = over_page; }
    // Little Browser: for --lb-sidebar-demo=hidden-sidebar, the pointer as if it
    // were in (true) or out of (false) the zone left of the window; nullopt: where
-@@ -237,6 +241,8 @@
+@@ -232,6 +236,8 @@
    // Little Browser: shows or hides the resize area and sets its width
    // (lb::SidebarResizeAreaFor).
    void LbUpdateResizeArea(bool collapsed);
@@ -143,7 +143,7 @@
    // Little Browser: whether the pointer is in the zone just left of the window
    // that slides a hidden sidebar in, as hovering the strip does
    // (lb::InSidebarOutsideZone).
-@@ -327,6 +333,10 @@
+@@ -322,6 +328,10 @@
    std::optional<bool> lb_pointer_near_edge_for_testing_;
    bool lb_over_page_ = false;
    std::optional<gfx::Point> lb_pointer_for_testing_;

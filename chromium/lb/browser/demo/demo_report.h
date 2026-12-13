@@ -72,6 +72,8 @@ std::vector<T*> FindViewsForDemo(views::View* root) {
 }
 // `browser`'s window as a view tree (its BrowserView), or null.
 views::View* WindowViewForDemo(BrowserWindowInterface* browser);
+// Whether `browser`'s window menu (a right-click on the title area) has `command`.
+bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command);
 
 // The page in `browser`'s active tab, or null (no window, no tab).
 content::WebContents* ActiveContentsForDemo(BrowserWindowInterface* browser);

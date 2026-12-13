@@ -41,7 +41,7 @@
    const auto tab_strip_type = delegate().GetTabStripType();
    if (tab_strip_type == TabStripType::kVertical) {
      toolbar_size.Enlarge(GetExclusionWidth(params), 0);
-@@ -1316,7 +1323,9 @@
+@@ -1314,7 +1321,9 @@
    // Little Browser: the page is a card next to the sidebar.
    if (layout_data_->tab_strip_type == TabStripType::kVertical &&
        !is_fullscreen(layout_data_->window_state)) {
@@ -52,7 +52,7 @@
    }
    auto& contents_layout =
        layout.AddChild(views().multi_contents_view, contents_bounds);
-@@ -1387,6 +1396,14 @@
+@@ -1385,6 +1394,14 @@
        caption_button_width =
            base::ClampCeil(browser_params.leading_exclusion.content.width()) -
            tabstrip_bounds->x();
@@ -67,7 +67,7 @@
      }
  
      views().vertical_tab_strip_region_view->SetToolbarHeightForLayout(
-@@ -1408,7 +1425,10 @@
+@@ -1406,7 +1423,10 @@
          vertical_tab_strip_animation.top_offset > 0);
  
      float transition_button_opacity = 1.0f;
@@ -79,7 +79,7 @@
        if (!will_wrap_at_destination &&
            vertical_tab_strip_animation.is_expanding_or_collapsing()) {
          constexpr float kOpacityTransitionStart = 0.2f;
-@@ -1637,7 +1657,8 @@
+@@ -1635,7 +1655,8 @@
    // square it again in fullscreen or with tabs on top (only glass mode resets it otherwise).
    if (layout_data_->tab_strip_type == TabStripType::kVertical &&
        !is_fullscreen(layout_data_->window_state)) {
@@ -112,23 +112,19 @@
          }
        }
      } else if (IsHitInView(child, point)) {
-@@ -1072,8 +1077,37 @@
-       is_expanded_on_hover_, resize_area_->is_resizing());
+@@ -1066,8 +1071,33 @@
+       collapsed, is_expanded_on_hover_, resize_area_->is_resizing());
    resize_area_->SetVisible(ShouldShowResizeArea());
    resize_area_width_ = area.wide ? kResizeAreaWidth : kCollapsedResizeAreaWidth;
 +  // With the toolbar in it, the window's buttons show only while the sidebar
 +  // does (lb/browser/ui/views/sidebar/sidebar_toolbar.h).
-+  lb::UpdateSidebarWindowButtons(
-+      this, collapsed && state_controller_->IsExpandOnHoverEnabled(),
-+      is_expanded_on_hover_);
++  lb::UpdateSidebarWindowButtons(this, collapsed, is_expanded_on_hover_);
  }
  
 +bool VerticalTabStripRegionView::LbKeepsOutForPopup() {
 +  const bool keep =
 +      is_expanded_on_hover_ &&
-+      lb::KeepsSidebarOutForPopup(
-+          this, state_controller_->IsCollapsed() &&
-+                    state_controller_->IsExpandOnHoverEnabled());
++      lb::KeepsSidebarOutForPopup(this, state_controller_->IsCollapsed());
 +  // Looks again until the popup closes: the pointer may be away by then. Each
 +  // look asks first, so the timer stops once nothing keeps the sidebar out,
 +  // also when it is shown meanwhile (UpdateExpandOnHoverState doesn't ask then).
@@ -150,7 +146,7 @@
  void VerticalTabStripRegionView::HandlePaintAsActiveChanged() {
    constexpr base::TimeDelta kPaintAsActiveDebounceDelay =
        base::Milliseconds(50);
-@@ -1143,6 +1177,7 @@
+@@ -1137,6 +1167,7 @@
        !suppress_expand_on_hover_ &&
        state_controller_->IsExpandOnHoverEnabled() &&
        (hovered.value_or(IsMouseHovered()) || LbPointerNearEdge() ||
@@ -160,7 +156,7 @@
    if (!should_expand) {
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-@@ -157,6 +157,11 @@
+@@ -152,6 +152,11 @@
    }
  
    views::ResizeArea* resize_area_for_testing() { return resize_area_; }
@@ -172,7 +168,7 @@
    tabs::VerticalTabStripState target_collapse_state_for_testing() {
      return target_collapse_state_;
    }
-@@ -224,6 +229,9 @@
+@@ -219,6 +224,9 @@
    // that slides a hidden sidebar in, as hovering the strip does
    // (lb::InSidebarOutsideZone).
    bool LbPointerNearEdge() const;
@@ -182,7 +178,7 @@
    void HandlePaintAsActiveChanged();
    void UpdateExpandOnHoverState(std::optional<bool> hovered = std::nullopt);
    void OnMouseVelocityHeuristicInterval();
-@@ -305,6 +313,7 @@
+@@ -300,6 +308,7 @@
    // the window (lb::SidebarEdgeWatcher), and the demo's stand-in pointer.
    std::unique_ptr<lb::SidebarEdgeWatcher> lb_edge_watcher_;
    std::optional<bool> lb_pointer_near_edge_for_testing_;
