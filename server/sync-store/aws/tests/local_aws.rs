@@ -28,6 +28,7 @@ const BUCKET: &str = "sync-store-test";
 /// A bucket no test makes, so every object call fails.
 const MISSING: &str = "no-such-bucket";
 const NOW: u64 = 1_800_000_000;
+const GROUP_BYTES: u64 = 200 * 1024 * 1024;
 
 async fn storage() -> Option<AwsStorage> {
     storage_in(BUCKET).await
@@ -291,7 +292,9 @@ async fn sweeping_what_the_stream_left() {
     let schedule = json!({ "source": "aws.events", "detail-type": "Scheduled Event" });
     let later = real_now() + 7_200;
     // A sweep before this test's groups exist: whatever an earlier run left goes.
-    cleanup(&storage, &schedule, later).await.unwrap();
+    cleanup(&storage, &schedule, later, GROUP_BYTES, |_| {})
+        .await
+        .unwrap();
 
     // Deleted, and its stream record never purged: its items and bodies are left.
     let dropped = GroupId::random();
@@ -324,7 +327,9 @@ async fn sweeping_what_the_stream_left() {
         .unwrap();
 
     assert_eq!(
-        cleanup(&storage, &schedule, later).await.unwrap(),
+        cleanup(&storage, &schedule, later, GROUP_BYTES, |_| {})
+            .await
+            .unwrap(),
         json!({ "purged": 3 })
     );
     assert!(
@@ -346,7 +351,9 @@ async fn sweeping_what_the_stream_left() {
     }
     // Nothing left to purge.
     assert_eq!(
-        cleanup(&storage, &schedule, later).await.unwrap(),
+        cleanup(&storage, &schedule, later, GROUP_BYTES, |_| {})
+            .await
+            .unwrap(),
         json!({ "purged": 0 })
     );
 
@@ -354,7 +361,78 @@ async fn sweeping_what_the_stream_left() {
     let dropped = GroupId::random();
     group_with_files(&storage, dropped, 1).await;
     storage.delete_group(&dropped).await.unwrap();
-    assert!(cleanup(&broken, &schedule, later).await.is_err());
+    assert!(
+        cleanup(&broken, &schedule, later, GROUP_BYTES, |_| {})
+            .await
+            .is_err()
+    );
+}
+
+/// The daily report counts every group in the table, from its `META` item alone. A table of
+/// its own, since it counts everything in it.
+#[tokio::test]
+async fn reporting_on_every_group() {
+    const REPORTED: &str = "sync-store-report";
+    let Some(storage) = storage_at(REPORTED, REPORTED).await else {
+        return;
+    };
+    let schedule = json!({ "source": "aws.events", "detail-type": "Scheduled Event" });
+    let today = NOW / 86_400;
+    let before = storage.group_report(NOW, GROUP_BYTES).await.unwrap();
+    // Two devices, checked today, nearly full; one device, last checked 20 days ago, with
+    // files; an empty one never checked since its first day, two months ago.
+    let full = GroupId::random();
+    let mut group = Group::new(full, [1; 32], NOW, NOW + 1_000);
+    group.tokens.push([2; 32]);
+    group.bytes = GROUP_BYTES - 1;
+    assert!(storage.create_group(&group, NOW).await.unwrap());
+    let quiet = GroupId::random();
+    group_with_files(&storage, quiet, 3).await;
+    storage
+        .touch_group(&quiet, today - 20, NOW + 1_000, NOW)
+        .await
+        .unwrap();
+    let old = GroupId::random();
+    let mut group = Group::new(old, [3; 32], NOW, NOW + 1_000);
+    group.seen_day = today - 60;
+    assert!(storage.create_group(&group, NOW).await.unwrap());
+    // Past its expiry, which DynamoDB's TTL hasn't removed yet: gone, not counted.
+    let expired = GroupId::random();
+    let mut group = Group::new(expired, [4; 32], NOW - 2_000, NOW - 1_000);
+    group.bytes = GROUP_BYTES;
+    assert!(storage.create_group(&group, NOW - 2_000).await.unwrap());
+
+    let mut reported = None;
+    cleanup(&storage, &schedule, NOW, GROUP_BYTES, |r| {
+        reported = Some(r.clone());
+    })
+    .await
+    .unwrap();
+    let report = reported.expect("the daily run reports");
+    assert_eq!(report.groups - before.groups, 3);
+    assert_eq!(report.tokens - before.tokens, 4);
+    assert_eq!(report.active_day - before.active_day, 1);
+    assert_eq!(report.active_week - before.active_week, 1);
+    assert_eq!(report.active_month - before.active_month, 2);
+    assert_eq!(report.half_full - before.half_full, 1);
+    assert_eq!(report.full - before.full, 1);
+    assert_eq!(report.bytes - before.bytes, GROUP_BYTES - 1 + 3);
+    // A batch of stream records reports nothing.
+    let mut called = false;
+    cleanup(
+        &storage,
+        &json!({ "Records": [] }),
+        NOW,
+        GROUP_BYTES,
+        |_| called = true,
+    )
+    .await
+    .unwrap();
+    assert!(!called);
+    for id in [full, quiet, old, expired] {
+        storage.delete_group(&id).await.unwrap();
+        storage.purge_group(&id, real_now()).await.unwrap();
+    }
 }
 
 /// A client uploads to the presigned address with exactly the headers it was given, and

@@ -44,7 +44,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            group_bytes: 50 * MIB,
+            group_bytes: 200 * MIB,
             inline_upload_bytes: 4 * MIB,
             uploads_per_hour: 600,
             download_bytes_per_day: 1024 * MIB,
@@ -154,7 +154,7 @@ mod tests {
     fn defaults_match_the_design() {
         let limits = Limits::from_env(env(&[])).unwrap();
         assert_eq!(limits, Limits::default());
-        assert_eq!(limits.group_bytes, 50 * MIB);
+        assert_eq!(limits.group_bytes, 200 * MIB);
         assert_eq!(limits.inline_upload_bytes, 4 * MIB);
         assert_eq!(limits.download_bytes_per_day, 1024 * MIB);
         assert_eq!(limits.retention_seconds(), 365 * 86_400);

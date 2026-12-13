@@ -352,7 +352,10 @@ async fn a_body_over_the_limit_is_refused() {
     let response = store
         .client
         .put(store.url("v1/pairing/x"))
-        .body(vec![0u8; 50 * 1024 * 1024 + 65 * 1024])
+        .body(vec![
+            0u8;
+            Limits::default().group_bytes as usize + 65 * 1024
+        ])
         .send()
         .await
         .unwrap();

@@ -63,6 +63,24 @@ pub enum Metric {
     StorageErrors,
     /// A request refused by one of the limits.
     Refused(Limit),
+    /// The daily report on all groups (`sync-store-aws`'s `GroupReport`).
+    Report(Report),
+}
+
+/// What the daily report counts across every group on the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Report {
+    Groups,
+    /// Write tokens in every group: one for each device, and one for a recovery phrase.
+    Tokens,
+    /// Groups a device checked today or yesterday, within the last 7 days, within the last 30.
+    ActiveGroupsDay,
+    ActiveGroupsWeek,
+    ActiveGroupsMonth,
+    /// Groups holding at least half their limit, and at least 90% of it.
+    HalfFullGroups,
+    FullGroups,
+    StoredBytes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -92,11 +110,22 @@ impl Metric {
             Self::Refused(Limit::TooLarge) => "RefusedTooLarge",
             Self::Refused(Limit::TooManyUploads) => "RefusedTooManyUploads",
             Self::Refused(Limit::DownloadLimit) => "RefusedDownloadLimit",
+            Self::Report(Report::Groups) => "Groups",
+            Self::Report(Report::Tokens) => "Tokens",
+            Self::Report(Report::ActiveGroupsDay) => "ActiveGroupsDay",
+            Self::Report(Report::ActiveGroupsWeek) => "ActiveGroupsWeek",
+            Self::Report(Report::ActiveGroupsMonth) => "ActiveGroupsMonth",
+            Self::Report(Report::HalfFullGroups) => "HalfFullGroups",
+            Self::Report(Report::FullGroups) => "FullGroups",
+            Self::Report(Report::StoredBytes) => "StoredBytes",
         }
     }
 
     pub fn is_bytes(self) -> bool {
-        matches!(self, Self::UploadBytes | Self::DownloadBytes)
+        matches!(
+            self,
+            Self::UploadBytes | Self::DownloadBytes | Self::Report(Report::StoredBytes)
+        )
     }
 }
 

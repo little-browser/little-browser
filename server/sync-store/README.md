@@ -20,7 +20,13 @@ mapping needs `ReportBatchItemFailures`. A daily schedule invokes it too: any ev
 batch of stream records makes it sweep, purging every gone group the stream left (one whose
 record ran out of retries, or was older than the stream's day). The sweep scans the table's keys
 and lists the bucket's `g/` prefixes, so its role needs `dynamodb:Scan` besides what purging
-needs; a sweep that can't purge every group ends in an error, which Lambda counts.
+needs; a sweep that can't purge every group ends in an error, which Lambda counts. Each daily run
+then logs a report over the groups the sweep left (`GroupReport`: groups, their write tokens
+(devices and recovery phrases), groups used today or yesterday, in the last 7 days and in the last
+30, groups holding half and 90% of the limit, and bytes stored) as a JSON line, and as CloudWatch
+metrics in `METRICS_NAMESPACE` when the function has it, even when the sweep failed. Each figure
+is a count at that moment, so a dashboard reads them with the Maximum statistic over a day. Give
+the function the store function's `SYNC_STORE_GROUP_BYTES` too, if that sets one.
 
 ## Checks
 

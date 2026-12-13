@@ -34,8 +34,9 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
 use sync_store::ids::{BlobKey, FileName, GroupId, SlotId, b64};
+use sync_store::limits::Limits;
 use sync_store::rate::ClientAddress;
-use sync_store::service::Metric;
+use sync_store::service::{Metric, Report};
 use sync_store::storage::{
     Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
 };
@@ -451,6 +452,45 @@ impl AwsStorage {
             )));
         }
         Ok(purged)
+    }
+
+    /// The daily report on every group in the table, against the store's limit of
+    /// `group_bytes` a group; `now` in Unix seconds.
+    pub async fn group_report(&self, now: u64, group_bytes: u64) -> Result<GroupReport> {
+        let mut report = GroupReport::default();
+        let today = now / 86_400;
+        let mut start: Option<Item> = None;
+        loop {
+            let out = self
+                .dynamo
+                .scan()
+                .table_name(&self.table)
+                .projection_expression("#b, seen_day, tokens")
+                // A group past its expiry is gone, though DynamoDB's TTL removes it later.
+                .filter_expression("begins_with(pk, :g) AND sk = :m AND #e > :now")
+                .expression_attribute_names("#b", "bytes")
+                .expression_attribute_names("#e", "expires")
+                .expression_attribute_values(":g", s("G#"))
+                .expression_attribute_values(":m", s("META"))
+                .expression_attribute_values(":now", n(now))
+                .set_exclusive_start_key(start.take())
+                .send()
+                .await
+                .map_err(|e| fail("scan groups", &e))?;
+            for item in out.items() {
+                report.add(
+                    get_n(item, "bytes")?,
+                    get_hashes(item, "tokens")?.len() as u64,
+                    get_n(item, "seen_day")?,
+                    today,
+                    group_bytes,
+                );
+            }
+            match out.last_evaluated_key {
+                Some(key) => start = Some(key),
+                None => return Ok(report),
+            }
+        }
     }
 
     /// Every group with an item in the table, and whether one of them is its `META`.
@@ -1320,6 +1360,70 @@ pub fn emf_line(namespace: &str, metrics: &[(Metric, u64)], timestamp_ms: u64) -
     Some(line.to_string())
 }
 
+/// The daily report on the store's groups: counts and sizes over all of them, nothing about
+/// any one group (`docs/design.md` §8.8).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GroupReport {
+    pub groups: u64,
+    /// Write tokens in every group: one for each device, and one for a recovery phrase.
+    pub tokens: u64,
+    /// Groups a device checked today or yesterday.
+    pub active_day: u64,
+    /// ... within the last 7 days.
+    pub active_week: u64,
+    /// ... within the last 30 days.
+    pub active_month: u64,
+    /// Groups holding at least half of what a group may.
+    pub half_full: u64,
+    /// Groups holding at least 90% of it: their devices' changes may soon be refused.
+    pub full: u64,
+    pub bytes: u64,
+}
+
+impl GroupReport {
+    /// Counts one group: `bytes` stored, `tokens` write tokens, last checked on day `seen_day`
+    /// (days since 1970) when it is day `today`, under a limit of `group_bytes`.
+    pub fn add(&mut self, bytes: u64, tokens: u64, seen_day: u64, today: u64, group_bytes: u64) {
+        let ago = today.saturating_sub(seen_day);
+        self.groups += 1;
+        self.tokens += tokens;
+        self.active_day += u64::from(ago <= 1);
+        self.active_week += u64::from(ago <= 7);
+        self.active_month += u64::from(ago <= 30);
+        self.half_full += u64::from(bytes.saturating_mul(2) >= group_bytes);
+        self.full += u64::from(bytes.saturating_mul(10) >= group_bytes.saturating_mul(9));
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    pub fn metrics(&self) -> Vec<(Metric, u64)> {
+        vec![
+            (Metric::Report(Report::Groups), self.groups),
+            (Metric::Report(Report::Tokens), self.tokens),
+            (Metric::Report(Report::ActiveGroupsDay), self.active_day),
+            (Metric::Report(Report::ActiveGroupsWeek), self.active_week),
+            (Metric::Report(Report::ActiveGroupsMonth), self.active_month),
+            (Metric::Report(Report::HalfFullGroups), self.half_full),
+            (Metric::Report(Report::FullGroups), self.full),
+            (Metric::Report(Report::StoredBytes), self.bytes),
+        ]
+    }
+
+    /// The report's log lines: the report as JSON, then its metrics for CloudWatch when the
+    /// function has a metrics namespace.
+    pub fn log_lines(&self, namespace: Option<&str>, timestamp_ms: u64) -> Vec<String> {
+        let report: serde_json::Map<String, serde_json::Value> = self
+            .metrics()
+            .into_iter()
+            .map(|(metric, value)| (metric.name().to_string(), value.into()))
+            .collect();
+        let mut lines = vec![serde_json::json!({ "report": report }).to_string()];
+        if let Some(line) = namespace.and_then(|n| emf_line(n, &self.metrics(), timestamp_ms)) {
+            lines.push(line);
+        }
+        lines
+    }
+}
+
 /// The cleanup function's work for one batch of stream records (Lambda's event JSON): purges
 /// each removed group in turn. A record that fails stops the batch, and the answer reports it
 /// as the batch's first failure (`batchItemFailures`), so the stream retries from that record
@@ -1357,18 +1461,39 @@ pub async fn clean_up(
 }
 
 /// The cleanup function's answer to one invocation (Lambda's event JSON): a batch of stream
-/// records goes to `clean_up`; anything else is the daily schedule, which sweeps
-/// (`AwsStorage::sweep`). A sweep that fails is an error, so Lambda counts it as one.
+/// records goes to `clean_up`; anything else is the daily schedule, which hands the day's
+/// `GroupReport` (against a limit of `group_bytes` a group) to `report`, then sweeps
+/// (`AwsStorage::sweep`). A report or sweep that fails is an error, so Lambda counts it as one;
+/// the sweep runs either way.
 pub async fn cleanup(
     storage: &AwsStorage,
     event: &serde_json::Value,
     now: u64,
+    group_bytes: u64,
+    report: impl FnOnce(&GroupReport),
 ) -> Result<serde_json::Value> {
     if event.get("Records").is_some() {
         return Ok(clean_up(storage, event, now).await);
     }
-    let purged = storage.sweep(now).await?;
+    // The report counts what the sweep left, and comes whether or not the sweep failed.
+    let purged = storage.sweep(now).await;
+    let made = storage.group_report(now, group_bytes).await;
+    if let Ok(made) = &made {
+        report(made);
+    }
+    let purged = purged?;
+    made?;
     Ok(serde_json::json!({ "purged": purged }))
+}
+
+/// What the daily report takes as a group's limit: the store function's
+/// `SYNC_STORE_GROUP_BYTES` when set to a number, else the store's default. A value that isn't
+/// a number doesn't stop the cleanup function, whose sweep matters more than the report.
+pub fn report_group_bytes(var: impl Fn(&str) -> Option<String>) -> u64 {
+    var("SYNC_STORE_GROUP_BYTES")
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or(Limits::default().group_bytes)
 }
 
 /// When a stream record's change was made (Unix seconds), if it says.
@@ -1394,6 +1519,82 @@ pub fn removed_group(record: &serde_json::Value) -> Option<GroupId> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn a_report_counts_groups_by_when_they_were_checked_and_how_full_they_are() {
+        let mut report = GroupReport::default();
+        let today = 20_000;
+        report.add(0, 1, today, today, 50 * MIB);
+        report.add(25 * MIB, 2, today - 1, today, 50 * MIB);
+        report.add(45 * MIB - 1, 1, today - 7, today, 50 * MIB);
+        report.add(45 * MIB, 3, today - 30, today, 50 * MIB);
+        report.add(50 * MIB, 1, today - 31, today, 50 * MIB);
+        // A device whose day is ahead of the report's still counts as active today.
+        report.add(1, 1, today + 1, today, 50 * MIB);
+        assert_eq!(
+            report,
+            GroupReport {
+                groups: 6,
+                tokens: 9,
+                active_day: 3,
+                active_week: 4,
+                active_month: 5,
+                half_full: 4,
+                full: 2,
+                bytes: 165 * MIB,
+            }
+        );
+        // A huge group doesn't overflow the total.
+        report.add(u64::MAX, 0, today, today, 50 * MIB);
+        assert_eq!(report.bytes, u64::MAX);
+    }
+
+    #[test]
+    fn the_report_takes_the_stores_group_limit_and_never_fails_on_it() {
+        let default = Limits::default().group_bytes;
+        let env = |value: Option<&'static str>| {
+            move |name: &str| {
+                assert_eq!(name, "SYNC_STORE_GROUP_BYTES");
+                value.map(String::from)
+            }
+        };
+        assert_eq!(report_group_bytes(env(None)), default);
+        assert_eq!(report_group_bytes(env(Some(" 1048576 "))), MIB);
+        for bad in ["", "lots", "-1", "0"] {
+            assert_eq!(report_group_bytes(env(Some(bad))), default, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_report_logs_as_json_and_as_metrics_with_a_namespace() {
+        let mut report = GroupReport::default();
+        report.add(10, 2, 5, 5, 100);
+        let lines = report.log_lines(None, 1_700_000_000_000);
+        assert_eq!(lines.len(), 1);
+        let json: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(
+            json,
+            json!({ "report": {
+                "Groups": 1, "Tokens": 2, "ActiveGroupsDay": 1, "ActiveGroupsWeek": 1,
+                "ActiveGroupsMonth": 1, "HalfFullGroups": 0, "FullGroups": 0,
+                "StoredBytes": 10,
+            }})
+        );
+        let lines = report.log_lines(Some("LittleBrowser/SyncStore/dev"), 1_700_000_000_000);
+        assert_eq!(lines.len(), 2);
+        let emf: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(emf["Groups"], 1);
+        assert_eq!(emf["StoredBytes"], 10);
+        let spec = &emf["_aws"]["CloudWatchMetrics"][0];
+        assert_eq!(spec["Namespace"], "LittleBrowser/SyncStore/dev");
+        assert_eq!(spec["Metrics"].as_array().unwrap().len(), 8);
+        assert_eq!(
+            spec["Metrics"][7],
+            json!({ "Name": "StoredBytes", "Unit": "Bytes" })
+        );
+    }
 
     #[test]
     fn sort_keys_sort_by_cursor() {

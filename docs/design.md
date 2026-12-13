@@ -854,7 +854,7 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   5 seconds, so the new one shows in its list as soon as it has synced. Phones check when opened
   and brought forward. A check is one `head` request; the
   file list is only fetched when the cursor moved.
-- **Limits.** 50 MB stored per group; uploads per hour and downloaded bytes per day (1 GB) per
+- **Limits.** 200 MB stored per group; uploads per hour and downloaded bytes per day (1 GB) per
   group; requests per IP address, counted by the firewall in memory and never stored (a device
   sends a few every 5 minutes; creating groups and pairing slots also costs a proof of work, and
   an address can create at most 30 pairing slots in 5 minutes, counted by the store: a
@@ -869,7 +869,11 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   nothing is lost.
 - **What it sees.** IP addresses, group ids, how many files, their padded sizes and when. **No
   request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
-  are off), only aggregate metrics (requests, bytes, groups, blocked requests). Deleted files and groups are really deleted (no versioning). The
+  are off), only aggregate metrics (requests, bytes, groups, blocked requests), and once a day
+  a report over all groups: how many there are, how many devices and recovery phrases they
+  have, how many were used today or yesterday, in the last week and in the last month, how many
+  hold half and 90% of a group's limit, and the bytes stored.
+  Deleted files and groups are really deleted (no versioning). The
   privacy policy describes exactly this.
 - **Losing its data loses nothing.** Devices notice and upload a fresh snapshot, so the store
   needs no backups.

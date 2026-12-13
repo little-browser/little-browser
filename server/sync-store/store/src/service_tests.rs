@@ -9,7 +9,7 @@ use crate::fs::FsStorage;
 use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token};
 use crate::limits::Limits;
 use crate::rate::ClientAddress;
-use crate::service::{Clock, Limit, Metric, Service, body_hash};
+use crate::service::{Clock, Limit, Metric, Report, Service, body_hash};
 use crate::signed::{self, Secret, solve};
 use crate::storage::{
     Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
@@ -1706,11 +1706,26 @@ fn metric_names_are_distinct() {
         Metric::Refused(Limit::TooLarge),
         Metric::Refused(Limit::TooManyUploads),
         Metric::Refused(Limit::DownloadLimit),
+        Metric::Report(Report::Groups),
+        Metric::Report(Report::Tokens),
+        Metric::Report(Report::ActiveGroupsDay),
+        Metric::Report(Report::ActiveGroupsWeek),
+        Metric::Report(Report::ActiveGroupsMonth),
+        Metric::Report(Report::HalfFullGroups),
+        Metric::Report(Report::FullGroups),
+        Metric::Report(Report::StoredBytes),
     ];
     let names: HashSet<_> = all.iter().map(|m| m.name()).collect();
     assert_eq!(names.len(), all.len());
     let bytes: Vec<_> = all.iter().filter(|m| m.is_bytes()).collect();
-    assert_eq!(bytes, [&Metric::UploadBytes, &Metric::DownloadBytes]);
+    assert_eq!(
+        bytes,
+        [
+            &Metric::UploadBytes,
+            &Metric::DownloadBytes,
+            &Metric::Report(Report::StoredBytes),
+        ]
+    );
 }
 
 #[test]
