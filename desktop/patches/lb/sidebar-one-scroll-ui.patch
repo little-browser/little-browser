@@ -1,5 +1,5 @@
-# Little Browser: the sidebar scrolls as a whole (docs/ux.md §2): pinned tabs, "+ New Tab" and
-# today's tabs go up and down together under the toolbar, above the space switcher, however many
+# Little Browser: the sidebar scrolls as a whole (docs/ux.md §2): the headings, pinned tabs
+# and today's tabs go up and down together under the toolbar, above the space switcher, however many
 # pinned tabs there are. Chromium gives the pinned and the unpinned tabs a scroll view each and
 # splits the height between them; here the region view puts one scroll view around the whole tab
 # strip, with the strip's own scroll bar (VerticalTabStripScrollBar) and margins clear of its
@@ -32,7 +32,7 @@
 -    std::unique_ptr<views::View> view) {
 +    std::unique_ptr<views::View> strip) {
 +  // Little Browser: one scroll view around the whole tab strip: the pinned
-+  // tabs, "+ New Tab" and today's tabs scroll together, and the strip's own
++  // tabs, "Tabs" and today's tabs scroll together, and the strip's own
 +  // lists, as tall as they need, never scroll on their own (tab_strip_view.cc).
 +  // It takes what room the strip needs, up to all there is.
 +  auto scroll = std::make_unique<views::ScrollView>(
@@ -129,7 +129,7 @@
      UpdateExpandOnHoverState();
    }
 +  // Little Browser: the one scroll view around the tab strip (pinned tabs,
-+  // "+ New Tab" and today's tabs scroll together).
++  // "Tabs" and today's tabs scroll together).
 +  views::ScrollView* lb_tabs_scroll() const { return lb_tabs_scroll_; }
    void LbSetOverPage(bool over_page) { lb_over_page_ = over_page; }
    // Little Browser: for --lb-sidebar-demo=hidden-sidebar, the pointer as if it
@@ -148,7 +148,7 @@
    bool lb_over_page_ = false;
    std::optional<gfx::Point> lb_pointer_for_testing_;
 +  // Little Browser: the one scroll view around the tab strip, so the pinned
-+  // tabs, "+ New Tab" and today's tabs scroll together.
++  // tabs, "Tabs" and today's tabs scroll together.
 +  raw_ptr<views::ScrollView> lb_tabs_scroll_ = nullptr;
 +  base::CallbackListSubscription lb_tabs_scrolled_;
    base::RepeatingTimer lb_popup_timer_;
@@ -246,7 +246,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -838,6 +839,13 @@
+@@ -853,6 +854,13 @@
        CHECK(scroll_view);
        scroll_synchronizers_.push_back(
            scroll_view->EnableScrollSynchronization());
@@ -414,7 +414,7 @@
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
  
    if (orientation_ == TabStripOrientation::kHorizontal) {
-@@ -711,8 +736,10 @@
+@@ -716,8 +741,10 @@
  }
  
  void TabStripView::SetIsAnimatingSize(bool is_animating) {
@@ -426,7 +426,7 @@
      // Scrollbars are not visible in the horizontal orientation so only update
      // for the vertical orientation.
      if (scroll_view && orientation_ == TabStripOrientation::kVertical) {
-@@ -957,6 +984,25 @@
+@@ -962,6 +989,25 @@
      } else {
        // Always exit with overflow visuals enabled.
        EnableOverflowVisuals(scroll_view);
@@ -454,7 +454,7 @@
    }
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -240,7 +240,16 @@
+@@ -243,7 +243,16 @@
  
  views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
      const TabStripView* tab_strip_view,

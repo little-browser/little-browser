@@ -196,7 +196,7 @@ class PinnedGroupLayout : public SidebarController::Observer, public views::View
 };
 
 // A pinned group `id` dropped in the sidebar at `point_in_screen` (docs/ux.md §6.1), as
-// lb::DecideGroupDrop says: above the middle of the "+ New Tab" row it moves among the pinned
+// lb::DecideGroupDrop says: above the middle of the "Tabs" heading it moves among the pinned
 // tabs, below it it becomes a today group among the today tabs; either way it lands between
 // groups (lb::GroupDropIndex). Returns false when nothing happens, as for a group whose tabs
 // aren't in the tab strip.
@@ -221,7 +221,7 @@ void OnTabGroupDragged(TabStripModel* model,
 void OnTabDragEnded(bool cancelled);
 
 // The hook for a drag of today groups `groups` (with `dragged`, every dragged tab) that Chromium
-// just dropped (patches/lb/pinned-groups.patch): dropped above the middle of the "+ New Tab" row,
+// just dropped (patches/lb/pinned-groups.patch): dropped above the middle of the "Tabs" heading,
 // they become pinned there, in order, the groups as pinned groups (lb::DecideGroupDrop).
 void OnTabGroupDropped(TabStripModel* model,
                        const std::set<tab_groups::TabGroupId>& groups,

@@ -66,7 +66,7 @@ search-tabs-deps.patch              # the omnibox builds the tab rows and depend
 search-tabs.patch                   # the search screen shows recent and matching tabs nearest the input
 new-tab-search.patch                # a search for a new tab opens its pick in a new tab, made only then
 new-tab-menu-search.patch           # tablets: the menu's New tab is a search for a new tab too
-sidebar-new-tab-marked.patch        # tablets: no tab row looks selected while "+ New Tab" is marked
+sidebar-new-tab-marked.patch        # tablets: no tab row looks selected while a new tab's search is up
 bar-edge.patch                      # on a phone, a tap on the bottom edge brings the hidden bar back
 page-panel.patch                    # on a phone, swiping the bar up opens the page panel, whose items run Chromium's menu actions
 home-bar-address.patch              # on a phone, the bar keeps its address on a new tab, where home covers the page's search box

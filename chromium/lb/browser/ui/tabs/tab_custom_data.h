@@ -80,7 +80,7 @@ void RestoreTabCustom(tabs::TabInterface* tab,
 // Called by SidebarController when a tab is pinned or unpinned, and when it changes (its page
 // commits, or it sleeps and gets a new one): its link settles (lb::SettleTabLink), and a tab with
 // a new page writes its name and link to the session again. During a tab drag, which pins and
-// unpins tabs as they cross "+ New Tab", links wait for the drag to end.
+// unpins tabs as they cross the line above "Tabs", links wait for the drag to end.
 void OnTabPinnedChangedForNames(tabs::TabInterface* tab);
 void OnTabChangedForNames(tabs::TabInterface* tab);
 // Called by SidebarController when its window shows `tab` (it becomes the active tab): a pinned

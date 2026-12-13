@@ -131,11 +131,15 @@ int GroupDropLineY(const std::vector<Span>& rows, size_t index, int empty_y) {
   return std::ranges::max(rows, {}, &Span::bottom).bottom;
 }
 
-GroupDrop DecideGroupDrop(bool pinned_group, std::optional<int> new_tab_middle, int y) {
-  if (!new_tab_middle) {
+int EmptyPinnedLineY(std::optional<int> pinned_heading_bottom, int tabs_heading_top) {
+  return pinned_heading_bottom.value_or(tabs_heading_top);
+}
+
+GroupDrop DecideGroupDrop(bool pinned_group, std::optional<int> tabs_heading_middle, int y) {
+  if (!tabs_heading_middle) {
     return GroupDrop::kNothing;
   }
-  const bool above = y < *new_tab_middle;
+  const bool above = y < *tabs_heading_middle;
   if (pinned_group) {
     return above ? GroupDrop::kMovePinned : GroupDrop::kUnpin;
   }

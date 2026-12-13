@@ -33,8 +33,8 @@ public final class AllTabsPage {
         /** A tab of the Tabs section: a card, or a row when the section shows rows. */
         CARD,
         /**
-         * A space with no tabs (blank new tabs aren't saved): "+ New tab", which opens the space
-         * with one, as the desktop sidebar's "+ New Tab" row does.
+         * A space with no tabs (blank new tabs aren't saved), under its empty sections: "+ New
+         * tab", which opens the space with one.
          */
         NEW_TAB,
         /** The line between a group and the group or loose tabs before or after it. */
@@ -205,23 +205,35 @@ public final class AllTabsPage {
         return items(tabs, Look.DEFAULT);
     }
 
-    /** {@link #items(List)}, each section shown as {@code look} says. */
+    /**
+     * {@link #items(List)}, each section shown as {@code look} says. Both sections' headings show
+     * even when a section is empty, so a tab can be dragged into either; a space with no tabs at
+     * all has its "+ New tab" under them.
+     */
     public static List<Item> items(List<TabInfo> tabs, Look look) {
+        List<Item> items = new ArrayList<>();
+        int firstToday = 0;
+        while (firstToday < tabs.size() && tabs.get(firstToday).pinned) firstToday++;
+        items.add(new Item(Kind.LABEL, -1, true, false, 0, false));
+        if (firstToday > 0) addPinned(tabs.subList(0, firstToday), items, look.pinnedCards);
+        items.add(new Item(Kind.LABEL, -1, false, false, 0, false));
+        addToday(tabs, firstToday, items, look.tabCards);
+        if (tabs.isEmpty()) items.add(new Item(Kind.NEW_TAB, -1, false, false, 0, false));
+        return items;
+    }
+
+    /**
+     * The incognito page's items: its tabs under one heading, none pinned; with none, only the
+     * empty page, which has its own heading.
+     */
+    public static List<Item> incognitoItems(List<TabInfo> tabs, Look look) {
         List<Item> items = new ArrayList<>();
         if (tabs.isEmpty()) {
             items.add(new Item(Kind.NEW_TAB, -1, false, false, 0, false));
             return items;
         }
-        int firstToday = 0;
-        while (firstToday < tabs.size() && tabs.get(firstToday).pinned) firstToday++;
-        if (firstToday > 0) {
-            items.add(new Item(Kind.LABEL, -1, true, false, 0, false));
-            addPinned(tabs.subList(0, firstToday), items, look.pinnedCards);
-        }
-        if (firstToday < tabs.size()) {
-            items.add(new Item(Kind.LABEL, -1, false, false, 0, false));
-            addToday(tabs, firstToday, items, look.tabCards);
-        }
+        items.add(new Item(Kind.LABEL, -1, false, false, 0, false));
+        addToday(tabs, 0, items, look.tabCards);
         return items;
     }
 

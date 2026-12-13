@@ -208,7 +208,7 @@ public class LbPhoneShell {
         }
         updateBarButtons(typing);
         SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
-        if (sidebar != null) sidebar.setNewTabMarked(typing && NewTabSearch.isOn(mActivity));
+        if (sidebar != null) sidebar.setNewTabPending(typing && NewTabSearch.isOn(mActivity));
         if (home == null) return;
         home.setTyping(typing);
     }
@@ -1918,7 +1918,7 @@ public class LbPhoneShell {
     }
 
     /**
-     * "+ New Tab" and ＋'s New tab on a tablet: the address up empty for a new tab among the tabs
+     * ＋'s New tab on a tablet: the address up empty for a new tab among the tabs
      * shown, made only once its search picks something (docs/ux.md §10, Tablets).
      */
     void openNewTabToType() {
@@ -1927,7 +1927,7 @@ public class LbPhoneShell {
     }
 
     /**
-     * The tablet menu's New tab ({@code incognito} false) or New incognito tab: as "+ New Tab",
+     * The tablet menu's New tab ({@code incognito} false) or New incognito tab: as ＋'s New tab,
      * in that kind of tabs. False where Chromium makes the tab: no shell, a phone, or no
      * incognito tab yet to search from.
      */

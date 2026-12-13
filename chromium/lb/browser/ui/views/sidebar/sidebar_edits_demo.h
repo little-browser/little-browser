@@ -30,8 +30,8 @@ namespace lb {
 //
 // --lb-sidebar-demo=tab-names: names a tab and checks its row, the tab menu's items, the command
 // bar's rename and the session data; pins it and checks its link: on a page left from it, the
-// link's title stays and Use Current Page as Link makes the page the link; a drag below "+ New
-// Tab" and back keeps the link; put to sleep away from its link it keeps its name and link and
+// link's title stays and Use Current Page as Link makes the page the link; a drag below "Tabs" and
+// back keeps the link; put to sleep away from its link it keeps its name and link and
 // wakes at its link; the space's saved tabs carry both. With --lb-ui-snapshot-sidebar=<png> it
 // captures the named rows at the end.
 //
@@ -63,6 +63,11 @@ namespace lb {
 // and neither list (pinned, today's) may scroll on its own; the wheel over a tab must scroll the
 // whole sidebar; showing the last tab must bring its row into sight, and showing the first pinned
 // tab must bring it back into sight. It then closes them.
+//
+// --lb-sidebar-demo=sidebar-sections: the sidebar's sections (docs/ux.md §2). With a tab added, and
+// no pinned tabs in the window, "Pinned", the divider and "Tabs" must each be drawn, "Pinned" and
+// "Tabs" with their words, in the order Pinned, pinned tabs, divider, Tabs, today's tabs; pinned,
+// the same must hold. It then closes the tab.
 //
 // It also runs the modes chromium/lb/README.md lists with this file (=move-to-space, =shared-space
 // and the others); returns false for any other mode.

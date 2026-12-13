@@ -108,8 +108,13 @@ size_t GroupDropIndex(const std::vector<int>& tab_middles,
 // hidden in a collapsed group has its group's header as its row.
 int GroupDropLineY(const std::vector<Span>& rows, size_t index, int empty_y);
 
+// Where that line goes in a pinned area with no rows: under the "Pinned" heading
+// (`pinned_heading_bottom`), above the divider; in the collapsed strip, which shows no "Pinned",
+// at the top of the "Tabs" heading (`tabs_heading_top`), the gap under the divider.
+int EmptyPinnedLineY(std::optional<int> pinned_heading_bottom, int tabs_heading_top);
+
 // What dropping a whole group does (docs/ux.md §6.1), from whether it is a pinned group and where
-// it is dropped: `y` against the middle of the "+ New Tab" row (none when that row isn't shown).
+// it is dropped: `y` against the middle of the "Tabs" heading (none when it isn't shown).
 // Above the middle a pinned group moves among the pinned tabs and a today group becomes a pinned
 // group there. Below it a pinned group becomes a today group, and a today group stays where
 // Chromium put it.
@@ -119,7 +124,7 @@ enum class GroupDrop {
   kUnpin,       // a pinned group becomes a today group
   kPin,         // a today group becomes a pinned group
 };
-GroupDrop DecideGroupDrop(bool pinned_group, std::optional<int> new_tab_middle, int y);
+GroupDrop DecideGroupDrop(bool pinned_group, std::optional<int> tabs_heading_middle, int y);
 
 // A pinned group's tab, as the group's Close sees it.
 struct PinnedGroupTab {

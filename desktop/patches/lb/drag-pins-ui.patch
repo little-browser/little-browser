@@ -8,12 +8,12 @@
    }
  
 +  // Little Browser: in the vertical strip the pointer picks the area. Above the middle of the
-+  // "+ New Tab" row is the pinned area, so a tab dragged across the row is pinned or unpinned on
++  // "Tabs" heading is the pinned area, so a tab dragged across it is pinned or unpinned on
 +  // the way (see TabDragHandlerImpl::HandleDraggedTabsIntoNode). A drag that includes a tab group
 +  // stays among the unpinned tabs while dragged: Chromium can't group pinned tabs.
 +  if (orientation_ == TabStripOrientation::kVertical && tab_strip_view_ &&
 +      !drag_handler_->IsDraggingGroups()) {
-+    const views::View* const row = tab_strip_view_->lb_new_tab_row();
++    const views::View* const row = tab_strip_view_->lb_tabs_heading();
 +    const int pinned_area_bottom =
 +        row && row->GetVisible() && !row->bounds().IsEmpty()
 +            ? row->GetBoundsInScreen().CenterPoint().y()
@@ -54,7 +54,7 @@
      return;
    }
  
-+  // Little Browser: in the vertical strip a tab dragged across the "+ New Tab" row enters the
++  // Little Browser: in the vertical strip a tab dragged across the "Tabs" heading enters the
 +  // other area, so it is pinned or unpinned here. A pinned tab lands last among the pinned tabs,
 +  // an unpinned one first among the others (or in the group it enters); dragging on within the
 +  // area places it. Tab groups never get here: they stay among the unpinned tabs.

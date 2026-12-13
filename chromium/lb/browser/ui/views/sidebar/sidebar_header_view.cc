@@ -229,7 +229,7 @@ void AddSidebar(views::View* content_area,
                 BrowserView* browser_view,
                 int horizontal_padding,
                 views::View* bottom_container) {
-  // Chromium's new-tab button: "+ New Tab" above today's tabs replaces it (new_tab_row_view.h).
+  // Chromium's new-tab button: the sidebar has none; New tab is in the footer's + menu and Cmd+T.
   // The container stays, since it is what fills the space between the tabs and the footer.
   for (views::View* child : bottom_container->children()) {
     child->SetVisible(false);

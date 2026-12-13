@@ -59,7 +59,7 @@
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
-+                // Little Browser: the sidebar's new-tab button and the app menu's New Tab open
++                // Little Browser: the sidebar's + menu's New tab and the app menu's New Tab open
 +                // the command bar (only in windows that show the sidebar).
 +                if (lb::HandleNewTab(bwi)) {
 +                  return;

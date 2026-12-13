@@ -1,6 +1,6 @@
 # Little Browser: host our sidebar (chromium/lb/browser/ui/views/sidebar) in Chromium's vertical
-# tab strip — header at the top, footer (space switcher, "+" menu) at the bottom, "+ New Tab"
-# above today's tabs instead of Chromium's new-tab button — and build our files (sidebar, command
+# tab strip — header at the top, footer (space switcher, "+" menu) at the bottom, the "Pinned"
+# and "Tabs" headings instead of Chromium's new-tab button — and build our files (sidebar, command
 # bar, snapshot tool, pinned tab sleep and pinned groups, extensions demo, first-run dialogs, the
 # ad blocker's switch and demos, Peek, little window, import, the space avatar, the
 # tracking-parameters, element-hiding and sync demos, Settings → Sync, the extensions list's sync,
@@ -80,8 +80,8 @@
 +    "//lb/browser/ui/views/profiles/space_avatar_demo.cc",
 +    "//lb/browser/ui/views/profiles/space_avatar_demo.h",
 +    "//lb/browser/ui/lb_ui_snapshot.h",
-+    "//lb/browser/ui/views/sidebar/new_tab_row_view.cc",
-+    "//lb/browser/ui/views/sidebar/new_tab_row_view.h",
++    "//lb/browser/ui/views/sidebar/section_heading_view.cc",
++    "//lb/browser/ui/views/sidebar/section_heading_view.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_controller.cc",
 +    "//lb/browser/ui/views/sidebar/sidebar_controller.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_edge_watcher.h",
@@ -190,7 +190,7 @@
  #include <utility>
  
  #include "base/callback_list.h"
-+#include "lb/browser/ui/views/sidebar/new_tab_row_view.h"
++#include "lb/browser/ui/views/sidebar/section_heading_view.h"
 +#include "lb/browser/ui/views/sidebar/sidebar_header_view.h"
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
@@ -201,7 +201,7 @@
        content_area_view_->AddChildView(std::make_unique<views::View>());
 +
 +  // Little Browser: the space name above the tabs; space switcher
-+  // and the "+" menu at the bottom. The new-tab button moves above today's tabs (below).
++  // and the "+" menu at the bottom; the sections' headings (below).
 +  lb::AddSidebar(content_area_view_, browser_view, region_horizontal_padding,
 +                 bottom_button_container_);
  
@@ -212,8 +212,8 @@
  
    OnCollapseStateChanged(state_controller_->GetCollapseState());
 +
-+  // Little Browser: "+ New Tab" between the pinned and today's tabs.
-+  lb::AddNewTabRow(*tab_strip_view(), browser_view()->browser());
++  // Little Browser: the "Pinned" and "Tabs" headings above the pinned and today's tabs.
++  lb::AddSectionHeadings(*tab_strip_view(), browser_view()->browser());
  }
  
  std::unique_ptr<views::View> VerticalTabStripRegionView::RemoveTabStripView(

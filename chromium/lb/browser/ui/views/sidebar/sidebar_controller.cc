@@ -2954,7 +2954,7 @@ void SidebarController::SeedDemoData() {
                                               : 0),
                   base::Seconds(demo_url.empty() ? 2 : 6));
             } else if (demo == "drag-pins") {
-              // Drag tabs across the "+ New Tab" row both ways, into and out of a tab group,
+              // Drag tabs across the "Tabs" heading both ways, into and out of a tab group,
               // and cancel one drag, each as one quick move; log the tabs after each step.
               TabStripModel* model = self->browser()->GetTabStripModel();
               for (const char* url : {"https://example.com/?a", "https://example.com/?b"}) {

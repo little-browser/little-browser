@@ -1460,7 +1460,7 @@ public class LbPhoneShellTest {
         w.shell = null;
     }
 
-    // "+ New Tab" and ＋'s New tab bring the address up for a new tab among the tabs shown, made
+    // ＋'s New tab brings the address up for a new tab among the tabs shown, made
     // only once its search picks something; with no tab to search from, one is made. New tab
     // group opens one in a group of its own.
     @Test
@@ -1489,7 +1489,7 @@ public class LbPhoneShellTest {
         w.shell = null;
     }
 
-    // The tablet menu's New tab is "+ New Tab"'s search; New incognito tab is too once an
+    // The tablet menu's New tab is ＋'s New tab's search; New incognito tab is too once an
     // incognito tab is there, else Chromium makes it. A phone keeps Chromium's.
     @Test
     @org.robolectric.annotation.Config(qualifiers = "sw800dp")

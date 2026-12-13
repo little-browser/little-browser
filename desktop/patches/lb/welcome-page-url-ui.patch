@@ -173,11 +173,11 @@
 + <section>
 +  <h2>Pinned tabs and split view</h2>
 +  <ul>
-+   <li><b>Pinned tabs</b>, above <b>+ New Tab</b>, are the tabs a space keeps. Closing one
++   <li><b>Pinned</b> tabs, above <b>Tabs</b>, are the tabs a space keeps. Closing one
 +    (<kbd>⌘W</kbd> or its <b>✕</b>) puts it to sleep: it keeps its place, and a click loads it
 +    again, back at the page you pinned. Its <b>−</b> removes it. The tabs below
-+    <b>+ New Tab</b> stay until you close them.</li>
-+   <li>Drag a tab across <b>+ New Tab</b> to pin or unpin it, or right-click it. Its menu also
++    <b>Tabs</b> stay until you close them.</li>
++   <li>Drag a tab across <b>Tabs</b> to pin or unpin it, or right-click it. Its menu also
 +    renames it and moves it to another space.</li>
 +   <li><b>Split view</b> shows two tabs side by side: drag a tab onto the middle of another, hold
 +    until that tab lights up, and drop it. Pinned tabs split too.</li>

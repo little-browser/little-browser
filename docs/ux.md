@@ -35,11 +35,11 @@ section, [Not built yet](#not-built-yet).
 │ ●●● ≡ ‹ › ⟳ ⌕ ⤓ ⋮ │╭────────────────────────────────────────────────╮│
 │ ╭ github.com 🧩╮ ││                                                ││
 │ ▸ Personal        ││                                                ││
-│ ───────────────── ││                                                ││
+│   Pinned          ││                                                ││
 │   📌 Calendar     ││             page (rounded, inset)              ││
 │   📌 Mail         ││                                                ││
 │ ───────────────── ││                                                ││
-│   +  New Tab      ││                                                ││
+│   Tabs            ││                                                ││
 │   ◦ Hacker News   ││                                                ││
 │   ◦ MDN: flexbox  ││                                                ││
 │                   ││                                                ││
@@ -74,12 +74,12 @@ Sidebar zones, top to bottom:
 | Title row | One row, as in Arc: the window controls, the sidebar toggle, back, forward, reload, then at its end Tab Search, downloads and the menu | Drag area for the window where it has no button. Tab Search is always there: no Pin/Unpin in its menu or the window's, and no switch for it in Settings. Buttons that don't fit go into Chromium's » overflow menu |
 | Address | The page's domain, on its own row under the title row, with the extensions' icons at its end | |
 | Space header | Icon + name of the current space; a profile badge (🔒 and the profile's name) if it isn't the default profile | Space colour tints the sidebar |
-| Pinned tabs | Per space, persistent; **list rows** (icon and title), not tiles, and pinned tab groups among them (section 6.1). Drag to reorder; drag across "+ New Tab" (or use the right-click menu) to pin and unpin | Each keeps a link, the page it goes back to when closed; asleep, its row shows its link's title (section 6) |
-| Divider + New tab | "+ New Tab" row, opens the command bar (Cmd+T) | The divider shows only when the space has pinned tabs |
-| Today tabs | Unpinned tabs, in the tab strip's order | |
+| Pinned tabs | Under the **Pinned** heading. Per space, persistent; **list rows** (icon and title), not tiles, and pinned tab groups among them (section 6.1). Drag to reorder; drag across the **Tabs** heading (or use the right-click menu) to pin and unpin; the middle of the heading is the line | Each keeps a link, the page it goes back to when closed; asleep, its row shows its link's title (section 6) |
+| Divider + Tabs | A divider, then the **Tabs** heading | Both headings and the divider show even when a section is empty, so a tab can always be dragged into either. New tab is ⌘T, the footer's ＋ and the menus |
+| Today tabs | Under the **Tabs** heading: unpinned tabs, in the tab strip's order | |
 | Footer | Space switcher (each space's icon, the current one highlighted; right-click for its menu, section 5), **＋** in the bottom-right corner | ＋ opens a menu: New space, then, set apart, the tab actions: New tab, New split view (only while a page is open), New tab group |
 
-- **The tabs scroll as a whole**: pinned tabs, "+ New Tab" and today's tabs move up and down
+- **The tabs scroll as a whole**: the headings, pinned tabs, the divider and today's tabs move up and down
   together between the space header and the footer, which stay put, however many pinned tabs
   there are. Dragging a tab near the top or bottom of that area scrolls it, and showing a tab
   brings its row into sight.
@@ -310,9 +310,9 @@ The centre of the browser. A floating palette in the middle of the window.
   the link: typing an address sets it and loads it; Enter on anything else leaves the bar open),
   and **Use Current Page as Link**, enabled once the tab shows another page; the command bar
   offers the same for the shown tab. There is no "Back to Pinned Page": closing the tab does that.
-  Unpinning drops the link; a drag that takes a pinned tab across "+ New Tab" and back keeps it.
-- **Today** tabs are everything else. They stay until they are closed, or until auto-archive
-  takes them. (On phones their section is headed **Tabs**, section 10.)
+  Unpinning drops the link; a drag that takes a pinned tab across "Tabs" and back keeps it.
+- **Today** tabs are everything else, under the **Tabs** heading. They stay until they are
+  closed, or until auto-archive takes them.
 - **Auto-archive**: a today tab not used for a while closes and goes to the **archive**: after
   24 hours, 7 days (the default), 30 days or Never. It is one setting for the whole browser, the
   same in every profile and space (Settings → Spaces, *Archive unused tabs after*), asked once
@@ -350,9 +350,9 @@ The centre of the browser. A floating palette in the middle of the window.
   command bar or the phone's search, and tidied in Chromium's bookmark manager (the ⋮ menu's
   Bookmarks; on Android, its Bookmarks screen). There is no bookmarks bar, no bookmark folder in
   the sidebar or on home, and no Favourites: pinned tabs are those.
-- Drag to reorder pinned tabs, today tabs and groups. Dragging a tab across "+ New Tab" pins or
+- Drag to reorder pinned tabs, today tabs and groups. Dragging a tab across the middle of the "Tabs" heading pins or
   unpins it, live, and it can go anywhere in the other area, a group included; the right-click
-  menu pins and unpins too. A tab group dragged across "+ New Tab" is pinned or unpinned whole.
+  menu pins and unpins too. A tab group dragged across "Tabs" is pinned or unpinned whole.
   Dragging never opens a new window: a tab dragged past the sidebar stays in its window, and
   one dragged onto another window's sidebar moves into that window. A tab dragged out of a group
   leaves it; dropped between two groups, or between a
@@ -419,13 +419,13 @@ the same. Its menu (right-click the header) has Rename Group, Colour, *Unpin Gro
 Close Group; a double click on the header renames it too.
 - **Making one**: the same ways as a today group, with pinned tabs (select them, then
   right-click → *Add Tab(s) to New Group* or Tab → *Group Tab*); it goes where the first of them
-  is, but never inside another group. Or pin a whole today group (drag it across "+ New Tab", or its menu's
+  is, but never inside another group. Or pin a whole today group (drag it across "Tabs", or its menu's
   *Pin Group*). *Unpin Group*, or dragging it back across, makes it a today group again with the
   same name, colour and collapsed state (expanded if it holds the shown tab). A tab dragged into a
   pinned group from the today tabs is pinned on the way.
 - **Dragging** a group by its header lifts it: its tabs fold away under the header, a picture of
   the group follows the pointer, and a line shows where it will land, never inside another group.
-  A today group held above "+ New Tab" shows the same line. Esc puts a dragged tab back in the group
+  A today group held above the middle of "Tabs" shows the same line. Esc puts a dragged tab back in the group
   it was in. A group's only tab, dragged, takes the group along; dropped inside another group it
   joins that one.
 - **Close group** puts every tab in it to sleep, as closing a pinned tab does (a split view in it
@@ -612,7 +612,8 @@ tab is a new tab too; picking a tab from a new tab's home closes that new tab. O
 takes home away; on a new tab's home it closes that new tab and shows the tab shown before it (or,
 with no other tab, leaves the app). One page per space; drag sideways to move between spaces. Nothing sits above the
 tabs: the page's tint and the bar's space button say which space it is.
-Each page scrolls as one list: **Pinned**, then **Tabs** (every tab not pinned). Each section is
+Each page scrolls as one list: **Pinned**, then **Tabs** (every tab not pinned), both headings
+shown even when their section is empty, so a tab can be held and dragged into either. Each section is
 **rows** or **cards with page previews**, switched by the icon at the right of its heading
 (pinned tabs start as rows, the others as cards; the choice is the same in every space). A row
 or card has the site's icon (its initial until the favicon is known), its title and ✕, which
@@ -620,8 +621,8 @@ closes it as its menu's Close does, home staying up even when that tab was the o
 closing the last incognito tab shows the regular tabs, with home gone); a card has the top of its
 page above them and, for a web page, its site without "www." under them. A sleeping pinned tab is faded and its ✕ is a −
 (remove). Another space's tabs are saved, not open: no ✕ there. A space with no tabs (blank new
-tabs aren't kept, and a new tab's own home doesn't list that tab) shows its icon, "No tabs in
-‹space›" and **＋ New tab** (in the accent), centred a third of the way down, which does what ＋
+tabs aren't kept, and a new tab's own home doesn't list that tab) shows, under its two empty
+headings, its icon, "No tabs in ‹space›" and **＋ New tab** (in the accent), which does what ＋
 does.
 **Hold a tab** and it lifts: drag it to reorder, the others making room as it goes; into the other
 section, it pins or unpins (it takes that section's shape, row or card, on the way), and held near
@@ -661,15 +662,15 @@ of tabs; on a phone the switch looks the same as any space switch.
 the desktop's zones: the title row (the sidebar toggle, back, forward, reload, and the menu at its
 end), the address row (the site's info, a warning, "Not secure" or "Dangerous", for a page the
 address bar would warn about, then the page's domain), the shown space (tap: the spaces sheet), the
-pinned tabs as rows, "+ New Tab", today's tabs, and the footer at the bottom with every space,
+"Pinned" and the pinned tabs as rows, the divider (always there), "Tabs" and today's tabs, and the footer at the bottom with every space,
 centred as on the desktop, and ＋ in the corner (New space, then New tab and New tab group).
 Nothing is above the page: it is inset 8 dp on every side with rounded corners and a soft shadow,
 on the sidebar's colour, which the shown space tints (incognito tabs keep Chromium's colours); in
 fullscreen the page has the whole screen. A tap on the address brings Chromium's address bar up
 above the page with the address selected, as the desktop's command bar; it folds away again once
-the page opens, and so does Find. "+ New Tab", ＋'s New tab and the menu's New tab and New
+the page opens, and so does Find. ＋'s New tab and the menu's New tab and New
 incognito tab bring it up empty for a new tab, which is made only once its search picks something:
-while it is up "+ New Tab" is the marked row, and closing it (its back arrow, or a tap on the page)
+while it is up no tab row looks selected, and closing it (its back arrow, or a tap on the page)
 leaves no tab. A space with no tabs, a window with no room for the sidebar at all, or a desktop
 window (whose toolbar holds the window's own controls), has Chromium's toolbar above the page
 instead.

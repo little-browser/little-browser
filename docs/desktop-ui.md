@@ -18,7 +18,7 @@ custom window frame, so the 4-weekly Chromium rebase touches as little as possib
 | Settings › Sync: the menu item and chrome://settings/syncSetup open the sync dialog | `sync-settings-row-ui.patch`, `lb/browser/ui/webui/spaces_settings_handler.*`, `lb/browser/ui/views/sync/sync_dialog.*` |
 | Spaces menu: the macOS menu bar's (in place of Profiles) and the ⋮ menu's submenu (in place of Profile); its entries are `lb/browser/spaces/spaces_menu.*` | `lb/browser/ui/views/sidebar/spaces_menu_model.*`, `spaces_menu_mac.*`; `spaces-menu.patch`, `spaces-menu-mac.patch` |
 | Footer: space switcher (drag an icon to reorder the spaces) and the "+" menu (new space; new tab, split view, tab group), below the strip | `lb/browser/ui/views/sidebar/sidebar_footer_view.*` |
-| "+ New Tab" between pinned and today's tabs, replacing Chromium's new-tab button | `lb/browser/ui/views/sidebar/new_tab_row_view.*`, in a slot added by `patches/lb/new-tab-row.patch` |
+| The "Pinned" and "Tabs" headings above the pinned and today's tabs, shown even when a section is empty, with the divider always above "Tabs"; Chromium's new-tab button hidden | `lb/browser/ui/views/sidebar/section_heading_view.*`, in slots added by `patches/lb/section-headings.patch` |
 | Pinned tabs as list rows | `patches/lb/pinned-list.patch` (`tab_view.cc`, `tab_view_vertical_layout.cc`, `pinned_tab_container_view.cc`, `pinned_tab_container_view_vertical_layout.cc`) |
 | Pinned groups: header rows, indents, colour lines, session data, Add to New Group, Pin Group | `lb/browser/ui/tabs/pinned_group_tracker.*`, `lb/browser/ui/views/sidebar/pinned_group_layout.*`, `patches/lb/pinned-groups.patch` |
 | The page as an inset card with rounded corners | `lb/browser/ui/views/frame/contents_card.h`, `patches/lb/contents-card.patch` |
@@ -28,10 +28,12 @@ custom window frame, so the 4-weekly Chromium rebase touches as little as possib
 Upstream's vertical tab strip already provides collapse and expand, expand on hover, resizing, tab
 groups, split views, drag and drop, keyboard focus and a two-finger swipe controller. We add views
 around it instead of forking it: the header goes in at index 0 of the strip's flex layout, the
-footer at the end, and the "+ New Tab" row in a slot of the tab list's vertical layout, under
-Chromium's own pinned/unpinned separator, which the slot shows whenever there are pinned tabs.
+footer at the end, and the section headings in slots of the tab list's vertical layout: "Pinned"
+at its top, and "Tabs" under Chromium's own pinned/unpinned separator, which shows always. Each
+heading's height comes from the width it is given, so in the collapsed strip "Pinned" takes none
+and "Tabs" is a gap under the separator.
 Chromium's new-tab button is hidden; its bottom container stays, because it is what fills the
-space between the tabs and the footer. The header, footer and row switch to their compact,
+space between the tabs and the footer. The header, footer and headings switch to their compact,
 icons-only form (`lb::IsSidebarCompact`) while the strip is collapsed and not expanded on hover;
 an expanded strip dragged narrow keeps the full form, as its tabs do.
 
@@ -105,7 +107,7 @@ open the command bar in `kRenameTab` or `kEditPinnedUrl` for that tab
 tab's link settles (`lb::SettleTabLink`) when it is pinned or unpinned and whenever it changes
 (`SidebarController::OnTabPinnedStateChanged` and `OnTabChangedAt`): a pinned tab without one takes
 the page it has committed unless that is blank, and an unpinned tab has none. A tab drag pins and
-unpins tabs as they cross "+ New Tab", so during one links wait, and settle when it ends
+unpins tabs as they cross the "Tabs" heading, so during one links wait, and settle when it ends
 (`lb::OnTabDragEnded`). The space's saved tabs carry both too (`SavedTab::custom`,
 written and read by the same `lb::WriteTabCustom` and `lb::ReadTabCustom` as the session's data).
 
@@ -155,7 +157,7 @@ the list and restoring a group.
 The footer's "+" menu runs Chromium's own commands: `IDC_NEW_TAB` (the command bar),
 `chrome::NewSplitTab` and `IDC_CREATE_NEW_TAB_GROUP`. The tabs scroll as a whole
 (`patches/lb/sidebar-one-scroll-ui.patch`): `VerticalTabStripRegionView::AddTabStripView` puts one
-`views::ScrollView` around Chromium's whole `TabStripView` (pinned tabs, "+ New Tab", today's tabs);
+`views::ScrollView` around Chromium's whole `TabStripView` (the headings, pinned tabs, today's tabs);
 with no height limit Chromium's vertical layout makes each list as tall as it needs, and the lists'
 own scroll views (`LbListScrollView`) pass the wheel, the trackpad and gestures on to it. It has the
 strip's own scroll bar (`VerticalTabStripScrollBar`) and viewport margins clear of its overflow fade,
@@ -240,7 +242,7 @@ paints drag images, follows the pointer in a small window of its own over the br
 the group's tabs fold away under the header; a line, in a small window of its own too, shows where
 it would land. Every tab counts for that place, one hidden in a collapsed group at its group's
 header, so a drop never lands inside a group (`lb::GroupDropIndex`, `lb::GroupDropLineY`). On
-release `lb::DecideGroupDrop` says what happens: above the middle of "+ New Tab" the group moves
+release `lb::DecideGroupDrop` says what happens: above the middle of "Tabs" the group moves
 among the pinned tabs, below it it becomes a today group among the today tabs. A drag of today
 groups dropped above that middle pins them, any other dragged tabs with them
 (`lb::OnTabGroupDropped`).
@@ -284,11 +286,11 @@ skipped: `lb::HandleCommand` closes the selected pinned tabs itself.
 
 **Dragging** is Chromium's own, with two changes. `patches/lb/drag-pins.patch` lets a tab cross
 between the pinned and the today area the way it crosses into a group. The pointer picks the area
-(above the middle of the "+ New Tab" row is pinned), and entering the other area pins or unpins the
+(above the middle of the "Tabs" heading is pinned), and entering the other area pins or unpins the
 dragged tabs, split views whole; the drag then places them as within any area. Pinned tabs, a list
 here, are dragged up and down only (`pinned-list.patch`). A drag that includes a tab group stays
 among the today tabs, since Chromium's model has no pinned groups; dropped above the middle of
-"+ New Tab", the group then becomes a pinned group where it was dropped (`lb::OnTabGroupDropped`,
+"Tabs", the group then becomes a pinned group where it was dropped (`lb::OnTabGroupDropped`,
 from `TabDragController::EndDragImpl` in `pinned-groups.patch`). While it is held there, a line
 shows that place (`lb::OnTabGroupDragged`, from `TabDragController::ContinueDragging`). Upstream
 rebuilds a tab's view when its pin state changes, which would free the views the drag holds, so a

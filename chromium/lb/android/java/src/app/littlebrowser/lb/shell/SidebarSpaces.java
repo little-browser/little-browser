@@ -42,8 +42,8 @@ import java.util.List;
 /**
  * The tablet sidebar (docs/ux.md §2 and §10, Tablets), laid out as the desktop's on Chromium's
  * vertical tab rail, top to bottom: the title row and the address row (SidebarRows), the shown
- * space's icon and name, which opens the spaces sheet; the pinned tabs, then "+ New Tab" and
- * today's tabs, which scroll; and the footer at the bottom, every space's icon centred, the shown
+ * space's icon and name, which opens the spaces sheet; "Pinned" and the pinned tabs, then the
+ * divider, always there, "Tabs" and today's tabs, which scroll; and the footer at the bottom, every space's icon centred, the shown
  * one on its colour, each switching to its space, and ＋ in the corner, whose menu has New space, then New
  * tab and New tab group. Chromium's rail calls {@link #decorate} when it is made, {@link #fit}
  * after each of its own layouts and {@link #railRepainted} when it paints itself, for the sidebar
@@ -69,7 +69,9 @@ public final class SidebarSpaces {
     private final TextView mHeader;
     private final LinearLayout mDots;
     private final HorizontalScrollView mScroller;
-    private final TextView mNewTabRow;
+    private final TextView mPinnedHeading;
+    private final TextView mTabsHeading;
+    private final View mPinnedSeparator;
     private final View mHeaderSpacer;
     private final View mSearchButton;
     private final View mNewTabButton;
@@ -77,15 +79,16 @@ public final class SidebarSpaces {
     private @Nullable WindowInsetsCompat mInsetsForTesting;
     private final ImageButton mAdd;
     private final ColorStateList mHeaderColor;
-    private final ColorStateList mNewTabColor;
+    private final ColorStateList mHeadingColor;
     private final @Nullable ColorStateList mAddColor;
 
     /**
      * Lays the desktop's sidebar out in a vertical tab rail: {@code header} and {@code footer} are
      * its rows of buttons, {@code collapseButton} the sidebar toggle the title row starts with;
      * {@code headerSpacer}, {@code searchButton} and {@code newTabButton} are Chromium's, which the
-     * sidebar has no use for ("+ New Tab" and ＋ take the new tab button's place); "+ New Tab"
-     * goes between {@code pinnedSeparator} and {@code tabList}, which runs down to the footer.
+     * sidebar has no use for (＋ takes the new tab button's place); "Pinned" ends the header,
+     * above the pinned tabs, and "Tabs" goes between {@code pinnedSeparator}, which always shows,
+     * and {@code tabList}, which runs down to the footer.
      */
     public static void decorate(
             ViewGroup rail,
@@ -169,6 +172,18 @@ public final class SidebarSpaces {
         mHeaderSpacer.setVisibility(View.GONE);
         mSearchButton.setVisibility(View.GONE);
         mNewTabButton.setVisibility(View.GONE);
+        // The divider between the sections always shows, and runs across the sidebar as the
+        // desktop's does: Chromium's is a short dash in the middle of its rail.
+        mPinnedSeparator.setVisibility(View.VISIBLE);
+        if (mPinnedSeparator.getLayoutParams() instanceof ConstraintLayout.LayoutParams divider
+                && (divider.width != ConstraintLayout.LayoutParams.MATCH_CONSTRAINT
+                        || divider.getMarginStart() != dp(12)
+                        || divider.getMarginEnd() != dp(12))) {
+            divider.width = ConstraintLayout.LayoutParams.MATCH_CONSTRAINT;
+            divider.setMarginStart(dp(12));
+            divider.setMarginEnd(dp(12));
+            mPinnedSeparator.setLayoutParams(divider);
+        }
         mFooter.setOrientation(LinearLayout.HORIZONTAL);
         // With START, as LinearLayout keeps it: it asks for a layout for any other value.
         mFooter.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -247,8 +262,8 @@ public final class SidebarSpaces {
         mRows.setIncognito(incognito);
         ColorStateList light = ColorStateList.valueOf(SidebarRows.INCOGNITO_FOREGROUND);
         mHeader.setTextColor(incognito ? light : mHeaderColor);
-        mNewTabRow.setTextColor(incognito ? light : mNewTabColor);
-        mNewTabRow.setCompoundDrawableTintList(incognito ? light : null);
+        mPinnedHeading.setTextColor(incognito ? light : mHeadingColor);
+        mTabsHeading.setTextColor(incognito ? light : mHeadingColor);
         mAdd.setImageTintList(incognito ? light : mAddColor);
     }
 
@@ -265,32 +280,24 @@ public final class SidebarSpaces {
     }
 
     /**
-     * Marks "+ New Tab" while a new tab's search is up (docs/ux.md §10, Tablets): the tab it
-     * makes isn't there yet, so the row stands for it.
+     * Whether a new tab's search is up (docs/ux.md §10, Tablets): the tab it makes isn't there
+     * yet, so no tab row looks selected meanwhile.
      */
-    void setNewTabMarked(boolean marked) {
-        if (marked == mNewTabMarked) return;
-        mNewTabMarked = marked;
-        if (marked) {
-            GradientDrawable mark = new GradientDrawable();
-            mark.setCornerRadius(dp(8));
-            mark.setColor(mIncognito ? 0x26FFFFFF : 0x1F000000);
-            mNewTabRow.setBackground(mark);
-        } else {
-            mNewTabRow.setBackgroundResource(mNewTabRipple);
-        }
-        // Chromium's rows bind again, the shown tab's without its selected look while marked.
+    void setNewTabPending(boolean pending) {
+        if (pending == mNewTabPending) return;
+        mNewTabPending = pending;
+        // Chromium's rows bind again, the shown tab's without its selected look while pending.
         rebindRows(mRail);
     }
 
     /**
-     * Whether the tab rows in {@code row}'s window look unselected, as they do while "+ New Tab"
-     * is marked: Chromium's row binder asks (android/patches/sidebar-new-tab-marked.patch).
+     * Whether the tab rows in {@code row}'s window look unselected, as they do while a new tab's
+     * search is up: Chromium's row binder asks (android/patches/sidebar-new-tab-marked.patch).
      */
     public static boolean hidesSelection(View row) {
         Activity activity = ContextUtils.activityFromContext(row.getContext());
         SidebarSpaces sidebar = activity == null ? null : of(activity);
-        return sidebar != null && sidebar.mNewTabMarked;
+        return sidebar != null && sidebar.mNewTabPending;
     }
 
     private static void rebindRows(View view) {
@@ -302,11 +309,10 @@ public final class SidebarSpaces {
         }
     }
 
-    private boolean mNewTabMarked;
-    private int mNewTabRipple;
+    private boolean mNewTabPending;
 
-    boolean newTabMarkedForTesting() {
-        return mNewTabMarked;
+    boolean newTabPendingForTesting() {
+        return mNewTabPending;
     }
 
     /** The sidebar of {@code activity}'s window, if it has vertical tabs. */
@@ -339,6 +345,7 @@ public final class SidebarSpaces {
         mHeaderSpacer = headerSpacer;
         mSearchButton = searchButton;
         mNewTabButton = newTabButton;
+        mPinnedSeparator = pinnedSeparator;
         mFooter = footer;
         Context context = activity;
 
@@ -378,34 +385,28 @@ public final class SidebarSpaces {
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // "+ New Tab", between the pinned tabs and today's, which run down to the footer.
-        mNewTabRow = new TextView(context);
-        mNewTabRow.setId(View.generateViewId());
-        mNewTabRow.setText(R.string.lb_sidebar_new_tab);
-        mNewTabRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        mNewTabRow.setGravity(Gravity.CENTER_VERTICAL);
-        mNewTabRow.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.lb_add, 0, 0, 0);
-        mNewTabRow.setCompoundDrawablePadding(dp(12));
-        mNewTabRow.setPadding(dp(12), 0, dp(12), 0);
-        TypedValue ripple = new TypedValue();
-        activity.getTheme()
-                .resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
-        mNewTabRipple = ripple.resourceId;
-        mNewTabRow.setBackgroundResource(ripple.resourceId);
-        mNewTabRow.setOnClickListener(
-                v -> {
-                    LbPhoneShell shell = LbPhoneShell.forActivity(mActivity);
-                    if (shell != null) shell.openNewTabToType();
-                });
+        // The sections' headings, shown even when a section is empty: "Pinned" ends the header,
+        // above the pinned tabs; "Tabs" comes after the divider, which always shows, above
+        // today's tabs, which run down to the footer.
+        mPinnedHeading = heading(context, R.string.lb_pinned);
+        header.addView(
+                mPinnedHeading,
+                3,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        mTabsHeading = heading(context, R.string.lb_tabs_section);
+        mTabsHeading.setId(View.generateViewId());
+        pinnedSeparator.setVisibility(View.VISIBLE);
         if (rail instanceof ConstraintLayout) {
-            ConstraintLayout.LayoutParams row = new ConstraintLayout.LayoutParams(0, dp(40));
+            ConstraintLayout.LayoutParams row =
+                    new ConstraintLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT);
             row.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
             row.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
             row.topToBottom = pinnedSeparator.getId();
             row.topMargin = dp(4);
-            rail.addView(mNewTabRow, row);
+            rail.addView(mTabsHeading, row);
             if (tabList.getLayoutParams() instanceof ConstraintLayout.LayoutParams list) {
-                list.topToBottom = mNewTabRow.getId();
+                list.topToBottom = mTabsHeading.getId();
                 // Today's tabs fill the room down to the footer, which stays at the bottom.
                 list.height = 0;
                 list.constrainedHeight = false;
@@ -443,8 +444,17 @@ public final class SidebarSpaces {
         add.setOnClickListener(this::showAddMenu);
         footer.addView(add, new LinearLayout.LayoutParams(dp(40), dp(40)));
         mHeaderColor = mHeader.getTextColors();
-        mNewTabColor = mNewTabRow.getTextColors();
+        mHeadingColor = mTabsHeading.getTextColors();
         mAddColor = add.getImageTintList();
+    }
+
+    /** A section's heading, as home's on phones (AllTabsView.styleSectionHeading). */
+    private TextView heading(Context context, int text) {
+        TextView heading = new TextView(context);
+        heading.setText(text);
+        AllTabsView.styleSectionHeading(heading);
+        heading.setPadding(dp(12), dp(8), dp(12), dp(4));
+        return heading;
     }
 
     /** What ＋'s menu offers, in order: New space, then, set apart, New tab and New tab group. */
@@ -560,8 +570,12 @@ public final class SidebarSpaces {
         return mDots;
     }
 
-    TextView newTabRowForTesting() {
-        return mNewTabRow;
+    TextView pinnedHeadingForTesting() {
+        return mPinnedHeading;
+    }
+
+    TextView tabsHeadingForTesting() {
+        return mTabsHeading;
     }
 
     SidebarRows rowsForTesting() {

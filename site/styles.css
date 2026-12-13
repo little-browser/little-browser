@@ -262,7 +262,7 @@ section.alt { background: var(--bg-alt); }
 .m-tab.pinned b { opacity: 0.55; }
 .m-tab.on { background: var(--m-row); box-shadow: 0 1px 2px hsl(var(--ws-hue) 30% 25% / 0.12); }
 .m-sep { height: 1px; background: hsl(var(--ws-hue) 20% 40% / 0.16); margin: 2px 8px; }
-.m-new { color: var(--m-dim); padding: 4px 8px; }
+.m-head { color: var(--m-dim); font-size: 0.85em; font-weight: 600; padding: 4px 8px 2px; }
 /* Footer: one button per space (its icon), and "+" in the corner. */
 .m-foot { margin-top: auto; display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; padding-bottom: 2px; }
 .m-spaces { grid-column: 2; display: flex; gap: 4px; justify-content: center; }

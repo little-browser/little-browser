@@ -136,6 +136,11 @@ bool SplitTabsAsOneTile(bool pinned, bool collapsed, int width, int collapsed_wi
 // on hover off), a pinned group's tabs are ordinary pinned tabs.
 bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover);
 
+// How tall a section's heading is (docs/ux.md §2): `height` for "Pinned" and "Tabs" in the
+// sidebar; in the collapsed strip (`compact`) "Pinned" takes none and "Tabs" only `compact_gap`,
+// the gap under the divider where a drag's pin line goes.
+int SectionHeadingHeight(bool pinned_section, bool compact, int height, int compact_gap);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_TABS_SIDEBAR_WIDTH_H_

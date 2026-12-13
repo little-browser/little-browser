@@ -45,7 +45,8 @@ import java.util.List;
 
 /**
  * The tablet sidebar laid out as the desktop's on Chromium's rail: the toolbar's rows and the shown
- * space in the header, "+ New Tab" above today's tabs, the spaces and ＋ in the footer.
+ * space and "Pinned" in the header, the divider and "Tabs" above today's tabs, the spaces and ＋
+ * in the footer.
  */
 @RunWith(BaseRobolectricTestRunner.class)
 public class SidebarSpacesTest {
@@ -140,6 +141,10 @@ public class SidebarSpacesTest {
         }
     }
 
+    private int dp(int dp) {
+        return Math.round(dp * mActivity.getResources().getDisplayMetrics().density);
+    }
+
     private SidebarSpaces decorate() {
         return mRailViews.decorate();
     }
@@ -164,6 +169,9 @@ public class SidebarSpacesTest {
         assertSame(rows.titleRow(), mHeader.getChildAt(0));
         assertSame(rows.addressRow(), mHeader.getChildAt(1));
         assertSame(sidebar.headerForTesting(), mHeader.getChildAt(2));
+        // Then the pinned tabs' heading, above them.
+        assertSame(sidebar.pinnedHeadingForTesting(), mHeader.getChildAt(3));
+        assertEquals("Pinned", sidebar.pinnedHeadingForTesting().getText().toString());
         // The title row starts with Chromium's sidebar toggle.
         assertSame(mCollapse, rows.titleRow().getChildAt(0));
         // Chromium's spacer and tab search have no place in it.
@@ -171,23 +179,10 @@ public class SidebarSpacesTest {
         assertEquals(View.GONE, mSearch.getVisibility());
     }
 
-    // While a new tab's search is up "+ New Tab" is the marked row, and unmarked after.
+    // While a new tab's search is up no tab row looks selected: Chromium's rows bind again, and
+    // its binder asks hidesSelection; after, they bind again with the shown tab's selected look.
     @Test
-    public void newTabIsMarkedWhileItsSearchIsUp() {
-        SidebarSpaces sidebar = decorate();
-        TextView row = sidebar.newTabRowForTesting();
-        sidebar.setNewTabMarked(true);
-        assertTrue(sidebar.newTabMarkedForTesting());
-        assertTrue(row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
-        sidebar.setNewTabMarked(false);
-        assertFalse(sidebar.newTabMarkedForTesting());
-        assertFalse(row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
-    }
-
-    // While "+ New Tab" is marked no tab row looks selected: Chromium's rows bind again, and its
-    // binder asks hidesSelection; after, they bind again with the shown tab's selected look.
-    @Test
-    public void tabRowsLookUnselectedWhileNewTabIsMarked() {
+    public void tabRowsLookUnselectedWhileANewTabsSearchIsUp() {
         SidebarSpaces sidebar = decorate();
         RecyclerView list = (RecyclerView) mTabList;
         int[] rebound = {0};
@@ -219,14 +214,16 @@ public class SidebarSpacesTest {
         View row = new View(mActivity);
         assertFalse(SidebarSpaces.hidesSelection(row));
 
-        sidebar.setNewTabMarked(true);
+        sidebar.setNewTabPending(true);
+        assertTrue(sidebar.newTabPendingForTesting());
         assertTrue(SidebarSpaces.hidesSelection(row));
         assertEquals(1, rebound[0]);
-        // Marking it again binds nothing.
-        sidebar.setNewTabMarked(true);
+        // Saying so again binds nothing.
+        sidebar.setNewTabPending(true);
         assertEquals(1, rebound[0]);
 
-        sidebar.setNewTabMarked(false);
+        sidebar.setNewTabPending(false);
+        assertFalse(sidebar.newTabPendingForTesting());
         assertFalse(SidebarSpaces.hidesSelection(row));
         assertEquals(2, rebound[0]);
     }
@@ -237,16 +234,24 @@ public class SidebarSpacesTest {
         assertFalse(SidebarSpaces.hidesSelection(new View(mActivity)));
     }
 
+    // The divider, always shown, then "Tabs" above today's tabs.
     @Test
-    public void newTabIsARowAboveTodaysTabsWhichRunDownToTheFooter() {
+    public void tabsIsAHeadingAboveTodaysTabsWhichRunDownToTheFooter() {
+        mSeparator.setVisibility(View.GONE);
         SidebarSpaces sidebar = decorate();
-        TextView row = sidebar.newTabRowForTesting();
+        TextView row = sidebar.tabsHeadingForTesting();
         assertSame(mRail, row.getParent());
-        assertEquals("New Tab", row.getText().toString());
+        assertEquals("Tabs", row.getText().toString());
+        assertFalse(row.isClickable());
         ConstraintLayout.LayoutParams rowParams =
                 (ConstraintLayout.LayoutParams) row.getLayoutParams();
-        // After the pinned tabs' divider, which shows only when there are pinned tabs.
+        // After the pinned tabs' divider, which shows with no pinned tabs too.
         assertEquals(mSeparator.getId(), rowParams.topToBottom);
+        assertEquals(View.VISIBLE, mSeparator.getVisibility());
+        // The rail hides it again (no pinned tabs); its next layout shows it.
+        mSeparator.setVisibility(View.GONE);
+        SidebarSpaces.fit(mRail);
+        assertEquals(View.VISIBLE, mSeparator.getVisibility());
         ConstraintLayout.LayoutParams list =
                 (ConstraintLayout.LayoutParams) mTabList.getLayoutParams();
         assertEquals(row.getId(), list.topToBottom);
@@ -256,6 +261,25 @@ public class SidebarSpacesTest {
         ConstraintLayout.LayoutParams footer =
                 (ConstraintLayout.LayoutParams) mFooter.getLayoutParams();
         assertEquals(ConstraintLayout.LayoutParams.PARENT_ID, footer.bottomToBottom);
+        // On one line, however narrow the sidebar is as it slides in.
+        assertEquals(1, row.getMaxLines());
+        assertEquals(1, sidebar.pinnedHeadingForTesting().getMaxLines());
+        // The divider runs across the sidebar, every time Chromium makes it its short dash again.
+        int dash = dp(24);
+        for (int pass = 0; pass < 2; pass++) {
+            ConstraintLayout.LayoutParams chromiums =
+                    (ConstraintLayout.LayoutParams) mSeparator.getLayoutParams();
+            chromiums.width = dash;
+            chromiums.setMarginStart(0);
+            chromiums.setMarginEnd(0);
+            mSeparator.setLayoutParams(chromiums);
+            SidebarSpaces.fit(mRail);
+            ConstraintLayout.LayoutParams divider =
+                    (ConstraintLayout.LayoutParams) mSeparator.getLayoutParams();
+            assertEquals(ConstraintLayout.LayoutParams.MATCH_CONSTRAINT, divider.width);
+            assertEquals(dp(12), divider.getMarginStart());
+            assertEquals(dp(12), divider.getMarginEnd());
+        }
     }
 
     @Test
@@ -266,7 +290,7 @@ public class SidebarSpacesTest {
         View plus = mFooter.getChildAt(mFooter.getChildCount() - 1);
         assertEquals(
                 mActivity.getString(R.string.lb_sidebar_add), plus.getContentDescription());
-        // Chromium's new tab button gives way to "+ New Tab" and ＋.
+        // Chromium's new tab button gives way to ＋.
         assertEquals(View.GONE, mNewTab.getVisibility());
     }
 
@@ -449,7 +473,10 @@ public class SidebarSpacesTest {
         assertEquals(
                 SidebarRows.INCOGNITO_FOREGROUND,
                 sidebar.rowsForTesting().addressColorForTesting());
-        int regularText = sidebar.newTabRowForTesting().getCurrentTextColor();
+        int regularText = sidebar.tabsHeadingForTesting().getCurrentTextColor();
+        assertEquals(
+                SidebarRows.INCOGNITO_FOREGROUND,
+                sidebar.pinnedHeadingForTesting().getCurrentTextColor());
         sidebar.setIncognito(false);
         assertEquals(
                 SidebarSpaces.washed(Color.DKGRAY, 0xff3366cc),
@@ -459,7 +486,10 @@ public class SidebarSpacesTest {
                         != SidebarRows.INCOGNITO_FOREGROUND);
         assertTrue(regularText == SidebarRows.INCOGNITO_FOREGROUND);
         assertTrue(
-                sidebar.newTabRowForTesting().getCurrentTextColor()
+                sidebar.tabsHeadingForTesting().getCurrentTextColor()
+                        != SidebarRows.INCOGNITO_FOREGROUND);
+        assertTrue(
+                sidebar.pinnedHeadingForTesting().getCurrentTextColor()
                         != SidebarRows.INCOGNITO_FOREGROUND);
     }
 

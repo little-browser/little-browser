@@ -219,7 +219,7 @@ lb/browser/ui/
                                        spaces and profiles for the pages, their edits, deleting a
                                        profile with its spaces
   views/sidebar/spaces_menu_mac.*      macOS: the menu bar's Spaces menu; --lb-sidebar-demo=spaces-menu (below)
-  views/sidebar/new_tab_row_view.*     "+ New Tab" between the pinned and today's tabs
+  views/sidebar/section_heading_view.* the "Pinned" and "Tabs" headings above the pinned and today's tabs
   views/sidebar/pinned_group_layout.*  pinned groups' header rows, indents and colour lines
   views/sidebar/pinned_groups_demo.*   --lb-sidebar-demo=pinned-groups(-restart, -drops) (below)
   views/sidebar/tab_search_demo.*      --lb-sidebar-demo=tab-search (below)
@@ -227,7 +227,7 @@ lb/browser/ui/
                                        --lb-sidebar-demo=archive (below)
   views/sidebar/sidebar_shared_space.cc  windows sharing a space: their tabs kept alike, a page moving
                                        to the window that shows it (SidebarController)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll, =sidebar-sections
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -258,7 +258,7 @@ builds `//lb:browser`), `sidebar-prefs.patch` (our prefs), `ad-blocking.patch`,
 `ad-blocking-settings.patch` and `ad-blocking-page-info.patch` (the ad blocker),
 `tracking-params.patch` (tracking parameters) and `element-hiding.patch` (element hiding's agent
 in each frame and its browser side). On the desktop also by
-`desktop/patches/lb/sidebar-hooks.patch`, `new-tab-row.patch`, `pinned-list.patch`,
+`desktop/patches/lb/sidebar-hooks.patch`, `section-headings.patch`, `pinned-list.patch`,
 `pinned-tab-sleep.patch`, `tab-click-hook.patch`, `command-hooks.patch`, `session-spaces.patch`,
 `restore-selected-first.patch`, `tab-names.patch`, `tab-names-ui.patch`, `hidden-sidebar-ui.patch`,
 `load-progress-ui.patch` (the load progress line), `tab-metrics-detached-guard.patch`, `contents-card.patch`, `ad-blocking-page-info-ui.patch` (the
@@ -302,7 +302,7 @@ restart wakes none of the sleeping pinned tabs, `=pinned-groups`, on a fresh pro
 pinned group with the tab menu, renames, collapses, moves tabs in and out of it, closes and removes
 it, unpins it and pins it back with the group menu's Pin Group, checks it is saved and survives a
 space switch, then drags with the mouse (a tab onto its header and out again, once cancelled with
-Esc, its header below "+ New Tab" with an image of the group following the pointer and a line
+Esc, its header below "Tabs" with an image of the group following the pointer and a line
 where it lands, the today group's header back above with a line where it would be pinned), checks
 a collapsed pinned group's tabs count as collapsed, and quits (`--lb-ui-snapshot-pinned-drag=<png>`
 stops it mid-drag and captures that image); `=pinned-groups-restart`, run again on the profile
@@ -362,6 +362,9 @@ logs its script as not checked);
 `=sidebar-scroll` adds two pinned tabs and forty more: one scroll view around the tab strip must
 overflow while neither list scrolls on its own, the wheel over a tab must scroll the whole sidebar,
 and showing the last tab, then the first pinned one, must bring each into sight;
+`=sidebar-sections` adds a tab: with no pinned tabs and with that tab pinned, "Pinned", the divider
+and "Tabs" must each be drawn, the headings with their words, in the order Pinned, pinned tabs,
+divider, Tabs, today's tabs;
 `=tab-drop-split` adds tabs and drags them a step at a time, with layout between steps: one up onto
 another's middle, held there (that row must light up, the light as big as the row, with no split
 yet), then dropped (the two must be one split view, the tab under it on the left and the dragged
@@ -410,7 +413,7 @@ their links, in order), sharing it again (a rename in one must reach the other);
 again through the command bar, pins it (its link must be its page), loads another page (Use
 Current Page as Link must be enabled, there must be no Back to Pinned Page, and the link's title
 must stay), goes back, makes another page the
-link, drags the tab, the window's only one, below "+ New Tab" and back (the tab must move, not the
+link, drags the tab, the window's only one, below "Tabs" and back (the tab must move, not the
 window, and its link must stay), puts it to sleep away from its link (its name and link must stay
 with the new page it gets, its unnamed title must be its link's, and it must be marked to wake at
 its link), checks the space's saved tabs, and shows it again (it must load its link); with
@@ -466,7 +469,7 @@ raises its browser window as a click does, makes another app active and the brow
 the window once more, and checks the update window stayed above it each time. Sparkle keeps its
 state in the app's user defaults, not the profile: a version skipped there, or put off with
 "Later" within the day, isn't shown, so give the feed a version never answered;
-`=drag-pins` drags tabs with synthetic mouse events across "+ New Tab" both ways, into and
+`=drag-pins` drags tabs with synthetic mouse events across "Tabs" both ways, into and
 out of a tab group, as single jumps and with Esc, logging the tabs after each drag;
 `=web-store` opens an extension's Chrome Web Store page, presses "Add to …" and accepts the
 prompt (it must install from the store, and the page must get an empty referrer chain),

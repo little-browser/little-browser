@@ -105,4 +105,11 @@ bool PinnedGroupsShownFor(bool vertical, bool collapsed, bool expands_on_hover) 
   return vertical && (!collapsed || expands_on_hover);
 }
 
+int SectionHeadingHeight(bool pinned_section, bool compact, int height, int compact_gap) {
+  if (!compact) {
+    return height;
+  }
+  return pinned_section ? 0 : compact_gap;
+}
+
 }  // namespace lb

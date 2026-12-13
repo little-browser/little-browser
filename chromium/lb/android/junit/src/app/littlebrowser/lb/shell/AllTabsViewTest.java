@@ -39,6 +39,7 @@ import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
 import org.robolectric.shadows.ShadowLooper;
 
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -135,13 +136,13 @@ public class AllTabsViewTest {
         doReturn(true).when(mShell).showGroupMenu(any(), any(), any());
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        // "Tabs", the group's header, its card, the line, A's card.
-        View header = bind(pageAdapter(view, 0), 1);
+        // "Pinned" (empty), "Tabs", the group's header, its card, the line, A's card.
+        View header = bind(pageAdapter(view, 0), 2);
         header.performClick();
         verify(mShell).toggleGroup(grouped);
         header.performLongClick();
         verify(mShell).showGroupMenu(eq(header), eq(grouped), any());
-        assertNotNull(bind(pageAdapter(view, 0), 3).findViewWithTag("divider"));
+        assertNotNull(bind(pageAdapter(view, 0), 4).findViewWithTag("divider"));
         view.dismiss();
     }
 
@@ -171,7 +172,7 @@ public class AllTabsViewTest {
                 .savedTabsOf("b");
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        View card = bind(pageAdapter(view, 1), 1);
+        View card = bind(pageAdapter(view, 1), 2);
         assertNull(card.findViewWithTag("close"));
         view.dismiss();
     }
@@ -182,7 +183,7 @@ public class AllTabsViewTest {
     public void aTabsIconIsItsSitesInitialThenItsFavicon() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 1);
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 2);
         ViewGroup caption = (ViewGroup) card.getChildAt(1);
         ImageView icon = (ImageView) caption.getChildAt(0);
         assertEquals("A", ((AllTabsView.LetterTile) icon.getDrawable()).letter());
@@ -201,12 +202,13 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
-    // A space with no tabs says so, with its icon, and a button for a new tab in it.
+    // A space with no tabs says so under its two empty headings, with its icon, and a button for
+    // a new tab in it.
     @Test
     public void anEmptySpaceSaysSoAndOffersANewTab() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        ViewGroup empty = (ViewGroup) bind(pageAdapter(view, 1), 0);
+        ViewGroup empty = (ViewGroup) bind(pageAdapter(view, 1), 2);
         TextView icon = empty.findViewWithTag("emptyIcon");
         assertEquals("💼", icon.getText().toString());
         assertEquals(android.view.Gravity.CENTER, icon.getGravity() & android.view.Gravity.CENTER);
@@ -584,19 +586,52 @@ public class AllTabsViewTest {
         view.show(/* forNewTab= */ false);
         layOut(view);
         RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
-        // "Tabs", A, B.
-        RecyclerView.ViewHolder label = page.findViewHolderForAdapterPosition(0);
-        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(1);
-        RecyclerView.ViewHolder b = page.findViewHolderForAdapterPosition(2);
+        // "Pinned", "Tabs", A, B.
+        RecyclerView.ViewHolder pinned = page.findViewHolderForAdapterPosition(0);
+        RecyclerView.ViewHolder label = page.findViewHolderForAdapterPosition(1);
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
+        RecyclerView.ViewHolder b = page.findViewHolderForAdapterPosition(3);
         AllTabsView.DragTabs drag = view.new DragTabs();
+        assertEquals(0, drag.getMovementFlags(page, pinned));
         assertEquals(0, drag.getMovementFlags(page, label));
         assertTrue(drag.getMovementFlags(page, a) != 0);
         // Nothing goes above the first heading.
-        assertFalse(drag.onMove(page, a, label));
+        assertFalse(drag.onMove(page, a, pinned));
         drag.onSelectedChanged(b, ItemTouchHelper.ACTION_STATE_DRAG);
         assertTrue(drag.onMove(page, b, a));
         drag.clearView(page, b);
         verify(mShell).dropTab(2, false, Tab.INVALID_TAB_ID);
+        view.dismiss();
+    }
+
+    // A card held up between the headings (into the empty Pinned section) keeps its half width,
+    // and "Tabs" below it keeps the whole row: the grid sizes what the drag has moved.
+    @Test
+    public void aCardHeldBetweenTheHeadingsKeepsItsSize() {
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://a/", "A", false),
+                                        new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        GridLayoutManager grid = (GridLayoutManager) page.getLayoutManager();
+        // "Pinned", "Tabs", A, B: the tabs as cards.
+        assertEquals(1, grid.getSpanSizeLookup().getSpanSize(2));
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder label = page.findViewHolderForAdapterPosition(1);
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
+        drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        assertTrue(drag.onMove(page, a, label));
+        // "Pinned", A, "Tabs", B.
+        assertEquals(2, grid.getSpanSizeLookup().getSpanSize(0));
+        assertEquals(1, grid.getSpanSizeLookup().getSpanSize(1));
+        assertEquals(2, grid.getSpanSizeLookup().getSpanSize(2));
+        assertEquals(1, grid.getSpanSizeLookup().getSpanSize(3));
         view.dismiss();
     }
 
@@ -609,7 +644,8 @@ public class AllTabsViewTest {
         view.show(/* forNewTab= */ false);
         layOut(view);
         RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
-        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(1);
+        // "Pinned", "Tabs", then the tab.
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
         AllTabsView.DragTabs drag = view.new DragTabs();
         drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
         drag.clearView(page, a);
@@ -763,8 +799,8 @@ public class AllTabsViewTest {
         doReturn(7).when(mShell).shownTabId();
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ true);
-        // Space "a"'s page: the "Tabs" label, then tab A's card.
-        View card = bind(pageAdapter(view, 0), 1);
+        // Space "a"'s page: "Pinned" (empty), "Tabs", then tab A's card.
+        View card = bind(pageAdapter(view, 0), 2);
         card.performClick();
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(mShell);
         order.verify(mShell).showTab("a", 0);
@@ -778,7 +814,7 @@ public class AllTabsViewTest {
     public void pickingATabFromHomeOverAPageClosesNothing() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        bind(pageAdapter(view, 0), 1).performClick();
+        bind(pageAdapter(view, 0), 2).performClick();
         verify(mShell).showTab("a", 0);
         verify(mShell).homeActionDone();
         verify(mShell, never()).closeNewTabPage(org.mockito.ArgumentMatchers.anyInt());
@@ -798,12 +834,12 @@ public class AllTabsViewTest {
                 .snapshot();
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ true);
-        // "Tabs", then A's card only.
-        assertEquals(2, pageAdapter(view, 0).getItemCount());
+        // "Pinned", "Tabs", then A's card only.
+        assertEquals(3, pageAdapter(view, 0).getItemCount());
         view.dismiss();
         view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        assertEquals(3, pageAdapter(view, 0).getItemCount());
+        assertEquals(4, pageAdapter(view, 0).getItemCount());
         view.dismiss();
     }
 
@@ -812,12 +848,12 @@ public class AllTabsViewTest {
     public void aCardRowReusedForALabelLosesTheCardHeight() {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        // Space "a": the "Tabs" label, then tab A's card.
+        // Space "a": "Pinned" (empty), the "Tabs" label, then tab A's card.
         RecyclerView.Adapter<RecyclerView.ViewHolder> page = pageAdapter(view, 0);
-        assertEquals(2, page.getItemCount());
+        assertEquals(3, page.getItemCount());
         RecyclerView parent = new RecyclerView(mActivity);
         RecyclerView.ViewHolder holder = page.createViewHolder(parent, 0);
-        page.bindViewHolder(holder, 1);
+        page.bindViewHolder(holder, 2);
         assertTrue(holder.itemView.getMinimumHeight() > 0);
         page.bindViewHolder(holder, 0);
         assertEquals(0, holder.itemView.getMinimumHeight());

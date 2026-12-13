@@ -42,8 +42,8 @@
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/tabs/pinned_group_tracker.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
-#include "lb/browser/ui/views/sidebar/new_tab_row_view.h"
 #include "lb/browser/ui/views/sidebar/pinned_group_layout.h"
+#include "lb/browser/ui/views/sidebar/section_heading_view.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "ui/base/models/list_selection_model.h"
 #include "ui/color/color_provider.h"
@@ -93,6 +93,11 @@ std::string TitleOf(const tabs::TabInterface* tab) {
 template <typename T>
 std::vector<T*> ViewsOf(BrowserWindowInterface* browser) {
   return FindViewsForDemo<T>(WindowViewForDemo(browser));
+}
+
+// The "Tabs" heading, the line a drag crosses to pin or unpin; null if none.
+SectionHeadingView* TabsHeadingOf(BrowserWindowInterface* browser) {
+  return FindTabsHeading(WindowViewForDemo(browser));
 }
 
 PinnedGroupHeaderView* HeaderOf(BrowserWindowInterface* browser, const std::string& id) {
@@ -409,17 +414,17 @@ void AddSteps(Run& run) {
         },
         drag));
   }
-  // The group's header dragged below "+ New Tab" makes it a today group.
+  // The group's header dragged below "Tabs" makes it a today group.
   run.steps.push_back(base::BindOnce([](Run& run) {
     run.Expect(run.Pinned() == "E Work stuff:[D A]", "E dragged above the group: " + run.Pinned());
     PinnedGroupHeaderView* header = HeaderOf(run.browser.get(), run.group);
-    std::vector<NewTabRowView*> rows = ViewsOf<NewTabRowView>(run.browser.get());
-    if (!header || rows.empty()) {
-      run.Expect(false, "no header or no New Tab row");
+    SectionHeadingView* tabs = TabsHeadingOf(run.browser.get());
+    if (!header || !tabs) {
+      run.Expect(false, "no header or no Tabs heading");
       return;
     }
     const gfx::Point center = header->GetBoundsInScreen().CenterPoint();
-    const int to = rows.front()->GetBoundsInScreen().bottom() + 20;
+    const int to = tabs->GetBoundsInScreen().bottom() + 20;
     run.Expect(StartViewDragForDemo(header, DragPathForDemo(center.y(), to)),
                "the header went mid-drag");
     // Where the drag ends, in the header's coordinates, for the drop.
@@ -449,12 +454,12 @@ void AddSteps(Run& run) {
                  "the drag image isn't where the pointer is");
       run.Expect(!Shows(d) && !Shows(a) && Shows(header),
                  "the dragged group's tabs didn't fold away under its header");
-      // A line shows where it would land among the today tabs: below "+ New Tab".
+      // A line shows where it would land among the today tabs: below "Tabs".
       views::Widget* line = GetGroupDropLineForTesting();
-      std::vector<NewTabRowView*> new_tab = ViewsOf<NewTabRowView>(run.browser.get());
-      run.Expect(line && line->IsVisible() && !new_tab.empty() &&
+      SectionHeadingView* tabs = TabsHeadingOf(run.browser.get());
+      run.Expect(line && line->IsVisible() && tabs &&
                      line->GetWindowBoundsInScreen().y() >=
-                         new_tab.front()->GetBoundsInScreen().CenterPoint().y(),
+                         tabs->GetBoundsInScreen().CenterPoint().y(),
                  "no line shows where the group would land among the today tabs");
     }
     // With --lb-ui-snapshot-pinned-drag=<png> the run stops here, mid-drag, and captures it.
@@ -469,7 +474,7 @@ void AddSteps(Run& run) {
     run.Expect(!header->GetDragImageForTesting(), "the drag image stayed after the drop");
     run.Expect(!GetGroupDropLineForTesting(), "the line stayed after the drop");
   }));
-  // Its header (Chromium's) dragged back above "+ New Tab", onto E, pins it again there.
+  // Its header (Chromium's) dragged back above "Tabs", onto E, pins it again there.
   run.steps.push_back(base::BindOnce([](Run& run) {
     run.Expect(run.Pinned() == "E", "after dragging the header down: " + run.Pinned());
     const std::optional<tab_groups::TabGroupId> today = run.Tab(3)->GetGroup();
@@ -581,7 +586,7 @@ void AddDropSteps(Run& run) {
     // Made from P and S1 only: the split comes along whole.
     run.group = run.groups().Create({run.Tab(kP), run.Tab(kS1)}, PinnedGroup{.title = u"G"});
   }));
-  // G's header dragged below "+ New Tab", between x1 and x2, with C collapsed above them. The
+  // G's header dragged below "Tabs", between x1 and x2, with C collapsed above them. The
   // drag starts first: G's tabs fold away and the rows below move up.
   run.steps.push_back(base::BindOnce([](Run& run) {
     run.Expect(run.Pinned() == "L G:[P S1 S2]", "at start: " + run.Pinned());
@@ -615,7 +620,7 @@ void AddDropSteps(Run& run) {
     }
   }));
   // It is a today group between x1 and x2, the split whole, C untouched. Its header dragged back
-  // above "+ New Tab", above L, pins it there.
+  // above "Tabs", above L, pins it there.
   run.steps.push_back(base::BindOnce([](Run& run) {
     TabStripModel* m = run.model();
     const int x1 = m->GetIndexOfTab(run.Tab(kX1));

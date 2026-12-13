@@ -32,7 +32,7 @@
 #include "components/vector_icons/vector_icons.h"
 #include "lb/browser/ui/tabs/pinned_group_tracker.h"
 #include "lb/browser/ui/tabs/tab_custom_data.h"
-#include "lb/browser/ui/views/sidebar/new_tab_row_view.h"
+#include "lb/browser/ui/views/sidebar/section_heading_view.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/class_property.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -838,13 +838,15 @@ struct DropRow {
 };
 
 // Every tab of the pinned and the today area in tab order, as rows on screen, leaving out `skip`
-// (what is dragged); and the "+ New Tab" row. A tab hidden in a collapsed group takes its group's
-// header as its row, so every tab counts where it is in the tab strip.
+// (what is dragged); and the headings: "Tabs", and the bottom of "Pinned" where it is drawn. A
+// tab hidden in a collapsed group takes its group's header as its row, so every tab counts where
+// it is in the tab strip.
 struct DropRows {
   std::vector<DropRow> pinned;
   std::vector<DropRow> today;
-  std::optional<int> new_tab_middle;
-  gfx::Rect new_tab_row;
+  std::optional<int> tabs_heading_middle;
+  gfx::Rect tabs_heading;
+  std::optional<int> pinned_heading_bottom;
 };
 
 DropRows GatherDropRows(SidebarController* controller,
@@ -854,7 +856,7 @@ DropRows GatherDropRows(SidebarController* controller,
   if (!browser_view) {
     return rows;
   }
-  // What is drawn: tab rows, group headers and the "+ New Tab" row, in screen coordinates.
+  // What is drawn: tab rows, group headers and the "Tabs" heading, in screen coordinates.
   std::map<const tabs::TabInterface*, gfx::Rect> tab_rows;
   std::map<std::string, gfx::Rect> headers;  // by group, pinned or today
   std::vector<views::View*> stack = {browser_view};
@@ -864,9 +866,13 @@ DropRows GatherDropRows(SidebarController* controller,
     if (!view->IsDrawn()) {
       continue;
     }
-    if (auto* row = views::AsViewClass<NewTabRowView>(view)) {
-      rows.new_tab_row = row->GetBoundsInScreen();
-      rows.new_tab_middle = rows.new_tab_row.CenterPoint().y();
+    if (SectionHeadingView* heading = AsTabsHeading(view)) {
+      rows.tabs_heading = heading->GetBoundsInScreen();
+      rows.tabs_heading_middle = rows.tabs_heading.CenterPoint().y();
+      continue;
+    }
+    if (auto* heading = views::AsViewClass<SectionHeadingView>(view)) {
+      rows.pinned_heading_bottom = heading->GetBoundsInScreen().bottom();
       continue;
     }
     if (auto* header = views::AsViewClass<PinnedGroupHeaderView>(view)) {
@@ -983,7 +989,7 @@ void ShowDropLine(views::Widget* parent, const gfx::Rect& bounds) {
 }
 
 // Shows where a group dragged to `point_in_screen` would land in `area` (lb::GroupDropIndex,
-// lb::GroupDropLineY), as wide as the "+ New Tab" row; `empty_y` is where a line goes in an area
+// lb::GroupDropLineY), as wide as the "Tabs" heading; `empty_y` is where a line goes in an area
 // with no rows.
 void ShowDropLineIn(SidebarController* controller,
                     const DropRows& rows,
@@ -997,8 +1003,9 @@ void ShowDropLineIn(SidebarController* controller,
   const int y = GroupDropLineY(spans, DropIndexIn(area, point_in_screen.y()), empty_y);
   BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(controller->browser());
   if (browser_view && browser_view->GetWidget()) {
-    ShowDropLine(browser_view->GetWidget(), gfx::Rect(rows.new_tab_row.x(), y - kDropLineHeight / 2,
-                                                      rows.new_tab_row.width(), kDropLineHeight));
+    ShowDropLine(browser_view->GetWidget(),
+                 gfx::Rect(rows.tabs_heading.x(), y - kDropLineHeight / 2,
+                           rows.tabs_heading.width(), kDropLineHeight));
   }
 }
 
@@ -1016,7 +1023,7 @@ std::vector<tabs::TabInterface*> LiveTabs(const std::vector<tabs::TabHandle>& ha
   return tabs;
 }
 
-// Pins what a drag dropped above "+ New Tab" (lb::GroupDrop::kPin), in tab order, after
+// Pins what a drag dropped above "Tabs" (lb::GroupDrop::kPin), in tab order, after
 // `pinned_tabs_before` of the pinned tabs: each of `groups` as a pinned group, and the other
 // dragged tabs as pinned tabs.
 void PinDropped(base::WeakPtr<SidebarController> controller,
@@ -1059,12 +1066,14 @@ void ShowGroupDropLine(SidebarController* controller,
                        const std::string& id,
                        const gfx::Point& point_in_screen) {
   const DropRows rows = GatherDropRows(controller, TabSet(controller->pinned_groups().TabsOf(id)));
-  switch (DecideGroupDrop(/*pinned_group=*/true, rows.new_tab_middle, point_in_screen.y())) {
+  switch (DecideGroupDrop(/*pinned_group=*/true, rows.tabs_heading_middle, point_in_screen.y())) {
     case GroupDrop::kMovePinned:
-      ShowDropLineIn(controller, rows, rows.pinned, rows.new_tab_row.y(), point_in_screen);
+      ShowDropLineIn(controller, rows, rows.pinned,
+                     EmptyPinnedLineY(rows.pinned_heading_bottom, rows.tabs_heading.y()),
+                     point_in_screen);
       return;
     case GroupDrop::kUnpin:
-      ShowDropLineIn(controller, rows, rows.today, rows.new_tab_row.bottom(), point_in_screen);
+      ShowDropLineIn(controller, rows, rows.today, rows.tabs_heading.bottom(), point_in_screen);
       return;
     case GroupDrop::kPin:
     case GroupDrop::kNothing:
@@ -1084,12 +1093,14 @@ void OnTabGroupDragged(TabStripModel* model,
   const DropRows rows =
       controller ? GatherDropRows(controller, TabSet(LiveTabs(dragged))) : DropRows();
   // Among the today tabs Chromium shows the group itself where it goes.
-  if (DecideGroupDrop(/*pinned_group=*/false, rows.new_tab_middle, point_in_screen.y()) !=
+  if (DecideGroupDrop(/*pinned_group=*/false, rows.tabs_heading_middle, point_in_screen.y()) !=
       GroupDrop::kPin) {
     HideDropLine();
     return;
   }
-  ShowDropLineIn(controller, rows, rows.pinned, rows.new_tab_row.y(), point_in_screen);
+  ShowDropLineIn(controller, rows, rows.pinned,
+                 EmptyPinnedLineY(rows.pinned_heading_bottom, rows.tabs_heading.y()),
+                 point_in_screen);
 }
 
 void OnTabDragEnded(bool cancelled) {
@@ -1121,7 +1132,7 @@ bool DropPinnedGroup(SidebarController* controller,
     return false;
   }
   const DropRows rows = GatherDropRows(controller, TabSet(tabs));
-  switch (DecideGroupDrop(/*pinned_group=*/true, rows.new_tab_middle, point_in_screen.y())) {
+  switch (DecideGroupDrop(/*pinned_group=*/true, rows.tabs_heading_middle, point_in_screen.y())) {
     case GroupDrop::kMovePinned:
       tracker.Move(id, DropIndexIn(rows.pinned, point_in_screen.y()));
       return true;
@@ -1144,7 +1155,7 @@ void OnTabGroupDropped(TabStripModel* model,
     return;
   }
   const DropRows rows = GatherDropRows(controller, TabSet(LiveTabs(dragged)));
-  if (DecideGroupDrop(/*pinned_group=*/false, rows.new_tab_middle, point_in_screen.y()) !=
+  if (DecideGroupDrop(/*pinned_group=*/false, rows.tabs_heading_middle, point_in_screen.y()) !=
       GroupDrop::kPin) {
     return;
   }

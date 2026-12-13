@@ -59,10 +59,46 @@ public class AllTabsPageTest {
         return out;
     }
 
-    // A space with no tabs (its blank new tab wasn't saved) offers a new tab, not an empty page.
+    // A space with no tabs (its blank new tab wasn't saved) keeps both its headings, and offers a
+    // new tab under them.
     @Test
     public void anEmptySpaceOffersANewTab() {
-        assertEquals(List.of("NEW_TAB@-1"), render(AllTabsPage.items(new ArrayList<>())));
+        List<AllTabsPage.Item> items = AllTabsPage.items(new ArrayList<>());
+        assertEquals(List.of("LABEL@-1", "LABEL@-1", "NEW_TAB@-1"), render(items));
+        assertEquals(true, items.get(0).pinnedLabel);
+        assertEquals(false, items.get(1).pinnedLabel);
+    }
+
+    // With no pinned tabs, "Pinned" still shows, empty, so a tab can be dragged up into it; with
+    // no today tabs, "Tabs" shows, empty, under the pinned tabs.
+    @Test
+    public void bothSectionsShowWhenEmpty() {
+        List<AllTabsPage.Item> items =
+                AllTabsPage.items(Arrays.asList(tab(false, "", false), tab(false, "", false)));
+        assertEquals(List.of("LABEL@-1", "LABEL@-1", "CARD@0", "CARD@1"), render(items));
+        assertEquals(true, items.get(0).pinnedLabel);
+        // A today tab dragged right under "Pinned" is pinned, first.
+        List<AllTabsPage.Item> order = new ArrayList<>(items);
+        order.add(1, order.remove(3));
+        assertEquals("pinned after -1", AllTabsPage.drop(order, 1).toString());
+
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        items = AllTabsPage.items(Arrays.asList(tab(true, "", false)));
+        assertEquals(List.of("LABEL@-1", "PINNED_TAB@0", "LABEL@-1"), render(items));
+        assertEquals(false, items.get(2).pinnedLabel);
+    }
+
+    // Incognito's page has no pinned tabs: one heading over its tabs, and with none only the
+    // empty page.
+    @Test
+    public void incognitoHasOneSection() {
+        assertEquals(
+                List.of("NEW_TAB@-1"),
+                render(AllTabsPage.incognitoItems(new ArrayList<>(), AllTabsPage.Look.DEFAULT)));
+        assertEquals(
+                List.of("LABEL@-1", "CARD@0"),
+                render(AllTabsPage.incognitoItems(
+                        Arrays.asList(tab(false, "", false)), AllTabsPage.Look.DEFAULT)));
     }
 
     // Loose tabs are cards after the "Tabs" label; a group is a section with its count,
@@ -78,28 +114,28 @@ public class AllTabsPageTest {
                         tab(false, "", false));
         assertEquals(
                 Arrays.asList(
-                        "LABEL@-1", "CARD@0", "DIVIDER@-1", "GROUP@1 2", "CARD@1 indented",
+                        "LABEL@-1", "LABEL@-1", "CARD@0", "DIVIDER@-1", "GROUP@1 2", "CARD@1 indented",
                         "CARD@2 indented", "DIVIDER@-1", "GROUP@3 1 collapsed", "DIVIDER@-1",
                         "CARD@4"),
                 render(AllTabsPage.items(tabs)));
     }
 
     // A new tab's own home lists the space's other tabs, by their indices in the whole list; with
-    // none, it is the empty space's page.
+    // none, it is the empty space's page, under its headings.
     @Test
     public void aNewTabsHomeLeavesOutThatTab() {
         List<TabInfo> tabs =
                 Arrays.asList(
                         tab(false, "", false), tab(false, "", false), tab(false, "", false));
         assertEquals(
-                Arrays.asList("LABEL@-1", "CARD@0", "CARD@2"),
+                Arrays.asList("LABEL@-1", "LABEL@-1", "CARD@0", "CARD@2"),
                 render(AllTabsPage.itemsWithout(tabs, 1)));
         assertEquals(
-                Arrays.asList("LABEL@-1", "CARD@1", "CARD@2"),
+                Arrays.asList("LABEL@-1", "LABEL@-1", "CARD@1", "CARD@2"),
                 render(AllTabsPage.itemsWithout(tabs, 0)));
         // The space's only tab is the new tab: the empty space's page.
         assertEquals(
-                Arrays.asList("NEW_TAB@-1"),
+                Arrays.asList("LABEL@-1", "LABEL@-1", "NEW_TAB@-1"),
                 render(AllTabsPage.itemsWithout(Arrays.asList(tab(false, "", false)), 0)));
         // Out of range: every item.
         assertEquals(
@@ -219,17 +255,19 @@ public class AllTabsPageTest {
                         tab(false, "g", true),
                         tab(false, "g", true),
                         tab(false, "", false));
-        // "Tabs", GROUP g (collapsed), its line, T2.
+        // "Pinned" (empty), "Tabs", GROUP g (collapsed), its line, T2.
         List<AllTabsPage.Item> items = new ArrayList<>(AllTabsPage.items(tabs));
         assertEquals(
-                Arrays.asList("LABEL@-1", "GROUP@0 2 collapsed", "DIVIDER@-1", "CARD@2"),
+                Arrays.asList(
+                        "LABEL@-1", "LABEL@-1", "GROUP@0 2 collapsed", "DIVIDER@-1", "CARD@2"),
                 render(items));
-        assertEquals("tabs after 1", AllTabsPage.drop(items, 3).toString());
+        assertEquals("tabs after 1", AllTabsPage.drop(items, 4).toString());
         // Dropped right under the group's header, above its line: after the group too.
-        items.add(2, items.remove(3));
-        assertEquals("tabs after 1", AllTabsPage.drop(items, 2).toString());
-        items.add(0, items.remove(2));
-        assertEquals("tabs after -1", AllTabsPage.drop(items, 0).toString());
+        items.add(3, items.remove(4));
+        assertEquals("tabs after 1", AllTabsPage.drop(items, 3).toString());
+        // Above every heading: the first section's, pinned.
+        items.add(0, items.remove(3));
+        assertEquals("pinned after -1", AllTabsPage.drop(items, 0).toString());
     }
 
     // A group first in its section has no line above it; two groups in a row have one between
@@ -238,13 +276,13 @@ public class AllTabsPageTest {
     public void linesGoOnlyBetweenAGroupAndWhatIsBesideIt() {
         assertEquals(
                 Arrays.asList(
-                        "LABEL@-1", "GROUP@0 1", "CARD@0 indented", "DIVIDER@-1", "GROUP@1 1",
+                        "LABEL@-1", "LABEL@-1", "GROUP@0 1", "CARD@0 indented", "DIVIDER@-1", "GROUP@1 1",
                         "CARD@1 indented"),
                 render(AllTabsPage.items(Arrays.asList(
                         tab(false, "g", false), tab(false, "h", false)))));
         // No group: no lines.
         assertEquals(
-                Arrays.asList("LABEL@-1", "CARD@0", "CARD@1"),
+                Arrays.asList("LABEL@-1", "LABEL@-1", "CARD@0", "CARD@1"),
                 render(AllTabsPage.items(Arrays.asList(
                         tab(false, "", false), tab(false, "", false)))));
         // Pinned: P0, then group pg (header, its tab), then P2: lines on both sides of the group.
@@ -254,7 +292,7 @@ public class AllTabsPageTest {
         assertEquals(
                 Arrays.asList(
                         "LABEL@-1", "PINNED_TAB@0", "DIVIDER@-1", "PINNED_GROUP@1 1",
-                        "PINNED_TAB@1 indented", "DIVIDER@-1", "PINNED_TAB@2"),
+                        "PINNED_TAB@1 indented", "DIVIDER@-1", "PINNED_TAB@2", "LABEL@-1"),
                 render(AllTabsPage.items(Arrays.asList(
                         tab(true, "", false), tab(true, "pg", false), tab(true, "", false)))));
     }

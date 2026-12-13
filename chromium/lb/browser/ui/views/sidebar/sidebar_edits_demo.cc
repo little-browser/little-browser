@@ -91,7 +91,7 @@
 #include "lb/browser/ui/views/frame/contents_card.h"
 #include "lb/browser/ui/views/frame/load_progress_line.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
-#include "lb/browser/ui/views/sidebar/new_tab_row_view.h"
+#include "lb/browser/ui/views/sidebar/section_heading_view.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
 #include "ui/base/base_window.h"
@@ -127,6 +127,7 @@ constexpr char kDropSplitMode[] = "tab-drop-split";
 constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
 constexpr char kPinnedSplitSnapshotSwitch[] = "lb-ui-snapshot-pinned-split";
 constexpr char kScrollMode[] = "sidebar-scroll";
+constexpr char kSectionsMode[] = "sidebar-sections";
 constexpr char kMoveToSpaceMode[] = "move-to-space";
 constexpr char kSharedSpaceMode[] = "shared-space";
 constexpr char kSharedQuitMode[] = "shared-space-quit";
@@ -670,7 +671,7 @@ void NamesUsedPage() {
   run.Expect(GetTabCustom(run.tab.Get()).pinned_url == PageB(), "page_became_link");
   run.Expect(!HasLeftPinnedUrl(run.tab.Get()), "on_link_again");
   run.detail += " menu_on_link=[" + run.MenuItems() + "]";
-  // Leave the link, then drag the tab below "+ New Tab" and back up: the drag unpins and pins it
+  // Leave the link, then drag the tab below "Tabs" and back up: the drag unpins and pins it
   // again on the way, which must not touch its link.
   Load(run.tab.Get(), PageA());
   PostDemoTask(base::BindOnce(&NamesDragAcross), base::Seconds(2));
@@ -680,21 +681,20 @@ void NamesDragAcross() {
   NamesRun& run = TheNamesRun();
   TabView* row =
       run.browser && run.tab.Get() ? FindTabViewForDemo(run.browser.get(), run.tab.Get()) : nullptr;
-  std::vector<NewTabRowView*> rows =
-      run.browser ? FindViewsForDemo<NewTabRowView>(WindowViewForDemo(run.browser.get()))
-                  : std::vector<NewTabRowView*>();
-  if (!row || rows.empty()) {
-    ReportDemo(kNamesMode, false, run.detail + " no row to drag, or no + New Tab row");
+  SectionHeadingView* tabs =
+      run.browser ? FindTabsHeading(WindowViewForDemo(run.browser.get())) : nullptr;
+  if (!row || !tabs) {
+    ReportDemo(kNamesMode, false, run.detail + " no row to drag, or no Tabs heading");
     return;
   }
   const int from = row->GetBoundsInScreen().CenterPoint().y();
-  const int below = rows.front()->GetBoundsInScreen().bottom() + 30;
+  const int below = tabs->GetBoundsInScreen().bottom() + 30;
   run.window_before_drag = run.browser->GetWindow()->GetBounds();
-  // Below "+ New Tab" the tab is unpinned; back up, pinned again. The tab moves, not the window
+  // Below "Tabs" the tab is unpinned; back up, pinned again. The tab moves, not the window
   // (dragging a window's only tab moved the window in Chromium: patches/lb/no-tab-detach.patch).
   views::ViewTracker tracker(row);
   const bool down = StartViewDragForDemo(row, DragPathForDemo(from, below));
-  run.Expect(down && run.tab.Get() && !run.tab.Get()->IsPinned(), "unpinned_below_new_tab");
+  run.Expect(down && run.tab.Get() && !run.tab.Get()->IsPinned(), "unpinned_below_tabs");
   const bool up = down && tracker.view() &&
                   ContinueViewDragForDemo(tracker.view(), DragPathForDemo(below, from));
   run.Expect(up, "dragged_back_up");
@@ -866,7 +866,7 @@ void RunTabNamesDemo(BrowserWindowInterface* browser) {
   }
   SetTabCustom(tab, TabCustom());  // a name left by an earlier run
   NamesRun& run = TheNamesRun();
-  // The window's only tab: its drag across "+ New Tab" below moves the tab, not the window
+  // The window's only tab: its drag across "Tabs" below moves the tab, not the window
   // (patches/lb/no-tab-detach.patch). Tabs left by an earlier run go.
   TabStripModel* model = browser->GetTabStripModel();
   for (int tries = model->count(); tries > 0 && model->count() > 1; --tries) {
@@ -3060,6 +3060,96 @@ void RunSidebarScrollDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&ScrollFilled), base::Seconds(2));
 }
 
+// ---------------------------------------------------------------- sidebar-sections
+
+struct SectionsRun : DemoChecks {
+  base::WeakPtr<BrowserWindowInterface> browser;
+  tabs::TabHandle added;
+
+  TabStripModel* model() { return browser->GetTabStripModel(); }
+  TabStripView* Strip() {
+    VerticalTabStripRegionView* region = Region(browser.get());
+    views::ScrollView* scroll = region ? region->lb_tabs_scroll() : nullptr;
+    return scroll ? views::AsViewClass<TabStripView>(scroll->contents()) : nullptr;
+  }
+
+  // "Pinned" above the pinned tabs, then the divider, then "Tabs" above today's tabs: each drawn,
+  // with its words, however many pinned tabs there are (`when` says which check this is).
+  void CheckSections(const std::string& when) {
+    TabStripView* strip = Strip();
+    auto* pinned =
+        strip ? views::AsViewClass<SectionHeadingView>(strip->lb_pinned_heading()) : nullptr;
+    auto* tabs = strip ? views::AsViewClass<SectionHeadingView>(strip->lb_tabs_heading()) : nullptr;
+    views::View* divider = strip ? strip->GetTabsSeparator() : nullptr;
+    Expect(pinned && pinned->IsDrawn() && pinned->GetTextForTesting() == u"Pinned",
+           when + ": Pinned heading shown");
+    Expect(tabs && tabs->IsDrawn() && tabs->GetTextForTesting() == u"Tabs",
+           when + ": Tabs heading shown");
+    Expect(divider && divider->IsDrawn(), when + ": divider shown");
+    if (pinned && tabs && divider) {
+      const gfx::Rect pinned_area = strip->pinned_tabs_scroll_view()->bounds();
+      Expect(pinned->bounds().bottom() <= pinned_area.y() &&
+                 pinned_area.bottom() <= divider->bounds().y() &&
+                 divider->bounds().bottom() <= tabs->bounds().y() &&
+                 tabs->bounds().bottom() <= strip->unpinned_tabs_scroll_view()->bounds().y(),
+             when + ": Pinned, pinned tabs, divider, Tabs, today's tabs, in that order");
+    }
+    detail += " " + when + "_pinned=" + base::NumberToString(model()->IndexOfFirstNonPinnedTab());
+  }
+};
+
+SectionsRun& TheSectionsRun() {
+  static base::NoDestructor<SectionsRun> run;
+  return *run;
+}
+
+void SectionsFinish() {
+  SectionsRun& run = TheSectionsRun();
+  if (run.browser && run.added.Get()) {
+    tabs::TabInterface* tab = run.added.Get();
+    if (tab->IsPinned()) {
+      run.model()->SetTabPinned(run.model()->GetIndexOfTab(tab), false);
+    }
+    run.model()->CloseWebContentsAt(run.model()->GetIndexOfTab(run.added.Get()),
+                                    TabCloseTypes::CLOSE_NONE);
+  }
+  ReportDemo(kSectionsMode, run.ok, run.detail);
+}
+
+void SectionsPinned() {
+  SectionsRun& run = TheSectionsRun();
+  if (!run.browser) {
+    ReportDemo(kSectionsMode, false, "the window went away");
+    return;
+  }
+  run.CheckSections("with_pinned");
+  SectionsFinish();
+}
+
+void SectionsWithNoPinnedTabs() {
+  SectionsRun& run = TheSectionsRun();
+  if (!run.browser || !run.added.Get()) {
+    ReportDemo(kSectionsMode, false, "the window or its tab went away");
+    return;
+  }
+  // With no pinned tabs, both headings and the divider show all the same.
+  if (run.model()->IndexOfFirstNonPinnedTab() == 0) {
+    run.CheckSections("no_pinned");
+  } else {
+    run.detail += " (the profile has pinned tabs: the empty Pinned section wasn't checked)";
+  }
+  run.model()->SetTabPinned(run.model()->GetIndexOfTab(run.added.Get()), true);
+  PostDemoTask(base::BindOnce(&SectionsPinned), base::Seconds(1));
+}
+
+void RunSidebarSectionsDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kSectionsMode, base::Seconds(20));
+  SectionsRun& run = TheSectionsRun();
+  run.browser = browser->GetWeakPtr();
+  run.added = AddDemoTab(browser, "<title>Sections</title>");
+  PostDemoTask(base::BindOnce(&SectionsWithNoPinnedTabs), base::Seconds(1));
+}
+
 }  // namespace
 
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode) {
@@ -3113,6 +3203,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kScrollMode) {
     RunSidebarScrollDemo(browser);
+    return true;
+  }
+  if (mode == kSectionsMode) {
+    RunSidebarSectionsDemo(browser);
     return true;
   }
   return false;

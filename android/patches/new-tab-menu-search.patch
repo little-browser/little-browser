@@ -1,5 +1,5 @@
 # Little Browser (Android): on a tablet the menu's New tab and New incognito tab bring the address
-# up empty for a new tab, as "+ New Tab" does, made only once its search picks something
+# up empty for a new tab, as the sidebar's ＋ New tab does, made only once its search picks something
 # (docs/ux.md §10, Tablets; app.littlebrowser.lb.shell.LbPhoneShell.searchesForNewTab). With no
 # incognito tab yet to search from, Chromium makes the incognito tab.
 

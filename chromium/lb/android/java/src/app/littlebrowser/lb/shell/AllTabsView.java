@@ -473,9 +473,11 @@ final class AllTabsView {
             // A new tab's own home doesn't list that tab.
             AllTabsPage.Look look = look();
             List<AllTabsPage.Item> items =
-                    shown && mForNewTab
-                            ? AllTabsPage.itemsWithout(tabs, shownNewTab(tabs), look)
-                            : AllTabsPage.items(tabs, look);
+                    mIncognito
+                            ? AllTabsPage.incognitoItems(tabs, look)
+                            : shown && mForNewTab
+                                    ? AllTabsPage.itemsWithout(tabs, shownNewTab(tabs), look)
+                                    : AllTabsPage.items(tabs, look);
             // The same space's page drawn again keeps its grid, and so where it was scrolled to.
             boolean again =
                     spaceId.equals(page.getTag())
@@ -484,15 +486,16 @@ final class AllTabsView {
                     again
                             ? (GridLayoutManager) page.getLayoutManager()
                             : new GridLayoutManager(page.getContext(), 2);
+            PageAdapter adapter = new PageAdapter(spaceId, shown, tabs, new ArrayList<>(items));
+            // The adapter's items, which a drag reorders as it goes: a card held between the
+            // headings keeps its half width.
             grid.setSpanSizeLookup(
                     new GridLayoutManager.SpanSizeLookup() {
                         @Override
                         public int getSpanSize(int i) {
-                            AllTabsPage.Item item = items.get(i);
-                            return item.isTab() && item.asCard ? 1 : 2;
+                            return spanSize(adapter.mItems.get(i));
                         }
                     });
-            PageAdapter adapter = new PageAdapter(spaceId, shown, tabs, new ArrayList<>(items));
             if (page.getTag(R.id.lb_home_drag) == null) {
                 ItemTouchHelper drag = new ItemTouchHelper(new DragTabs());
                 drag.attachToRecyclerView(page);
@@ -506,6 +509,25 @@ final class AllTabsView {
                 page.setAdapter(adapter);
             }
         }
+    }
+
+    /**
+     * A section's heading, "Pinned" or "Tabs", as home and the tablet sidebar draw it: small, bold,
+     * upper case and faded, on one line.
+     */
+    static void styleSectionHeading(TextView heading) {
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        heading.setAllCaps(true);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setLetterSpacing(0.08f);
+        heading.setAlpha(0.6f);
+        heading.setSingleLine(true);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    }
+
+    /** How many of the grid's two columns {@code item} takes: a card one, anything else both. */
+    static int spanSize(AllTabsPage.Item item) {
+        return item.isTab() && item.asCard ? 1 : 2;
     }
 
     /** The index of the shown new tab among {@code tabs}, or -1. */
@@ -670,10 +692,7 @@ final class AllTabsView {
                         label =
                                 text(context, context.getString(item.pinnedLabel
                                         ? R.string.lb_pinned : R.string.lb_tabs_section), 11);
-                        label.setAllCaps(true);
-                        label.setTypeface(null, Typeface.BOLD);
-                        label.setLetterSpacing(0.08f);
-                        label.setAlpha(0.6f);
+                        styleSectionHeading(label);
                     }
                     view.addView(label, new LinearLayout.LayoutParams(0, wrap(), 1));
                     if (mIncognito) {
@@ -715,7 +734,7 @@ final class AllTabsView {
                                         ViewGroup.LayoutParams.MATCH_PARENT, wrap());
                         view.addView(heading, start);
                     }
-                    // The rest centred, about a third of the way down, as the prototype has it.
+                    // The rest centred, a gap below the headings, as the prototype has it.
                     View gap = new View(context);
                     view.addView(gap, new LinearLayout.LayoutParams(1, dp(EMPTY_TOP_DP)));
                     Space owner = spaceOf(mSpaceId);

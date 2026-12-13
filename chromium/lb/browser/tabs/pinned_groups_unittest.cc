@@ -216,6 +216,13 @@ TEST(PinnedGroupsTest, TheDropLineGoesAboveTheRowTheGroupGoesBefore) {
   EXPECT_EQ(GroupDropLineY({}, 0, 500), 500);
 }
 
+TEST(PinnedGroupsTest, AnEmptyPinnedAreasLineGoesUnderPinnedAboveTheDivider) {
+  // "Pinned" ends at 60; the divider and "Tabs" (from 75) follow.
+  EXPECT_EQ(EmptyPinnedLineY(60, 75), 60);
+  // The collapsed strip shows no "Pinned": the gap under the divider.
+  EXPECT_EQ(EmptyPinnedLineY(std::nullopt, 75), 75);
+}
+
 TEST(PinnedGroupsTest, AfterACollapsedGroupTheDropLineGoesBelowItsShownTab) {
   // A collapsed group's header (30-60) with its shown tab below it (60-90); its last tab is
   // hidden, so its row is the header's.
@@ -228,7 +235,7 @@ TEST(PinnedGroupsTest, WhatAGroupDropDoes) {
   EXPECT_EQ(DecideGroupDrop(true, 100, 100), GroupDrop::kUnpin);
   EXPECT_EQ(DecideGroupDrop(false, 100, 99), GroupDrop::kPin);
   EXPECT_EQ(DecideGroupDrop(false, 100, 100), GroupDrop::kNothing);
-  // No "+ New Tab" row (the collapsed strip, tabs on top): nothing.
+  // No "Tabs" heading (tabs on top): nothing.
   EXPECT_EQ(DecideGroupDrop(true, std::nullopt, 0), GroupDrop::kNothing);
   EXPECT_EQ(DecideGroupDrop(false, std::nullopt, 0), GroupDrop::kNothing);
 }

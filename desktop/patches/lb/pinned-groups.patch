@@ -11,7 +11,7 @@
 # - the tab menu's Add to New Group and Tab > Group Tab make a pinned group of pinned tabs (Group
 #   Tab also takes them out again), and a today group's menu has Pin Group;
 # - today groups dragged by their header over the pinned area show a line where they would be
-#   pinned (lb::OnTabGroupDragged), and dropped above the middle of "+ New Tab" they become pinned
+#   pinned (lb::OnTabGroupDragged), and dropped above the middle of "Tabs" they become pinned
 #   groups there, with any other dragged tabs (lb::OnTabGroupDropped); a cancelled drag gives its
 #   tabs back their pinned groups (lb::OnTabDragEnded).
 --- a/chrome/browser/sessions/session_service_base.cc

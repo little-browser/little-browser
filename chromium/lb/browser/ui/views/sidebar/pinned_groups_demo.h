@@ -22,7 +22,7 @@ namespace lb {
 //                          pinned one again; it is saved with the space and survives a space
 //                          switch. Then with mouse drags: a tab dropped on its header joins it,
 //                          one dragged above it leaves (but stays in with Esc); its header dragged
-//                          below "+ New Tab", an image of the group following while its tabs fold
+//                          below "Tabs", an image of the group following while its tabs fold
 //                          away and a line showing where it lands, makes it a today group; that
 //                          group's header held above shows a line where it would be pinned and,
 //                          dropped, makes it a pinned group again there. A collapsed pinned

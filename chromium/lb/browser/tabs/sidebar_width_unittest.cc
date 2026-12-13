@@ -317,5 +317,13 @@ TEST(SidebarWidthTest, PinnedGroupsShowWhereTheSidebarShowsAList) {
   EXPECT_FALSE(PinnedGroupsShownFor(false, true, true));
 }
 
+TEST(SidebarWidthTest, SectionHeadingsShowInTheSidebarAndLeaveAGapInTheStrip) {
+  EXPECT_EQ(SectionHeadingHeight(/*pinned_section=*/true, /*compact=*/false, 26, 8), 26);
+  EXPECT_EQ(SectionHeadingHeight(false, false, 26, 8), 26);
+  // The collapsed strip: no "Pinned"; "Tabs" is the gap under the divider.
+  EXPECT_EQ(SectionHeadingHeight(true, true, 26, 8), 0);
+  EXPECT_EQ(SectionHeadingHeight(false, true, 26, 8), 8);
+}
+
 }  // namespace
 }  // namespace lb

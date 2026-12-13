@@ -218,7 +218,7 @@
 +
    OnCollapseStateChanged(state_controller_->GetCollapseState());
  
-   // Little Browser: "+ New Tab" between the pinned and today's tabs.
+   // Little Browser: the "Pinned" and "Tabs" headings above the pinned and today's tabs.
 @@ -915,6 +961,7 @@
      views::View* view) {
    on_animation_update_subscription_.reset();

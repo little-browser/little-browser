@@ -1,8 +1,8 @@
 # Little Browser (Android): tablets get the desktop's sidebar layout (docs/ux.md §10, Tablets),
 # on Chromium's vertical tabs, which are on by default (vertical-tabs-on.patch is the native
 # half). The rail is laid out as the desktop's sidebar (app.littlebrowser.lb.shell.SidebarSpaces):
-# its toolbar and the shown space in the header, "+ New Tab" above today's tabs, every space and ＋
-# in the footer, in place of the rail's own buttons, each time the rail lays those out; tinted
+# its toolbar, the shown space and "Pinned" in the header, the divider (always shown) and "Tabs"
+# above today's tabs, every space and ＋ in the footer, in place of the rail's own buttons, each time the rail lays those out; tinted
 # with the shown space's colour whenever the rail paints itself; pinned tabs as rows. Its widths
 # are the desktop's: 312 dp, dragged up to 600 dp, and 1 dp hidden, so that nothing of it stays on
 # screen (sidebar-slide-in.patch slides it in).
@@ -71,12 +71,12 @@
      /**
 --- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
 +++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailLayout.java
-@@ -191,6 +191,19 @@ public class VerticalTabRailLayout extends ConstraintLayout {
+@@ -197,6 +197,19 @@ public class VerticalTabRailLayout extends ConstraintLayout {
                      }
                  });
          updateHeaderLayout();
 +        // Little Browser: the desktop sidebar's layout: its toolbar and the spaces in the header,
-+        // "+ New Tab" above today's tabs, the spaces and its ＋ in the footer.
++        // "Tabs" above today's tabs, the spaces and its ＋ in the footer.
 +        app.littlebrowser.lb.shell.SidebarSpaces.decorate(
 +                this,
 +                mHeaderContainer,
@@ -91,7 +91,17 @@
      }
  
      /** Returns the main tab list recycler view. */
-@@ -584,6 +597,8 @@ public class VerticalTabRailLayout extends ConstraintLayout {
+@@ -256,6 +269,9 @@ public class VerticalTabRailLayout extends ConstraintLayout {
+ 
+     /** Sets the visibility of the separator between pinned tabs and regular tabs. */
+     void setPinnedTabsSeparatorVisible(boolean visible) {
++        // Little Browser: the divider always shows, between the sidebar's "Pinned" and "Tabs"
++        // sections, as on the desktop (SidebarSpaces).
++        visible = true;
+         if (mPinnedTabsSeparatorView != null) {
+             mPinnedTabsSeparatorView.setVisibility(visible ? View.VISIBLE : View.GONE);
+         }
+@@ -657,6 +673,8 @@ public class VerticalTabRailLayout extends ConstraintLayout {
          incognitoParams.setMarginStart(
                  (!isCollapsed && isIncognitoVisible) ? mFooterButtonGapPx : 0);
          mIncognitoButton.setLayoutParams(incognitoParams);
@@ -100,7 +110,7 @@
      }
  
      @Px
-@@ -600,4 +615,12 @@ public class VerticalTabRailLayout extends ConstraintLayout {
+@@ -673,4 +691,12 @@ public class VerticalTabRailLayout extends ConstraintLayout {
      int getIncognitoChipSizePxForTesting() {
          return mIncognitoChipSizePx;
      }

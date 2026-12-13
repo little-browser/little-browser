@@ -1,7 +1,7 @@
-# Little Browser (Android): while "+ New Tab" is marked, standing for the tab a new tab's search
-# will make (docs/ux.md §10, Tablets), no tab row looks selected: the binder asks the sidebar
+# Little Browser (Android): while a new tab's search is up, the tab it will make not there yet
+# (docs/ux.md §10, Tablets), no tab row looks selected: the binder asks the sidebar
 # (app.littlebrowser.lb.shell.SidebarSpaces.hidesSelection), which binds the rows again when the
-# mark comes and goes.
+# search comes and goes.
 
 --- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/TabVerticalViewBinder.java
 +++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/TabVerticalViewBinder.java
@@ -54,8 +54,8 @@
                  && model.get(TabProperties.IS_INCOGNITO);
      }
  
-+    // Little Browser: no tab row looks selected while "+ New Tab" stands for the tab a new tab's
-+    // search will make (docs/ux.md §10, Tablets).
++    // Little Browser: no tab row looks selected while a new tab's search is up, the tab it will
++    // make not there yet (docs/ux.md §10, Tablets).
 +    private static boolean isSelected(PropertyModel model, View view) {
 +        return model.get(TabProperties.IS_SELECTED)
 +                && !app.littlebrowser.lb.shell.SidebarSpaces.hidesSelection(view);
