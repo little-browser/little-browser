@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,32 +23,51 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/values.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/renderer_context_menu/render_view_context_menu.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/autofill/autofill_context_menu_utils.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/omnibox/omnibox_pedal_implementations.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/toolbar/app_menu_model.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_constants.h"
+#include "chrome/common/webui_url_constants.h"
+#include "components/omnibox/browser/actions/omnibox_pedal_concepts.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/browser_thread.h"
+#include "content/public/browser/context_menu_params.h"
+#include "content/public/browser/webui_config_map.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "lb/browser/demo/demo_log.h"
+#include "lb/browser/demo/demo_report.h"
 #include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_footer_view.h"
 #include "lb/browser/ui/views/sync/sync_dialog.h"
+#include "ui/base/models/menu_model.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
+#include "net/base/ip_endpoint.h"
+#include "net/base/net_errors.h"
+#include "net/server/http_server.h"
+#include "net/server/http_server_request_info.h"
+#include "net/socket/tcp_server_socket.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -56,6 +77,8 @@ namespace {
 constexpr char kMode[] = "settings-pages";
 constexpr char kProfilePage[] = "chrome://settings/people";
 constexpr char kAutofillPage[] = "chrome://settings/autofill";
+constexpr char kDeleteDataPage[] = "chrome://settings/clearBrowserData";
+constexpr char kSafetyHubPage[] = "chrome://settings/safetyCheck";
 constexpr char kAboutPage[] = "chrome://settings/help";
 
 // The About page's "Check for Updates…" button (check-for-updates-ui.patch), through shadow
@@ -84,6 +107,32 @@ constexpr char16_t kUpdateButton[] =
     u"      (window.lbUpdaterFlag ? 'updater ' : 'no-updater ') + b.textContent.trim();"
     u"})()";
 
+// The text Delete browsing data's dialog shows, through shadow roots, leaving out what is hidden;
+// "missing" until the dialog is there.
+constexpr char16_t kDialogText[] =
+    u"(() => {"
+    u"  const find = (root) => {"
+    u"    const d = root.querySelector('#deleteBrowsingDataDialog');"
+    u"    if (d) { return d; }"
+    u"    for (const n of root.querySelectorAll('*')) {"
+    u"      if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) { return f; } }"
+    u"    }"
+    u"    return null;"
+    u"  };"
+    u"  const dialog = find(document);"
+    u"  if (!dialog) { return 'missing'; }"
+    u"  const out = [];"
+    u"  const walk = (n) => {"
+    u"    if (n.nodeType === Node.TEXT_NODE) { out.push(n.nodeValue); return; }"
+    u"    if (n.nodeType === Node.ELEMENT_NODE &&"
+    u"        (n.hidden || getComputedStyle(n).display === 'none')) { return; }"
+    u"    if (n.shadowRoot) { walk(n.shadowRoot); }"
+    u"    for (const c of n.childNodes) { walk(c); }"
+    u"  };"
+    u"  walk(dialog);"
+    u"  return out.join(' ').replace(/\\s+/g, ' ');"
+    u"})()";
+
 // The text a page shows: through shadow roots, leaving out what is hidden.
 constexpr char16_t kShownText[] =
     u"(() => {"
@@ -103,9 +152,100 @@ bool Has(std::string_view text, std::string_view part) {
   return text.find(part) != std::string_view::npos;
 }
 
+// Whether `menu` has Chromium's password manager, or anything else about passwords.
+bool HasPasswordItem(const ui::MenuModel& menu) {
+  for (size_t i = 0; i < menu.GetItemCount(); ++i) {
+    if (menu.GetCommandIdAt(i) == IDC_SHOW_PASSWORD_MANAGER ||
+        Has(base::ToLowerASCII(base::UTF16ToUTF8(menu.GetLabelAt(i))), "password")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Chromium's password manager is nowhere in sight (no-password-manager.patch, shared and
+// desktop): the ⋮ menu's submenu is "Autofill", with no Password Manager; chrome://password-manager
+// isn't served or listed on chrome://chrome-urls; the address bar has no "Manage passwords".
+void CheckNoPasswordManager(BrowserWindowInterface* browser, std::map<std::string, bool>& checks) {
+  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser);
+  checks["menu_autofill"] = false;
+  checks["menu_no_passwords"] = false;
+  if (browser_view) {
+    AppMenuModel menu(browser_view, browser);
+    menu.Init();
+    const std::optional<size_t> autofill =
+        menu.GetIndexOfCommandId(AppMenuModel::kPasswordsAndAutofillMenuPlaceholder);
+    const ui::MenuModel* submenu = autofill ? menu.GetSubmenuModelAt(*autofill) : nullptr;
+    checks["menu_autofill"] = autofill && menu.GetLabelAt(*autofill) == u"Autofill" && submenu &&
+                              MenuHasForDemo(submenu, IDC_SHOW_PAYMENT_METHODS);
+    checks["menu_no_passwords"] = !HasPasswordItem(menu) && submenu && !HasPasswordItem(*submenu);
+  }
+  checks["no_password_manager_page"] = !content::WebUIConfigMap::GetInstance().GetConfig(
+      browser->GetProfile(), GURL("chrome://password-manager/settings"));
+  checks["no_password_manager_url"] =
+      std::ranges::none_of(chrome::ChromeURLHosts(), [](const auto& host) {
+        return std::string_view(host) == "password-manager";
+      });
+  checks["no_manage_passwords_action"] =
+      !GetPedalImplementations().contains(OmniboxPedalId::MANAGE_PASSWORDS);
+}
+
+// The menu Chromium builds for a right-click, here only built, never shown.
+class DemoFieldMenu : public RenderViewContextMenu {
+ public:
+  using RenderViewContextMenu::RenderViewContextMenu;
+  void Show() override {}
+};
+
+// A page with a password field, served over http on 127.0.0.1 from the browser's IO thread: the
+// password manager works only on web pages (not data: or file: ones). Made, used and deleted on
+// the IO thread.
+class LoginPageServer : public net::HttpServer::Delegate {
+ public:
+  // The page's port, or 0 when the server couldn't listen.
+  uint16_t Start() {
+    auto socket = std::make_unique<net::TCPServerSocket>(nullptr, net::NetLogSource());
+    if (socket->ListenWithAddressAndPort("127.0.0.1", 0, 1) != net::OK) {
+      return 0;
+    }
+    server_ = std::make_unique<net::HttpServer>(std::move(socket), this);
+    net::IPEndPoint address;
+    return server_->GetLocalAddress(&address) == net::OK ? address.port() : 0;
+  }
+
+  void OnConnect(int connection_id) override {}
+  void OnHttpRequest(int connection_id, const net::HttpServerRequestInfo& info) override {
+    server_->Send200(connection_id,
+                     "<form><input name=user><input type=password name=pass></form>",
+                     "text/html", kAnnotation);
+  }
+  void OnWebSocketRequest(int connection_id, const net::HttpServerRequestInfo& info) override {}
+  void OnWebSocketMessage(int connection_id, std::string data) override {}
+  void OnClose(int connection_id) override {}
+
+ private:
+  static constexpr net::NetworkTrafficAnnotationTag kAnnotation =
+      net::DefineNetworkTrafficAnnotation("lb_settings_demo_page", R"(
+        semantics {
+          sender: "Little Browser's settings-pages demo"
+          description: "A login page the demo serves to itself on 127.0.0.1."
+          trigger: "--lb-sidebar-demo=settings-pages, a developer's switch."
+          data: "A fixed page."
+          destination: LOCAL
+        }
+        policy {
+          cookies_allowed: NO
+          setting: "Only with the developer's switch."
+          policy_exception_justification: "A developer's demo."
+        })");
+
+  std::unique_ptr<net::HttpServer> server_;
+};
+
 class SettingsDemo {
  public:
   explicit SettingsDemo(BrowserWindowInterface* browser) {
+    CheckNoPasswordManager(browser, checks_);
     content::WebContents* tab =
         chrome::AddAndReturnTabAt(browser, GURL(kProfilePage), -1, /*foreground=*/true);
     tab_ = tab ? tab->GetWeakPtr() : nullptr;
@@ -128,8 +268,12 @@ class SettingsDemo {
       Later();
       return;
     }
+    if (url_ == password_page_.spec()) {
+      CheckPasswordField();
+      return;
+    }
     tab_->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
-        url_ == kAboutPage ? kUpdateButton : kShownText,
+        url_ == kAboutPage ? kUpdateButton : url_ == kDeleteDataPage ? kDialogText : kShownText,
         base::BindOnce(url_ == kAboutPage ? &SettingsDemo::OnAbout : &SettingsDemo::OnText,
                        weak_factory_.GetWeakPtr()),
         content::ISOLATED_WORLD_ID_GLOBAL);
@@ -162,9 +306,32 @@ class SettingsDemo {
     const std::string text = result.is_string() ? result.GetString() : std::string();
     const bool profile_page = url_ == kProfilePage;
     // Settings draws its pages a moment after they load: Profiles lists the profiles (New profile).
-    const bool ready = profile_page ? Has(text, "New profile") : Has(text, "Addresses");
+    const bool ready = profile_page               ? Has(text, "New profile")
+                       : url_ == kAutofillPage    ? Has(text, "Addresses")
+                       : url_ == kDeleteDataPage  ? Has(text, "Delete browsing data")
+                                                  : Has(text, "Safety at a glance");
     if (!ready && ++reads_ < 20) {
       Later();
+      return;
+    }
+    // Delete browsing data and Safety Hub say nothing of passwords: Chromium's password manager
+    // isn't there to send anyone to (no-password-manager-ui.patch).
+    if (url_ == kDeleteDataPage || url_ == kSafetyHubPage) {
+      const bool delete_data = url_ == kDeleteDataPage;
+      checks_[delete_data ? "delete_data_no_passwords" : "safety_hub_no_passwords"] =
+          ready && !Has(base::ToLowerASCII(text), "password");
+      if (!checks_[delete_data ? "delete_data_no_passwords" : "safety_hub_no_passwords"]) {
+        autofill_text_ += " | " + url_ + ": " + text.substr(0, 400);
+      }
+      if (delete_data) {
+        Load(kSafetyHubPage);
+        return;
+      }
+      server_.reset(new LoginPageServer());
+      // Unretained: the server is deleted on the IO thread, after this task.
+      content::GetIOThreadTaskRunner({})->PostTaskAndReplyWithResult(
+          FROM_HERE, base::BindOnce(&LoginPageServer::Start, base::Unretained(server_.get())),
+          base::BindOnce(&SettingsDemo::OnServer, weak_factory_.GetWeakPtr()));
       return;
     }
     if (profile_page) {
@@ -174,11 +341,7 @@ class SettingsDemo {
       // Chromium's sync rows; Settings' menu has Little Browser's Sync.
       checks_["no_chromium_sync"] =
           !Has(text, "Sync and Google services") && !Has(text, "Turn on sync");
-      url_ = kAutofillPage;
-      reads_ = 0;
-      tab_->GetController().LoadURL(GURL(kAutofillPage), content::Referrer(),
-                                    ui::PAGE_TRANSITION_TYPED, std::string());
-      Later();
+      Load(kAutofillPage);
       return;
     }
     checks_["autofill_title"] = Has(text, "Autofill");
@@ -187,9 +350,49 @@ class SettingsDemo {
     checks_["no_related_services"] = !Has(text, "Related services");
     checks_["no_google"] = checks_["no_google"] && !Has(text, "Google");
     autofill_text_ = text.substr(0, 600);
-    url_ = kAboutPage;
+    Load(kDeleteDataPage);
+  }
+
+  void OnServer(uint16_t port) {
+    if (!port) {
+      checks_["password_field_menu_offered"] = false;
+      Load(kAboutPage);
+      return;
+    }
+    password_page_ = GURL("http://127.0.0.1:" + base::NumberToString(port) + "/login");
+    Load(password_page_.spec().c_str());
+  }
+
+  // A password field's right-click menu has no "Import passwords", which would open Chromium's
+  // password manager (no-password-manager.patch), though the menu's password items are offered
+  // for the field: there, Chromium's own menu adds it whenever it has no saved password to offer.
+  void CheckPasswordField() {
+    content::RenderFrameHost* frame = tab_->GetPrimaryMainFrame();
+    content::ContextMenuParams params;
+    params.page_url = password_page_;
+    params.frame_url = password_page_;
+    params.is_editable = true;
+    params.form_control_type = blink::mojom::FormControlType::kInputPassword;
+    const bool offered = autofill::ShouldAddPasswordsManualFallbackItem(*frame, params);
+    if (!offered && ++reads_ < 20) {
+      Later();  // the password manager binds to the page a moment after it loads
+      return;
+    }
+    DemoFieldMenu menu(*frame, params, /*is_paste_enabled=*/false,
+                       /*is_paste_and_match_style_enabled=*/false);
+    menu.Init();
+    checks_["password_field_menu_offered"] = offered;
+    checks_["password_field_no_import"] =
+        !menu.menu_model()
+             .GetIndexOfCommandId(IDC_CONTENT_CONTEXT_AUTOFILL_FALLBACK_PASSWORDS_IMPORT_PASSWORDS)
+             .has_value();
+    Load(kAboutPage);
+  }
+
+  void Load(const char* url) {
+    url_ = url;
     reads_ = 0;
-    tab_->GetController().LoadURL(GURL(kAboutPage), content::Referrer(), ui::PAGE_TRANSITION_TYPED,
+    tab_->GetController().LoadURL(GURL(url), content::Referrer(), ui::PAGE_TRANSITION_TYPED,
                                   std::string());
     Later();
   }
@@ -201,6 +404,8 @@ class SettingsDemo {
 
   base::WeakPtr<content::WebContents> tab_;
   std::string url_;
+  GURL password_page_;
+  std::unique_ptr<LoginPageServer, content::BrowserThread::DeleteOnIOThread> server_;
   int reads_ = 0;
   std::map<std::string, bool> checks_;
   std::string autofill_text_;

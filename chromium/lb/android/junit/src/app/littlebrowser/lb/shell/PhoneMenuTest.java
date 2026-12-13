@@ -128,7 +128,7 @@ public class PhoneMenuTest {
                 PhoneMenu.forTablet(Arrays.asList("A Personal", "B Work"), false, false);
         assertEquals(
                 Arrays.asList(
-                        "NEW_TAB", "NEW_INCOGNITO_TAB", "DIVIDER", "SUBMENU", "PASSWORDS",
+                        "NEW_TAB", "NEW_INCOGNITO_TAB", "DIVIDER", "SUBMENU", "SUBMENU",
                         "HISTORY_MENU", "DOWNLOADS", "SUBMENU", "DELETE_DATA", "DIVIDER", "ZOOM",
                         "DIVIDER", "TRANSLATE", "FIND", "SHARE_MENU", "DIVIDER", "ABOUT",
                         "SETTINGS"),
@@ -143,6 +143,12 @@ public class PhoneMenuTest {
         assertEquals(R.id.lb_menu_new_space, spaces.children.get(2).id);
         assertEquals(R.id.lb_menu_archived_tabs, spaces.children.get(3).id);
         assertEquals(R.string.lb_archived_tabs, spaces.children.get(3).titleRes);
+        // Autofill ▸: Chromium's Payment methods and Addresses and more, and no password manager
+        // of Chromium's (docs/design.md §7.8).
+        PhoneMenu.Entry autofill = entries.get(4);
+        assertEquals(R.id.lb_menu_autofill, autofill.id);
+        assertEquals(R.string.lb_autofill, autofill.titleRes);
+        assertEquals(Arrays.asList("PAYMENT_METHODS", "ADDRESSES"), kinds(autofill.children));
         assertEquals(-1, PhoneMenu.goSpaceIndex(PhoneMenu.spaceId(0)));
         // Bookmarks and lists ▸: Add Bookmark, the bookmark manager, Import.
         PhoneMenu.Entry bookmarks = entries.get(7);

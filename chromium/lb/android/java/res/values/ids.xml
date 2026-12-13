@@ -38,6 +38,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <item name="lb_menu_spaces" type="id" />
     <item name="lb_menu_new_space" type="id" />
     <item name="lb_menu_bookmarks_and_lists" type="id" />
+    <item name="lb_menu_autofill" type="id" />
     <item name="lb_menu_go_space_0" type="id" />
     <item name="lb_menu_go_space_1" type="id" />
     <item name="lb_menu_go_space_2" type="id" />

@@ -11,6 +11,7 @@ import org.chromium.build.annotations.NullMarked;
 import app.littlebrowser.lb.tabs.TabNames;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -42,7 +43,8 @@ public final class PhoneMenu {
         HISTORY,
         BOOKMARKS,
         // The tablet's: Chromium's submenus and items as its desktop-like menu has them.
-        PASSWORDS,
+        PAYMENT_METHODS,
+        ADDRESSES,
         HISTORY_MENU,
         DELETE_DATA,
         ZOOM,
@@ -121,7 +123,8 @@ public final class PhoneMenu {
 
     /**
      * The tablet's ⋮ menu, the desktop's: New tab, New incognito tab; Spaces ▸ ({@code spaces},
-     * every space's label in order, then New space… and Archived tabs), Passwords and autofill ▸, History ▸,
+     * every space's label in order, then New space… and Archived tabs), Autofill ▸ (Payment methods,
+     * Addresses and more: no password manager of Chromium's, docs/design.md §7.8), History ▸,
      * Downloads, Bookmarks and lists ▸ (Add or Remove Bookmark, the bookmark manager, Import
      * bookmarks…), Delete browsing data…; Zoom; Translate…, Find in page, Share ▸; About, Settings.
      * Over an incognito tab Bookmarks and lists ▸ has no Add Bookmark.
@@ -148,7 +151,15 @@ public final class PhoneMenu {
                         true,
                         false,
                         spaceItems));
-        entries.add(Entry.of(Kind.PASSWORDS));
+        entries.add(
+                new Entry(
+                        Kind.SUBMENU,
+                        R.id.lb_menu_autofill,
+                        R.string.lb_autofill,
+                        "",
+                        true,
+                        false,
+                        Arrays.asList(Entry.of(Kind.PAYMENT_METHODS), Entry.of(Kind.ADDRESSES))));
         entries.add(Entry.of(Kind.HISTORY_MENU));
         entries.add(Entry.of(Kind.DOWNLOADS));
         List<Entry> bookmarks = new ArrayList<>();

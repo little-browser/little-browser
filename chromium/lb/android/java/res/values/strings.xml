@@ -57,6 +57,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_use_page_as_link">Use Current Page as Link</string>
     <string name="lb_pinned_link">Pinned Link</string>
     <string name="lb_bookmarks_and_lists">Bookmarks and lists</string>
+    <string name="lb_autofill">Autofill</string>
     <string name="lb_add_bookmark">Add Bookmark</string>
     <string name="lb_remove_bookmark">Remove Bookmark</string>
     <string name="lb_close_tab">Close Tab</string>

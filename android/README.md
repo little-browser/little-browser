@@ -60,7 +60,7 @@ defaults the desktop build has:
 | `welcome-terms-url`, `welcome-terms` | The welcome screen's terms link opens our terms of use (littlebrowser.app/terms), not Google's |
 | `no-account-button` | The Google account button on the new tab page's bar, which only led to sign-in |
 | `no-adaptive-toolbar-button` | The bar's adaptive shortcut button (Ask Gemini, New tab, Share and others) and Settings › Appearance's Toolbar shortcut |
-| `settings-no-google-deps`, `settings-no-google` | Settings' Google services, sign-in and Password Manager rows: Settings has no "You and Google" section, its "Autofill" page has no Password Manager card, and search suggestions' switch is on the Search engine page |
+| `settings-no-google-deps`, `settings-no-google` | Settings' Google services, sign-in and Password Manager rows: Settings has no "You and Google" section, its "Autofill" page has no Password Manager card, Delete browsing data has no "Saved passwords", and search suggestions' switch is on the Search engine page |
 | `privacy-default-prefs` | Google sign-in not allowed; Touch to Search off. The other privacy defaults are shared with the desktop (`chromium/lb/browser/prefs/pref_defaults.*`): third-party cookies blocked; search suggestions, hyperlink auditing, address and card autofill, password saving and auto sign-in, and payment-method queries off |
 | `first-run-usage-stats-off` | The first-run screen no longer opts in to usage statistics |
 

@@ -825,7 +825,7 @@ public class LbPhoneShell {
 
     /**
      * Whether {@code context}'s window has the tablet's menu, the desktop's with its submenus
-     * (History ▸, Passwords and autofill ▸, Share ▸), whatever Chromium's own flags say.
+     * (History ▸, Autofill ▸, Share ▸), whatever Chromium's own flags say.
      */
     public static boolean forcesSubmenus(@Nullable Context context) {
         Activity activity = context == null ? null : ContextUtils.activityFromContext(context);

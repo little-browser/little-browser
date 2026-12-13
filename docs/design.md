@@ -402,10 +402,25 @@ specified but not built. How Android gets each macOS feature, and how far each i
   hidden** (pref off + UI removed, rather than deleting code — far cheaper to maintain): Settings'
   page is "Autofill", with no Password Manager card and no "Related services" (Password Manager,
   Google Wallet, Google Account), and "You and Google" is "Profile", with no sign-in, sync, Google
-  services or Google Account rows (`desktop/patches/lb/settings-no-google-ui.patch`). Passwords
-  are an extension's job: on first run the user can pick 1Password, Bitwarden or Proton Pass, which
-  installs from the Chrome Web Store after Chromium's install prompt ([ux.md](ux.md) §12).
-- Android: Android Autofill framework (password managers plug in here) + Chromium addresses.
+  services or Google Account rows (`desktop/patches/lb/settings-no-google-ui.patch`). The ⋮
+  menu's "Passwords and autofill" is "Autofill" (Payment methods, Addresses and more and
+  Chromium's other autofill items), with no Password Manager, in its menu built from actions
+  (behind a flag) too, and no Password Manager tutorial or shortcut tip points into it; a
+  password field's context menu has
+  no "Import passwords"; chrome://password-manager isn't served, so it leads nowhere, and
+  chrome://chrome-urls doesn't list it; Delete browsing data's "Manage other data" has no
+  "Passwords and passkeys" and says nothing of passwords; Safety Hub has no Passwords card;
+  Settings' menu shows "Autofill" with a pencil, not a key; the address bar has no "Manage
+  passwords" action (`chromium/patches/no-password-manager.patch`,
+  `desktop/patches/lb/no-password-manager*.patch`).
+  Passwords are an extension's job: on first run the user can pick 1Password, Bitwarden or Proton
+  Pass, which installs from the Chrome Web Store after Chromium's install prompt ([ux.md](ux.md) §12).
+- Android: Android Autofill framework (password managers plug in here) + Chromium addresses. No
+  Google Password Manager either: not in Settings' "Autofill" page, nor "Saved passwords" in Delete
+  browsing data (`settings-no-google.patch`), in the tablet's ⋮ menu, whose "Autofill" submenu
+  has Payment methods and Addresses and more (`PhoneMenu`; Chromium's own menu, in a window
+  without the shell, likewise: `shell-menu.patch`), or as the address bar's "Manage
+  passwords" action (the shared patch).
 - iOS: system AutoFill (contacts, passwords from third-party credential providers). Behaviour inside `WKWebView` must be verified.
 
 ### 7.9 Developer tools

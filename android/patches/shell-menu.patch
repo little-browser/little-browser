@@ -4,7 +4,8 @@
 # Downloads and Settings; on home: New tab, New incognito tab, History, Downloads, Bookmarks,
 # Import bookmarks… and Settings. On a tablet, the desktop's ⋮ menu with its submenus, which the
 # shell turns on there, and no icon row. Add Bookmark is the bookmark star's; Remove Bookmark
-# removes every bookmark of the page.
+# removes every bookmark of the page. Chromium's own menu, in a window without the shell, has
+# "Autofill" in place of "Passwords and autofill", with no Google Password Manager.
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
@@ -66,7 +67,7 @@
          GURL url = currentTab != null ? currentTab.getUrl() : GURL.emptyGURL();
          final boolean isNativePage =
                  UrlUtilities.isChromeScheme(url)
-@@ -354,6 +365,153 @@
+@@ -354,6 +365,150 @@
          }
      }
  
@@ -146,11 +147,8 @@
 +                case NEW_INCOGNITO_TAB -> items.add(buildNewIncognitoTabItem());
 +                case HISTORY -> items.add(mHistoryItemBuilder.buildHistoryItem(icons));
 +                case BOOKMARKS -> items.add(mBookmarksItemBuilder.buildBookmarksItem(icons));
-+                case PASSWORDS -> {
-+                    if (shouldShowPasswordsAndAutofillParentItem()) {
-+                        items.add(buildPasswordsAndAutofillParentItem());
-+                    }
-+                }
++                case PAYMENT_METHODS -> items.add(buildPaymentsItem());
++                case ADDRESSES -> items.add(buildAddressesAndMoreItem());
 +                case HISTORY_MENU ->
 +                        items.add(
 +                                mHistoryItemBuilder.shouldShowHistoryParentItem()
@@ -220,3 +218,44 @@
      private void populatePageModeMenuWithoutSubmenus(
              MVCListAdapter.ModelList modelList,
              @Nullable Tab currentTab,
+@@ -1002,18 +1157,6 @@
+         return isSubmenusEnabled(mContext);
+     }
+ 
+-    private ListItem buildGooglePasswordManagerItem() {
+-        return AppMenuItemUtils.createStandardListItem(
+-                AppMenuItemUtils.buildModelForStandardMenuItem(
+-                        mContext,
+-                        getAppMenuItemTheme(),
+-                        R.id.google_password_manager_menu_id,
+-                        R.string.menu_google_password_manager,
+-                        Resources.ID_NULL,
+-                        isMenuIconAtStart()),
+-                /* showIcon= */ false);
+-    }
+-
+     private ListItem buildPaymentsItem() {
+         return AppMenuItemUtils.createStandardListItem(
+                 AppMenuItemUtils.buildModelForStandardMenuItem(
+@@ -1041,8 +1184,8 @@
+     private ListItem buildPasswordsAndAutofillParentItem() {
+         assert shouldShowPasswordsAndAutofillParentItem();
+ 
++        // Little Browser: "Autofill", with no Google Password Manager (docs/design.md §7.8).
+         List<ListItem> submenuItems = new ArrayList<>();
+-        submenuItems.add(buildGooglePasswordManagerItem());
+         submenuItems.add(buildPaymentsItem());
+         submenuItems.add(buildAddressesAndMoreItem());
+ 
+@@ -1052,9 +1195,9 @@
+                         mContext,
+                         getAppMenuItemTheme(),
+                         R.id.passwords_and_autofill_parent_menu_id,
+-                        R.string.menu_passwords_and_autofill,
++                        app.littlebrowser.lb.shell.R.string.lb_autofill,
+                         shouldShowIconBeforeItem()
+-                                ? R.drawable.ic_password_manager_24dp
++                                ? R.drawable.ic_edit_24dp
+                                 : Resources.ID_NULL,
+                         () -> submenuItems,
+                         isMenuIconAtStart()));

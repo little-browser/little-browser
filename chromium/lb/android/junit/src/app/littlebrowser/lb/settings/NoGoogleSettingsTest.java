@@ -19,7 +19,10 @@ import org.junit.runner.RunWith;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 
-/** Settings without Google's account, sync, services or Password Manager rows. */
+/**
+ * Settings without Google's account, sync, services or Password Manager rows, and Delete browsing
+ * data without saved passwords.
+ */
 @RunWith(BaseRobolectricTestRunner.class)
 public class NoGoogleSettingsTest {
     @Test
@@ -30,13 +33,15 @@ public class NoGoogleSettingsTest {
                     "sign_in",
                     "google_services",
                     "autofill_and_passwords_signin_promo",
-                    "autofill_and_passwords_gpm"
+                    "autofill_and_passwords_gpm",
+                    "clear_passwords_checkbox"
                 }) {
             assertFalse(key, NoGoogleSettings.shows(key));
         }
     }
 
-    // The rest of Settings stays, Autofill's addresses, payment methods and autofill service too.
+    // The rest of Settings stays, Autofill's addresses, payment methods and autofill service too,
+    // and Delete browsing data's other kinds of data.
     @Test
     public void otherRowsAreShown() {
         for (String key :
@@ -47,7 +52,11 @@ public class NoGoogleSettingsTest {
                     "autofill_and_passwords_payments",
                     "autofill_and_passwords_addresses",
                     "autofill_and_passwords_settings",
-                    "privacy"
+                    "privacy",
+                    "clear_history_checkbox",
+                    "clear_cookies_checkbox",
+                    "clear_cache_checkbox",
+                    "clear_form_data_checkbox"
                 }) {
             assertTrue(key, NoGoogleSettings.shows(key));
         }

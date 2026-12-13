@@ -56,6 +56,8 @@ lb/little-window-shortcut-linux.patch # [linux] Ctrl+Alt+N opens the command bar
 lb/little-window-link-menu.patch     # a link's context menu has Open Link in Little Window
 lb/little-window-menu.patch           # [mac] the File menu has New little window (Cmd+Option+N)
 lb/spaces-menu.patch                 # the ⋮ menu has Spaces (switch, new, manage) in place of Profile
+lb/no-password-manager.patch         # the ⋮ menu's "Autofill" has no Password Manager; a password field has no Import passwords
+lb/no-password-manager-ui.patch      # no chrome://password-manager (UI)
 lb/little-window-app-menu-linux.patch # [linux] the ⋮ menu has New little window (Ctrl+Alt+N)
 lb/little-window-other-apps.patch    # links on a second launch's command line open in little windows
 lb/little-window-other-apps-mac.patch # [mac] links other apps open through macOS (mail, `open`) open in little windows

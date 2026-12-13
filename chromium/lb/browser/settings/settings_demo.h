@@ -15,7 +15,12 @@ namespace lb {
 // reads the text each shows (hidden rows left out) and logs, once, "lb demo: settings-pages PASS
 // ..." or "... FAIL ...": the first must be called "Profiles", with no "Google" in it, and the
 // second "Autofill", with no passwords, Password Manager or "Related services"
-// (desktop/patches/lb/settings-no-google-ui.patch). Then the About page: its "Check for Updates…"
+// (desktop/patches/lb/settings-no-google-ui.patch). Chromium's password manager is nowhere else
+// either (no-password-manager.patch): the ⋮ menu's submenu is "Autofill", with Payment methods
+// and nothing about passwords, chrome://password-manager is neither served nor listed, the
+// address bar has no "Manage passwords" action, Delete browsing data's dialog and Safety Hub
+// say nothing of passwords, and a password field's right-click menu, on a page from disk, has no
+// "Import passwords". Then the About page: its "Check for Updates…"
 // button must be there, labelled, and shown exactly when the updater runs, as the page's
 // lbCanCheckForUpdates says (desktop/patches/lb/check-for-updates-ui.patch). Returns false for
 // any other mode.

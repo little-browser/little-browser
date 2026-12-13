@@ -419,9 +419,13 @@ with the new page it gets, its unnamed title must be its link's, and it must be 
 its link), checks the space's saved tabs, and shows it again (it must load its link); with
 `--lb-ui-snapshot-sidebar=<png>` the first captures the slid-in sidebar after the drag (and stops
 there, leaving its tabs, pinned ones too, in the profile: use a throwaway one), the second the named rows at the end;
-`=settings-pages` opens Settings' profile and autofill pages and reads what they show: "Profiles"
-with nothing about Google or Chromium's sync, and "Autofill" with no passwords, Password Manager or Related
-services, then the About page, whose "Check for Updates…" button must be there and shown exactly
+`=settings-pages` first checks that Chromium's password manager is out of sight: the ⋮ menu's
+"Autofill" submenu has nothing about passwords, chrome://password-manager is neither served nor
+listed, and the address bar has no "Manage passwords" action. It then opens Settings' profile and
+autofill pages and reads what they show: "Profiles" with nothing about Google or Chromium's sync,
+and "Autofill" with no passwords, Password Manager or Related services; Delete browsing data and
+Safety Hub, neither saying anything of passwords; a page from disk with a password field, whose
+right-click menu (built, not shown) has no "Import passwords"; then the About page, whose "Check for Updates…" button must be there and shown exactly
 when the updater runs (the page's `lbCanCheckForUpdates`);
 `=spaces-settings` opens Settings › Spaces: a row per space, Spaces and Profiles in Settings'
 menu; through the page, the first space's down button moves it, a typed name renames and a chosen

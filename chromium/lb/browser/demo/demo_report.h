@@ -27,6 +27,10 @@ namespace tabs {
 class TabInterface;
 }  // namespace tabs
 
+namespace ui {
+class MenuModel;
+}
+
 namespace views {
 class View;
 }  // namespace views
@@ -72,6 +76,8 @@ std::vector<T*> FindViewsForDemo(views::View* root) {
 }
 // `browser`'s window as a view tree (its BrowserView), or null.
 views::View* WindowViewForDemo(BrowserWindowInterface* browser);
+// Whether `menu` (none: false) has `command` among its own items, not its submenus'.
+bool MenuHasForDemo(const ui::MenuModel* menu, int command);
 // Whether `browser`'s window menu (a right-click on the title area) has `command`.
 bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command);
 

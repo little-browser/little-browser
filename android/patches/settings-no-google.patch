@@ -2,8 +2,9 @@
 # (docs/design.md §7.8), as on the desktop: no "You and Google" section, so no sign-in or Google
 # services row, and "Autofill and passwords" is "Autofill", without the sign-in promo or the
 # Password Manager card (passwords are a password manager's, which plugs into Android's autofill).
-# Search suggestions' switch, which only the Google services page had, is on the Search engine
-# page. Which rows go is app.littlebrowser.lb.settings.NoGoogleSettings; the switch is
+# Delete browsing data has no "Saved passwords": there are none. Search suggestions' switch, which
+# only the Google services page had, is on the Search engine page. Which rows go is
+# app.littlebrowser.lb.settings.NoGoogleSettings; the switch is
 # app.littlebrowser.lb.search.SearchSuggestions. Other languages fall back to English for the
 # "Autofill" title until it is translated.
 
@@ -77,6 +78,21 @@
  
                      String autofillSettingsEntryId = getUniqueId(PREF_AUTOFILL_SETTINGS);
                      SettingsIndexData.Entry autofillSettingsEntry =
+--- a/chrome/android/java/src/org/chromium/chrome/browser/browsing_data/ClearBrowsingDataFragment.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/browsing_data/ClearBrowsingDataFragment.java
+@@ -511,7 +511,11 @@
+         if (!TextUtils.equals(referrer, SearchActivity.class.getName())) {
+             options.add(DialogOption.CLEAR_TABS);
+         }
+-        if (!ChromeFeatureList.isEnabled(ChromeFeatureList.DBD_PASSWORD_REMOVAL_ON_ANDROID)) {
++        // Little Browser: no saved passwords to delete: passwords are a password manager's
++        // (docs/design.md §7.8).
++        if (!ChromeFeatureList.isEnabled(ChromeFeatureList.DBD_PASSWORD_REMOVAL_ON_ANDROID)
++                && app.littlebrowser.lb.settings.NoGoogleSettings.shows(
++                        getPreferenceKey(DialogOption.CLEAR_PASSWORDS))) {
+             options.add(DialogOption.CLEAR_PASSWORDS);
+         }
+ 
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -752,8 +752,8 @@

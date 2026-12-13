@@ -673,7 +673,7 @@ window (whose toolbar holds the window's own controls), has Chromium's toolbar a
 instead.
 
 The **⋮ menu** is the desktop's, less what Android hasn't (new windows, extensions): New tab, New
-incognito tab; Spaces ▸ (every space, New space…, Archived tabs), Passwords and autofill ▸, History ▸, Downloads, Bookmarks and lists ▸
+incognito tab; Spaces ▸ (every space, New space…, Archived tabs), Autofill ▸ (Payment methods, Addresses and more), History ▸, Downloads, Bookmarks and lists ▸
 (Add Bookmark or Remove Bookmark, the bookmark manager, Import bookmarks…), Delete browsing data…;
 Zoom; Translate…, Find in page, Share ▸ (Share…, Print…, Add to Home screen); About Little
 Browser, Settings. It has no icon row: back, forward and reload are in the title row, and page info

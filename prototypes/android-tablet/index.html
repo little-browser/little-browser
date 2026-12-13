@@ -517,7 +517,7 @@ function pageMenu(el){
     {t:'New tab',do:()=>startNewTab(false)},{t:'New incognito tab',do:()=>startNewTab(true)},
     '-',
     {t:'Spaces',sub:()=>[...S.spaces.map((s,i)=>({t:`${s.icon}  ${s.name}`,chk:!S.inc&&i===S.cur?true:undefined,do:()=>switchSpace(i)})),'-',{t:'New space…',do:newSpace},{t:'Incognito tabs',do:showIncognito}]},
-    {t:'Passwords and autofill',sub:()=>[{t:'Passwords',do:()=>toast('Your password manager, or Chromium’s')},{t:'Payment methods',do:()=>toast('Chromium’s Payment methods')},{t:'Addresses and more',do:()=>toast('Chromium’s Addresses')}]},
+    {t:'Autofill',sub:()=>[{t:'Payment methods',do:()=>toast('Chromium’s Payment methods')},{t:'Addresses and more',do:()=>toast('Chromium’s Addresses')}]},
     {t:'History',sub:()=>[{t:'History',do:()=>toast('Chromium’s History page')},'-',{head:'Recently visited'},...ALL.slice(5,9).map(h=>({t:titleOf(h),do:()=>navigate(h)}))]},
     {t:'Downloads',do:()=>toast('Chromium’s Downloads')},
     {t:'Bookmarks and lists',sub:()=>[

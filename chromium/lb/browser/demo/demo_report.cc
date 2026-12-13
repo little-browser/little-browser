@@ -84,15 +84,18 @@ views::View* WindowViewForDemo(BrowserWindowInterface* browser) {
   return BrowserView::GetBrowserViewForBrowser(browser);
 }
 
-bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command) {
-  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
-  ui::MenuModel* menu = view ? view->browser_widget()->GetSystemMenuModel() : nullptr;
+bool MenuHasForDemo(const ui::MenuModel* menu, int command) {
   for (size_t i = 0; menu && i < menu->GetItemCount(); ++i) {
     if (menu->GetCommandIdAt(i) == command) {
       return true;
     }
   }
   return false;
+}
+
+bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
+  return MenuHasForDemo(view ? view->browser_widget()->GetSystemMenuModel() : nullptr, command);
 }
 
 TabView* FindTabViewForDemo(BrowserWindowInterface* browser, const tabs::TabInterface* tab) {
