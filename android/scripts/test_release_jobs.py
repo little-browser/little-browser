@@ -331,7 +331,9 @@ class ReleaseHostTest(unittest.TestCase):
         return result, installs
 
     BASE = ("awscli", "jq", "openssl", "python3", "curl")
-    SIGNING = BASE + ("apksigner", "openjdk-21-jdk-headless")
+    # Ubuntu's default JDK: fdroidserver runs /usr/lib/jvm/default-java's jarsigner, which only
+    # that package installs (fdroidserver alone brings the default Java's runtime, without one).
+    SIGNING = BASE + ("apksigner", "default-jdk-headless")
 
     def test_play_signs_nothing(self):
         result, installs = self.run_host("play")
@@ -339,7 +341,7 @@ class ReleaseHostTest(unittest.TestCase):
         self.assertEqual(len(installs), 1)
         for package in self.BASE:
             self.assertIn(package, installs[0])
-        for package in ("apksigner", "openjdk-21-jdk-headless", "git", "fdroidserver"):
+        for package in ("apksigner", "default-jdk-headless", "git", "fdroidserver"):
             self.assertNotIn(package, installs[0])
 
     def test_package(self):

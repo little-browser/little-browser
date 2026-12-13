@@ -9,15 +9,16 @@
 #   android/scripts/release-host.sh package   the same, sign.sh
 #   android/scripts/release-host.sh publish   the same, publish-release.sh, fdroid-repo.sh
 #
-# Ubuntu's own packages: the AWS CLI, jq and Python for every job; apksigner and a JDK (jarsigner,
-# keytool) for signing; and for publishing git (the release notes read the commits) and
-# fdroidserver.
+# Ubuntu's own packages: the AWS CLI, jq and Python for every job; apksigner and Ubuntu's default
+# JDK (jarsigner, keytool) for signing; and for publishing git (the release notes read the commits)
+# and fdroidserver. The JDK is the default one because fdroidserver signs its index with
+# /usr/lib/jvm/default-java's jarsigner, and fdroidserver alone brings only that Java's runtime.
 set -euo pipefail
 
 case "${1:-}" in
   play) extra=() ;;
-  package) extra=(apksigner openjdk-21-jdk-headless) ;;
-  publish) extra=(apksigner openjdk-21-jdk-headless git fdroidserver) ;;
+  package) extra=(apksigner default-jdk-headless) ;;
+  publish) extra=(apksigner default-jdk-headless git fdroidserver) ;;
   *) echo "usage: release-host.sh play|package|publish" >&2; exit 1 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
