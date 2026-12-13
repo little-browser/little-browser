@@ -10,7 +10,7 @@
 #
 # Output: android/build/src/out/<cpu>/apks/ChromePublic.apk, signed with Chromium's public debug
 # key. GN args: android/args/android.gn. Then checks the APK (check_apk.py) and runs our Java's
-# tests (lb_junit_tests).
+# tests (lb_junit_tests), showing only a failing test's own output.
 # LB_NINJA_FLAGS, LB_CC_WRAPPER and LB_RELEASE work as in desktop/scripts/build.sh. A release
 # (LB_RELEASE) also gets its version code (version_code.py) and the App Bundle Google Play takes,
 # apks/ChromePublic.aab, which sign.sh signs with the APK.
@@ -48,6 +48,14 @@ if [ -n "${LB_RELEASE:-}" ]; then echo "Built: $OUT/apks/ChromePublic.aab (versi
 # The APK asks for no advertising ID or ad services (android/patches/no-adservices.patch).
 python3 "$ANDROID_DIR/scripts/check_apk.py" "$SRC" "$OUT/apks/ChromePublic.apk"
 
-# Our Java's Robolectric tests, on this host (chromium/lb/android/BUILD.gn).
+# Our Java's Robolectric tests, on this host (chromium/lb/android/BUILD.gn). Quietly: every passing
+# test's logging would fill CI's job log past its limit. A failure shows the output of each test
+# that didn't pass (junit_failures.py); the rest is in the raw log the runner names.
 log "lb_junit_tests"
-"$OUT/bin/run_lb_junit_tests"
+JUNIT_OUTPUT="$OUT/lb_junit_tests.txt"
+if ! "$OUT/bin/run_lb_junit_tests" -q > "$JUNIT_OUTPUT" 2>&1; then
+  cat "$JUNIT_OUTPUT"
+  python3 "$ANDROID_DIR/scripts/junit_failures.py" "$JUNIT_OUTPUT"
+  die "lb_junit_tests failed"
+fi
+cat "$JUNIT_OUTPUT"

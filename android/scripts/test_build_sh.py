@@ -47,7 +47,8 @@ class BuildShTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         repo = self.repo = os.path.join(self.tmp, "repo")
         for rel in ("android/scripts/build.sh", "android/scripts/version_code.py",
-                    "android/args/android.gn", "chromium/scripts/lib.sh"):
+                    "android/scripts/junit_failures.py", "android/args/android.gn",
+                    "chromium/scripts/lib.sh"):
             os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
             shutil.copy2(os.path.join(REPO, rel), os.path.join(repo, rel))
         write(os.path.join(repo, "chromium/VERSIONS"), "CHROMIUM_VERSION=158.0.8127.107\n")
@@ -67,9 +68,19 @@ class BuildShTest(unittest.TestCase):
               "import os, sys\n"
               f"open({self.log!r}, 'a').write('check_apk ' + ' '.join(sys.argv[1:]) + '\\n')\n"
               f"sys.exit(1 if os.path.exists({os.path.join(self.tmp, 'apk-fails')!r}) else 0)\n")
+        # The tests' runner: logged, with a raw log of one passing and one failing test, and
+        # failing on request.
+        raw = os.path.join(self.tmp, "raw_logs.txt")
+        write(raw, "[ RUN      ] lb.PassingTest.passes\nnoise of a passing test\n"
+                   "[       OK ] lb.PassingTest.passes (1 ms)\n"
+                   "[ RUN      ] lb.FailingTest.fails\nexpected:<1> but was:<2>\n"
+                   "[  FAILED  ] lb.FailingTest.fails (2 ms)\n")
+        fails = os.path.join(self.tmp, "junit-fails")
         for cpu in ("arm64", "x64"):
             write(os.path.join(src, f"out/{cpu}/bin/run_lb_junit_tests"),
-                  f'#!/bin/sh\necho "junit" >> {self.log}\n', executable=True)
+                  f'#!/bin/sh\necho "junit $*" >> {self.log}\n'
+                  f'echo "C Main  RAW LOGS: file://{raw}"\n'
+                  f'[ -e {fails} ] && exit 1\nexit 0\n', executable=True)
 
     def build(self, cpu="arm64", release=None):
         env = {k: v for k, v in os.environ.items()
@@ -93,7 +104,7 @@ class BuildShTest(unittest.TestCase):
         self.assertEqual(self.logged(), ["gn gen out/arm64 --fail-on-unused-args",
                                          "ninja -C out/arm64 chrome_public_apk lb_junit_tests",
                                          f"check_apk {self.src} {self.src}/out/arm64/apks/ChromePublic.apk",
-                                         "junit"])
+                                         "junit -q"])
         self.assertNotIn("lb_android_version_code", self.args("arm64"))
         self.assertNotIn("lb_release_revision", self.args("arm64"))
         self.assertNotIn("ChromePublic.aab", result.stdout)
@@ -124,6 +135,15 @@ class BuildShTest(unittest.TestCase):
         result = self.build()
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("junit", self.logged())
+
+    def test_failing_tests_show_only_their_own_output(self):
+        # Quiet tests keep CI's job log under its limit; a failure still shows what failed.
+        open(os.path.join(self.tmp, "junit-fails"), "w").close()
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ RUN      ] lb.FailingTest.fails\nexpected:<1> but was:<2>\n"
+                      "[  FAILED  ] lb.FailingTest.fails", result.stdout)
+        self.assertNotIn("noise of a passing test", result.stdout)
 
     def test_a_release_past_revision_10_stops(self):
         result = self.build(release="158.0.8127.107-11")
