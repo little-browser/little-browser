@@ -67,7 +67,9 @@ class TagTest(unittest.TestCase):
         return git(self.repo, "rev-parse", "HEAD")
 
     def tag(self, before):
-        env = dict(os.environ, LB_DRY_RUN="1", CI_SERVER_HOST="host.invalid",
+        # No bot token, even where the job running the tests has one: the remote is then the
+        # dry-run URL that tag_with_remote_tags points at origin.
+        env = dict(os.environ, LB_DRY_RUN="1", CI_SERVER_HOST="host.invalid", LB_BOT_TOKEN="",
                    CI_PROJECT_PATH="lb/lb", CI_DEFAULT_BRANCH="main", CI_COMMIT_BEFORE_SHA=before)
         return subprocess.run(["bash", "desktop/scripts/release-bot.sh", "tag"], cwd=self.repo,
                               env=env, capture_output=True, text=True)
