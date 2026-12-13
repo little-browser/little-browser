@@ -5,6 +5,7 @@
 GN and ninja for, with and without a release."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -13,6 +14,23 @@ import unittest
 
 ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
+
+
+# Args lib.sh's write_gn_args writes that Chromium's //build declares.
+CHROMIUM_BUILD_ARGS = {"target_cpu", "cc_wrapper", "use_clang_modules"}
+
+
+def declared_lb_args():
+    """The args chromium/lb's build files declare in their declare_args() blocks."""
+    names = set()
+    for root, _, files in os.walk(os.path.join(REPO, "chromium/lb")):
+        for name in files:
+            if name.endswith((".gn", ".gni")):
+                with open(os.path.join(root, name)) as f:
+                    for block in re.findall(r"^\s*declare_args\(\) \{\n(.*?)^\s*\}", f.read(),
+                                            re.M | re.S):
+                        names.update(re.findall(r"^\s*(\w+) = ", block, re.M))
+    return names
 
 
 def write(path, text, executable=False):
@@ -76,7 +94,7 @@ class BuildShTest(unittest.TestCase):
                                          "ninja -C out/arm64 chrome_public_apk lb_junit_tests",
                                          f"check_apk {self.src} {self.src}/out/arm64/apks/ChromePublic.apk",
                                          "junit"])
-        self.assertNotIn("android_override_version_code", self.args("arm64"))
+        self.assertNotIn("lb_android_version_code", self.args("arm64"))
         self.assertNotIn("lb_release_revision", self.args("arm64"))
         self.assertNotIn("ChromePublic.aab", result.stdout)
 
@@ -86,10 +104,20 @@ class BuildShTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             args = self.args(cpu)
             self.assertIn("lb_release_revision = 3\n", args)
-            self.assertIn(f'android_override_version_code = "{code}"\n', args)
+            self.assertIn(f'lb_android_version_code = "{code}"\n', args)
             self.assertIn(f"ninja -C out/{cpu} chrome_public_apk lb_junit_tests chrome_public_bundle",
                           self.logged())
             self.assertIn(f"ChromePublic.aab (version code {code})", result.stdout)
+
+    def test_every_arg_a_release_writes_is_declared(self):
+        # GN stops at an arg no declare_args() has ("Build argument has no effect"), and only a
+        # real tree shows it: ours are declared in chromium/lb, Chromium's come from the arg file
+        # or are the few its //build declares.
+        self.build("arm64", release="158.0.8127.107-3")
+        written = set(re.findall(r"^(\w+) = ", self.args("arm64"), re.M))
+        with open(os.path.join(REPO, "android/args/android.gn")) as f:
+            from_arg_file = set(re.findall(r"^(\w+) = ", f.read(), re.M))
+        self.assertEqual(written - from_arg_file - CHROMIUM_BUILD_ARGS - declared_lb_args(), set())
 
     def test_an_apk_that_fails_its_check_stops_the_build(self):
         open(os.path.join(self.tmp, "apk-fails"), "w").close()

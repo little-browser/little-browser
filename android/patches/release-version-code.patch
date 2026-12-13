@@ -1,0 +1,48 @@
+# Little Browser: a release's APK and bundle carry its own version code (lb_android_version_code,
+# chromium/lb/android/version_code.gni), the one Google Play, F-Droid and Android compare, in place
+# of the one Chromium derives from chrome/VERSION. The bundle's base module comes from the APK
+# template and its feature modules from the bundle's, which must agree. A build without a release
+# keeps Chromium's code.
+
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -16,6 +16,7 @@ import("//components/crash/android/silent_java_assert_reporting.gni")
+ import("//components/optimization_guide/features.gni")
+ import("//content/public/common/features.gni")
+ import("//device/vr/buildflags/buildflags.gni")
++import("//lb/android/version_code.gni")  # Little Browser
+ import("//media/media_options.gni")
+ import("//third_party/blink/renderer/config.gni")
+ import("channel.gni")
+@@ -171,6 +172,9 @@ template("chrome_common_apk_or_module_tmpl") {
+   if (defined(invoker.version_code)) {
+     _version_code = invoker.version_code
+   }
++  if (lb_android_version_code != "") {
++    _version_code = lb_android_version_code  # Little Browser: a release's own
++  }
+ 
+   if (defined(invoker.manifest_package)) {
+     _manifest_package = invoker.manifest_package
+diff --git a/chrome/android/modules/chrome_bundle_tmpl.gni b/chrome/android/modules/chrome_bundle_tmpl.gni
+--- a/chrome/android/modules/chrome_bundle_tmpl.gni
++++ b/chrome/android/modules/chrome_bundle_tmpl.gni
+@@ -8,6 +8,7 @@ import("//chrome/android/modules/chrome_feature_module_tmpl.gni")
+ import("//chrome/version.gni")
+ import("//components/crash/android/silent_java_assert_reporting.gni")
+ import("//components/module_installer/android/module_desc_java.gni")
++import("//lb/android/version_code.gni")  # Little Browser
+ 
+ # Android SDK classes that Chrome's optimized dex must not reference.
+ # Chrome should not depend on WebView.
+@@ -80,6 +81,9 @@ template("chrome_bundle") {
+   } else {
+     _version_code = chrome_version_code
+   }
++  if (lb_android_version_code != "") {
++    _version_code = lb_android_version_code  # Little Browser: a release's own
++  }
+ 
+   if (defined(invoker.min_sdk_version)) {
+     _min_sdk_version = invoker.min_sdk_version

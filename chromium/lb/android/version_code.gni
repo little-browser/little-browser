@@ -1,0 +1,11 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+declare_args() {
+  # A release's Android version code, which Google Play, F-Droid and Android compare to tell which
+  # build is newer (android/scripts/version_code.py). "": not a release, and the APK keeps
+  # Chromium's own code. android/scripts/build.sh sets it from LB_RELEASE; the APK and the bundle
+  # take it through android/patches/release-version-code.patch.
+  lb_android_version_code = ""
+}

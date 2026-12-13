@@ -259,7 +259,7 @@ exactly: no fuzz.
 A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for each CPU:
 
 1. `android-<cpu>`: `build.sh` with `LB_RELEASE`, which puts the revision into the
-   version code, `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;
+   version code (GN's `lb_android_version_code`, `release-version-code.patch`), `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;
    the ABI digit is 4 for arm64 and 9 for x64, Chromium's for its CHROME_HIGH builds, so a build
    without a release, ChromePublic's own 2 and 8, is below every release), and builds
    `ChromePublic.aab`, the App Bundle Google Play takes, next to the APK. A revision is 1 to 10,

@@ -39,7 +39,7 @@ write_gn_args "$OUT" "$CPU" "$ANDROID_DIR/args/android.gn"
 TARGETS=(chrome_public_apk lb_junit_tests)
 if [ -n "${LB_RELEASE:-}" ]; then
   CODE="$(python3 "$ANDROID_DIR/scripts/version_code.py" "$LB_RELEASE" "$CPU")" || exit 1
-  echo "android_override_version_code = \"$CODE\"" >> "$OUT/args.gn"
+  echo "lb_android_version_code = \"$CODE\"" >> "$OUT/args.gn"
   TARGETS+=(chrome_public_bundle)
 fi
 gn_build "$SRC" "$OUT_REL" gn third_party/ninja/ninja "${TARGETS[@]}"
