@@ -8,6 +8,8 @@
 //! store's address (or uses it as is when it is absolute), never follows redirects, and runs
 //! [`solve`] off the main thread.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Value};
 
 use super::crypto::{Crypto, Key};
@@ -363,11 +365,15 @@ impl Group {
         self.request(Method::Get, "/head")
     }
 
-    /// `GET …/files?after=…`: files added after `cursor`, at most `limit` (`None`: the store's
-    /// most).
+    /// `GET …/files?after=…&bodies=1`: files added after `cursor`, at most `limit` (`None`: the
+    /// store's most), with the small ones' contents ([`FileList::bodies`]). A store from before
+    /// bodies leaves them out.
     pub fn list(&self, after: u64, limit: Option<u32>) -> Request {
         let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();
-        self.request(Method::Get, &format!("/files?after={after}{limit}"))
+        self.request(
+            Method::Get,
+            &format!("/files?after={after}{limit}&bodies=1"),
+        )
     }
 
     /// `PUT …/files/{name}`: a file of up to [`INLINE_MAX`] bytes in the request.
@@ -605,30 +611,41 @@ pub struct FileEntry {
 }
 
 /// A page of the file list, in cursor order. When `more` is set, list again after the last
-/// cursor.
+/// cursor. `bodies` has the files the store sent with the list, by name: those need no download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileList {
     pub files: Vec<FileEntry>,
     pub more: bool,
+    pub bodies: BTreeMap<String, Vec<u8>>,
 }
 
 pub fn read_list(r: &Response) -> Result<FileList, StoreError> {
     let v = json_body(r)?;
+    let mut bodies = BTreeMap::new();
     let files = v["files"]
         .as_array()
         .ok_or(StoreError::Unexpected("files"))?
         .iter()
         .map(|f| {
-            Ok(FileEntry {
+            let entry = FileEntry {
                 name: str_field(f, "name")?.to_string(),
                 cursor: u64_field(f, "cursor")?,
                 size: u64_field(f, "size")?,
-            })
+            };
+            if let Some(body) = f.get("body") {
+                let bytes = body
+                    .as_str()
+                    .and_then(unb64)
+                    .ok_or(StoreError::Unexpected("body"))?;
+                bodies.insert(entry.name.clone(), bytes);
+            }
+            Ok(entry)
         })
         .collect::<Result<_, StoreError>>()?;
     Ok(FileList {
         files,
         more: v["more"].as_bool().ok_or(StoreError::Unexpected("more"))?,
+        bodies,
     })
 }
 
@@ -791,12 +808,12 @@ mod tests {
             (
                 g.list(7, None),
                 Method::Get,
-                format!("v1/groups/{id}/files?after=7"),
+                format!("v1/groups/{id}/files?after=7&bodies=1"),
             ),
             (
                 g.list(0, Some(50)),
                 Method::Get,
-                format!("v1/groups/{id}/files?after=0&limit=50"),
+                format!("v1/groups/{id}/files?after=0&limit=50&bodies=1"),
             ),
             (
                 g.put_file(&c, "n", vec![1]),
@@ -1050,8 +1067,26 @@ mod tests {
                     cursor: 1,
                     size: 5
                 }],
-                more: true
+                more: true,
+                bodies: BTreeMap::new(),
             })
+        );
+        // A small file's body comes with the list; one that isn't base64url isn't a list.
+        assert_eq!(
+            read_list(&answer(
+                200,
+                r#"{"files": [{"name": "a", "cursor": 1, "size": 3, "body": "Zm9v"},
+                              {"name": "b", "cursor": 2, "size": 9}], "more": false}"#
+            ))
+            .map(|l| l.bodies),
+            Ok([("a".to_string(), b"foo".to_vec())].into())
+        );
+        assert_eq!(
+            read_list(&answer(
+                200,
+                r#"{"files": [{"name": "a", "cursor": 1, "size": 3, "body": "Zm9="}], "more": false}"#
+            )),
+            Err(StoreError::Unexpected("body"))
         );
         assert_eq!(read_cursor(&answer(201, r#"{"cursor": 4}"#)), Ok(4));
         assert_eq!(read_cursor(&answer(200, r#"{"cursor": 4}"#)), Ok(4));

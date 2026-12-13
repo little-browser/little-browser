@@ -25,7 +25,7 @@
 //! A refusal that only time fixes, or no answer, ends the check with the right
 //! [`Outcome`], keeping everything for the next one.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde_json::{json, Value};
 
@@ -80,6 +80,8 @@ pub struct Driver {
     read: bool,
     waiting: Waiting,
     to_fetch: VecDeque<FileEntry>,
+    /// The listed files whose contents came with the list, by name: read without a download.
+    bodies: BTreeMap<String, Vec<u8>>,
     to_delete: VecDeque<String>,
     /// Upload through an address even when small: the store refused the file inline.
     via_address: bool,
@@ -106,6 +108,7 @@ impl Driver {
             read: false,
             waiting: Waiting::Nothing,
             to_fetch: VecDeque::new(),
+            bodies: BTreeMap::new(),
             to_delete: VecDeque::new(),
             via_address: false,
             uploaded: false,
@@ -188,6 +191,7 @@ impl Driver {
     pub fn start(&mut self) {
         self.waiting = Waiting::Nothing;
         self.to_fetch.clear();
+        self.bodies.clear();
         self.to_delete.clear();
         self.uploaded = false;
         self.full = false;
@@ -286,38 +290,39 @@ impl Driver {
                 // known file moves the cursor past it, so never before the files ahead of it
                 // were read.
                 self.to_fetch.extend(list.files);
+                self.bodies.extend(list.bodies);
                 if list.more {
                     if let Some(after) = last {
                         return Ok(self.send(Waiting::List, self.group.list(after, None)));
                     }
                 }
-                Ok(self.fetch_next())
+                Ok(self.fetch_next(crypto, now))
             }
             Waiting::File(entry) => match store::read_download(answer) {
                 Ok(Download::File(bytes)) => {
                     let bytes = store::whole(bytes, entry.size)?;
                     self.read(crypto, &entry, &bytes, now);
-                    Ok(self.fetch_next())
+                    Ok(self.fetch_next(crypto, now))
                 }
                 Ok(Download::Fetch(location)) => {
                     Ok(self.send(Waiting::Fetch(entry), store::fetch(&location)))
                 }
                 Err(err) if err.code() == Some(&Code::NoFile) => {
                     self.engine.gone(&entry);
-                    Ok(self.fetch_next())
+                    Ok(self.fetch_next(crypto, now))
                 }
                 Err(err) => Err(err),
             },
             // Deleted between the redirect and the download (a snapshot replaced it).
             Waiting::Fetch(entry) if store::is_gone(answer) => {
                 self.engine.gone(&entry);
-                Ok(self.fetch_next())
+                Ok(self.fetch_next(crypto, now))
             }
             Waiting::Fetch(entry) => {
                 let bytes = store::read_bytes(answer).map_err(|_| StoreError::Unreachable)?;
                 let bytes = store::whole(bytes, entry.size)?;
                 self.read(crypto, &entry, &bytes, now);
-                Ok(self.fetch_next())
+                Ok(self.fetch_next(crypto, now))
             }
             Waiting::Put(upload) => match store::read_cursor(answer) {
                 Ok(cursor) => {
@@ -395,15 +400,29 @@ impl Driver {
         }
     }
 
-    fn fetch_next(&mut self) -> Option<Step> {
-        if self.removed {
-            return Some(Step::Removed);
-        }
+    /// The next listed file to read: one whose contents came with the list is read here, the
+    /// next one is downloaded. `None` once all are read.
+    fn fetch_next(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Step> {
         loop {
+            if self.removed {
+                return Some(Step::Removed);
+            }
             let entry = self.to_fetch.pop_front()?;
-            if self.engine.listed(&entry) {
-                let request = self.group.get_file(&entry.name);
-                return self.send(Waiting::File(entry), request);
+            if !self.engine.listed(&entry) {
+                self.bodies.remove(&entry.name);
+                continue;
+            }
+            // A body that isn't the listed size is downloaded instead.
+            match self
+                .bodies
+                .remove(&entry.name)
+                .map(|b| store::whole(b, entry.size))
+            {
+                Some(Ok(bytes)) => self.read(crypto, &entry, &bytes, now),
+                _ => {
+                    let request = self.group.get_file(&entry.name);
+                    return self.send(Waiting::File(entry), request);
+                }
             }
         }
     }
@@ -472,6 +491,7 @@ impl Driver {
 
     fn failed(&mut self, err: StoreError) -> Step {
         self.to_fetch.clear();
+        self.bodies.clear();
         self.to_delete.clear();
         match err {
             StoreError::Refused {
@@ -617,6 +637,75 @@ mod tests {
             assert_eq!(value(&b, &format!("k{i}")), Some(json!(i)));
         }
         assert!(store.requests.iter().any(|r| r.starts_with("GET blobs/")));
+    }
+
+    #[test]
+    fn files_whose_contents_come_with_the_list_need_no_download() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            bodies: true,
+            page: 2,
+            ..FakeStore::default()
+        };
+        let (mut a, mut b) = pair(&c, &mut store);
+        for i in 0..5 {
+            edit(&mut a, &format!("k{i}"), i, T0 + 1);
+            check(&c, &mut store, &mut a, T0 + 1);
+        }
+        store.requests.clear();
+        check(&c, &mut store, &mut b, T0 + 2);
+        for i in 0..5 {
+            assert_eq!(value(&b, &format!("k{i}")), Some(json!(i)));
+        }
+        let lists = store
+            .requests
+            .iter()
+            .filter(|r| r.contains("/files?"))
+            .count();
+        let downloads = store
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("GET") && r.contains("/files/"))
+            .count();
+        assert!(lists >= 3, "{:?}", store.requests);
+        assert_eq!(downloads, 0, "{:?}", store.requests);
+    }
+
+    #[test]
+    fn a_listed_body_that_isnt_the_listed_size_is_downloaded() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        b.start();
+        let mut answer = None;
+        let mut downloads = 0;
+        for _ in 0..500 {
+            match b.next(&c, answer.take(), T0 + 2) {
+                Step::Send(request) => {
+                    let mut reply = store.answer(&request);
+                    if request.path.contains("/files?") {
+                        // Each listed file comes with a body one byte short.
+                        let mut list: Value = serde_json::from_slice(&reply.body).unwrap();
+                        for f in list["files"].as_array_mut().unwrap() {
+                            f["body"] = json!(store::b64(&[0; 1]));
+                        }
+                        reply.body = serde_json::to_vec(&list).unwrap();
+                    }
+                    if request.method == store::Method::Get && request.path.contains("/files/") {
+                        downloads += 1;
+                    }
+                    answer = Some(reply);
+                }
+                done => {
+                    assert_eq!(done, Step::Done(Outcome::Uploaded));
+                    break;
+                }
+            }
+        }
+        assert_eq!(value(&b, "x"), Some(json!(1)));
+        assert!(downloads > 0);
     }
 
     #[test]

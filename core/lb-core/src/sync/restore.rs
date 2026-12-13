@@ -25,7 +25,7 @@
 //! A phrase that was replaced by a newer one, or removed, opens nothing: its token is off the
 //! store, and the newer epochs aren't sealed to its key.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use super::crypto::{Crypto, Key};
 use super::driver::{self, Driver};
@@ -63,6 +63,8 @@ pub struct Restoring {
     added: bool,
     waiting: Waiting,
     to_fetch: VecDeque<FileEntry>,
+    /// The listed files whose contents came with the list, by name: read without a download.
+    bodies: BTreeMap<String, Vec<u8>>,
     /// Every file of the group, in cursor order.
     fetched: Vec<(FileEntry, Vec<u8>)>,
 }
@@ -91,6 +93,7 @@ impl Restoring {
             added: false,
             waiting: Waiting::Nothing,
             to_fetch: VecDeque::new(),
+            bodies: BTreeMap::new(),
             fetched: Vec::new(),
         })
     }
@@ -188,6 +191,7 @@ impl Restoring {
                 let list = store::read_list(answer)?;
                 let last = list.files.last().map(|f| f.cursor);
                 self.to_fetch.extend(list.files);
+                self.bodies.extend(list.bodies);
                 match (list.more, last) {
                     (true, Some(after)) => {
                         Ok(self.send(Waiting::List, self.own().list(after, None)))
@@ -220,6 +224,17 @@ impl Restoring {
     }
 
     fn fetch_next(&mut self, crypto: &dyn Crypto, now: u64) -> JoinStep {
+        // A file whose contents came with the list, at its listed size, needs no download.
+        while let Some(entry) = self.to_fetch.front() {
+            let came = self.bodies.remove(&entry.name);
+            match came.map(|b| store::whole(b, entry.size)) {
+                Some(Ok(bytes)) => {
+                    let entry = self.to_fetch.pop_front().expect("the front one");
+                    self.fetched.push((entry, bytes));
+                }
+                _ => break,
+            }
+        }
         match self.to_fetch.pop_front() {
             Some(entry) => {
                 let get = self.own().get_file(&entry.name);
@@ -550,6 +565,33 @@ mod tests {
         );
         // The vanished file is skipped; on a real store a later snapshot holds what it had.
         assert!(matches!(joined, JoinStep::Joined(_)), "{joined:?}");
+    }
+
+    #[test]
+    fn restoring_reads_files_that_came_with_the_list_without_downloading_them() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        store.bodies = true;
+        store.page = 1;
+        store.requests.clear();
+        let mut r =
+            Restoring::new(&c, &words(&c, &phrase), ROUTE, "new", "Phone", "android").unwrap();
+        let mut answer = None;
+        let joined = loop {
+            match r.next(&c, answer.take(), T0 + HOUR) {
+                JoinStep::Send(request) => answer = Some(store.answer(&request)),
+                done => break done,
+            }
+        };
+        assert!(matches!(joined, JoinStep::Joined(_)), "{joined:?}");
+        let downloads = store
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("GET") && r.contains("/files/"))
+            .count();
+        assert_eq!(downloads, 0, "{:?}", store.requests);
     }
 
     #[test]

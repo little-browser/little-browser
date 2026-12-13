@@ -849,7 +849,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
     puzzle the store issued (a few seconds on a phone, once per group). That makes creating
     groups in bulk expensive without the store recording anything about who asks.
   - `GET /v1/groups/{id}/head`: the group's latest cursor; the cheap check devices repeat.
-  - `GET /v1/groups/{id}/files?after={cursor}`: files added since a cursor.
+  - `GET /v1/groups/{id}/files?after={cursor}&bodies=1`: files added since a cursor, with the
+    small ones' contents (up to 64 KB each, 1 MB a page), so a device reads hundreds of change
+    files and read markers in a few requests rather than one each.
   - Requests with a body carry its SHA-256 in `x-amz-content-sha256`, which Little Browser's
     store needs (CloudFront signs requests to the function with it) and other stores ignore.
   - `PUT /v1/groups/{id}/files/{file}` uploads a file of up to 4 MB in the request; a larger one

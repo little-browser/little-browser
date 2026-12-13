@@ -23,6 +23,8 @@ pub(crate) struct FakeStore {
     pub(crate) redirect: bool,
     /// Files per list page (0: all).
     pub(crate) page: usize,
+    /// Lists carry each file's body, as the store does for its small files.
+    pub(crate) bodies: bool,
     /// Answers the next request with this instead.
     pub(crate) inject: Option<Response>,
     /// Headers an upload address asks for, as a presigned S3 address does.
@@ -122,8 +124,13 @@ impl FakeStore {
             }
             (method, ["v1", "groups", group, rest @ ..]) => {
                 let token = Self::token(r);
-                let (redirect, inline_max, page, max_bytes) =
-                    (self.redirect, self.inline_max, self.page, self.max_bytes);
+                let (redirect, inline_max, page, max_bytes, bodies) = (
+                    self.redirect,
+                    self.inline_max,
+                    self.page,
+                    self.max_bytes,
+                    self.bodies,
+                );
                 let address_headers: serde_json::Map<String, Value> = self
                     .address_headers
                     .iter()
@@ -150,7 +157,14 @@ impl FakeStore {
                             .files
                             .iter()
                             .filter(|(_, c, _)| *c > after)
-                            .map(|(n, c, b)| json!({"name": n, "cursor": c, "size": b.len()}))
+                            .map(|(n, c, b)| {
+                                let mut f = json!({"name": n, "cursor": c, "size": b.len()});
+                                // Asked for with `bodies=1`, as every list of the client is.
+                                if bodies && query.contains("bodies=1") {
+                                    f["body"] = json!(b64(b));
+                                }
+                                f
+                            })
                             .collect();
                         let take = if page == 0 {
                             all.len()

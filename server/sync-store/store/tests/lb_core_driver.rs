@@ -366,6 +366,62 @@ async fn a_computer_types_the_code_another_shows_and_joins_its_group() {
 }
 
 #[tokio::test]
+async fn a_device_reads_the_groups_small_files_from_its_list() {
+    let store = Store::start(Limits {
+        group_pow_bits: 8,
+        ..Limits::default()
+    })
+    .await;
+    let now = millis();
+    let (token, hash) = new_device_token(C);
+    let keys = EpochKeys::generate(C, 1);
+    let mut engine = Engine::new("laptop", DeviceKey::generate(C), keys.clone());
+    engine.register("MacBook", "macos", &hash, now);
+    let group = Group {
+        id: store::new_group_id(C),
+        token,
+    };
+    let mut laptop = Driver::new(engine, group.clone(), false);
+    store.check(&mut laptop, now).await;
+    for i in 0..5 {
+        laptop
+            .engine_mut()
+            .edit(&format!("b{i}"), Kind::Bookmark, "title", json!(i), now);
+        store.check(&mut laptop, now).await;
+    }
+
+    // Another device of the same group, reading it from the start.
+    let mut engine = Engine::new("laptop2", DeviceKey::generate(C), keys);
+    engine.register("Mac", "macos", &hash, now);
+    let mut other = Driver::new(engine, group, true);
+    other.start();
+    let (mut answer, mut downloads) = (None, 0);
+    loop {
+        match other.next(C, answer.take(), now) {
+            Step::Send(request) => {
+                downloads += usize::from(
+                    request.method == store::Method::Get && request.path.contains("/files/"),
+                );
+                answer = Some(store.send(request).await);
+            }
+            done => {
+                assert_eq!(done, Step::Done(Outcome::Uploaded));
+                break;
+            }
+        }
+    }
+    for i in 0..5 {
+        let title = other
+            .engine()
+            .records()
+            .get(&format!("b{i}"))
+            .and_then(|r| r.value("title").cloned());
+        assert_eq!(title, Some(json!(i)));
+    }
+    assert_eq!(downloads, 0);
+}
+
+#[tokio::test]
 async fn an_upload_whose_commit_answer_was_lost_is_not_sent_again() {
     // Every file goes through an upload address.
     let store = Store::start(Limits {
