@@ -1813,3 +1813,141 @@ async fn an_upload_for_a_deleted_group_is_refused() {
     let id = GroupId::parse(&made.id).unwrap();
     assert!(!t._dir.path().join("groups").join(id.to_string()).exists());
 }
+
+#[tokio::test]
+async fn a_list_carries_small_files_bodies_when_asked() {
+    let t = Test::new().await;
+    let made = t.create().await;
+    t.put(&made, "one", b"first body").await;
+    t.put(&made, "two", b"second").await;
+    t.put(&made, "three", b"third").await;
+
+    let plain = t.group_call(&made, Method::GET, "/files", b"").await;
+    assert!(plain.json()["files"][0].get("body").is_none());
+    assert_eq!(plain.counted(Metric::Downloads), 0);
+
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    let bodies: Vec<_> = list.json()["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            f["body"].as_str().map(|b| {
+                use base64::Engine;
+                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(b)
+                    .unwrap()
+            })
+        })
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            Some(b"first body".to_vec()),
+            Some(b"second".to_vec()),
+            Some(b"third".to_vec())
+        ]
+    );
+    assert_eq!(list.counted(Metric::Downloads), 3);
+    assert_eq!(list.counted(Metric::DownloadBytes), 21);
+
+    // A file the store would redirect to comes without its body.
+    t.storage().inline.store(5, Ordering::SeqCst);
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    let with: Vec<_> = list.json()["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.get("body").is_some())
+        .collect();
+    assert_eq!(with, [false, false, true]);
+}
+
+#[tokio::test]
+async fn a_list_past_the_daily_downloads_carries_no_bodies() {
+    let t = Test::with(Limits {
+        download_bytes_per_day: 15,
+        ..test_limits()
+    })
+    .await;
+    let made = t.create().await;
+    t.put(&made, "one", b"first body").await;
+    t.put(&made, "two", b"second").await;
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    assert_eq!(list.status, StatusCode::OK);
+    assert!(list.json()["files"][0].get("body").is_none());
+    assert_eq!(list.counted(Metric::Downloads), 0);
+    // Each file is still there to fetch, within the day's downloads.
+    let get = t.group_call(&made, Method::GET, "/files/one", b"").await;
+    assert_eq!(get.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_list_carries_bodies_up_to_its_page_limit() {
+    let big = 64 * 1024;
+    let t = Test::with(Limits {
+        group_bytes: 4 * 1024 * 1024,
+        inline_upload_bytes: 128 * 1024,
+        uploads_per_hour: 100,
+        download_bytes_per_day: 64 * 1024 * 1024,
+        list_files: 100,
+        ..test_limits()
+    })
+    .await;
+    let made = t.create().await;
+    t.put(&made, "large", &vec![1; big + 1]).await;
+    for i in 0..17 {
+        t.put(&made, &format!("f{i:02}"), &vec![2; big]).await;
+    }
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    let with: Vec<_> = list.json()["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.get("body").is_some())
+        .collect();
+    // Past LIST_BODY_MAX: none; then 16 of 64 KiB fill LIST_BODIES_MAX, and the 17th waits.
+    assert_eq!(with.len(), 18);
+    assert!(!with[0]);
+    assert!(with[1..17].iter().all(|w| *w));
+    assert!(!with[17]);
+    assert_eq!(list.counted(Metric::DownloadBytes), 16 * big as u64);
+}
+
+#[tokio::test]
+async fn a_list_whose_body_storage_fails_fails() {
+    let t = Test::new().await;
+    let made = t.create().await;
+    t.put(&made, "one", b"first body").await;
+    // The storage calls a plain list makes all succeed; the next, reading a body, fails.
+    let mut calls = 0;
+    loop {
+        t.storage().fail_in.store(calls, Ordering::SeqCst);
+        let plain = t.group_call(&made, Method::GET, "/files", b"").await;
+        t.storage().fail.store(false, Ordering::SeqCst);
+        if plain.status == StatusCode::OK {
+            break;
+        }
+        calls += 1;
+    }
+    // charge_download is the first call past them, read_blob the second.
+    t.storage().fail_in.store(calls + 1, Ordering::SeqCst);
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    assert_eq!(list.status, StatusCode::SERVICE_UNAVAILABLE);
+    t.storage().fail_in.store(-1, Ordering::SeqCst);
+    t.storage().fail.store(false, Ordering::SeqCst);
+    let list = t
+        .group_call(&made, Method::GET, "/files?bodies=1", b"")
+        .await;
+    assert_eq!(list.status, StatusCode::OK);
+}

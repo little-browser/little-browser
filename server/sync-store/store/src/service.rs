@@ -6,12 +6,13 @@
 //! request in, one response out, over any `Storage`. The front ends only move requests and
 //! responses; every decision is here.
 
-use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token, hex, sha256, unb64};
+use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token, b64, hex, sha256, unb64};
 use crate::limits::Limits;
 use crate::rate::{self, AddressLimiter, ClientAddress};
 use crate::signed::{self, PowError, Purpose, Secret, Ticket};
 use crate::storage::{Commit, CommitOutcome, FileEntry, Group, Slot, Storage, StorageError};
 use bytes::Bytes;
+use futures_util::stream::{self, StreamExt};
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -198,6 +199,14 @@ fn parse_json<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Refusal> {
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
+
+/// The largest file whose body a list with `bodies=1` carries: change files and read markers, the
+/// many small files a device would otherwise fetch one request each.
+pub const LIST_BODY_MAX: u64 = 64 * 1024;
+/// The most a list page carries in bodies; the files past it are listed without theirs.
+pub const LIST_BODIES_MAX: u64 = 1024 * 1024;
+/// How many bodies a list reads from storage at once.
+const LIST_BODY_READS: usize = 16;
 
 fn query_param<'a>(query: Option<&'a str>, name: &str) -> Option<&'a str> {
     query?
@@ -549,14 +558,99 @@ impl<S: Storage> Service<S> {
         let more = files.len() > limit;
         files.truncate(limit);
         metrics.push((Metric::FileLists, 1));
+        let bodies = if query_param(query, "bodies") == Some("1") {
+            self.list_bodies(group, &files, metrics).await?
+        } else {
+            Vec::new()
+        };
         let files: Vec<Value> = files
             .iter()
-            .map(|f| json!({ "name": f.name.as_str(), "cursor": f.cursor, "size": f.size }))
+            .zip(bodies.into_iter().map(Some).chain(std::iter::repeat(None)))
+            .map(|(f, body)| {
+                let mut entry =
+                    json!({ "name": f.name.as_str(), "cursor": f.cursor, "size": f.size });
+                if let Some(Some(body)) = body {
+                    entry["body"] = json!(b64(&body));
+                }
+                entry
+            })
             .collect();
         Ok(json_response(
             StatusCode::OK,
             json!({ "files": files, "more": more }),
         ))
+    }
+
+    /// The bodies a list carries, in its order: of its first files up to [`LIST_BODY_MAX`] each,
+    /// until they would pass [`LIST_BODIES_MAX`] in all; each `None` past that, for a larger file,
+    /// or for one deleted since it was listed. They count as downloads; a group past its daily
+    /// downloads gets none, and fetches each file as before, which says so.
+    async fn list_bodies(
+        &self,
+        group: &Group,
+        files: &[FileEntry],
+        metrics: &mut Vec<(Metric, u64)>,
+    ) -> Result<Vec<Option<Bytes>>, Refusal> {
+        let most = LIST_BODY_MAX.min(self.storage.inline_download_bytes());
+        let mut total = 0u64;
+        let chosen: Vec<bool> = files
+            .iter()
+            .map(|f| {
+                let fits = f.size <= most && total + f.size <= LIST_BODIES_MAX;
+                if fits {
+                    total += f.size;
+                }
+                fits
+            })
+            .collect();
+        if total == 0 {
+            return Ok(Vec::new());
+        }
+        let now = self.clock.now();
+        let charged = self
+            .storage
+            .charge_download(
+                &group.id,
+                now / 86_400,
+                total,
+                self.limits.download_bytes_per_day,
+                now,
+            )
+            .await?;
+        if !charged {
+            return Ok(Vec::new());
+        }
+        let reads: Vec<_> = files
+            .iter()
+            .zip(chosen)
+            .map(|(f, chosen)| self.listed_body(&group.id, &f.key, chosen))
+            .collect();
+        let bodies: Vec<Result<Option<Bytes>, StorageError>> = stream::iter(reads)
+            .buffered(LIST_BODY_READS)
+            .collect()
+            .await;
+        let bodies = bodies.into_iter().collect::<Result<Vec<_>, _>>()?;
+        let read = bodies.iter().flatten().count() as u64;
+        metrics.push((Metric::Downloads, read));
+        metrics.push((
+            Metric::DownloadBytes,
+            bodies.iter().flatten().map(|b| b.len() as u64).sum(),
+        ));
+        Ok(bodies)
+    }
+
+    /// A listed file's body, if it was `chosen` to come with the list.
+    async fn listed_body(
+        &self,
+        id: &GroupId,
+        key: &BlobKey,
+        chosen: bool,
+    ) -> Result<Option<Bytes>, StorageError> {
+        if chosen {
+            self.storage.read_blob(id, key).await
+        } else {
+            Ok(None)
+        }
     }
 
     /// Refuses an upload of `size` bytes that the group's limits don't allow right now.

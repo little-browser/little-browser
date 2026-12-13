@@ -2712,6 +2712,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "chacha20poly1305",
+ "futures-util",
  "getrandom 0.4.3",
  "hkdf",
  "hmac 0.13.0",

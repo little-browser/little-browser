@@ -100,7 +100,7 @@ SHA-256(challenge bytes ‖ nonce as 8 bytes big-endian) starts with `difficulty
 |---|---|---|
 | `POST /v1/groups` | `{"group", "token", "challenge", "nonce"}` | 201 `{}` |
 | `GET /v1/groups/{g}/head` | | 200 `{"cursor", "bytes", "max_bytes"}`: `cursor` is the newest file's, 0 for none |
-| `GET /v1/groups/{g}/files?after={cursor}&limit={n}` | | 200 `{"files": [{"name", "cursor", "size"}], "more"}` in cursor order |
+| `GET /v1/groups/{g}/files?after={cursor}&limit={n}&bodies=1` | | 200 `{"files": [{"name", "cursor", "size", "body"}], "more"}` in cursor order; with `bodies=1`, `body` (base64url) is the file itself for the first files of up to 64 KB each, up to 1 MB in all, counted as downloads (none once the group is past its daily downloads) |
 | `PUT /v1/groups/{g}/files/{name}` | the file, up to 4 MB | 201 `{"cursor"}`; the same upload again (same size) 200 `{"cursor"}` |
 | `POST /v1/groups/{g}/files/{name}/upload` | `{"size"}` | 200 `{"upload", "url", "headers", "expires"}`: `PUT` the file to `url` (absolute, or relative to the store's address) with exactly `headers` |
 | `POST /v1/groups/{g}/files/{name}/commit` | `{"upload"}` | 201 `{"cursor"}`; again, 200 `{"cursor"}`. An address works for one commit: a body sent to it again isn't committed |
