@@ -3,7 +3,7 @@
 
 --- a/chrome/browser/ui/webui/ungoogled_first_run.h
 +++ b/chrome/browser/ui/webui/ungoogled_first_run.h
-@@ -14,113 +14,132 @@
+@@ -14,113 +14,148 @@
    UFRDataSource() {}
    UFRDataSource(const UFRDataSource&) = delete;
    UFRDataSource& operator=(const UFRDataSource&) = delete;
@@ -171,6 +171,22 @@
 + </section>
 +
 + <section>
++  <h2>Sync</h2>
++  <ul>
++   <li>Sync is off until you turn it on in
++    <a href="chrome://settings/syncSetup" target="_self">Settings › Sync</a>. There's no account:
++    your devices sync with each other, end-to-end encrypted, so our servers can't read it.</li>
++   <li>Your profiles, bookmarks, spaces and their tabs, the last 30 days of history and your
++    extensions follow you to every device. Choose what syncs in <b>What syncs</b>.</li>
++   <li><b>Add a device</b> shows a code to type on the other one, under <b>Join with another
++    device</b>. Make a <b>recovery phrase</b> too: without one, losing all your devices means
++    losing what you synced.</li>
++   <li>A tab's menu and the command bar send a page to your other devices:
++    <b>Send to ‹device›</b>.</li>
++  </ul>
++ </section>
++
++ <section>
 +  <h2>Pinned tabs and split view</h2>
 +  <ul>
 +   <li><b>Pinned</b> tabs, above <b>Tabs</b>, are the tabs a space keeps. Closing one
@@ -199,7 +215,7 @@
 +  <h2>Privacy</h2>
 +  <ul>
 +   <li>Little Browser is built on <a href="https://github.com/ungoogled-software/ungoogled-chromium">ungoogled-chromium</a>:
-+    Google sign-in, sync and background services are removed.</li>
++    Google sign-in, Google's sync and background services are removed.</li>
 +   <li>Searches go to the engine you picked. Change it in
 +    <a href="chrome://settings/search" target="_self">Settings › Search engine</a>.</li>
 +  </ul>
@@ -227,7 +243,7 @@
  )";
      std::move(callback).Run(base::MakeRefCounted<base::RefCountedString>(std::move(source)));
    }
-@@ -129,7 +148,7 @@
+@@ -129,7 +164,7 @@
  class UngoogledFirstRun;
  class UngoogledFirstRunUIConfig : public content::DefaultWebUIConfig<UngoogledFirstRun> {
    public:
