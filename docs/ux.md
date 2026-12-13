@@ -1021,7 +1021,9 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   device's row also has *Remove…*. *Remove* asks "Remove ‹device›? It keeps what it already synced but gets nothing new. If it was
   lost or stolen, erase it with Find My or Find My Device."; *Turn off sync on this device* keeps
   everything here, and on the group's last device also deletes the group's files from our
-  servers. When the servers can't be reached, it says so; changes wait on the device.
+  servers. When the servers can't be reached, it says so; changes wait on the device. When the
+  group's data has run out of room on the servers, it says that instead ("Your synced data has
+  run out of room on Little Browser's servers…"), and changes wait the same way.
 - **What syncs**: a switch per kind on this device, each on until turned off: *Bookmarks*,
   *Spaces and pinned tabs* (spaces, their pinned tabs and pinned groups), *Open tabs and groups*
   (today tabs, today groups and the archive), *Settings*, *Addresses*, *History (the last 30

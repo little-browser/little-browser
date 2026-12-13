@@ -79,6 +79,9 @@ constexpr char16_t kRoute[] = u"Syncing through Little Browser's servers, end-to
 constexpr char16_t kUnreachable[] =
     u"Little Browser's servers can't be reached right now. Your data stays on this device and "
     u"syncs once they can be reached again.";
+constexpr char16_t kFull[] =
+    u"Your synced data has run out of room on Little Browser's servers. Changes made here stay on "
+    u"this device and sync once there's room again.";
 constexpr char16_t kDevices[] = u"Devices";
 constexpr char16_t kThisDevice[] = u" (this device)";
 constexpr char16_t kNeverSynced[] = u"Not synced yet";
@@ -829,8 +832,15 @@ class SyncDialog : public BrowserModalDialog,
     AddText(kRoute)->SetProperty(views::kMarginsKey,
                                  gfx::Insets::TLBR(offer ? 10 : 0, 0, 0, 0));
     AddText(LastSyncedText());
-    if (SyncService::Get().unreachable()) {
-      AddText(kUnreachable);
+    switch (SyncService::Get().last_check()) {
+      case SyncCheckNote::kUnreachable:
+        AddText(kUnreachable);
+        break;
+      case SyncCheckNote::kFull:
+        AddText(kFull);
+        break;
+      case SyncCheckNote::kNone:
+        break;
     }
     // While the top of the tab offers one, the section would only say it again.
     if (!offer) {

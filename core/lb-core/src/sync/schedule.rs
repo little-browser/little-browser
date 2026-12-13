@@ -48,6 +48,9 @@ pub enum Outcome {
     Uploaded,
     /// The route couldn't be reached: keep the data and wait the idle time.
     Unreachable,
+    /// The route was reached, but the store has no room for this device's changes even after
+    /// deleting what could go: keep them and wait the idle time, by when more may go.
+    Full,
     /// The route asked to wait this many seconds (a limit, a busy store).
     RetryAfter(u64),
 }
@@ -62,7 +65,7 @@ pub fn next_check(activity: Activity, outcome: Outcome) -> u64 {
     match outcome {
         Outcome::Checked => rhythm,
         Outcome::Uploaded => 0,
-        Outcome::Unreachable => IDLE_MILLIS,
+        Outcome::Unreachable | Outcome::Full => IDLE_MILLIS,
         Outcome::RetryAfter(seconds) => rhythm.max(seconds.saturating_mul(1000)),
     }
 }
@@ -112,6 +115,12 @@ mod tests {
             next_check(Activity::InUse, Outcome::Unreachable),
             IDLE_MILLIS
         );
+    }
+
+    #[test]
+    fn a_full_group_waits_the_idle_time_even_in_use() {
+        assert_eq!(next_check(Activity::InUse, Outcome::Full), IDLE_MILLIS);
+        assert_eq!(next_check(Activity::Welcoming, Outcome::Full), IDLE_MILLIS);
     }
 
     #[test]

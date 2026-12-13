@@ -96,20 +96,29 @@ bool SyncChecks::Current(int check) const {
   return checking_ && check == check_;
 }
 
-SyncChecks::Next SyncChecks::Ended(int check, bool reached) {
+SyncCheckNote CheckNoteOf(bool unreachable, bool full) {
+  if (unreachable) {
+    return SyncCheckNote::kUnreachable;
+  }
+  return full ? SyncCheckNote::kFull : SyncCheckNote::kNone;
+}
+
+SyncChecks::Next SyncChecks::Ended(int check, SyncCheckNote how) {
   if (!Current(check)) {
     return Next::kDropped;
   }
   checking_ = false;
+  last_ = how;
   const bool again = again_;
   again_ = false;
   if (turning_off_) {
     // A check asked for after this one started may not have taken the leaving up; one that
-    // didn't reach the store didn't either (one more try, then the device leaves anyway).
+    // didn't reach the store, or found no room there, didn't either (one more try, then the
+    // device leaves anyway).
     if (again) {
       return Next::kCheckAgain;
     }
-    if (!reached && !leave_retried_) {
+    if (how != SyncCheckNote::kNone && !leave_retried_) {
       leave_retried_ = true;
       return Next::kCheckAgain;
     }
@@ -126,6 +135,7 @@ bool SyncChecks::Reset() {
   checking_ = false;
   again_ = false;
   turning_off_ = false;
+  last_ = SyncCheckNote::kNone;
   leave_retried_ = false;
   return turning_off;
 }

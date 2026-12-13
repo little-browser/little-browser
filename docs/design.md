@@ -654,10 +654,14 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Read markers.** Each device keeps one small file saying, per device, up to which change file
   it has merged, and when it wrote it. It renews it when what it merged changed (at most every 10
   minutes) and at least daily, so the others see it is active.
-- **Snapshots.** Once every active device has merged a set of change files (20 not yet in a
-  snapshot), any device may write a snapshot of the merged state covering them. Deletions go by
-  the newest snapshot at least 7 days old: the change files it covers and the snapshots before it
-  that it covers are deleted. Snapshots and read markers are ordered by epoch, then by what they
+- **Snapshots.** Once every active device has merged a set of change files not yet in a
+  snapshot, at least 20 of them adding up to half the newest snapshot's size, or 500 of any
+  size, any device may write a snapshot of the merged state covering them. A snapshot is a copy
+  of everything, so it waits for enough changes to be worth a copy. Deletions go by the newest
+  snapshot at least an hour old (time for a device that listed the files to fetch them; one that
+  finds a file gone moves past it, and the snapshot has its records): the change files it covers
+  and the snapshots before it that it covers are deleted. So a group holds about two copies of
+  its records and the changes since. Snapshots and read markers are ordered by epoch, then by what they
   cover, then by time, never by the writer's clock alone. A device reading the route merges the
   snapshots there and then the change files after them.
 - **Epoch changes.** Once every active device writes in a new epoch and a snapshot of it is up,
@@ -866,7 +870,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Spending cap.** Little Browser's store has a monthly cost ceiling. If it is reached, or
   requests jump far above normal, the store stops answering until we have looked and restarted
   it. Devices then say our servers can't be reached, check every 30 minutes, and keep their data;
-  nothing is lost.
+  nothing is lost. A group that reaches its limit (200 MB) has its uploads refused with
+  `group_full`, as is a file larger than a whole group: the device deletes what can go and, when
+  that made room, tries once more; otherwise it says the group's data has run out of room, keeps
+  its changes and checks again every 30 minutes.
 - **What it sees.** IP addresses, group ids, how many files, their padded sizes and when. **No
   request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
   are off), only aggregate metrics (requests, bytes, groups, blocked requests), and once a day

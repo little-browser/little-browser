@@ -48,7 +48,8 @@ inline constexpr char kSyncDemoExpectGroupSwitch[] = "lb-sync-expect-group";
 // --lb-sidebar-demo=sync (chromium/lb/README.md): turns sync on against --lb-sync-store=<url>
 // (once sync is on in that profile, it stays on), adds a bookmark to `profile`'s bookmarks bar,
 // and logs "lb demo: sync PASS" once the bookmark is in the sync records and two checks after it
-// reached the store; FAIL if a check can't reach it or nothing happens within two minutes.
+// reached the store; FAIL if a check can't reach it, the store has no room for the group, or
+// nothing happens within two minutes.
 void RunSyncDemo(Profile* profile);
 
 // --lb-sidebar-demo=sync-pins, on a device in a group (README.md): once space --lb-sync-space=<id>

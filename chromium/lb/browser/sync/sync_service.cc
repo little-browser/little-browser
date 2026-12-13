@@ -96,8 +96,8 @@ constexpr base::TimeDelta kFirstCheckAfter = base::Seconds(10);
 constexpr base::TimeDelta kCheckAfterChange = base::Seconds(3);
 // How often a running request is checked for having stalled (RequestProgress).
 constexpr base::TimeDelta kStallCheckEvery = base::Seconds(10);
-// A whole snapshot within the store's 50 MB per group, and then some.
-constexpr size_t kMaxAnswer = 64 * 1024 * 1024;
+// A whole snapshot within the store's 200 MB per group, and then some.
+constexpr size_t kMaxAnswer = 256 * 1024 * 1024;
 #if !BUILDFLAG(IS_ANDROID)
 // Idle for this long counts as not in use: checks slow to every 30 minutes.
 constexpr base::TimeDelta kIdleAfter = base::Minutes(5);
@@ -594,7 +594,7 @@ class SyncService::Impl {
     if (step == TurnOnStep::kForgetFirst) {
       Forget();  // the old group's files go before the new group's are written
     }
-    checks_.Reset();
+    ResetChecks();
     worker_.AsyncCall(&SyncWorker::StartGroup).WithArgs(name, platform);
     SetState(SyncState::kOn);
     CheckNow();
@@ -876,7 +876,7 @@ class SyncService::Impl {
         return;
       case core::SyncStepKind::Removed:
         // Removed while turning off: it was leaving anyway.
-        if (checks_.Reset()) {
+        if (ResetChecks()) {
           Forget();
         } else {
           SetState(SyncState::kRemoved);
@@ -886,7 +886,7 @@ class SyncService::Impl {
       default:
         break;
     }
-    owner_->unreachable_ = step.unreachable;
+    ended_how_ = CheckNoteOf(step.unreachable, step.full);
     worker_.AsyncCall(&SyncWorker::HasRead)
         .Then(base::BindOnce(&Impl::OnRead, weak_.GetWeakPtr(), check,
                              base::Milliseconds(step.next_check_ms)));
@@ -904,10 +904,11 @@ class SyncService::Impl {
   }
 
   void OnChecked(int check, base::TimeDelta next, bool changed) {
-    const SyncChecks::Next then = checks_.Ended(check, !owner_->unreachable_);
+    const SyncChecks::Next then = checks_.Ended(check, ended_how_);
     if (then == SyncChecks::Next::kDropped) {
       return;
     }
+    owner_->last_check_ = checks_.last();
     VLOG(1) << "lb sync: checked, " << (changed ? "records changed" : "nothing new")
             << ", next in " << next;
     if (then == SyncChecks::Next::kLeave) {
@@ -933,7 +934,7 @@ class SyncService::Impl {
     // it starts or applies the records asks for a sooner check (LocalChanged), which this would
     // otherwise put off until `next`.
     timer_.Start(FROM_HERE, next, base::BindOnce(&Impl::CheckNow, base::Unretained(this)));
-    if (!owner_->unreachable_) {
+    if (checks_.last() != SyncCheckNote::kUnreachable) {
       SetLastSynced(*g_browser_process->local_state(), base::Time::Now());
     }
     SetState(SyncState::kOn);
@@ -1024,9 +1025,17 @@ class SyncService::Impl {
                              base::BindOnce(&Impl::CheckNow, weak_.GetWeakPtr())));
   }
 
+  // The group's chain of checks starts over (SyncChecks::Reset), and so does what the Sync page
+  // says of its last check.
+  bool ResetChecks() {
+    const bool turning_off = checks_.Reset();
+    owner_->last_check_ = checks_.last();
+    return turning_off;
+  }
+
   void Forget() {
     timer_.Stop();
-    checks_.Reset();
+    ResetChecks();
     ++group_;
     worker_.AsyncCall(&SyncWorker::Forget);
     ForgetSyncGroup(*g_browser_process->local_state());
@@ -1190,7 +1199,7 @@ class SyncService::Impl {
   void OnJoined(bool reports, bool replace) {
     PrefService* local_state = g_browser_process->local_state();
     // A check of a group before is no longer this one's.
-    checks_.Reset();
+    ResetChecks();
     // Replacing this device's copy: each mirror's first sync takes the group's (SendsOwnCopy).
     if (replace) {
       local_state->SetString(kSyncReplacingPref, "{}");
@@ -1362,6 +1371,8 @@ class SyncService::Impl {
   base::RepeatingTimer stall_timer_;
   base::OneShotTimer timer_;
   SyncChecks checks_;
+  // How the running check ended, from lb-core's last step, until the chain of checks hears of it.
+  SyncCheckNote ended_how_ = SyncCheckNote::kNone;
   int group_ = 0;
   // When this device last let a new one in (Unix ms), 0 if not since it started: see Welcome().
   uint64_t added_at_ms_ = 0;

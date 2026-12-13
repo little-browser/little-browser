@@ -100,9 +100,15 @@ class SyncDemo : public SyncObserver {
       case SyncState::kOn:
         break;
     }
-    if (sync.unreachable()) {
-      Finish(false, "the store can't be reached");
-      return;
+    switch (sync.last_check()) {
+      case SyncCheckNote::kUnreachable:
+        Finish(false, "the store can't be reached");
+        return;
+      case SyncCheckNote::kFull:
+        Finish(false, "the store has no room for the group");
+        return;
+      case SyncCheckNote::kNone:
+        break;
     }
     if (!bookmarked_) {
       bookmarks::BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(profile_);

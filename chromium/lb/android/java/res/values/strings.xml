@@ -142,6 +142,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_loading">Loading…</string>
     <string name="lb_sync_route">Syncing through Little Browser\'s servers, end-to-end encrypted.</string>
     <string name="lb_sync_unreachable">Little Browser\'s servers can\'t be reached right now. Your data stays on this device and syncs once they can be reached again.</string>
+    <string name="lb_sync_full">Your synced data has run out of room on Little Browser\'s servers. Changes made here stay on this device and sync once there\'s room again.</string>
     <string name="lb_sync_devices">Devices</string>
     <string name="lb_sync_this_device">%1$s (this device)</string>
     <string name="lb_sync_never">Not synced yet</string>

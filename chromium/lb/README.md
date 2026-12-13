@@ -79,8 +79,8 @@ lb/browser/sync/sent_tabs.*         Send to device: the group's other devices, s
                                     the pages sent here for the shell (SentTabsShell)
 lb/browser/sync/send_to_device.*    which pages can be sent, and its words (unit tested)
 lb/browser/sync/sync_rules.*        the sync service's decisions around lb-core's: its states, requests
-                                    and answers, its chain of checks, joining and letting a device
-                                    in (unit tested)
+                                    and answers, its chain of checks and how the last one ended,
+                                    joining and letting a device in (unit tested)
 lb/browser/sync/mirror_rules.*      what the mirrors of kinds kept by key keep around their models,
                                     and which re-added items they revive (unit tested)
 lb/browser/sync/device_platform.*   a device's platform as people say it, and its row's line,

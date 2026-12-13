@@ -92,8 +92,9 @@ class SyncService {
   // Profile sync says this device's profiles met the group's; observers hear of it as a state
   // change. Leaving kOn unsets it.
   void SetProfilesMatched();
-  // When the last check ended without reaching the store.
-  bool unreachable() const { return unreachable_; }
+  // How the group's last check ended: through, without reaching the store, or with no room
+  // there for this device's changes, which wait here.
+  SyncCheckNote last_check() const { return last_check_; }
 
   // Starts a new group on the sync store for this device (Settings → Sync → Turn on sync).
   void TurnOn(const std::string& device_name);
@@ -247,7 +248,7 @@ class SyncService {
   SyncState state_ = SyncState::kOff;
   bool has_read_ = false;
   bool profiles_matched_ = false;
-  bool unreachable_ = false;
+  SyncCheckNote last_check_ = SyncCheckNote::kNone;
   bool started_ = false;
   // SetReplaceOnJoin's answer, until the next join starts.
   JoinReplace replace_on_join_;

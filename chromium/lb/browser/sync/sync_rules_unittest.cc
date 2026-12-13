@@ -107,11 +107,11 @@ TEST(SyncChecksTest, OneCheckAtATimeAndAnotherAfterIt) {
   const std::optional<int> first = checks.Start();
   ASSERT_TRUE(first);
   EXPECT_FALSE(checks.Start());
-  EXPECT_EQ(checks.Ended(*first, true), SyncChecks::Next::kCheckAgain);
+  EXPECT_EQ(checks.Ended(*first, SyncCheckNote::kNone), SyncChecks::Next::kCheckAgain);
   const std::optional<int> second = checks.Start();
   ASSERT_TRUE(second);
   EXPECT_NE(*first, *second);
-  EXPECT_EQ(checks.Ended(*second, true), SyncChecks::Next::kWait);
+  EXPECT_EQ(checks.Ended(*second, SyncCheckNote::kNone), SyncChecks::Next::kWait);
   EXPECT_FALSE(checks.AgainIfRunning());
 }
 
@@ -119,14 +119,14 @@ TEST(SyncChecksTest, ALocalChangeDuringACheckChecksAgain) {
   SyncChecks checks;
   const int check = *checks.Start();
   EXPECT_TRUE(checks.AgainIfRunning());
-  EXPECT_EQ(checks.Ended(check, true), SyncChecks::Next::kCheckAgain);
+  EXPECT_EQ(checks.Ended(check, SyncCheckNote::kNone), SyncChecks::Next::kCheckAgain);
 }
 
 TEST(SyncChecksTest, TurningOffLeavesAfterTheCheck) {
   SyncChecks checks;
   checks.TurnOff();
   const int check = *checks.Start();
-  EXPECT_EQ(checks.Ended(check, true), SyncChecks::Next::kLeave);
+  EXPECT_EQ(checks.Ended(check, SyncCheckNote::kNone), SyncChecks::Next::kLeave);
   EXPECT_FALSE(checks.turning_off());
 }
 
@@ -137,19 +137,65 @@ TEST(SyncChecksTest, TurningOffDuringACheckChecksOnceMoreBeforeLeaving) {
   const int running = *checks.Start();
   checks.TurnOff();
   EXPECT_FALSE(checks.Start());
-  EXPECT_EQ(checks.Ended(running, true), SyncChecks::Next::kCheckAgain);
+  EXPECT_EQ(checks.Ended(running, SyncCheckNote::kNone), SyncChecks::Next::kCheckAgain);
   EXPECT_TRUE(checks.turning_off());
   const int next = *checks.Start();
-  EXPECT_EQ(checks.Ended(next, true), SyncChecks::Next::kLeave);
+  EXPECT_EQ(checks.Ended(next, SyncCheckNote::kNone), SyncChecks::Next::kLeave);
 }
 
 TEST(SyncChecksTest, TurningOffTriesOnceMoreWhenTheStoreWasntReached) {
   SyncChecks checks;
   checks.TurnOff();
   const int first = *checks.Start();
-  EXPECT_EQ(checks.Ended(first, false), SyncChecks::Next::kCheckAgain);
+  EXPECT_EQ(checks.Ended(first, SyncCheckNote::kUnreachable), SyncChecks::Next::kCheckAgain);
   const int second = *checks.Start();
-  EXPECT_EQ(checks.Ended(second, false), SyncChecks::Next::kLeave);
+  EXPECT_EQ(checks.Ended(second, SyncCheckNote::kUnreachable), SyncChecks::Next::kLeave);
+}
+
+TEST(SyncChecksTest, TurningOffTriesOnceMoreWhenTheGroupHadNoRoom) {
+  // The check freed what it could: the leaving may fit the next time.
+  SyncChecks checks;
+  checks.TurnOff();
+  const int first = *checks.Start();
+  EXPECT_EQ(checks.Ended(first, SyncCheckNote::kFull), SyncChecks::Next::kCheckAgain);
+  const int second = *checks.Start();
+  EXPECT_EQ(checks.Ended(second, SyncCheckNote::kFull), SyncChecks::Next::kLeave);
+}
+
+TEST(SyncChecksTest, TheLastCheckSaysHowItEnded) {
+  SyncChecks checks;
+  EXPECT_EQ(checks.last(), SyncCheckNote::kNone);
+  int check = *checks.Start();
+  checks.Ended(check, SyncCheckNote::kFull);
+  EXPECT_EQ(checks.last(), SyncCheckNote::kFull);
+  check = *checks.Start();
+  checks.Ended(check, SyncCheckNote::kUnreachable);
+  EXPECT_EQ(checks.last(), SyncCheckNote::kUnreachable);
+  // A dropped check says nothing of the group's.
+  const int stale = *checks.Start();
+  checks.Reset();
+  EXPECT_EQ(checks.last(), SyncCheckNote::kNone);
+  checks.Ended(stale, SyncCheckNote::kFull);
+  EXPECT_EQ(checks.last(), SyncCheckNote::kNone);
+  check = *checks.Start();
+  checks.Ended(check, SyncCheckNote::kNone);
+  EXPECT_EQ(checks.last(), SyncCheckNote::kNone);
+}
+
+TEST(SyncChecksTest, ForgettingTheGroupForgetsHowItsLastCheckEnded) {
+  // A new group, or one joined, doesn't show the note of the group before.
+  SyncChecks checks;
+  checks.Ended(*checks.Start(), SyncCheckNote::kFull);
+  EXPECT_FALSE(checks.Reset());
+  EXPECT_EQ(checks.last(), SyncCheckNote::kNone);
+}
+
+TEST(SyncChecksTest, ACheckEndsWithWhatLbCoreSaid) {
+  EXPECT_EQ(CheckNoteOf(/*unreachable=*/false, /*full=*/false), SyncCheckNote::kNone);
+  EXPECT_EQ(CheckNoteOf(/*unreachable=*/true, /*full=*/false), SyncCheckNote::kUnreachable);
+  // A full group was reached: it isn't called unreachable.
+  EXPECT_EQ(CheckNoteOf(/*unreachable=*/false, /*full=*/true), SyncCheckNote::kFull);
+  EXPECT_EQ(CheckNoteOf(/*unreachable=*/true, /*full=*/true), SyncCheckNote::kUnreachable);
 }
 
 TEST(SyncChecksTest, ForgettingTheGroupEndsTurningOffAndWhatWasAsked) {
@@ -163,7 +209,7 @@ TEST(SyncChecksTest, ForgettingTheGroupEndsTurningOffAndWhatWasAsked) {
   EXPECT_FALSE(checks.checking());
   const int check = *checks.Start();
   EXPECT_NE(check, running);
-  EXPECT_EQ(checks.Ended(check, true), SyncChecks::Next::kWait);
+  EXPECT_EQ(checks.Ended(check, SyncCheckNote::kNone), SyncChecks::Next::kWait);
   EXPECT_FALSE(checks.Reset());
 }
 
@@ -172,10 +218,10 @@ TEST(SyncChecksTest, ACheckThatOutlivesTheGroupIsDropped) {
   const int stale = *checks.Start();
   checks.Reset();
   EXPECT_FALSE(checks.Current(stale));
-  EXPECT_EQ(checks.Ended(stale, true), SyncChecks::Next::kDropped);
+  EXPECT_EQ(checks.Ended(stale, SyncCheckNote::kNone), SyncChecks::Next::kDropped);
   // A check of the next group runs meanwhile; the old one's end doesn't end it.
   const int check = *checks.Start();
-  EXPECT_EQ(checks.Ended(stale, true), SyncChecks::Next::kDropped);
+  EXPECT_EQ(checks.Ended(stale, SyncCheckNote::kNone), SyncChecks::Next::kDropped);
   EXPECT_TRUE(checks.Current(check));
   EXPECT_TRUE(checks.checking());
 }

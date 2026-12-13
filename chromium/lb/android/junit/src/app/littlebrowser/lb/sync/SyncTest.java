@@ -198,8 +198,8 @@ public class SyncTest {
         verify(mNatives).devices(devices);
         Sync.state();
         verify(mNatives).state();
-        Sync.unreachable();
-        verify(mNatives).unreachable();
+        Sync.lastCheck();
+        verify(mNatives).lastCheck();
         Sync.restore("words", "Pixel", done);
         verify(mNatives).restore("words", "Pixel", done);
         Callback<Boolean> has = h -> {};

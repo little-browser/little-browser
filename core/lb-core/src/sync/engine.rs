@@ -16,8 +16,9 @@
 //! - **Read markers.** Each device keeps one marker file: up to which change file of each device
 //!   it has merged, and when it last synced.
 //! - **Snapshots.** Once every active device (one that synced in the last 90 days) has merged
-//!   enough change files, a device writes a snapshot of the merged state covering them; 7 days
-//!   later the covered change files and older snapshots are deleted ([`Engine::deletions`]).
+//!   enough change files (at least 20 adding up to half the newest snapshot's size, or 500), a
+//!   device writes a snapshot of the merged state covering them; an hour later the covered
+//!   change files and older snapshots are deleted ([`Engine::deletions`]).
 //! - **Devices and epochs.** Each device has a device record (name, platform, public key, the
 //!   hash of its store token). An epoch record lists the devices its key went to. When one of
 //!   them left or was removed, the next remaining device to sync starts a new epoch: a key file
@@ -48,10 +49,15 @@ use super::store::{b64, new_file_name, unb64, FileEntry};
 const DAY: u64 = 24 * 60 * 60 * 1000;
 /// A device that hasn't synced for this long is inactive: snapshots stop waiting for it.
 pub const INACTIVE_MILLIS: u64 = 90 * DAY;
-/// How long after a snapshot the files it covers are deleted.
-pub const SNAPSHOT_GRACE_MILLIS: u64 = 7 * DAY;
-/// A snapshot is written once this many change files are merged everywhere and in none yet.
+/// How long after a snapshot the files it covers are deleted: time for a device that listed
+/// them to fetch them. One that finds a file gone moves past it, and the snapshot has its records.
+pub const SNAPSHOT_GRACE_MILLIS: u64 = 60 * 60 * 1000;
+/// A snapshot is written once at least this many change files are merged everywhere and in
+/// none yet, and they add up to half the newest snapshot's size: a snapshot is a copy of
+/// everything, so writing one for every few small changes would fill the group with copies.
 pub const SNAPSHOT_AFTER_FILES: usize = 20;
+/// ... or once this many are, whatever their size, so a new device doesn't read too many files.
+pub const SNAPSHOT_AFTER_FILES_ANY_SIZE: usize = 500;
 /// The shortest time between two read markers of a device, when only what it merged changed.
 pub const MARKER_MIN_MILLIS: u64 = 10 * 60 * 1000;
 /// A device's read marker is renewed at least this often, so the others see it is active.
@@ -251,6 +257,9 @@ pub struct Engine {
     seq: u64,
     cursor: u64,
     files: BTreeMap<String, Known>,
+    /// The size on the route of each change file and snapshot in `files` whose size this device
+    /// has seen: what the snapshot rule weighs ([`Engine::snapshot_due`]).
+    sizes: BTreeMap<String, u64>,
     /// Per device, up to which change file this device has merged (itself included).
     merged: Seqs,
     /// Upload a snapshot before anything else: the route lost its data, or a new epoch began.
@@ -272,6 +281,7 @@ impl Engine {
             seq: 0,
             cursor: 0,
             files: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             merged: Seqs::new(),
             snapshot_first: false,
             mirrors: BTreeMap::new(),
@@ -763,6 +773,9 @@ impl Engine {
             },
             Content::Other(_) => Known::Unreadable,
         };
+        if matches!(known, Known::Change { .. } | Known::Snapshot { .. }) {
+            self.sizes.insert(entry.name.clone(), entry.size);
+        }
         self.files.insert(entry.name.clone(), known);
         if changed {
             Received::Changed
@@ -1007,6 +1020,15 @@ impl Engine {
         if cursor == self.cursor + 1 {
             self.cursor = cursor;
         }
+        if matches!(
+            outgoing.known,
+            Known::Change { .. } | Known::Snapshot { .. }
+        ) {
+            self.sizes.insert(
+                outgoing.upload.name.clone(),
+                outgoing.upload.bytes.len() as u64,
+            );
+        }
         self.files.insert(outgoing.upload.name, outgoing.known);
     }
 
@@ -1133,22 +1155,32 @@ impl Engine {
         let covers = self.merged_everywhere(now);
         let covered =
             |seqs: &Seqs, device: &str, seq: u64| seqs.get(device).is_some_and(|&n| seq <= n);
-        let in_snapshot = self.newest_snapshot().map(|(_, c, _, _)| c);
-        let ready = self
+        let newest = self.newest_snapshot();
+        let in_snapshot = newest.map(|(_, c, _, _)| c);
+        let ready: Vec<&String> = self
             .files
-            .values()
-            .filter(|k| match k {
+            .iter()
+            .filter(|(_, k)| match k {
                 Known::Change { device, seq, .. } => {
                     covered(&covers, device, *seq)
                         && !in_snapshot.is_some_and(|s| covered(s, device, *seq))
                 }
                 _ => false,
             })
-            .count();
-        (ready >= SNAPSHOT_AFTER_FILES).then_some(covers)
+            .map(|(name, _)| name)
+            .collect();
+        let size = |name: &String| self.sizes.get(name).copied().unwrap_or(0);
+        let ready_bytes = ready
+            .iter()
+            .fold(0u64, |sum, n| sum.saturating_add(size(n)));
+        let snapshot_bytes = newest.map_or(0, |(name, _, _, _)| size(name));
+        let due = ready.len() >= SNAPSHOT_AFTER_FILES_ANY_SIZE
+            || (ready.len() >= SNAPSHOT_AFTER_FILES
+                && ready_bytes.saturating_mul(2) >= snapshot_bytes);
+        due.then_some(covers)
     }
 
-    /// Files to delete at wall-clock `now`: once a snapshot is 7 days old, the change files it
+    /// Files to delete at wall-clock `now`: once a snapshot is an hour old, the change files it
     /// covers and the older snapshots within it (the newest such snapshot is used, so newer
     /// snapshots since don't hold this back); once every active device writes in the current
     /// epoch and a snapshot of it is up, the files of older epochs (their change files once a
@@ -1220,6 +1252,7 @@ impl Engine {
     /// A file was deleted (or was already gone).
     pub fn deleted(&mut self, name: &str) {
         self.files.remove(name);
+        self.sizes.remove(name);
     }
 
     /// The route lost this group's files (the sync store answered `no_group`, or the folder is
@@ -1228,6 +1261,7 @@ impl Engine {
         self.upload_failed();
         self.cursor = 0;
         self.files.clear();
+        self.sizes.clear();
         self.snapshot_first = true;
     }
 
@@ -1264,6 +1298,7 @@ impl Engine {
             "seq": self.seq,
             "cursor": self.cursor,
             "files": files,
+            "sizes": self.sizes,
             "merged": seqs_json(&self.merged),
             "snapshot_first": self.snapshot_first,
             "mirrors": mirrors,
@@ -1301,6 +1336,11 @@ impl Engine {
             .iter()
             .map(|(name, k)| Ok((name.clone(), parse_known(k).ok_or_else(|| bad("files"))?)))
             .collect::<Result<_, LoadError>>()?;
+        // Missing in state saved before the engine kept them: no size known yet.
+        let sizes = match v.get("sizes") {
+            None => BTreeMap::new(),
+            Some(m) => serde_json::from_value(m.clone()).map_err(|_| bad("sizes"))?,
+        };
         // Missing in state saved before the engine kept them: nothing known went up.
         let mirrors = match v.get("mirrors") {
             None => BTreeMap::new(),
@@ -1325,6 +1365,7 @@ impl Engine {
             seq: v["seq"].as_u64().ok_or_else(|| bad("seq"))?,
             cursor: v["cursor"].as_u64().ok_or_else(|| bad("cursor"))?,
             files,
+            sizes,
             merged: parse_seqs(&v["merged"], "merged").map_err(|_| bad("merged"))?,
             snapshot_first: v["snapshot_first"]
                 .as_bool()
@@ -1665,7 +1706,7 @@ mod tests {
             .contains(&UploadKind::Snapshot));
         assert_eq!(change_files_of(&b, "a"), SNAPSHOT_AFTER_FILES);
 
-        // 7 days later the covered change files go, on whichever device checks.
+        // An hour later the covered change files go, on whichever device checks.
         route.sync(&c, &mut b, T0 + 21 * MIN + SNAPSHOT_GRACE_MILLIS - 1);
         assert_eq!(change_files_of(&b, "a"), SNAPSHOT_AFTER_FILES);
         route.sync(&c, &mut b, T0 + 21 * MIN + SNAPSHOT_GRACE_MILLIS);
@@ -2230,24 +2271,194 @@ mod tests {
     }
 
     #[test]
-    fn covered_files_go_a_week_after_a_snapshot_even_with_newer_snapshots_since() {
+    fn covered_files_go_an_hour_after_a_snapshot_even_with_newer_snapshots_since() {
         let c = FakeCrypto::default();
         let mut e = device(&c, "a");
-        // Snapshots come every 20 files, so the newest is never a week old.
+        // A newer snapshot came within the hour: the older one still decides.
         with_files(
             &mut e,
             10,
             &[
                 ("s1", snap("b", 5, T0, 1)),
-                ("s2", snap("b", 10, T0 + 6 * DAYS, 1)),
+                ("s2", snap("b", 10, T0 + 50 * MIN, 1)),
             ],
         );
-        let gone = sorted(e.deletions(T0 + 7 * DAYS));
+        assert_eq!(e.deletions(T0 + HOUR - 1), Vec::<String>::new());
+        let gone = sorted(e.deletions(T0 + HOUR));
         assert_eq!(gone, ["c01", "c02", "c03", "c04", "c05"]);
-        // A week after the newer one, it takes the rest and the older snapshot.
-        let gone = sorted(e.deletions(T0 + 13 * DAYS));
+        // An hour after the newer one, it takes the rest and the older snapshot.
+        let gone = sorted(e.deletions(T0 + 50 * MIN + HOUR));
         assert_eq!(gone.len(), 11);
         assert!(gone.contains(&"s1".to_string()) && !gone.contains(&"s2".to_string()));
+    }
+
+    #[test]
+    fn a_snapshot_waits_until_the_changes_since_add_up_to_half_the_last_one() {
+        let c = FakeCrypto::default();
+        let mut e = device(&c, "a");
+        with_files(&mut e, 30, &[("s", snap("b", 5, T0, 1))]);
+        e.sizes.insert("s".into(), 1_000_000);
+        // 25 change files since the snapshot, small ones: not yet.
+        for seq in 6..=30 {
+            e.sizes.insert(format!("c{seq:02}"), 4096);
+        }
+        assert_eq!(e.snapshot_due(T0 + HOUR), None);
+        // Half the snapshot's size: due.
+        for seq in 6..=30 {
+            e.sizes.insert(format!("c{seq:02}"), 20_000);
+        }
+        assert!(e.snapshot_due(T0 + HOUR).is_some());
+        // Big enough but too few files: not yet.
+        let mut few = device(&c, "a");
+        let n = 5 + SNAPSHOT_AFTER_FILES as u64;
+        with_files(&mut few, n - 1, &[("s", snap("b", 5, T0, 1))]);
+        few.sizes.insert("s".into(), 1_000_000);
+        for seq in 6..n {
+            few.sizes.insert(format!("c{seq:02}"), 1_000_000);
+        }
+        assert_eq!(few.snapshot_due(T0 + HOUR), None);
+        // The twentieth: due.
+        few.files.insert(format!("c{n:02}"), change("b", n, 1));
+        few.merged.insert("b".into(), n);
+        assert!(few.snapshot_due(T0 + HOUR).is_some());
+    }
+
+    #[test]
+    fn a_snapshot_comes_after_enough_change_files_whatever_their_size() {
+        let c = FakeCrypto::default();
+        let mut e = device(&c, "a");
+        let n = 5 + SNAPSHOT_AFTER_FILES_ANY_SIZE as u64;
+        with_files(&mut e, n - 1, &[("s", snap("b", 5, T0, 1))]);
+        e.sizes.insert("s".into(), u64::MAX);
+        assert_eq!(e.snapshot_due(T0 + HOUR), None);
+        e.files.insert("last".into(), change("b", n, 1));
+        e.merged.insert("b".into(), n);
+        assert!(e.snapshot_due(T0 + HOUR).is_some());
+    }
+
+    #[test]
+    fn a_route_without_known_sizes_snapshots_every_twenty_files() {
+        // State saved before sizes were kept: the snapshot's size counts as nothing.
+        let c = FakeCrypto::default();
+        let mut e = device(&c, "a");
+        with_files(
+            &mut e,
+            5 + SNAPSHOT_AFTER_FILES as u64,
+            &[("s", snap("b", 5, T0, 1))],
+        );
+        assert!(e.snapshot_due(T0 + HOUR).is_some());
+    }
+
+    #[test]
+    fn the_size_of_every_change_file_and_snapshot_is_known_and_forgotten_when_it_goes() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        // What each device should weigh: the sizes on the route of the change files and
+        // snapshots it knows of.
+        let weighed = |r: &Route, e: &Engine| -> BTreeMap<String, u64> {
+            r.files
+                .iter()
+                .filter(|(f, _)| {
+                    matches!(
+                        e.files.get(&f.name),
+                        Some(Known::Change { .. } | Known::Snapshot { .. })
+                    )
+                })
+                .map(|(f, _)| (f.name.clone(), f.size))
+                .collect()
+        };
+        changes(&c, &mut route, &mut a, SNAPSHOT_AFTER_FILES, T0);
+        route.sync(&c, &mut b, T0 + MIN);
+        for e in [&a, &b] {
+            assert_eq!(e.sizes, weighed(&route, e), "{}", e.device());
+            // Its own uploads, a snapshot among them, and what it read.
+            assert!(e.sizes.len() > SNAPSHOT_AFTER_FILES, "{}", e.device());
+        }
+        // Read markers come and go every day; none is kept.
+        for day in 1..=5 {
+            route.sync(&c, &mut a, T0 + day * DAY);
+            route.sync(&c, &mut b, T0 + day * DAY + MIN);
+        }
+        assert!(b.files.values().any(|k| matches!(k, Known::Marker { .. })));
+        assert_eq!(b.sizes, weighed(&route, &b));
+        // Covered change files went: their sizes too.
+        assert!(b.sizes.len() < SNAPSHOT_AFTER_FILES);
+        b.route_lost();
+        assert!(b.sizes.is_empty());
+    }
+
+    #[test]
+    fn sizes_are_saved_and_state_saved_without_them_loads() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let key = DeviceKey::generate(&c);
+        let mut a = Engine::new("a", key.clone(), group(&c));
+        changes(&c, &mut route, &mut a, 3, T0);
+        // The three change files, not a's read marker.
+        assert_eq!(a.sizes.len(), 3);
+        assert_eq!(a.files.len(), 4);
+        let loaded = Engine::load(&a.save(), key.clone(), vec![group(&c)]).unwrap();
+        assert_eq!(loaded.sizes, a.sizes);
+        let mut old: Value = serde_json::from_str(&a.save()).unwrap();
+        old.as_object_mut().unwrap().remove("sizes");
+        let loaded = Engine::load(&old.to_string(), key.clone(), vec![group(&c)]).unwrap();
+        assert!(loaded.sizes.is_empty());
+        assert_eq!(loaded.files(), a.files());
+        old["sizes"] = json!("not a map");
+        assert!(Engine::load(&old.to_string(), key, vec![group(&c)]).is_err());
+    }
+
+    #[test]
+    fn a_large_group_used_all_day_keeps_about_two_copies_of_itself() {
+        // Many records make each snapshot large, and steady changes all day bring a new one
+        // every few hours: an hour after each, the one before it and the change files it
+        // covers go, so the group holds about two snapshots and the changes since.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        let title = |i: u64| json!(format!("{i} {}", "x".repeat(200)));
+        for i in 0..3000 {
+            a.edit(&format!("r{i}"), Kind::Bookmark, "title", title(i), T0);
+        }
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let bytes = |r: &Route| r.files.iter().map(|(f, _)| f.size).sum::<u64>();
+        let snapshot = |r: &Route, e: &Engine| {
+            e.newest_snapshot().map_or(0, |(name, _, _, _)| {
+                r.files
+                    .iter()
+                    .find(|(f, _)| &f.name == name)
+                    .map_or(0, |(f, _)| f.size)
+            })
+        };
+        let start = T0 + HOUR;
+        let (mut most, mut largest, mut snapshots) = (0, 0, 0);
+        for step in 0..(24 * 12) {
+            let now = start + step * 5 * MIN;
+            // 40 records a step: a change file of about 16 KB.
+            for k in 0..40 {
+                let i = (step * 40 + k) % 3000;
+                a.edit(
+                    &format!("r{i}"),
+                    Kind::Bookmark,
+                    "title",
+                    title(now + k),
+                    now,
+                );
+            }
+            for (who, at) in [(&mut a, now), (&mut b, now + MIN)] {
+                let kinds = route.sync(&c, who, at);
+                snapshots += kinds.iter().filter(|k| **k == UploadKind::Snapshot).count();
+            }
+            most = most.max(bytes(&route));
+            largest = largest.max(snapshot(&route, &a));
+        }
+        assert!(largest > 512 * 1024, "{largest}");
+        assert!(snapshots >= 5, "{snapshots} snapshots");
+        assert!(
+            most <= 3 * largest,
+            "{most} bytes at most, snapshots of {largest}"
+        );
     }
 
     #[test]
@@ -2294,11 +2505,11 @@ mod tests {
                 ),
             ],
         );
-        let gone = sorted(e.deletions(T0 + HOUR));
+        let gone = sorted(e.deletions(T0 + MIN));
         assert_eq!(gone, ["c01", "c02"]);
         // Once a snapshot covers it, it goes. The key file stays: it authenticates the next.
         e.files.insert("s3".into(), snap("b", 3, T0 + HOUR, 2));
-        let gone = sorted(e.deletions(T0 + 2 * HOUR));
+        let gone = sorted(e.deletions(T0 + HOUR + MIN));
         assert_eq!(gone, ["c01", "c02", "c03"]);
     }
 

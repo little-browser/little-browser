@@ -199,6 +199,14 @@ public class SyncSettingsTest {
     }
 
     @Test
+    public void theRouteNoteSaysWhyTheLastCheckDidntGoThrough() {
+        assertEquals(R.string.lb_sync_route, SyncSettings.routeMessage(Sync.CHECK_OK));
+        assertEquals(
+                R.string.lb_sync_unreachable, SyncSettings.routeMessage(Sync.CHECK_UNREACHABLE));
+        assertEquals(R.string.lb_sync_full, SyncSettings.routeMessage(Sync.CHECK_FULL));
+    }
+
+    @Test
     public void everyEndOfJoiningButSuccessSaysSomething() {
         assertEquals(R.string.lb_sync_join_waiting, SyncSettings.joinMessage(SyncSettings.JOIN_WAITING));
         assertEquals(R.string.lb_sync_join_expired, SyncSettings.joinMessage(Sync.EXPIRED));

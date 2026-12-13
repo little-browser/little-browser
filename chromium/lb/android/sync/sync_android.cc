@@ -153,8 +153,13 @@ static jint JNI_Sync_State(JNIEnv* env) {
   return static_cast<jint>(SyncService::Get().state());
 }
 
-static jboolean JNI_Sync_Unreachable(JNIEnv* env) {
-  return SyncService::Get().unreachable();
+static_assert(static_cast<int>(SyncCheckNote::kNone) == 0 &&
+                  static_cast<int>(SyncCheckNote::kUnreachable) == 1 &&
+                  static_cast<int>(SyncCheckNote::kFull) == 2,
+              "Sync.java's CHECK_ values");
+
+static jint JNI_Sync_LastCheck(JNIEnv* env) {
+  return static_cast<jint>(SyncService::Get().last_check());
 }
 
 static jboolean JNI_Sync_Syncs(JNIEnv* env, jint data) {

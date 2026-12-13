@@ -84,8 +84,12 @@ pub struct Driver {
     /// Upload through an address even when small: the store refused the file inline.
     via_address: bool,
     uploaded: bool,
-    /// The store refused an upload with `group_full`: this check ends once deletions ran.
+    /// The store refused an upload for want of room: this check deletes what can go, then tries
+    /// once more if that freed anything (`retried`), and otherwise ends.
     full: bool,
+    /// A file was deleted since the refusal.
+    freed: bool,
+    retried: bool,
     changed: bool,
     removed: bool,
     running: bool,
@@ -106,6 +110,8 @@ impl Driver {
             via_address: false,
             uploaded: false,
             full: false,
+            freed: false,
+            retried: false,
             changed: false,
             removed: false,
             running: false,
@@ -185,6 +191,8 @@ impl Driver {
         self.to_delete.clear();
         self.uploaded = false;
         self.full = false;
+        self.freed = false;
+        self.retried = false;
         self.running = true;
     }
 
@@ -300,6 +308,11 @@ impl Driver {
                 }
                 Err(err) => Err(err),
             },
+            // Deleted between the redirect and the download (a snapshot replaced it).
+            Waiting::Fetch(entry) if store::is_gone(answer) => {
+                self.engine.gone(&entry);
+                Ok(self.fetch_next())
+            }
             Waiting::Fetch(entry) => {
                 let bytes = store::read_bytes(answer).map_err(|_| StoreError::Unreachable)?;
                 let bytes = store::whole(bytes, entry.size)?;
@@ -341,7 +354,8 @@ impl Driver {
             Waiting::Delete(name) => {
                 store::read_done(answer)?;
                 self.engine.deleted(&name);
-                Ok(self.delete_next())
+                self.freed |= self.full;
+                Ok(self.delete_next(crypto, now))
             }
         }
     }
@@ -360,11 +374,14 @@ impl Driver {
                 self.confirmed(UNKNOWN_CURSOR);
                 Ok(self.write(crypto, now))
             }
-            // Deleting what can go is the only way the group gets room again.
-            Some(Code::GroupFull) => {
+            // No room: the file wasn't kept, so it goes back to waiting (changes made since go up
+            // first next time, rather than behind it). Deleting what can go is the only way the
+            // group gets room again. `too_large` here is a file bigger than a whole group.
+            Some(Code::GroupFull | Code::TooLarge) => {
+                self.engine.upload_failed();
                 self.full = true;
                 self.to_delete = self.engine.deletions(now).into();
-                Ok(self.delete_next())
+                Ok(self.delete_next(crypto, now))
             }
             _ => Err(err),
         }
@@ -407,7 +424,7 @@ impl Driver {
             Some(upload) => self.upload(crypto, upload),
             None => {
                 self.to_delete = self.engine.deletions(now).into();
-                self.delete_next()
+                self.delete_next(crypto, now)
             }
         }
     }
@@ -430,14 +447,21 @@ impl Driver {
         self.uploaded = true;
     }
 
-    fn delete_next(&mut self) -> Option<Step> {
+    fn delete_next(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Step> {
         match self.to_delete.pop_front() {
             Some(name) => {
                 let request = self.group.delete_file(&name);
                 self.send(Waiting::Delete(name), request)
             }
+            // Deleting made room: the upload tries again, once.
+            None if self.full && self.freed && !self.retried => {
+                self.retried = true;
+                self.full = false;
+                self.freed = false;
+                self.write(crypto, now)
+            }
             // The upload waits for the next check, when there may be room.
-            None if self.full => Some(Step::Done(Outcome::Unreachable)),
+            None if self.full => Some(Step::Done(Outcome::Full)),
             None => Some(Step::Done(if self.uploaded {
                 Outcome::Uploaded
             } else {
@@ -901,8 +925,18 @@ mod tests {
         }
     }
 
+    /// The bytes the store holds, for every group.
+    fn stored(store: &FakeStore) -> usize {
+        store
+            .groups
+            .values()
+            .flat_map(|g| &g.files)
+            .map(|f| f.2.len())
+            .sum()
+    }
+
     #[test]
-    fn a_full_group_deletes_what_it_can() {
+    fn a_full_group_deletes_what_it_can_and_tries_again() {
         let c = FakeCrypto::default();
         let mut store = FakeStore::default();
         let (mut a, _b) = pair(&c, &mut store);
@@ -915,25 +949,114 @@ mod tests {
             s.answer(r)
         });
         let files = store.files(a.group());
-        let bytes: usize = store
-            .groups
-            .values()
-            .flat_map(|g| &g.files)
-            .map(|f| f.2.len())
-            .sum();
-        store.max_bytes = bytes;
+        store.max_bytes = stored(&store);
         edit(&mut a, "x", 1, T0 + day + 1);
         store.requests.clear();
-        assert_eq!(
-            check(&c, &mut store, &mut a, T0 + day + 1),
-            Step::Done(Outcome::Unreachable)
-        );
+        // Refused, the old marker deleted, and then the edit fits.
+        let step = check(&c, &mut store, &mut a, T0 + day + 1);
+        assert_eq!(step, Step::Done(Outcome::Uploaded));
+        let puts: Vec<_> = store
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("PUT"))
+            .collect();
+        // The refused file went back to waiting and was sealed again.
+        assert_eq!(puts.len(), 2, "{:?}", store.requests);
         assert!(store.requests.iter().any(|r| r.starts_with("DELETE")));
-        assert_eq!(store.files(a.group()), files - 1);
-        // With room again, the edit goes up.
-        store.max_bytes = 0;
-        check(&c, &mut store, &mut a, T0 + day + 2);
+        assert!(!a.engine().has_pending());
         assert_eq!(store.files(a.group()), files);
+    }
+
+    #[test]
+    fn a_full_group_with_nothing_to_delete_keeps_the_changes_waiting() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        let files = store.files(a.group());
+        store.max_bytes = stored(&store);
+        edit(&mut a, "x", 1, T0 + 1);
+        store.requests.clear();
+        assert_eq!(
+            check(&c, &mut store, &mut a, T0 + 1),
+            Step::Done(Outcome::Full)
+        );
+        // Tried once: nothing could go, so nothing freed room for a second try.
+        let puts = store
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("PUT"))
+            .count();
+        assert_eq!(puts, 1, "{:?}", store.requests);
+        assert_eq!(store.files(a.group()), files);
+        // The refused file wasn't kept: its edit waits with the ones made since, and they go up
+        // together once there is room.
+        assert!(a.engine().has_pending());
+        edit(&mut a, "y", 2, T0 + 2);
+        store.max_bytes = 0;
+        store.requests.clear();
+        check(&c, &mut store, &mut a, T0 + 3);
+        let puts = store
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("PUT"))
+            .count();
+        assert_eq!(puts, 1, "{:?}", store.requests);
+        assert!(!a.engine().has_pending());
+        let mut b = device(&c, "b", 2, true);
+        store.add_token(b.group(), &b.group().token.clone());
+        check(&c, &mut store, &mut b, T0 + 4);
+        assert_eq!(value(&b, "x"), Some(json!(1)));
+        assert_eq!(value(&b, "y"), Some(json!(2)));
+    }
+
+    #[test]
+    fn a_file_bigger_than_a_whole_group_counts_as_a_full_group() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            inline_max: 1,
+            ..FakeStore::default()
+        };
+        let (mut a, _b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        let step = check_with(&c, &mut store, &mut a, T0 + 1, |s, r| {
+            if r.path.ends_with("/upload") {
+                return refuse(413, "too_large");
+            }
+            s.answer(r)
+        });
+        assert_eq!(step, Step::Done(Outcome::Full));
+        assert!(a.engine().has_pending());
+    }
+
+    #[test]
+    fn a_file_gone_from_its_address_is_moved_past() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            redirect: true,
+            ..FakeStore::default()
+        };
+        let (mut a, mut b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        // b is sent to each file's address; the first one answers that it isn't there.
+        let mut gone = 0;
+        let step = check_with(&c, &mut store, &mut b, T0 + 2, |s, r| {
+            if r.path.starts_with("blobs/") && gone == 0 {
+                gone += 1;
+                return Response {
+                    status: 404,
+                    headers: vec![],
+                    body: b"<Error><Code>NoSuchKey</Code></Error>".to_vec(),
+                };
+            }
+            s.answer(r)
+        });
+        assert_eq!(gone, 1);
+        assert!(
+            matches!(step, Step::Done(Outcome::Checked | Outcome::Uploaded)),
+            "{step:?}"
+        );
+        assert_eq!(value(&b, "x"), Some(json!(1)));
     }
 
     #[test]

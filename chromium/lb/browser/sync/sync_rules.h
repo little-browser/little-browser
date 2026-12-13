@@ -96,6 +96,20 @@ bool LoadableSyncState(std::string_view state);
 enum class TurnOnStep { kRefuse, kStart, kForgetFirst };
 TurnOnStep TurnOnFrom(SyncState state);
 
+// How a check of the group ended, for what each platform's Sync page says under the route.
+// Android's Sync.java has the same numbers.
+enum class SyncCheckNote {
+  // It went through.
+  kNone = 0,
+  // It didn't reach the sync store.
+  kUnreachable = 1,
+  // It reached the store, which had no room for this device's changes: they wait here.
+  kFull = 2,
+};
+
+// From lb-core's answer at the end of a check (the bridge's SyncStep).
+SyncCheckNote CheckNoteOf(bool unreachable, bool full);
+
 // The chain of checks: one at a time, another after it when asked for meanwhile, and turning sync
 // off, which waits for a check that takes the device's leaving up before its token goes. Each
 // check has an id; a check that ends after the group was forgotten (Reset) is dropped.
@@ -114,7 +128,7 @@ class SyncChecks {
   // Whether `check` is the one running: its steps go on.
   bool Current(int check) const;
 
-  // What follows check `check`, which ended having `reached` the store or not.
+  // What follows check `check`, which ended as `how` says.
   enum class Next {
     // Not the running check: nothing.
     kDropped,
@@ -125,11 +139,15 @@ class SyncChecks {
     // Sync is being turned off and the leaving went up: the token goes, then the group.
     kLeave,
   };
-  Next Ended(int check, bool reached);
+  Next Ended(int check, SyncCheckNote how);
 
   // The group is forgotten, or this device was removed: a running check is dropped and nothing
-  // follows it. Answers whether sync was being turned off.
+  // follows it, and nothing is known of how its checks went. Answers whether sync was being
+  // turned off.
   bool Reset();
+
+  // How the group's last check ended (kNone before its first).
+  SyncCheckNote last() const { return last_; }
 
   bool checking() const { return checking_; }
   bool turning_off() const { return turning_off_; }
@@ -139,8 +157,9 @@ class SyncChecks {
   bool checking_ = false;
   bool again_ = false;
   bool turning_off_ = false;
-  // Turning off: one more check was made after one that didn't reach the store.
+  // Turning off: one more check was made after one that didn't take the leaving up.
   bool leave_retried_ = false;
+  SyncCheckNote last_ = SyncCheckNote::kNone;
 };
 
 // One flow at a time of a kind (joining a group, showing a typed code): each start has an id, and

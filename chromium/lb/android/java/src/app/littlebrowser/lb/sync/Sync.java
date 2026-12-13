@@ -33,6 +33,17 @@ public final class Sync {
     public static final int REMOVED = 3;
 
     /**
+     * How the group's last check ended, as the service's {@code SyncCheckNote}: it went through.
+     */
+    public static final int CHECK_OK = 0;
+
+    /** It didn't reach the sync store. */
+    public static final int CHECK_UNREACHABLE = 1;
+
+    /** It reached the store, which had no room for this device's changes: they wait here. */
+    public static final int CHECK_FULL = 2;
+
+    /**
      * How joining a group, or adding a device, ended, as the service's {@code SyncJoinResult}.
      */
     public static final int JOINED = 0;
@@ -110,9 +121,9 @@ public final class Sync {
         return SyncJni.get().state();
     }
 
-    /** The last check ended without reaching the sync store. */
-    public static boolean unreachable() {
-        return SyncJni.get().unreachable();
+    /** How the group's last check ended, one of the CHECK_ values. */
+    public static int lastCheck() {
+        return SyncJni.get().lastCheck();
     }
 
     /**
@@ -571,7 +582,7 @@ public final class Sync {
 
         int state();
 
-        boolean unreachable();
+        int lastCheck();
 
         boolean syncs(int data);
 

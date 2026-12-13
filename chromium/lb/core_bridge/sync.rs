@@ -151,6 +151,8 @@ mod ffi {
         next_check_ms: u64,
         /// The check ended without reaching the store.
         unreachable: bool,
+        /// The check reached the store, which had no room for this device's changes.
+        full: bool,
     }
 
     enum SyncJoinKind {
@@ -1015,6 +1017,7 @@ impl SyncSession {
             },
             next_check_ms: schedule::next_check(activity, outcome),
             unreachable: outcome == Outcome::Unreachable,
+            full: outcome == Outcome::Full,
         };
         let Some(d) = &mut self.driver else {
             return done(Outcome::Unreachable, self.activity);
@@ -1042,6 +1045,7 @@ impl SyncSession {
                 },
                 next_check_ms: 0,
                 unreachable: false,
+                full: false,
             },
             Step::Done(outcome) => done(outcome, self.activity),
             Step::Removed => SyncStep {

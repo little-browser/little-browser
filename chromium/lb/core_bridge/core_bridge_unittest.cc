@@ -486,6 +486,50 @@ TEST(CoreBridgeTest, SyncCryptoGivesTheKnownAnswers) {
   EXPECT_EQ(std::string(core::sync_crypto_known_answers()), "");
 }
 
+// A store with no room for the group: the check ends as full, not as unreachable, so the Sync
+// page says why its changes wait.
+TEST(CoreBridgeTest, SyncSessionSaysWhenTheGroupIsFull) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  session->start_check();
+  auto answer = [](uint16_t status, const std::string& json) {
+    return std::pair<uint16_t, std::vector<uint8_t>>(status,
+                                                     std::vector<uint8_t>(json.begin(), json.end()));
+  };
+  core::SyncStep step = session->next_step(false, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+  int uploads = 0;
+  for (int i = 0; i < 50 && step.kind == core::SyncStepKind::Send; ++i) {
+    const std::string method(step.request.method);
+    const std::string path(step.request.path);
+    std::pair<uint16_t, std::vector<uint8_t>> reply;
+    if (path.starts_with("v1/challenge")) {
+      // 43 bytes of 7, and no work to do.
+      reply = answer(200, R"({"challenge":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw",)"
+                          R"("difficulty":0,"expires":1})");
+    } else if (method == "POST" && path == "v1/groups") {
+      reply = answer(201, "{}");
+    } else if (path.ends_with("/head")) {
+      reply = answer(200, R"({"cursor":0,"bytes":0,"max_bytes":1})");
+    } else if (method == "GET" && path.find("/files?") != std::string::npos) {
+      reply = answer(200, R"({"files":[],"more":false})");
+    } else if (method == "PUT" || path.ends_with("/upload")) {
+      ++uploads;
+      reply = answer(507, R"({"error":"group_full"})");
+    } else {
+      reply = answer(204, "{}");
+    }
+    step = session->next_step(true, reply.first, rust::Vec<core::SyncHeader>(),
+                              rust::Slice<const uint8_t>(reply.second.data(), reply.second.size()),
+                              kNow, true, 0);
+  }
+  EXPECT_GE(uploads, 1);
+  ASSERT_EQ(step.kind, core::SyncStepKind::Done);
+  EXPECT_TRUE(step.full);
+  EXPECT_FALSE(step.unreachable);
+  // Like an idle check: room comes back when the group's other devices delete what they can.
+  EXPECT_EQ(step.next_check_ms, 30u * 60 * 1000);
+}
+
 TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   constexpr uint64_t kNow = 1'800'000'000'000;
   rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
@@ -502,6 +546,7 @@ TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   EXPECT_EQ(step.kind, core::SyncStepKind::Done);
   EXPECT_EQ(step.next_check_ms, 30u * 60 * 1000);
   EXPECT_TRUE(step.unreachable);
+  EXPECT_FALSE(step.full);
 
   EXPECT_TRUE(session->edit("b1", "bookmark", "title", "\"Hello\"", kNow));
   EXPECT_FALSE(session->edit("b1", "bookmark", "title", "not json", kNow));

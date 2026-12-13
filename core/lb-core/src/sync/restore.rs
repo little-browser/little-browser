@@ -208,6 +208,8 @@ impl Restoring {
                 Err(err) if err.code() == Some(&Code::NoFile) => Ok(self.fetch_next(crypto, now)),
                 Err(err) => Err(err),
             },
+            // Deleted between the redirect and the download (a snapshot replaced it).
+            Waiting::Fetch(_) if store::is_gone(answer) => Ok(self.fetch_next(crypto, now)),
             Waiting::Fetch(entry) => {
                 let bytes = store::read_bytes(answer).map_err(|_| StoreError::Unreachable)?;
                 let bytes = store::whole(bytes, entry.size)?;
@@ -547,6 +549,40 @@ mod tests {
                 >= 2
         );
         // The vanished file is skipped; on a real store a later snapshot holds what it had.
+        assert!(matches!(joined, JoinStep::Joined(_)), "{joined:?}");
+    }
+
+    #[test]
+    fn restoring_skips_a_file_gone_from_its_address() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        store.redirect = true;
+        let mut r =
+            Restoring::new(&c, &words(&c, &phrase), ROUTE, "new", "Phone", "android").unwrap();
+        let mut answer = None;
+        let mut blobs = 0;
+        let joined = loop {
+            match r.next(&c, answer.take(), T0 + HOUR) {
+                JoinStep::Send(request) => {
+                    let blob = request.path.starts_with("blobs/");
+                    blobs += usize::from(blob);
+                    // The second file was deleted between its redirect and its download.
+                    answer = Some(if blob && blobs == 2 {
+                        Response {
+                            status: 404,
+                            headers: vec![],
+                            body: b"<Error><Code>NoSuchKey</Code></Error>".to_vec(),
+                        }
+                    } else {
+                        store.answer(&request)
+                    });
+                }
+                done => break done,
+            }
+        };
+        assert!(blobs >= 3, "{blobs}");
         assert!(matches!(joined, JoinStep::Joined(_)), "{joined:?}");
     }
 

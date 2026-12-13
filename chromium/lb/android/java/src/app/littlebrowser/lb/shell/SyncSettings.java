@@ -245,6 +245,21 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         }
     }
 
+    /**
+     * What the page says under sync's route for how the last check ended ({@link
+     * Sync#lastCheck}): the route, or why it didn't go through.
+     */
+    static int routeMessage(int lastCheck) {
+        switch (lastCheck) {
+            case Sync.CHECK_UNREACHABLE:
+                return R.string.lb_sync_unreachable;
+            case Sync.CHECK_FULL:
+                return R.string.lb_sync_full;
+            default:
+                return R.string.lb_sync_route;
+        }
+    }
+
     /** What joining's end says, or 0 when there is nothing to say. */
     static int joinMessage(int join) {
         switch (join) {
@@ -593,10 +608,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         screen.addPreference(
                 note(
                         "route",
-                        context.getString(
-                                Sync.unreachable()
-                                        ? R.string.lb_sync_unreachable
-                                        : R.string.lb_sync_route)));
+                        context.getString(routeMessage(Sync.lastCheck()))));
         screen.addPreference(
                 note(
                         "last_synced",

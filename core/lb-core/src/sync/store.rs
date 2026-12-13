@@ -701,6 +701,12 @@ pub fn whole(bytes: Vec<u8>, size: u64) -> Result<Vec<u8>, StoreError> {
     }
 }
 
+/// Whether a file's own address (where a download redirected) answered that it isn't there: it
+/// was deleted after the redirect. Only a 404: anything else from it is no answer.
+pub fn is_gone(r: &Response) -> bool {
+    r.status == 404
+}
+
 /// The bytes of an answer that is just the content: a fetched file, a pairing slot's message.
 pub fn read_bytes(r: &Response) -> Result<Vec<u8>, StoreError> {
     success(r)?;
@@ -732,6 +738,17 @@ mod tests {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn only_a_404_from_a_files_address_says_it_is_gone() {
+        assert!(is_gone(&answer(
+            404,
+            "<Error><Code>NoSuchKey</Code></Error>"
+        )));
+        for status in [0, 200, 403, 500] {
+            assert!(!is_gone(&answer(status, "")), "{status}");
+        }
     }
 
     #[test]
