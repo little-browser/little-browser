@@ -20,6 +20,7 @@ translate-off-by-default.patch      # no translate offers, no ranker model downl
 privacy-default-prefs.patch         # Android only: Google sign-in not allowed, Touch to Search off
 first-run-usage-stats-off.patch     # first run doesn't opt in to usage stats and crash reports
 password-manager-queries.patch      # the browser may see whether the offered password managers are installed
+no-adservices.patch                 # the app doesn't ask for Android's ad services (Chromium 158 no longer uses them)
 no-account-button.patch             # the bar has no Google account button (sign-in isn't allowed)
 no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)
 help-url.patch                      # Help & feedback opens our site, the page desktop Help opens

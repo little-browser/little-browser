@@ -1,0 +1,25 @@
+Little Browser est un navigateur privé et épuré, basé sur Chromium. Pas de compte, pas de télémétrie, aucune inscription.
+
+ESPACES
+Perso, travail, un loisir : chaque espace a ses propres onglets et sa propre couleur, et revient après un redémarrage. Un espace peut avoir son propre profil pour garder les connexions séparées.
+
+PEEK
+Appuyez longuement sur un lien pour l’afficher par-dessus la page que vous lisez. Transformez-le en onglet sans le recharger.
+
+MINI-FENÊTRE
+Un lien venu d’une autre app s’ouvre dans sa propre mini-fenêtre, sans toucher à vos onglets.
+
+TABLETTES ET CHROMEBOOKS
+Sur un grand écran, onglets et espaces tiennent dans une seule barre latérale. Masquez-la pour plus de page, et balayez depuis le bord pour la faire revenir.
+
+PRIVÉ PAR DÉFAUT
+• Bloque les publicités et les traqueurs sur tous les sites, avec EasyList, EasyPrivacy, les filtres uBlock et la liste de Peter Lowe. Vous pouvez autoriser les publicités d’un site depuis son panneau d’infos.
+• Les liens perdent leurs paramètres de suivi (utm_source, fbclid, gclid, etc.) avant le chargement de la page.
+• Les cookies tiers sont bloqués par défaut.
+• Ni statistiques d’usage, ni expériences, ni connexion au navigateur.
+
+VOTRE GESTIONNAIRE DE MOTS DE PASSE
+Choisissez 1Password, Bitwarden ou Proton Pass au premier lancement : il remplit vos mots de passe.
+
+OPEN SOURCE
+Little Browser est open source, sous licence Mozilla Public License 2.0 : github.com/little-browser/little-browser

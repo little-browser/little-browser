@@ -99,6 +99,27 @@ test('a release that skipped a build is not shown as waiting for it', () => {
   assert.deepEqual(rows.map((r) => D.missingBuilds(builds, r).length), [0, 0, 0]);
 });
 
+// A release for one platform only: the other platform's builds don't lag behind it.
+const oneOnly = () => D.releaseRows([
+  release('157.0.8103.78-4', file('android', 'arm64'), file('android', 'x64')),
+  release('157.0.8103.78-3', file('macos', 'arm64'), file('android', 'arm64'), file('android', 'x64')),
+], all);
+
+test('missingBuilds: a release for another platform is not waiting for this one', () => {
+  const rows = oneOnly();
+  const builds = D.currentBuilds(rows);
+  assert.deepEqual(rows.map((r) => D.missingBuilds(builds, r).length), [0, 0]);
+});
+
+test('offer: a release for another platform is not newer for this one', () => {
+  const rows = oneOnly();
+  const builds = D.currentBuilds(rows);
+  const mac = D.offer(rows, builds, 'macos', 'arm64', 'arm64');
+  assert.equal(mac.build.release.version, '157.0.8103.78-3');
+  assert.equal(mac.newer, null);
+  assert.equal(D.offer(rows, builds, 'android', 'arm64', 'arm64').newer, null);
+});
+
 test('platformBuilds lists one platform, its usual chip first', () => {
   const rows = D.releaseRows([
     release('157.0.8103.78-5', file('macos', 'x64'), file('linux', 'x64')),

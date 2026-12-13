@@ -1,0 +1,25 @@
+# Little Browser (Android): the app doesn't ask for Android's ad services. Chromium 158 no longer
+# has the Privacy Sandbox ad APIs (Topics, Protected Audience, Attribution Reporting) that used
+# them, so the attribution permission and the AdServices configuration in Chrome's manifest are
+# left over, and an app that asks for ad services reads as one that measures ads.
+
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -39,7 +39,6 @@
+     <uses-permission-sdk-23 android:name="android.permission.ACCESS_WIFI_STATE" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+ 
+-    <uses-permission-sdk-23 android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" />
+     <uses-permission-sdk-23 android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+     <uses-permission-sdk-23 android:name="android.permission.BLUETOOTH_CONNECT"/>
+     <!--
+@@ -1312,9 +1311,6 @@
+             android:name="com.google.android.gms.cast.framework.ReconnectionService"
+             tools:node="remove" />
+ 
+-        <property android:name="android.adservices.AD_SERVICES_CONFIG"
+-            android:resource="@xml/ad_services_config" />
+-
+         <!-- MlKitInitProvider runs MLKit initialization synchronously on the main
+              thread during ContentProvider install, before Application.onCreate(),
+              on every cold start regardless of whether an AICore-backed feature is

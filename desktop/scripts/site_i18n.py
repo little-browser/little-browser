@@ -2,12 +2,19 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Translated copies of the website.
+"""Translated copies of the website, and of the Android store listing.
 
 The English pages in site/ are the source. Each language in LANGS is a copy of every translated
 page under site/<code>/, made by replacing the text of the English page with the translation from
 site-i18n/<code>.json (English text -> translation). The English pages and the copies also get, in
 marked places, the hreflang links and the language switcher.
+
+The store listing that Google Play and our F-Droid repository show (android/scripts/play.py,
+fdroid-repo.sh) is android/listing/en-US/{title,short_description,full_description}.txt; each
+language's copy, android/listing/<Play's language code>/, translates it line by line from the
+"listing" part of the same file, and must fit Play's lengths. A folder there for no language
+(one dropped, or renamed in PLAY_LOCALES) is stale: build deletes it and check reports it, as
+play.py and fdroid-repo.sh send every folder.
 
   site_i18n.py build     write the copies, the marked places and sitemap.xml
   site_i18n.py check     fail if a translation is missing, unused or broken, or the written files
@@ -19,6 +26,7 @@ import argparse
 import html
 import json
 import re
+import shutil
 import sys
 from collections import Counter
 from html.parser import HTMLParser
@@ -27,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / 'site'
 I18N = ROOT / 'site-i18n'
+LISTING = ROOT / 'android' / 'listing'
 ORIGIN = 'https://littlebrowser.app'
 
 # URL directory -> (hreflang, the language's own name). English stays at the root.
@@ -44,6 +53,15 @@ LANGS = {
     'vi': ('vi', 'Tiếng Việt'),
     'hi': ('hi', 'हिन्दी'),
 }
+# Site language -> Google Play's code for it, the store listing's folder name (F-Droid reads the
+# same folders).
+PLAY_LOCALES = {
+    'es': 'es-ES', 'fr': 'fr-FR', 'de': 'de-DE', 'pt-br': 'pt-BR', 'ja': 'ja-JP', 'zh': 'zh-CN',
+    'ru': 'ru-RU', 'uk': 'uk', 'be': 'be', 'el': 'el-GR', 'vi': 'vi', 'hi': 'hi-IN',
+}
+LISTING_SOURCE = 'en-US'
+# Each listing file and the most characters Play takes in it.
+LISTING_FIELDS = {'title': 30, 'short_description': 80, 'full_description': 4000}
 # Pages that stay English only: the legal text and the 404 page (one file, served at any address).
 UNTRANSLATED = {'privacy/index.html', 'terms/index.html', '404.html'}
 # Texts the pages' markup doesn't carry but the tool writes.
@@ -274,9 +292,67 @@ def js_keys():
 def load(code):
     p = I18N / f'{code}.json'
     if not p.exists():
-        return {'strings': {}, 'js': {}}
+        return {'strings': {}, 'js': {}, 'listing': {}}
     d = json.loads(p.read_text())
-    return {'strings': d.get('strings', {}), 'js': d.get('js', {})}
+    return {'strings': d.get('strings', {}), 'js': d.get('js', {}), 'listing': d.get('listing', {})}
+
+
+# ------------------------------------------------------------------------------------ listing
+def listing_source():
+    """{field: English text} of the store listing; empty without one."""
+    src = LISTING / LISTING_SOURCE
+    return {f: (src / f'{f}.txt').read_text() for f in LISTING_FIELDS if (src / f'{f}.txt').exists()}
+
+
+def listing_keys():
+    """The listing's lines that need a translation, in order."""
+    keys = {}
+    for text in listing_source().values():
+        for line in text.splitlines():
+            if line.strip():
+                keys[line.strip()] = None
+    return list(keys)
+
+
+def listing_files():
+    """{path relative to ROOT: text} of each language's listing: each line translated, the
+    English one where a translation is missing (check reports it)."""
+    files = {}
+    source = listing_source()
+    for code, locale in PLAY_LOCALES.items():
+        if code not in LANGS or not source:
+            continue
+        lines = load(code)['listing']
+        for field, text in source.items():
+            out = []
+            for line in text.splitlines():
+                lead = line[:len(line) - len(line.lstrip())]
+                out.append(lead + lines.get(line.strip(), line.strip()) if line.strip() else '')
+            path = (LISTING / locale / f'{field}.txt').relative_to(ROOT).as_posix()
+            files[path] = '\n'.join(out) + '\n'
+    return files
+
+
+def stale_listings():
+    """android/listing's folders for no language."""
+    wanted = {LISTING_SOURCE, *PLAY_LOCALES.values()}
+    return sorted(p for p in LISTING.iterdir() if p.is_dir() and p.name not in wanted) \
+        if LISTING.exists() else []
+
+
+def listing_problems(code, files):
+    """Errors in one language's listing translations, and its files over Play's lengths."""
+    if code not in PLAY_LOCALES or not listing_source():
+        return []
+    d = load(code)['listing']
+    keys = listing_keys()
+    errs = [f'{code}: missing listing translation: {k[:70]!r}' for k in keys if not d.get(k)]
+    errs += [f'{code}: unused listing translation: {k[:70]!r}' for k in d if k not in keys]
+    for field, limit in LISTING_FIELDS.items():
+        rel = (LISTING / PLAY_LOCALES[code] / f'{field}.txt').relative_to(ROOT).as_posix()
+        if rel in files and len(files[rel].strip()) > limit:
+            errs.append(f'{code}: {rel} is {len(files[rel].strip())} characters; Play takes {limit}')
+    return errs
 
 
 def skeleton(s):
@@ -512,7 +588,15 @@ def cmd_build(_):
         for p in (SITE / code).rglob('*.html') if (SITE / code).exists() else []:
             if p.relative_to(SITE).as_posix() not in files:
                 p.unlink()
-    print(f'wrote {len(files)} files')
+    listing = listing_files()
+    for rel, text in listing.items():
+        p = ROOT / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.exists() or p.read_text() != text:
+            p.write_text(text)
+    for p in stale_listings():
+        shutil.rmtree(p)
+    print(f'wrote {len(files) + len(listing)} files')
 
 
 def cmd_check(_):
@@ -529,6 +613,19 @@ def cmd_check(_):
         for p in d.rglob('*.html') if d.exists() else []:
             if p.relative_to(SITE).as_posix() not in files:
                 errs.append(f'stale: site/{p.relative_to(SITE)}')
+    listing = listing_files()
+    for code in LANGS:
+        errs += listing_problems(code, listing)
+    for rel, text in listing.items():
+        p = ROOT / rel
+        if not p.exists() or p.read_text() != text:
+            errs.append(f'out of date: {rel} (run desktop/scripts/site_i18n.py build)')
+    for p in stale_listings():
+        errs.append(f'stale: {p.relative_to(ROOT).as_posix()} (run desktop/scripts/site_i18n.py build)')
+    for field, limit in LISTING_FIELDS.items():
+        text = listing_source().get(field, '').strip()
+        if len(text) > limit:
+            errs.append(f'android/listing/{LISTING_SOURCE}/{field}.txt is {len(text)} characters; Play takes {limit}')
     for e in errs:
         print(e, file=sys.stderr)
     return 1 if errs else 0
@@ -536,15 +633,17 @@ def cmd_check(_):
 
 def cmd_strings(_):
     tr, _ = pages()
-    print(json.dumps({'strings': {k: '' for k in all_keys(tr)}, 'js': {k: '' for k in js_keys()}},
-                     ensure_ascii=False, indent=1))
+    print(json.dumps({'strings': {k: '' for k in all_keys(tr)}, 'js': {k: '' for k in js_keys()},
+                      'listing': {k: '' for k in listing_keys()}}, ensure_ascii=False, indent=1))
 
 
 def cmd_todo(a):
     tr, _ = pages()
     d = load(a.code)
     print(json.dumps({'strings': {k: '' for k in all_keys(tr) if not d['strings'].get(k)},
-                      'js': {k: '' for k in js_keys() if not d['js'].get(k)}}, ensure_ascii=False, indent=1))
+                      'js': {k: '' for k in js_keys() if not d['js'].get(k)},
+                      'listing': {k: '' for k in listing_keys() if not d['listing'].get(k)}},
+                     ensure_ascii=False, indent=1))
 
 
 def main(argv=None):

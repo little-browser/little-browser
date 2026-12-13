@@ -94,13 +94,40 @@ script-tests:
   image: python:3-slim
   before_script:
     # git, jq: release notes', publish-release.sh's and publish-homebrew.sh's tests; xz-utils: the
-    # Linux entry's Node.js unpacking and check_patches.py's tarball; patch: check_patches.py's tests
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq patch xz-utils
+    # Linux entry's Node.js unpacking and check_patches.py's tarball; patch: check_patches.py's
+    # tests; openssl: play.py's sign-in. sign.sh's tests that need Java and apksigner skip here
+    # and run in android-signing-tests.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq openssl patch xz-utils
   script:
     - python3 -I -m unittest discover -s chromium/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s desktop/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s android/scripts -p 'test_*.py'
     - python3 -I -m unittest discover -s server/sync-store/scripts -p 'test_*.py'
+
+# sign.sh's and signing-keys.sh's tests with the real keytool, jarsigner and apksigner, as the
+# Android release jobs install them; here they must not skip.
+android-signing-tests:
+  extends: .check
+  tags: [lb-linux]
+  image: ubuntu:26.04
+  variables:
+    LB_REQUIRE_SIGNING_TOOLS: "1"
+  before_script:
+    - android/scripts/release-host.sh package
+  script:
+    - python3 -I -m unittest discover -s android/scripts -p 'test_sign_sh.py'
+
+# A v* tag is a release tag in the form the release jobs run on (release_revision in
+# chromium/scripts/lib.sh): one in another form, such as past -10, fails here rather than
+# building nothing.
+release-tag:
+  stage: check
+  tags: [lb-linux]
+  image: python:3-slim
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - bash -c 'source chromium/VERSIONS && source chromium/scripts/lib.sh && release_revision "${CI_COMMIT_TAG#v}" "$CHROMIUM_VERSION"'
 
 scripts:
   extends: .check
@@ -225,7 +252,7 @@ auto-tag:
   stage: build
   timeout: 8h
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
     - when: manual
       allow_failure: true
 
@@ -239,7 +266,7 @@ macos-arm64-host:
     name: public.ecr.aws/aws-cli/aws-cli:2.27.50
     entrypoint: [""]
   rules:
-    - if: $LB_MACOS_HOST == "ec2" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $LB_MACOS_HOST == "ec2" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
   timeout: 4h                    # a recycled host can scrub for a while before it takes an instance
   script:
     - desktop/scripts/macos-host.sh up
@@ -251,7 +278,7 @@ macos-arm64-host:
 .macos-chromium:
   extends: .chromium
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
   variables:
     GIT_DEPTH: 1
     GIT_CLEAN_FLAGS: -ffdx -e desktop/build/
@@ -279,7 +306,7 @@ macos-x64:
   extends: .macos-chromium
   tags: [lb-macos-x64]
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
       when: manual               # blocking: its package job waits for it; arm64's chain doesn't
   needs: []
   timeout: 24h
@@ -331,18 +358,21 @@ macos-x64:
 # patches, on a Linux x64 build host, the only one Chromium builds Android on. One job per CPU:
 # arm64 for phones, tablets and Arm Chromebooks, x64 for Intel and AMD Chromebooks (docs/design.md
 # §7). Every merge request that touches the browser builds arm64 and runs our Java's tests; x64, the
-# same Java and nearly the same C++, is manual, as both are on other pipelines: nothing ships the
-# APK yet.
+# same Java and nearly the same C++, is manual, as both are on other pipelines but release tags,
+# where android-<cpu>-release builds them on the release runners, with the App Bundle and version
+# code a release has (android/scripts/build.sh).
 .android:
   extends: .linux-chromium
   rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+      when: never
     - when: manual
       allow_failure: true
   script:
     - android/scripts/fetch.sh
     - android/build/src/build/install-build-deps.sh --android --no-prompt --no-chromeos-fonts
     # On a release tag (the rules' form above), its version on About; on any other pipeline, none.
-    - if [[ "${CI_COMMIT_TAG:-}" =~ ^v[0-9]+(\.[0-9]+){3}-[1-9][0-9]{0,3}$ ]]; then export LB_RELEASE="${CI_COMMIT_TAG#v}"; fi
+    - if [[ "${CI_COMMIT_TAG:-}" =~ ^v[0-9]+(\.[0-9]+){3}-([1-9]|10)$ ]]; then export LB_RELEASE="${CI_COMMIT_TAG#v}"; fi
     # A failed build or test fails the job only after the steps below, which keep what it made.
     - android/scripts/build.sh "$LB_ANDROID_CPU" || build_status=$?
     # Chrome's Java classpath, for compiling our Java elsewhere (android/README.md): the same for
@@ -356,6 +386,7 @@ macos-x64:
     paths:
       - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.apk
       - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.apk.mapping
+      - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab   # releases only
       - libchrome-symbols.txt.gz
       - java-classpath.tar.gz
     # A failed build's too: its tests may fail, and the symbols read a crash.
@@ -374,6 +405,26 @@ android-arm64:
 
 android-x64:
   extends: .android
+  variables:
+    LB_ANDROID_CPU: x64
+
+# A release tag's builds, on the release runners (sccache/release/), one per CPU, each starting
+# its own chain: package (signed), Play's internal track, then a manual publish of the APK and a
+# manual promotion on Play. Like the
+# macOS builds, they start at once, waiting for no other job.
+.android-release:
+  extends: [.android, .linux-chromium-release]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+  needs: []
+
+android-arm64-release:
+  extends: .android-release
+  variables:
+    LB_ANDROID_CPU: arm64
+
+android-x64-release:
+  extends: .android-release
   variables:
     LB_ANDROID_CPU: x64
 
@@ -465,7 +516,7 @@ linux-arm64-tests:
 .macos-package:
   stage: package
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
   variables:
     GIT_STRATEGY: none           # keep the build job's tree; a checkout would clean out the
                                  # ignored build/ folder
@@ -511,6 +562,104 @@ macos-x64-package:
   artifacts:
     paths: [desktop/build/LittleBrowser-macos-x64.dmg, desktop/build/LittleBrowser-macos-x64.update.json]
 
+# Signs its CPU's release build (android/scripts/package-android.sh): the APK with our app signing
+# key, the App Bundle with our upload key. The keys come from Secrets Manager through
+# LB_ANDROID_SIGNING_ROLE_ARN, which only v* tag jobs can assume, with this job's GitLab ID token
+# (fetch-secrets.sh), into a folder the job deletes. Its artifacts are the internal test build that
+# the publish and Play jobs put out as it is. Google Play is left to jobs of its own, so the APK
+# reaches downloads.littlebrowser.app whether Play is set up or not.
+.android-package:
+  stage: package
+  tags: [lb-linux-protected]
+  image: ubuntu:26.04
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+  variables:
+    GIT_DEPTH: 1
+    LB_SIGNING_KEYS_DIR: /tmp/lb-keys
+  id_tokens:
+    LB_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - android/scripts/release-host.sh package
+    - !reference [.android-secrets, script]
+  script:
+    - android/scripts/package-android.sh "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"
+  after_script:
+    - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+  artifacts:
+    paths:
+      - android/build/LittleBrowser-android-$LB_ANDROID_CPU.apk
+      - android/build/LittleBrowser-android-$LB_ANDROID_CPU.aab
+    when: always
+    expire_in: 30 days           # internal testing happens on these; publish promotes them as-is
+
+# The secrets a job named (LB_ANDROID_SECRETS) into LB_SIGNING_KEYS_DIR, read with the signing
+# role; afterwards the job is back on the runner's own role (the downloads bucket).
+.android-secrets:
+  script:
+    - |
+      (
+        export AWS_ROLE_ARN="${LB_ANDROID_SIGNING_ROLE_ARN:?}" AWS_ROLE_SESSION_NAME="gitlab-$CI_JOB_ID"
+        export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+        (umask 077 && printf '%s' "$LB_AWS_ID_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE")
+        android/scripts/fetch-secrets.sh "$LB_SIGNING_KEYS_DIR" $LB_ANDROID_SECRETS
+        rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE"
+      )
+
+android-arm64-package:
+  extends: .android-package
+  needs: [android-arm64-release]
+  variables:
+    LB_ANDROID_CPU: arm64
+    LB_ANDROID_SECRETS: android-app-signing android-upload
+
+android-x64-package:
+  extends: .android-package
+  needs: [android-x64-release]
+  variables:
+    LB_ANDROID_CPU: x64
+    LB_ANDROID_SECRETS: android-app-signing android-upload
+
+# The signed bundle on Google Play's internal track, for our testers (play-android.sh upload). It
+# fails until Play has the app's first build, which goes to Play Console by hand
+# (android/README.md, "Release"), so its failure fails nothing else. Play takes one edit at a time
+# per account, so every job that runs play.py shares the downloads resource group.
+.android-internal:
+  stage: publish
+  tags: [lb-linux-protected]
+  image: ubuntu:26.04
+  resource_group: downloads
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+      allow_failure: true
+  variables:
+    GIT_DEPTH: 1
+    LB_SIGNING_KEYS_DIR: /tmp/lb-keys
+    LB_ANDROID_SECRETS: play-service-account
+  id_tokens:
+    LB_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - android/scripts/release-host.sh play
+    - !reference [.android-secrets, script]
+  script:
+    - android/scripts/play-android.sh upload "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"
+  after_script:
+    - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+
+android-arm64-internal:
+  extends: .android-internal
+  needs: [android-arm64-package]
+  variables:
+    LB_ANDROID_CPU: arm64
+
+android-x64-internal:
+  extends: .android-internal
+  needs: [android-x64-package]
+  variables:
+    LB_ANDROID_CPU: x64
+
 .aws:
   tags: [lb-linux-protected]     # release role: site and downloads buckets
   image:
@@ -523,7 +672,7 @@ macos-x64-package:
   stage: publish
   resource_group: downloads      # one releases.json writer at a time
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
       when: manual               # a person publishes after internal testing; nothing is rebuilt
   variables:
     GIT_DEPTH: 0                 # the release notes read the commits since the last release
@@ -545,6 +694,85 @@ publish-macos-x64:
   variables:
     LB_ARCH: x64
 
+# Android, one CPU at a time after internal testing (android/scripts/publish-android.sh): the APK
+# on downloads.littlebrowser.app and in releases.json, then in our F-Droid repository. It needs
+# only the package job, never Google Play. A release's notes and security flag work as above. Run
+# again after a failure, it skips what is done.
+.android-publish:
+  stage: publish
+  tags: [lb-linux-protected]
+  image: ubuntu:26.04
+  resource_group: downloads      # one releases.json writer at a time
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+      when: manual
+  variables:
+    GIT_DEPTH: 0
+    GIT_FETCH_EXTRA_FLAGS: --tags --prune --quiet
+    LB_SIGNING_KEYS_DIR: /tmp/lb-keys
+    LB_ANDROID_SECRETS: fdroid-repo
+  id_tokens:
+    LB_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - android/scripts/release-host.sh publish
+    - !reference [.android-secrets, script]
+  script:
+    - android/scripts/publish-android.sh "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"
+  after_script:
+    - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+
+publish-android-arm64:
+  extends: .android-publish
+  needs: [android-arm64-package]
+  variables:
+    LB_ANDROID_CPU: arm64
+
+publish-android-x64:
+  extends: .android-publish
+  needs: [android-x64-package]
+  variables:
+    LB_ANDROID_CPU: x64
+
+# The build on Google Play's LB_PLAY_TRACK (a CI/CD variable: "alpha", the closed test track, until
+# Play grants production access; production when unset), with the notes its publish job put in
+# releases.json, and the store listing (play-android.sh promote). Manual, after the APK is out:
+# Play can come later than the website, once it is set up.
+.android-play:
+  stage: publish
+  tags: [lb-linux-protected]
+  image: ubuntu:26.04
+  resource_group: downloads      # one Google Play edit at a time
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
+      when: manual
+  variables:
+    GIT_DEPTH: 1
+    LB_SIGNING_KEYS_DIR: /tmp/lb-keys
+    LB_ANDROID_SECRETS: play-service-account
+  id_tokens:
+    LB_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - android/scripts/release-host.sh play
+    - !reference [.android-secrets, script]
+  script:
+    - android/scripts/play-android.sh promote "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"
+  after_script:
+    - rm -rf /tmp/lb-keys "$CI_BUILDS_DIR/.aws-id-token-$CI_JOB_ID"
+
+play-android-arm64:
+  extends: .android-play
+  needs: [publish-android-arm64]
+  variables:
+    LB_ANDROID_CPU: arm64
+
+play-android-x64:
+  extends: .android-play
+  needs: [publish-android-x64]
+  variables:
+    LB_ANDROID_CPU: x64
+
 # GitLab's own record of the release, once a build is public: the first build's job creates it,
 # each later one updates it, with the notes and the builds out so far from the live
 # releases.json (desktop/scripts/gitlab_release.py), so whichever runs last lists them all.
@@ -554,7 +782,7 @@ publish-macos-x64:
   image: python:3-slim
   resource_group: gitlab-release
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
   variables:
     GIT_DEPTH: 1
   script:
@@ -573,6 +801,18 @@ release-macos-x64:
   variables:
     LB_BUILD: macos-x64
 
+release-android-arm64:
+  extends: .release
+  needs: [publish-android-arm64]
+  variables:
+    LB_BUILD: android-arm64
+
+release-android-x64:
+  extends: .release
+  needs: [publish-android-x64]
+  variables:
+    LB_BUILD: android-x64
+
 # The Homebrew cask, once a build is public (desktop/scripts/publish-homebrew.sh): each job
 # rewrites the whole cask in the tap (LB_HOMEBREW_TAP_URL, github.com/little-browser/homebrew-tap)
 # from the live releases.json, so whichever runs last offers every architecture's newest build,
@@ -584,7 +824,7 @@ release-macos-x64:
   stage: publish
   resource_group: homebrew-tap   # one push to the tap at a time
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-[1-9]\d{0,3}$/
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/
   variables:
     GIT_DEPTH: 1
   id_tokens:

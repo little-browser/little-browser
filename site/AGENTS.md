@@ -59,13 +59,15 @@ and `sitemap.xml` with each page's alternates. Never edit the copies, the marked
 - **Translations** are `site-i18n/<code>.json`: `strings` maps an English text (the inner HTML of a
   paragraph, heading, list item, link or button, an attribute such as `aria-label`, a meta
   description, a JSON-LD name or text) to its translation; `js` does the same for the texts
-  `site.js` writes (`t('…')`). A translation keeps the English text's tags, links and `{0}`
-  placeholders, and no raw `"`. `site_i18n.py todo <code>` lists what a language still lacks.
+  `site.js` writes (`t('…')`), and `listing` for the lines of the Android store listing
+  (`android/listing/en-US`), whose copies `build` writes to `android/listing/<Play's code>/`
+  (`PLAY_LOCALES`) within Play's lengths. A translation keeps the English text's tags, links and
+  `{0}` placeholders, and no raw `"`. `site_i18n.py todo <code>` lists what a language still lacks.
 - **Changing English text** changes its key: the old translation becomes unused and the new text
   missing, and `check` (a CI gate) fails until the language files are updated. Translate the new
   text into every language in the same change.
-- **Adding a language:** an entry in `LANGS` (URL directory, hreflang code, its own name), a
-  `site-i18n/<code>.json`, and the same in `site.js`' `base` pattern.
+- **Adding a language:** an entry in `LANGS` (URL directory, hreflang code, its own name) and in
+  `PLAY_LOCALES`, a `site-i18n/<code>.json`, and the same in `site.js`' `base` pattern.
 - `/privacy`, `/terms` and the 404 page stay English (legal text; one 404 file). Translated pages
   link to the English privacy policy and terms.
 - **Choosing a language:** every address is its own page with `hreflang` alternates, so search

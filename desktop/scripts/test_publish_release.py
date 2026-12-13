@@ -22,11 +22,13 @@ with open(os.path.join(REPO, "chromium", "VERSIONS")) as _f:
     CHROMIUM = re.search(r"^CHROMIUM_VERSION=(\S+)", _f.read(), re.M).group(1)
 HOST = "https://downloads.invalid"
 
-# Answers the two reads a dry run makes: is a file already published, and the current
-# releases.json. Everything else fails, so a dry run that tried to upload would show it.
+# Answers the two reads a dry run makes: is a file already uploaded (with the SHA-256 it was
+# uploaded with: the stand-in file's text), and the current releases.json. Everything else fails,
+# so a dry run that tried to upload would show it.
 AWS = """#!/bin/sh
 case "$1 $2" in
-  "s3api head-object") key="$(echo "$@" | sed 's/.*--key //')"; [ -f "$STUB/published/$key" ] ;;
+  "s3api head-object") key="$(echo "$@" | sed 's/.*--key \\([^ ]*\\).*/\\1/')"
+    [ -f "$STUB/published/$key" ] && cat "$STUB/published/$key" ;;
   "s3 cp") [ -f "$STUB/releases.json" ] && cp "$STUB/releases.json" "$5" ;;
   *) echo "unexpected aws $*" >&2; exit 9 ;;
 esac
@@ -37,13 +39,17 @@ def version(revision):
     return "%s-%d" % (CHROMIUM, revision)
 
 
-def entry(revision, arches=("arm64",), chromium=CHROMIUM, security=False):
+def entry(revision, arches=("arm64",), chromium=CHROMIUM, security=False, platform="macos"):
     v = version(revision)
+    ext = "dmg" if platform == "macos" else "apk"
     return {"version": v, "date": "2026-11-20", "channel": "beta", "chromium": chromium,
             "security": security, "notes": ["Notes of %s." % v],
-            "files": [{"platform": "macos", "arch": a,
-                       "url": "%s/%s/LittleBrowser-%s-macos-%s.dmg" % (HOST, v, v, a),
+            "files": [{"platform": platform, "arch": a,
+                       "url": "%s/%s/LittleBrowser-%s-%s-%s.%s" % (HOST, v, v, platform, a, ext),
                        "size": 1, "sha256": "ab"} for a in arches]}
+
+# The SHA-256 of the stand-in disk image publish() writes ("disk image").
+DISK_IMAGE_SHA256 = "0bb2f0f3ed953c47d835a7adaefd95afa328e30a5c80fdce417dd12b014ad602"
 
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("git"), "needs jq and git")
@@ -92,8 +98,47 @@ class PublishReleaseTest(unittest.TestCase):
         self.assertIn("s3://bucket/%s/LittleBrowser-%s-macos-x64.dmg" % (version(1), version(1)),
                       result.stdout)
 
+    def test_an_android_apk(self):
+        self.listed(entry(1))
+        result = self.publish(1, "arm64", name="LittleBrowser-android-arm64.apk", LB_RELEASE_NOTES="")
+        release = self.releases(result)["releases"][0]
+        apk = release["files"][1]
+        self.assertEqual((apk["platform"], apk["arch"]), ("android", "arm64"))
+        self.assertTrue(apk["url"].endswith("/%s/LittleBrowser-%s-android-arm64.apk" % (version(1), version(1))))
+        self.assertNotIn("update", apk)  # Android's updates come from Play and F-Droid
+        self.assertEqual(release["notes"], ["Notes of %s." % version(1)])
+        self.assertNotIn("updates/", result.stdout)
+        self.assertNotIn("warning", result.stderr)
+
+    def test_an_apk_uploads_once_with_its_type(self):
+        log = os.path.join(self.dir, "aws.log")
+        aws = os.path.join(self.dir, "bin", "aws")
+        with open(aws, "w") as f:   # a real run: every call logged, uploads accepted
+            f.write("""#!/bin/sh
+echo "$*" >> %s
+case "$1 $2" in
+  "s3api head-object") exit 1 ;;
+  "s3 cp") [ "$4" != s3://bucket/releases.json ] || exit 1 ;;   # no releases.json yet
+  "cloudfront create-invalidation") echo I1 ;;
+esac
+""" % log)
+        result = self.publish(1, "x64", name="LittleBrowser-android-x64.apk", LB_DRY_RUN="0")
+        with open(log) as f:
+            calls = f.read().splitlines()
+        uploads = [c for c in calls if c.startswith("s3 cp") and ".apk " in c]
+        key = "%s/LittleBrowser-%s-android-x64.apk" % (version(1), version(1))
+        self.assertEqual(len(uploads), 1, calls)
+        self.assertIn("s3://bucket/" + key, uploads[0])
+        self.assertIn("--content-type application/vnd.android.package-archive", uploads[0])
+        self.assertIn("--metadata sha256=", uploads[0])
+        invalidation = [c for c in calls if c.startswith("cloudfront create-invalidation")]
+        self.assertIn("--paths /releases.json --query", invalidation[0])
+        self.assertIn("published %s/%s" % (HOST, key), result.stdout)
+
     def test_other_file_names_are_refused(self):
-        for name in ("LittleBrowser-macos-x86_64.dmg", "LittleBrowser.dmg"):
+        for name in ("LittleBrowser-macos-x86_64.dmg", "LittleBrowser.dmg",
+                     "LittleBrowser-android-arm64.dmg", "LittleBrowser-macos-arm64.apk",
+                     "LittleBrowser-android-arm.apk", "ChromePublic.apk"):
             with self.subTest(name=name):
                 result = self.publish(1, "x64", name=name, check=False)
                 self.assertNotEqual(result.returncode, 0)
@@ -106,6 +151,31 @@ class PublishReleaseTest(unittest.TestCase):
         result = self.publish(1, "x64", check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("is already published", result.stderr)
+
+    def test_a_listed_build_is_never_replaced(self):
+        self.listed(entry(1, arches=("x64",)))
+        result = self.publish(1, "x64", check=False, LB_RELEASE_NOTES="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is already published", result.stderr)
+
+    def test_an_uploaded_build_that_isnt_listed_yet_is_listed(self):
+        # A run that failed between uploading the file and releases.json, run again.
+        v = version(1)
+        os.makedirs(os.path.join(self.dir, "published", v))
+        with open(os.path.join(self.dir, "published", v, "LittleBrowser-%s-macos-x64.dmg" % v), "w") as f:
+            f.write(DISK_IMAGE_SHA256 + "\n")
+        result = self.publish(1, "x64")
+        self.assertIn("uploaded, the same file, but not listed: listing it", result.stdout)
+        files = self.releases(result)["releases"][0]["files"]
+        self.assertEqual([(f["arch"], f["sha256"]) for f in files], [("x64", DISK_IMAGE_SHA256)])
+
+    def test_the_security_default_counts_from_the_platforms_release_before(self):
+        # -2 brought this Chromium to Android only: -3 brings it to macOS.
+        self.listed(entry(2, platform="android"), entry(1, chromium="1.0.0.1"))
+        result = self.publish(3, "arm64")
+        release = next(r for r in self.releases(result)["releases"] if r["version"] == version(3))
+        self.assertTrue(release["security"])
+        self.assertIn("security release: true", result.stdout)
 
     def test_a_later_build_joins_its_release(self):
         self.listed(entry(1, security=True))
@@ -167,11 +237,11 @@ class VersionTest(unittest.TestCase):
              "missing.dmg"], capture_output=True, text=True, env=env, cwd=self.repo)
 
     def test_a_release(self):
-        for version in ("1.2.3.4-1", "1.2.3.4-12"):
+        for version in ("1.2.3.4-1", "1.2.3.4-10"):
             self.assertIn(PAST_THE_CHECK, self.publish(version).stderr, version)
 
     def test_not_a_release(self):
-        for version in ("1.2.3.4", "1.2.3.4-0", "1.2.3.4-01", "1.2.3.4-10000", "v1.2.3.4-1"):
+        for version in ("1.2.3.4", "1.2.3.4-0", "1.2.3.4-01", "1.2.3.4-11", "1.2.3.4-10000", "v1.2.3.4-1"):
             result = self.publish(version)
             self.assertNotEqual(result.returncode, 0, version)
             self.assertIn("is not <Chromium version>-<revision>", result.stderr, version)

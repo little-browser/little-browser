@@ -103,6 +103,32 @@ class TagTest(unittest.TestCase):
         result = self.tag(before)
         self.assertIn("refs/tags/v1.2.3.4-1", result.stdout, result.stderr)
 
+    def tag_with_remote_tags(self, *tags):
+        """tag(), with origin holding <tags> and standing in for the bot's remote."""
+        before = self.commit({"chromium/VERSIONS": PINS})
+        self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.4-1.2")})
+        for t in tags:
+            git(self.repo, "tag", t)
+            git(self.repo, "push", "-q", "origin", f"refs/tags/{t}")
+        os.environ.update(GIT_CONFIG_COUNT="1",
+                          GIT_CONFIG_KEY_0=f"url.{os.path.join(self.tmp, 'origin.git')}.insteadOf",
+                          GIT_CONFIG_VALUE_0="https://lb-bot:dry-run@host.invalid/lb/lb.git")
+        self.addCleanup(lambda: [os.environ.pop(k) for k in
+                                 ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")])
+        return self.tag(before)
+
+    def test_the_next_free_revision(self):
+        result = self.tag_with_remote_tags("v1.2.3.4-1", "v1.2.3.4-9", "v1.2.3.5-10")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dry run: git push <remote> refs/tags/v1.2.3.4-10", result.stdout)
+
+    def test_no_revision_past_10(self):
+        # Android's version code has one digit for the revision (android/scripts/version_code.py).
+        result = self.tag_with_remote_tags("v1.2.3.4-1", "v1.2.3.4-10")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("1.2.3.4 has no free revision left after -10", result.stderr)
+        self.assertNotIn("refs/tags", result.stdout)
+
     def test_an_unknown_previous_commit_fails(self):
         self.commit({"chromium/VERSIONS": PINS})
         result = self.tag("0123456789abcdef0123456789abcdef01234567")

@@ -1,0 +1,25 @@
+Little Browser es un navegador privado y sencillo basado en Chromium. Sin cuenta, sin telemetría, sin registros.
+
+ESPACIOS
+Personal, trabajo, una afición: cada espacio tiene sus propias pestañas y su propio color, y vuelve tras reiniciar. Un espacio puede usar su propio perfil para mantener separados los inicios de sesión.
+
+PEEK
+Mantén pulsado un enlace para verlo sobre la página que estás leyendo. Conviértelo en pestaña sin recargarlo.
+
+VENTANA PEQUEÑA
+Un enlace de otra app se abre en una ventana pequeña propia, sin tocar tus pestañas.
+
+TABLETS Y CHROMEBOOKS
+En una pantalla grande, las pestañas y los espacios están en una sola barra lateral. Ocúltala para ver más página y desliza desde el borde para recuperarla.
+
+PRIVADO POR DEFECTO
+• Bloquea anuncios y rastreadores en todos los sitios, con EasyList, EasyPrivacy, los filtros de uBlock y la lista de Peter Lowe. Puedes permitir los anuncios de un sitio desde su panel de información.
+• Los enlaces pierden sus parámetros de seguimiento (utm_source, fbclid, gclid y similares) antes de que cargue la página.
+• Las cookies de terceros están bloqueadas por defecto.
+• Sin estadísticas de uso, pruebas de campo ni inicio de sesión en el navegador.
+
+TU GESTOR DE CONTRASEÑAS
+Elige 1Password, Bitwarden o Proton Pass la primera vez que abras la app, y rellenará tus contraseñas.
+
+CÓDIGO ABIERTO
+Little Browser es de código abierto, bajo la Mozilla Public License 2.0: github.com/little-browser/little-browser

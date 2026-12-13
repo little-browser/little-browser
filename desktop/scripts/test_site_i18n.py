@@ -58,8 +58,9 @@ class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.saved = (si.SITE, si.I18N, si.LANGS, si.UNTRANSLATED)
+        self.saved = (si.SITE, si.I18N, si.LANGS, si.UNTRANSLATED, si.ROOT, si.LISTING, si.PLAY_LOCALES)
         si.SITE, si.I18N = root / 'site', root / 'site-i18n'
+        si.ROOT, si.LISTING, si.PLAY_LOCALES = root, root / 'android/listing', {'fr': 'fr-FR'}
         si.LANGS = {'fr': ('fr', 'Français')}
         si.UNTRANSLATED = {'privacy/index.html'}
         (si.SITE / 'features/peek').mkdir(parents=True)
@@ -71,7 +72,7 @@ class Env(unittest.TestCase):
         (si.I18N / 'fr.json').write_text(json.dumps(FR))
 
     def tearDown(self):
-        si.SITE, si.I18N, si.LANGS, si.UNTRANSLATED = self.saved
+        si.SITE, si.I18N, si.LANGS, si.UNTRANSLATED, si.ROOT, si.LISTING, si.PLAY_LOCALES = self.saved
         self.tmp.cleanup()
 
 
@@ -202,6 +203,93 @@ class Check(Env):
         d['strings']['Preview links.'] = 'Aperçu "des" liens.'
         (si.I18N / 'fr.json').write_text(json.dumps(d))
         self.assertIn('unescaped quote', self.run_check()[1])
+
+
+class Listing(Env):
+    """The Android store listing, translated line by line from the "listing" part."""
+
+    def setUp(self):
+        super().setUp()
+        src = si.LISTING / 'en-US'
+        src.mkdir(parents=True)
+        (src / 'title.txt').write_text('Little Browser\n')
+        (src / 'short_description.txt').write_text('A private browser.\n')
+        (src / 'full_description.txt').write_text('Private.\n\nSPACES\n• No account.\n')
+        d = json.loads((si.I18N / 'fr.json').read_text())
+        d['listing'] = {'Little Browser': 'Little Browser', 'A private browser.': 'Un navigateur privé.',
+                        'Private.': 'Privé.', 'SPACES': 'ESPACES', '• No account.': '• Aucun compte.'}
+        (si.I18N / 'fr.json').write_text(json.dumps(d))
+
+    def build(self):
+        import io
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            si.main(['build'])
+
+    def check(self):
+        import io
+        import contextlib
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = si.main(['check'])
+        return code, err.getvalue()
+
+    def test_build_writes_each_languages_listing(self):
+        self.build()
+        fr = si.LISTING / 'fr-FR'
+        self.assertEqual((fr / 'title.txt').read_text(), 'Little Browser\n')
+        self.assertEqual((fr / 'short_description.txt').read_text(), 'Un navigateur privé.\n')
+        self.assertEqual((fr / 'full_description.txt').read_text(), 'Privé.\n\nESPACES\n• Aucun compte.\n')
+        self.assertEqual(self.check(), (0, ''))
+
+    def test_a_folder_for_no_language_is_stale(self):
+        # A language dropped from PLAY_LOCALES, or its code renamed, leaves its folder behind.
+        self.build()
+        old = si.LISTING / 'fr-CA'
+        old.mkdir()
+        (old / 'title.txt').write_text('Vieux\n')
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('stale: android/listing/fr-CA', err)
+        self.build()
+        self.assertFalse(old.exists())
+        self.assertTrue((si.LISTING / 'fr-FR').exists())
+        self.assertEqual(self.check(), (0, ''))
+
+    def test_keys(self):
+        self.assertEqual(si.listing_keys(), ['Little Browser', 'A private browser.', 'Private.',
+                                             'SPACES', '• No account.'])
+
+    def test_missing_unused_and_out_of_date(self):
+        self.build()
+        d = json.loads((si.I18N / 'fr.json').read_text())
+        del d['listing']['SPACES']
+        d['listing']['Gone'] = 'Parti'
+        (si.I18N / 'fr.json').write_text(json.dumps(d))
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("fr: missing listing translation: 'SPACES'", err)
+        self.assertIn("fr: unused listing translation: 'Gone'", err)
+        self.assertIn('out of date: android/listing/fr-FR/full_description.txt', err)
+
+    def test_too_long_for_play(self):
+        d = json.loads((si.I18N / 'fr.json').read_text())
+        d['listing']['A private browser.'] = 'x' * 81
+        (si.I18N / 'fr.json').write_text(json.dumps(d))
+        self.build()
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('fr: android/listing/fr-FR/short_description.txt is 81 characters; Play takes 80', err)
+        (si.LISTING / 'en-US' / 'title.txt').write_text('y' * 31 + '\n')
+        self.assertIn('android/listing/en-US/title.txt is 31 characters; Play takes 30', self.check()[1])
+
+    def test_todo_lists_the_listing(self):
+        import io
+        import contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            si.main(['todo', 'fr'])
+        self.assertEqual(json.loads(out.getvalue())['listing'], {})
 
 
 class Redirect(unittest.TestCase):

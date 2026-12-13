@@ -7,7 +7,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Little Browser — un navegador privado y sencillo inspirado en Arc</title>
-  <meta name="description" content="Little Browser es un navegador pequeño, privado y de código abierto para Mac, inspirado en Arc. Barra lateral, espacios, vistas previas de enlaces con Peek, y nada sobre ti en nuestros servidores. Importa tus espacios y pestañas de Arc.">
+  <meta name="description" content="Little Browser es un navegador pequeño, privado y de código abierto para Mac y Android, inspirado en Arc. Barra lateral, espacios, vistas previas de enlaces con Peek, y nada sobre ti en nuestros servidores. Importa tus espacios y pestañas de Arc.">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
@@ -29,7 +29,7 @@
       "@type": "SoftwareApplication",
       "name": "Little Browser",
       "applicationCategory": "BrowserApplication",
-      "operatingSystem": "macOS",
+      "operatingSystem": "macOS, Android",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -59,10 +59,10 @@
         },
         {
           "@type": "Question",
-          "name": "\u00bfEn qu\u00e9 ordenadores funciona?",
+          "name": "\u00bfEn qu\u00e9 dispositivos funciona?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "La beta es para Mac con Apple silicon o Intel. Las versiones para Windows, Linux, iPhone y Android todav\u00eda no est\u00e1n disponibles."
+            "text": "La beta es para Mac con Apple silicon o Intel, y para tel\u00e9fonos, tabletas y Chromebooks con Android. Las versiones para Windows, Linux, iPhone y iPad todav\u00eda no est\u00e1n disponibles."
           }
         },
         {
@@ -172,9 +172,9 @@
   <section class="hero">
     <div class="wrap">
       <div class="hero-copy">
-        <span class="status-pill"><i></i>Beta · macOS</span>
+        <span class="status-pill"><i></i>Beta · macOS · Android</span>
         <h1>Privado. Sencillo.<br>Intuitivo.</h1>
-        <p class="lead">Todo vive en una barra lateral, con un espacio para cada parte de tu vida. Sin cuenta, sin telemetría. La beta ya está aquí para Mac con Apple silicon o Intel: espera algunas asperezas.</p>
+        <p class="lead">Todo vive en una barra lateral, con un espacio para cada parte de tu vida. Sin cuenta, sin telemetría. La beta ya está aquí para Mac con Apple silicon o Intel, y para teléfonos, tabletas y Chromebooks con Android: espera algunas asperezas.</p>
         <div class="ctas">
           <a class="btn primary" href="/es/downloads" data-dl-primary>Descargar</a>
           <a class="btn ghost" href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a>
@@ -351,7 +351,7 @@
         <article class="card wide">
           <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4h-4"/></svg></div>
           <h3><a href="/es/features/updates">Se actualiza solo</a></h3>
-          <p>En un Mac busca una versión nueva cada cuatro horas y pregunta antes de instalarla, tras comprobar la firma de la actualización. Una actualización de seguridad no se puede omitir, así que las correcciones de Chromium llegan poco después de publicarse.</p>
+          <p>En un Mac busca una versión nueva cada cuatro horas y pregunta antes de instalarla, tras comprobar la firma de la actualización, y una actualización de seguridad no se puede omitir. En Android, nuestro repositorio de F-Droid trae cada versión nueva. En ambos casos, las correcciones de Chromium llegan poco después de publicarse.</p>
         </article>
       </div>
       <p class="section-more"><a href="/es/features">Ver todas las funciones</a>, incluidos los grupos de pestañas, el bloqueador de anuncios y lo que tiene cada plataforma.</p>
@@ -401,7 +401,7 @@
       <div class="faqs">
         <details class="faq"><summary>¿Little Browser es una alternativa a Arc?</summary><p>Sí. Se inspiró en Arc y tiene barra lateral, espacios, pestañas fijadas, grupos de pestañas, Peek y barra de comandos. Importa tus espacios y pestañas de Arc. Es independiente y no está afiliado a The Browser Company. <a href="/es/arc-alternative">Mira cómo se compara</a>.</p></details>
         <details class="faq"><summary>¿Qué es Peek?</summary><p>Haz Shift+clic en un enlace para leerlo en una tarjeta sobre tu página, y luego ciérrala o consérvala como pestaña sin recargar. <a href="/es/features/peek">Más sobre Peek</a>.</p></details>
-        <details class="faq"><summary>¿En qué ordenadores funciona?</summary><p>La beta es para Mac con Apple silicon o Intel. Las versiones para Windows, Linux, iPhone y Android todavía no están disponibles.</p></details>
+        <details class="faq"><summary>¿En qué dispositivos funciona?</summary><p>La beta es para Mac con Apple silicon o Intel, y para teléfonos, tabletas y Chromebooks con Android. Las versiones para Windows, Linux, iPhone y iPad todavía no están disponibles.</p></details>
         <details class="faq"><summary>¿Necesita una cuenta?</summary><p>No. No hay cuenta, ni telemetría, ni analíticas. Consulta la <a href="/privacy">política de privacidad</a>.</p></details>
       </div>
     </div>

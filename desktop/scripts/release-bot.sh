@@ -202,7 +202,9 @@ pins_changed() {
   [ "$(released_pins <(printf '%s\n' "$old"))" != "$(released_pins "$CHROMIUM/VERSIONS")" ]
 }
 
-# v<CHROMIUM_VERSION>-<revision>: -1 for a new Chromium version, else the next free revision.
+# v<CHROMIUM_VERSION>-<revision>: -1 for a new Chromium version, else the next free revision. Past
+# the last revision release_revision takes (10) it tags nothing and fails: the release needs a
+# Chromium version of its own.
 tag() {
   # shellcheck source=../../chromium/VERSIONS
   source "$CHROMIUM/VERSIONS"
@@ -214,6 +216,8 @@ tag() {
   last="$(git ls-remote --tags --refs "$REMOTE" 2>/dev/null | sed 's#.*refs/tags/##' |
     grep -E "^v${CHROMIUM_VERSION//./\\.}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1 || true)"
   next="v$CHROMIUM_VERSION-$(( ${last:-0} + 1 ))"
+  (release_revision "${next#v}" "$CHROMIUM_VERSION") >/dev/null 2>&1 ||
+    die "$CHROMIUM_VERSION has no free revision left after -$last"
   git tag -a "$next" -m "Little Browser $next (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)"
   push "refs/tags/$next"
   echo "tagged $next"

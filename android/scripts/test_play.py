@@ -1,0 +1,504 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Tests for play.py against a stand-in Google Play: the sign-in, and what each command sends."""
+
+import base64
+import contextlib
+import io
+import json
+import os
+import struct
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import play  # noqa: E402
+
+ARM = 812710724   # 158.0.8127.107-3 arm64
+X64 = 812710729   # 158.0.8127.107-3 x64
+OLD_ARM = 812710714
+OLD_X64 = 812710719
+
+
+def b64decode(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+class FakePlay:
+    """Google Play's token endpoint and API, with one app whose tracks are <tracks> and whose
+    bundles are <bundles> (version codes), as Play answers: a 404 for a track nothing was
+    released on, a 400 for a track release naming a build it doesn't have, or one that isn't a
+    draft while the app is (<draft_app>), and a 403 for a version code uploaded before."""
+
+    def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False):
+        self.tracks = tracks or {}
+        self.bundle_code = bundle_code
+        self.bundles = set(bundles) | {int(c) for t in self.tracks.values()
+                                       for r in t.get("releases", []) for c in r["versionCodes"]}
+        self.draft_app = draft_app
+        self.calls = []
+        self.committed = False
+        self.fail = None
+
+    def request(self, method, url, headers, body):
+        if hasattr(body, "read"):
+            body = body.read()
+        self.calls.append((method, url, headers, body))
+        path = url.replace(play.UPLOAD, "UPLOAD").replace(play.API, "API")
+        if self.fail and self.fail in path:
+            return 500, {}, b'{"error": "boom"}'
+        if url == "https://oauth2.example/token":
+            return 200, {}, b'{"access_token": "tok"}'
+        if path == "API/edits":
+            return 200, {}, b'{"id": "e1"}'
+        if path.startswith("UPLOAD/edits/e1/bundles?uploadType=resumable"):
+            return 200, {"Location": "https://upload.example/session"}, b""
+        if url == "https://upload.example/session":
+            if self.bundle_code in self.bundles:
+                return 403, {}, b'{"error": "APK specifies a version code that has already been used."}'
+            self.bundles.add(self.bundle_code)
+            return 200, {}, json.dumps({"versionCode": self.bundle_code}).encode()
+        if path == "API/edits/e1/bundles":
+            return 200, {}, json.dumps({"bundles": [{"versionCode": c}
+                                                    for c in sorted(self.bundles)]}).encode()
+        if path.startswith("API/edits/e1/tracks/"):
+            track = path.rsplit("/", 1)[1]
+            if method == "GET":
+                if track not in self.tracks:
+                    return 404, {}, b'{"error": "Track not found"}'
+                return 200, {}, json.dumps(self.tracks[track]).encode()
+            new = json.loads(body)
+            for r in new["releases"]:
+                if any(int(c) not in self.bundles for c in r["versionCodes"]):
+                    return 400, {}, b'{"error": "Version code not found"}'
+                if self.draft_app and r["status"] != "draft":
+                    return 400, {}, b'{"error": "Only releases with status draft may be created on draft app."}'
+            self.tracks[track] = new
+            return 200, {}, body
+        if path == "API/edits/e1:commit":
+            self.committed = True
+            return 200, {}, b'{"id": "e1"}'
+        if path.startswith("API/edits/e1/listings/") or path.startswith("UPLOAD/edits/e1/listings/"):
+            return 200, {}, b"{}"
+        return 404, {}, b"not found"
+
+    def paths(self):
+        return [(m, u.replace(play.UPLOAD, "UPLOAD").replace(play.API, "API").split("?")[0])
+                for m, u, _, _ in self.calls]
+
+
+class PlayTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="lb-play-")
+        pem = os.path.join(cls.tmp, "key.pem")
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                        "rsa_keygen_bits:2048", "-out", pem], check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", pem, "-pubout", "-out",
+                        os.path.join(cls.tmp, "pub.pem")], check=True, capture_output=True)
+        with open(pem) as f:
+            cls.account = {"client_email": "ci@example.iam.gserviceaccount.com",
+                           "private_key": f.read(), "token_uri": "https://oauth2.example/token"}
+        cls.key_file = os.path.join(cls.tmp, "account.json")
+        with open(cls.key_file, "w") as f:
+            json.dump(cls.account, f)
+
+    def setUp(self):
+        os.environ["LB_PLAY_SERVICE_ACCOUNT_FILE"] = self.key_file
+        self.addCleanup(os.environ.pop, "LB_PLAY_SERVICE_ACCOUNT_FILE", None)
+        self.bundle = os.path.join(self.tmp, "b.aab")
+        with open(self.bundle, "wb") as f:
+            f.write(b"bundle bytes")
+
+    def run_play(self, fake, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = play.main(list(argv), http=fake)
+        return code, out.getvalue(), err.getvalue()
+
+    # ---------------------------------------------------------------- sign-in
+
+    def test_signs_in_with_a_jwt_the_key_signed(self):
+        fake = FakePlay()
+        self.run_play(fake, "upload", self.bundle, "--release", "158.0.8127.107-3",
+                      "--version-code", str(ARM))
+        method, url, headers, body = fake.calls[0]
+        self.assertEqual((method, url), ("POST", "https://oauth2.example/token"))
+        form = dict(p.split("=", 1) for p in body.decode().split("&"))
+        self.assertEqual(form["grant_type"], "urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer")
+        header, claims, signature = form["assertion"].split(".")
+        self.assertEqual(json.loads(b64decode(header)), {"alg": "RS256", "typ": "JWT"})
+        c = json.loads(b64decode(claims))
+        self.assertEqual(c["iss"], "ci@example.iam.gserviceaccount.com")
+        self.assertEqual(c["scope"], "https://www.googleapis.com/auth/androidpublisher")
+        self.assertEqual(c["aud"], "https://oauth2.example/token")
+        self.assertEqual(c["exp"] - c["iat"], 3600)
+        sig = os.path.join(self.tmp, "sig")
+        with open(sig, "wb") as f:
+            f.write(b64decode(signature))
+        verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify",
+                                 os.path.join(self.tmp, "pub.pem"), "-signature", sig],
+                                input=f"{header}.{claims}".encode(), capture_output=True)
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        # Every API call after it carries the token.
+        for _, _, h, _ in fake.calls[1:]:
+            self.assertEqual(h["Authorization"], "Bearer tok")
+
+    def test_a_key_openssl_cant_read(self):
+        bad = os.path.join(self.tmp, "bad.json")
+        with open(bad, "w") as f:
+            json.dump(dict(self.account, private_key="-----BEGIN PRIVATE KEY-----\nbroken\n"), f)
+        os.environ["LB_PLAY_SERVICE_ACCOUNT_FILE"] = bad
+        code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
+                                     "--version-code", "1", "--track", "production")
+        self.assertEqual(code, 1)
+        self.assertIn("openssl couldn't sign in with the service account's key:", err)
+
+    def test_a_file_that_isnt_a_key(self):
+        bad = os.path.join(self.tmp, "notakey.json")
+        with open(bad, "w") as f:
+            f.write("{}")
+        os.environ["LB_PLAY_SERVICE_ACCOUNT_FILE"] = bad
+        code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
+                                     "--version-code", "1", "--track", "production")
+        self.assertEqual(code, 1)
+        self.assertIn("isn't a service account's JSON key", err)
+
+    def test_a_network_failure_is_an_error_not_a_traceback(self):
+        class Down:
+            def request(self, method, url, headers, body):
+                return play.Http.request(self, method, "http://127.0.0.1:9/token", headers, body)
+        code, _, err = self.run_play(Down(), "promote", "--release", "1.2.3.4-1",
+                                     "--version-code", "1", "--track", "production")
+        self.assertEqual(code, 1)
+        self.assertIn("error: POST http://127.0.0.1:9/token:", err)
+
+    def test_no_service_account(self):
+        os.environ.pop("LB_PLAY_SERVICE_ACCOUNT_FILE")
+        code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
+                                     "--version-code", "1", "--track", "production")
+        self.assertEqual(code, 1)
+        self.assertIn("LB_PLAY_SERVICE_ACCOUNT_FILE names no service account key", err)
+
+    # ---------------------------------------------------------------- upload
+
+    def test_upload_puts_the_bundle_on_the_internal_track(self):
+        fake = FakePlay(tracks={"internal": {"track": "internal", "releases": [
+            {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)],
+             "status": "completed"}]}})
+        code, out, err = self.run_play(fake, "upload", self.bundle, "--release",
+                                       "158.0.8127.107-3", "--version-code", str(ARM))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.paths(), [
+            ("POST", "https://oauth2.example/token"), ("POST", "API/edits"),
+            ("GET", "API/edits/e1/bundles"),
+            ("POST", "UPLOAD/edits/e1/bundles"), ("PUT", "https://upload.example/session"),
+            ("GET", "API/edits/e1/tracks/internal"), ("PUT", "API/edits/e1/tracks/internal"),
+            ("POST", "API/edits/e1:commit")])
+        start = fake.calls[3][2]
+        self.assertEqual(start["X-Upload-Content-Length"], str(len(b"bundle bytes")))
+        self.assertEqual(fake.calls[4][3], b"bundle bytes")
+        self.assertEqual(fake.tracks["internal"], {"track": "internal", "releases": [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(OLD_X64), str(ARM)],
+             "status": "completed"}]})
+        self.assertTrue(fake.committed)
+        self.assertIn(f"({ARM}) to the internal track as 158.0.8127.107-3", out)
+
+    def test_upload_again_doesnt_send_the_bundle_twice(self):
+        # A package job run again after its upload was committed.
+        fake = FakePlay(tracks={"internal": {"track": "internal", "releases": [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]}})
+        code, out, err = self.run_play(fake, "upload", self.bundle, "--release",
+                                       "158.0.8127.107-3", "--version-code", str(ARM))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Play already has {ARM}", out)
+        self.assertNotIn("UPLOAD/edits/e1/bundles", [p for _, p in fake.paths()])
+        self.assertTrue(fake.committed)
+
+    def test_the_first_upload_to_a_draft_app_is_a_draft(self):
+        fake = FakePlay(draft_app=True, bundles=[812610704])
+        code, _, err = self.run_play(fake, "upload", self.bundle, "--release",
+                                     "158.0.8127.107-3", "--version-code", str(ARM))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.tracks["internal"]["releases"][0]["status"], "draft")
+        self.assertIn("is a draft on internal: roll it out in Play Console", err)
+        self.assertTrue(fake.committed)
+
+    def test_a_bundle_with_another_version_code_is_not_put_on_a_track(self):
+        fake = FakePlay(bundle_code=812710704)
+        code, _, err = self.run_play(fake, "upload", self.bundle, "--release",
+                                     "158.0.8127.107-3", "--version-code", str(ARM))
+        self.assertEqual(code, 1)
+        self.assertIn("has version code 812710704, not 812710724", err)
+        self.assertFalse(fake.committed)
+        self.assertNotIn(("PUT", "API/edits/e1/tracks/internal"), fake.paths())
+
+    def test_a_failure_commits_nothing(self):
+        fake = FakePlay()
+        fake.fail = "tracks/internal"
+        code, _, err = self.run_play(fake, "upload", self.bundle, "--release",
+                                     "158.0.8127.107-3", "--version-code", str(ARM))
+        self.assertEqual(code, 1)
+        self.assertIn("500", err)
+        self.assertFalse(fake.committed)
+
+    # ---------------------------------------------------------------- promote
+
+    def test_promote_uploads_a_build_play_doesnt_have(self):
+        # Its package job ran before Play was set up.
+        fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": [
+            {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM)], "status": "completed"}]}})
+        code, out, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                       "--version-code", str(ARM), "--track", "alpha",
+                                       "--bundle", self.bundle)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Play has no build {ARM} yet: uploading", out)
+        self.assertEqual(fake.tracks["alpha"]["releases"][0]["versionCodes"], [str(ARM)])
+        self.assertTrue(fake.committed)
+
+    def test_promote_without_the_build_or_a_bundle_stops(self):
+        fake = FakePlay()
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                     "--version-code", str(ARM), "--track", "alpha")
+        self.assertEqual(code, 1)
+        self.assertIn(f"Play has no build {ARM}, and no --bundle to upload", err)
+        self.assertFalse(fake.committed)
+
+    def test_promote_a_new_release_with_notes(self):
+        notes = os.path.join(self.tmp, "notes")
+        with open(notes, "w") as f:
+            f.write("Chromium 158.0.8127.107, with security fixes.\n\nFaster tabs.\n")
+        fake = FakePlay(tracks={"production": {"track": "production", "releases": [
+            {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)],
+             "status": "completed", "releaseNotes": [{"language": "en-US", "text": "old"}]}]}},
+            bundles=[ARM])
+        code, out, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                       "--version-code", str(ARM), "--track", "production",
+                                       "--notes", notes)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.tracks["production"]["releases"], [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(OLD_X64), str(ARM)],
+             "status": "completed", "releaseNotes": [{"language": "en-US", "text":
+             "• Chromium 158.0.8127.107, with security fixes.\n• Faster tabs."}]}])
+        self.assertTrue(fake.committed)
+        self.assertNotIn("UPLOAD/edits/e1/bundles", [p for _, p in fake.paths()])
+
+    def test_the_other_cpu_joins_the_release_as_it_is(self):
+        fake = FakePlay(tracks={"production": {"track": "production", "releases": [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(OLD_X64)],
+             "status": "completed", "releaseNotes": [{"language": "en-US", "text": "first"}]}]}},
+            bundles=[X64])
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                     "--version-code", str(X64), "--track", "production")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.tracks["production"]["releases"], [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)],
+             "status": "completed", "releaseNotes": [{"language": "en-US", "text": "first"}]}])
+
+    def test_an_empty_track(self):
+        fake = FakePlay(bundles=[ARM])
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                     "--version-code", str(ARM), "--track", "alpha")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.tracks["alpha"], {"track": "alpha", "releases": [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]})
+
+    def test_an_older_build_than_the_tracks_stops(self):
+        fake = FakePlay(tracks={"production": {"track": "production", "releases": [
+            {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]}},
+            bundles=[OLD_ARM])
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-2",
+                                     "--version-code", str(OLD_ARM), "--track", "production")
+        self.assertEqual(code, 1)
+        self.assertIn(f"production already has {ARM}, newer than {OLD_ARM}", err)
+        self.assertFalse(fake.committed)
+
+    # A release Play Console holds back (halted, a staged rollout, a draft) is a person's
+    # decision, which a track update would drop.
+    def test_a_release_that_isnt_completed_stops(self):
+        for status in ("halted", "inProgress", "draft"):
+            track = {"track": "production", "releases": [
+                {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_X64)], "status": status},
+                {"name": "158.0.8127.107-1", "versionCodes": ["812710709"], "status": "completed"}]}
+            with self.assertRaisesRegex(play.PlayError, f"production has a {status} release, "
+                                        "158.0.8127.107-2: roll it out or discard it"):
+                play.release_on(track, "158.0.8127.107-3", ARM, "")
+
+    def test_an_arm64_build_above_the_tracks_x64_warns(self):
+        fake = FakePlay(tracks={"production": {"track": "production", "releases": [
+            {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)],
+             "status": "completed"}]}}, bundles=[ARM, X64])
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
+                                     "--version-code", str(ARM), "--track", "production")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Intel and AMD Chromebooks get this arm64 build on production", err)
+        # x64 first: no warning, and none when arm64 then joins below it.
+        for cpu_code in (X64, ARM):
+            code, _, err = self.run_play(FakePlay(tracks={"production": {
+                "track": "production", "releases": [{"name": "158.0.8127.107-2",
+                "versionCodes": [str(OLD_ARM), str(X64 if cpu_code == ARM else OLD_X64)],
+                "status": "completed"}]}}, bundles=[ARM, X64]), "promote", "--release",
+                "158.0.8127.107-3", "--version-code", str(cpu_code), "--track", "production")
+            self.assertEqual(code, 0, err)
+            self.assertNotIn("Chromebooks", err)
+
+    def test_notes_within_plays_limit(self):
+        notes = os.path.join(self.tmp, "long")
+        with open(notes, "w") as f:
+            f.write("".join(f"Note number {i} says something about the release.\n"
+                            for i in range(30)))
+        text = play.notes_text(notes)
+        self.assertLessEqual(len(text), play.NOTES_LIMIT)
+        self.assertTrue(text.endswith("\n• More at littlebrowser.app/releases"))
+        self.assertTrue(text.startswith("• Note number 0 says"))
+        self.assertEqual(play.notes_text(None), "")
+        # Whole notes only.
+        for line in text.split("\n"):
+            self.assertRegex(line, r"^• (Note number \d+ says something about the release\.|More at .*)$")
+
+    def test_a_note_longer_than_the_limit(self):
+        notes = os.path.join(self.tmp, "one-long")
+        with open(notes, "w") as f:
+            f.write("A security fix " + "for CVE-2026-0000, " * 30 + "and more.\n")
+        self.assertEqual(play.notes_text(notes), "• More at littlebrowser.app/releases")
+
+    def test_a_note_ending_where_the_limit_cuts_is_kept(self):
+        notes = os.path.join(self.tmp, "exact")
+        more = "• More at littlebrowser.app/releases"
+        first = "x" * 200
+        second = "y" * (play.NOTES_LIMIT - len(f"• {first}\n• \n{more}"))
+        with open(notes, "w") as f:
+            f.write(f"{first}\n{second}\nA third note, longer than the line pointing at the rest of them.\n")
+        self.assertEqual(play.notes_text(notes), f"• {first}\n• {second}\n{more}")
+
+    # ---------------------------------------------------------------- listing
+
+    def listing_dir(self, title="Little Browser"):
+        root = tempfile.mkdtemp(dir=self.tmp)
+        self.brand = tempfile.mkdtemp(dir=self.tmp)
+        for name in ("play-store-512.png", "play-feature-graphic.png"):
+            with open(os.path.join(self.brand, name), "wb") as f:
+                f.write(name.encode())
+        for language in ("en-US", "de-DE"):
+            folder = os.path.join(root, language)
+            os.makedirs(os.path.join(folder, "images", "phoneScreenshots"))
+            for field, text in (("title", title), ("short_description", "Short."),
+                                ("full_description", "Full.")):
+                with open(os.path.join(folder, f"{field}.txt"), "w") as f:
+                    f.write(text + "\n")
+            for n in ("2.png", "1.png"):
+                self.png(os.path.join(folder, "images", "phoneScreenshots", n), tag=n.encode())
+        return root
+
+    @staticmethod
+    def png(path, width=1080, height=1920, colour=2, tag=b""):
+        """A PNG's signature and header, all check_screenshot reads, then <tag>."""
+        header = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + header + b"\0" * 4 + tag)
+
+    def test_listing(self):
+        fake = FakePlay()
+        code, out, err = self.run_play(fake, "listing", self.listing_dir(), "--brand", self.brand)
+        self.assertEqual(code, 0, err)
+        paths = fake.paths()[2:]
+        self.assertEqual(paths, [
+            ("PUT", "API/edits/e1/listings/de-DE"),
+            ("DELETE", "API/edits/e1/listings/de-DE/phoneScreenshots"),
+            ("POST", "UPLOAD/edits/e1/listings/de-DE/phoneScreenshots"),
+            ("POST", "UPLOAD/edits/e1/listings/de-DE/phoneScreenshots"),
+            ("PUT", "API/edits/e1/listings/en-US"),
+            ("DELETE", "API/edits/e1/listings/en-US/phoneScreenshots"),
+            ("POST", "UPLOAD/edits/e1/listings/en-US/phoneScreenshots"),
+            ("POST", "UPLOAD/edits/e1/listings/en-US/phoneScreenshots"),
+            ("DELETE", "API/edits/e1/listings/en-US/icon"),
+            ("POST", "UPLOAD/edits/e1/listings/en-US/icon"),
+            ("DELETE", "API/edits/e1/listings/en-US/featureGraphic"),
+            ("POST", "UPLOAD/edits/e1/listings/en-US/featureGraphic"),
+            ("POST", "API/edits/e1:commit")])
+        self.assertEqual([c[3] for c in fake.calls[-4:-1:2]],
+                         [b"play-store-512.png", b"play-feature-graphic.png"])
+        self.assertEqual(json.loads(fake.calls[2][3]), {
+            "language": "de-DE", "title": "Little Browser", "shortDescription": "Short.",
+            "fullDescription": "Full."})
+        self.assertEqual([c[3][-5:] for c in fake.calls[4:6]], [b"1.png", b"2.png"])  # in name order
+        self.assertIn("sent the listing in de-DE, en-US", out)
+
+    def test_a_listing_over_plays_limits_stops_before_signing_in(self):
+        fake = FakePlay()
+        code, _, err = self.run_play(fake, "listing", self.listing_dir(title="x" * 31), "--brand",
+                                     self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("title.txt is 31 characters; Play takes 30", err)
+        self.assertEqual(fake.calls, [])
+
+    def test_a_listing_missing_a_field_stops(self):
+        root = self.listing_dir()
+        os.remove(os.path.join(root, "de-DE", "short_description.txt"))
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("de-DE has no short_description", err)
+
+    def test_no_default_language_stops(self):
+        root = self.listing_dir()
+        shutil.rmtree(os.path.join(root, "en-US"))
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("has no en-US, Play's default language", err)
+
+    def test_no_brand_image_stops(self):
+        root = self.listing_dir()
+        os.remove(os.path.join(self.brand, "play-feature-graphic.png"))
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("play-feature-graphic.png: export the brand's images", err)
+
+    # The repository's own listing, its screenshots and brand images are what Play gets: Play takes
+    # them as they are, and has phone and tablet screenshots for every language.
+    def test_the_repositorys_listing_reads(self):
+        listing = play.read_listing(os.path.join(play.BRAND_DIR, "..", "..", "..", "android", "listing"))
+        self.assertIn("en-US", listing)
+        self.assertEqual(listing["en-US"][0]["title"], "Little Browser")
+        images = listing["en-US"][1]
+        self.assertGreaterEqual(len(images.get("phoneScreenshots", [])), 2)  # Play's least
+        self.assertGreaterEqual(len(images.get("tenInchScreenshots", [])), 1)
+
+    def test_screenshots_play_turns_down_stop(self):
+        for name, size, colour, message in (
+                ("alpha.png", (1080, 1920), 6, "isn't a 24-bit PNG without alpha"),
+                ("tall.png", (1080, 2400), 2, "is 1080x2400: Play takes sides"),
+                ("small.png", (300, 600), 2, "is 300x600"),
+                ("huge.png", (4000, 2250), 2, "is 4000x2250")):
+            root = self.listing_dir()
+            self.png(os.path.join(root, "de-DE", "images", "phoneScreenshots", name), *size, colour)
+            code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+            self.assertEqual(code, 1, name)
+            self.assertIn(message, err, name)
+        root = self.listing_dir()
+        with open(os.path.join(root, "en-US", "images", "phoneScreenshots", "3.png"), "wb") as f:
+            f.write(b"GIF89a")
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertIn("3.png isn't a PNG", err)
+
+    def test_at_most_eight_screenshots_of_a_type(self):
+        root = self.listing_dir()
+        for i in range(3, 10):
+            self.png(os.path.join(root, "en-US", "images", "phoneScreenshots", f"{i}.png"))
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("has 9 screenshots; Play takes 8", err)
+
+    def test_an_unknown_image_type_stops(self):
+        root = self.listing_dir()
+        os.makedirs(os.path.join(root, "en-US", "images", "screenshots"))
+        code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
+        self.assertEqual(code, 1)
+        self.assertIn("screenshots isn't one of Play's image types", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

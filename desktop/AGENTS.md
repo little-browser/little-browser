@@ -138,9 +138,11 @@ from the tag. Without it the build shows the Chromium version alone.
   `args.gn` and entitlements: CI signs the Intel Mac's x64 build this way on the Apple silicon Mac.
 - `scripts/release_notes.py notes …` prints a release's notes from the commits' `Release-note:`
   lines, and `markdown …` a release in `releases.json` as Markdown; safe to run locally.
-- `scripts/publish-release.sh <version> <LittleBrowser-macos-<arch>.dmg>` and `scripts/deploy-site.sh` are CI-only:
-  they put a release on downloads.littlebrowser.app (in `releases.json` and the update feed,
-  written by `scripts/update_feed.py`) and upload `site/` to littlebrowser.app.
+- `scripts/publish-release.sh <version> <LittleBrowser-macos-<arch>.dmg>` (or an Android
+  `LittleBrowser-android-<arch>.apk`, for `android/scripts/publish-android.sh`) and
+  `scripts/deploy-site.sh` are CI-only: they put a release on downloads.littlebrowser.app (in
+  `releases.json`, and for macOS in the update feed, written by `scripts/update_feed.py`) and
+  upload `site/` to littlebrowser.app.
   `scripts/download-stats.sh` (CI-only, daily) counts each file's downloads and updates from the
   downloads host's logs (`scripts/download_stats.py`) into `stats.json`.
   `scripts/publish-homebrew.sh <version> macos-<arch>` (CI-only, after a macOS build's publish)

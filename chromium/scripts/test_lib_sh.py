@@ -515,7 +515,7 @@ class ReleaseRevisionTest(unittest.TestCase):
 
     def test_revisions(self):
         for release, revision in (("157.0.8103.78-1", "1"), ("157.0.8103.78-3", "3"),
-                                  ("157.0.8103.78-12", "12"), ("157.0.8103.78-9999", "9999")):
+                                  ("157.0.8103.78-9", "9"), ("157.0.8103.78-10", "10")):
             result = self.revision(release)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, revision + "\n")
@@ -523,7 +523,8 @@ class ReleaseRevisionTest(unittest.TestCase):
     def test_not_a_release_version(self):
         for release in ("157.0.8103.78", "157.0.8103.78-", "157.0.8103.78-0",
                         "157.0.8103.78-01", "v157.0.8103.78-1", "157.0.8103-1",
-                        "157.0.8103.78-1a", "157.0.8103.78-1 ", "157.0.8103.78-10000",
+                        "157.0.8103.78-1a", "157.0.8103.78-1 ", "157.0.8103.78-11",
+                        "157.0.8103.78-12", "157.0.8103.78-100", "157.0.8103.78-010",
                         "157.0.8103.78-4294967299"):
             result = self.revision(release)
             self.assertNotEqual(result.returncode, 0, release)
@@ -542,8 +543,8 @@ class CiReleaseTagTest(unittest.TestCase):
     """The release jobs in .gitlab-ci.yml run on the tags release_revision accepts, and their
     builds get the tag's version, so About shows it."""
 
-    TAGS = ("v157.0.8103.78-1", "v157.0.8103.78-12", "v157.0.8103.78-9999", "v157.0.8103.78-0",
-            "v157.0.8103.78-01", "v157.0.8103.78-10000", "v157.0.8103.78-1-rc1",
+    TAGS = ("v157.0.8103.78-1", "v157.0.8103.78-9", "v157.0.8103.78-10", "v157.0.8103.78-11",
+            "v157.0.8103.78-12", "v157.0.8103.78-0", "v157.0.8103.78-01", "v157.0.8103.78-100", "v157.0.8103.78-1-rc1",
             "v157.0.8103-1", "157.0.8103.78-1", "android-test", "")
 
     @classmethod
@@ -564,8 +565,9 @@ class CiReleaseTagTest(unittest.TestCase):
     STORE_TAGS = ("sync-store-v1.0.0", "sync-store-v12.3.45")
 
     def rules(self):
-        """The browser's release tag rules and the sync store's."""
-        rules = set(re.findall(r"\$CI_COMMIT_TAG =~ /(.*)/$", self.ci, re.M))
+        """The browser's release tag rules and the sync store's: every rule but the release-tag
+        check's, which runs on every v* tag."""
+        rules = set(re.findall(r"\$CI_COMMIT_TAG =~ /(.*)/$", self.ci, re.M)) - {"^v"}
         store = {r for r in rules if r.startswith("^sync-store-v")}
         return rules - store, store
 
@@ -597,6 +599,27 @@ class CiReleaseTagTest(unittest.TestCase):
         self.assertTrue(tagged)
         for name, forms in tagged.items():
             self.assertEqual(forms, {name.startswith("sync-store")}, name)
+
+    # A v* tag the release jobs don't run on fails the release-tag check instead.
+    def test_the_release_tag_check(self):
+        job = re.search(r"(?ms)^release-tag:\n(.*?)\n\n", self.ci)
+        self.assertIsNotNone(job)
+        self.assertIn("    - if: $CI_COMMIT_TAG =~ /^v/\n", job.group(1))
+        script = re.search(r"(?m)^    - (bash -c .*release_revision.*)$", job.group(1)).group(1)
+        for tag in self.TAGS:
+            if not tag.startswith("v"):
+                continue
+            repo = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, repo)
+            os.makedirs(os.path.join(repo, "chromium", "scripts"))
+            shutil.copy(os.path.join(REPO, "chromium", "scripts", "lib.sh"),
+                        os.path.join(repo, "chromium", "scripts"))
+            # The tree is on the tag's Chromium version, as a tag's own commit is.
+            write(os.path.join(repo, "chromium", "VERSIONS"),
+                  f"CHROMIUM_VERSION={tag[1:].split('-', 1)[0]}\n")
+            result = subprocess.run(["bash", "-c", script], cwd=repo, capture_output=True,
+                                    text=True, env=dict(os.environ, CI_COMMIT_TAG=tag))
+            self.assertEqual(result.returncode == 0, self.accepted(tag), (tag, result.stderr))
 
     def test_the_macos_build_gets_the_tag(self):
         # One template builds every architecture (LB_ARCH), so each gets the tag.

@@ -1,0 +1,1 @@
+A private, streamlined browser with spaces, Peek and a built-in ad blocker.

@@ -101,5 +101,11 @@ TEST(PrefDefaultsFeaturesTest, HttpsFirstBalancedModeIsOnByDefault) {
   EXPECT_TRUE(base::FeatureList::IsEnabled(features::kHttpsFirstBalancedModeAutoEnable));
 }
 
+// No Gemini in Chrome (Glic) on any platform (docs/design.md §5): kGlic is its kill switch, which
+// chromium/patches/no-gemini.patch turns off. Chromium has it on for macOS, Windows and Android.
+TEST(PrefDefaultsFeaturesTest, GeminiIsOff) {
+  EXPECT_FALSE(base::FeatureList::IsEnabled(features::kGlic));
+}
+
 }  // namespace
 }  // namespace lb

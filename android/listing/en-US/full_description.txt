@@ -1,0 +1,25 @@
+Little Browser is a private, streamlined browser built on Chromium. No account, no telemetry, nothing to sign up for.
+
+SPACES
+Personal, work, a hobby: each space has its own tabs and its own colour, and comes back after a restart. A space can run in its own profile to keep logins separate.
+
+PEEK
+Long-press a link to preview it over the page you're reading. Turn it into a tab without reloading.
+
+LITTLE WINDOW
+A link from another app opens in a little window of its own, without touching your tabs.
+
+TABLETS AND CHROMEBOOKS
+On a large screen, tabs and spaces sit in one sidebar. Hide it for more page, and swipe from the edge to bring it back.
+
+PRIVATE BY DEFAULT
+• Blocks ads and trackers on every site, with EasyList, EasyPrivacy, uBlock filters and Peter Lowe's list. You can allow a site's ads from its info panel.
+• Links lose their tracking parameters (utm_source, fbclid, gclid and the like) before the page loads.
+• Third-party cookies are blocked by default.
+• No usage stats, field trials or browser sign-in.
+
+YOUR PASSWORD MANAGER
+Pick 1Password, Bitwarden or Proton Pass on first run, and it fills in your passwords.
+
+OPEN SOURCE
+Little Browser is open source, under the Mozilla Public License 2.0: github.com/little-browser/little-browser

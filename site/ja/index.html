@@ -7,7 +7,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Little Browser — Arc に着想を得た、プライバシー重視ですっきりしたブラウザ</title>
-  <meta name="description" content="Little Browser は、Arc に着想を得た、Mac 向けの小さくてプライバシー重視のオープンソースブラウザです。サイドバー、スペース、Peek によるリンクプレビューを備え、あなたの情報が私たちのサーバーに残ることはありません。Arc のスペースとタブもインポートできます。">
+  <meta name="description" content="Little Browser は、Arc に着想を得た、Mac と Android 向けの小さくてプライバシー重視のオープンソースブラウザです。サイドバー、スペース、Peek によるリンクプレビューを備え、あなたの情報が私たちのサーバーに残ることはありません。Arc のスペースとタブもインポートできます。">
   <meta name="theme-color" content="#f6f8fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
@@ -29,7 +29,7 @@
       "@type": "SoftwareApplication",
       "name": "Little Browser",
       "applicationCategory": "BrowserApplication",
-      "operatingSystem": "macOS",
+      "operatingSystem": "macOS, Android",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -59,10 +59,10 @@
         },
         {
           "@type": "Question",
-          "name": "\u3069\u306e\u30b3\u30f3\u30d4\u30e5\u30fc\u30bf\u30fc\u3067\u52d5\u304d\u307e\u3059\u304b\uff1f",
+          "name": "\u3069\u306e\u30c7\u30d0\u30a4\u30b9\u3067\u52d5\u304d\u307e\u3059\u304b\uff1f",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "\u30d9\u30fc\u30bf\u7248\u306f Apple \u30b7\u30ea\u30b3\u30f3\u307e\u305f\u306f Intel \u30d7\u30ed\u30bb\u30c3\u30b5\u642d\u8f09\u306e Mac \u5411\u3051\u3067\u3059\u3002Windows \u7248\u3001Linux \u7248\u3001iPhone \u7248\u3001Android \u7248\u306f\u307e\u3060\u63d0\u4f9b\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002"
+            "text": "\u30d9\u30fc\u30bf\u7248\u306f Apple \u30b7\u30ea\u30b3\u30f3\u307e\u305f\u306f Intel \u30d7\u30ed\u30bb\u30c3\u30b5\u642d\u8f09\u306e Mac \u3068\u3001Android \u306e\u30b9\u30de\u30fc\u30c8\u30d5\u30a9\u30f3\u3001\u30bf\u30d6\u30ec\u30c3\u30c8\u3001Chromebook \u5411\u3051\u3067\u3059\u3002Windows \u7248\u3001Linux \u7248\u3001iPhone \u7248\u3001iPad \u7248\u306f\u307e\u3060\u63d0\u4f9b\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002"
           }
         },
         {
@@ -172,9 +172,9 @@
   <section class="hero">
     <div class="wrap">
       <div class="hero-copy">
-        <span class="status-pill"><i></i>ベータ · macOS</span>
+        <span class="status-pill"><i></i>ベータ · macOS · Android</span>
         <h1>プライベート。すっきり。<br>直感的。</h1>
-        <p class="lead">すべてをひとつのサイドバーにまとめ、生活の場面ごとにスペースを用意します。アカウントもテレメトリもありません。ベータ版は Apple シリコンまたは Intel プロセッサ搭載の Mac 向けに公開中です。多少の粗さはご容赦ください。</p>
+        <p class="lead">すべてをひとつのサイドバーにまとめ、生活の場面ごとにスペースを用意します。アカウントもテレメトリもありません。ベータ版は Apple シリコンまたは Intel プロセッサ搭載の Mac と、Android のスマートフォン、タブレット、Chromebook 向けに公開中です。多少の粗さはご容赦ください。</p>
         <div class="ctas">
           <a class="btn primary" href="/ja/downloads" data-dl-primary>ダウンロード</a>
           <a class="btn ghost" href="https://github.com/little-browser/little-browser" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a>
@@ -351,7 +351,7 @@
         <article class="card wide">
           <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4h-4"/></svg></div>
           <h3><a href="/ja/features/updates">自動で更新</a></h3>
-          <p>Mac では 4 時間ごとに新しいバージョンを確認し、アップデートの署名を検証したうえで、インストール前に確認を求めます。セキュリティアップデートはスキップできないので、上流の Chromium の修正は、公開後すぐに届きます。</p>
+          <p>Mac では 4 時間ごとに新しいバージョンを確認し、アップデートの署名を検証したうえで、インストール前に確認を求めます。セキュリティアップデートはスキップできません。Android では、私たちの F-Droid リポジトリから新しいバージョンが届きます。どちらでも、上流の Chromium の修正は公開後すぐに届きます。</p>
         </article>
       </div>
       <p class="section-more"><a href="/ja/features">すべての機能を見る</a>：タブグループ、広告ブロック、各プラットフォームの対応状況も載っています。</p>
@@ -401,7 +401,7 @@
       <div class="faqs">
         <details class="faq"><summary>Little Browser は Arc の代替になりますか？</summary><p>はい。Arc に着想を得ており、サイドバー、スペース、ピン留めタブ、タブグループ、Peek、コマンドバーを備えています。Arc のスペースとタブもインポートできます。独立したプロジェクトで、The Browser Company とは関係ありません。<a href="/ja/arc-alternative">違いを見る</a>。</p></details>
         <details class="faq"><summary>Peek とは何ですか？</summary><p>リンクを Shift+クリックすると、今のページの上のカードでリンク先を読め、閉じることも、再読み込みなしでタブとして残すこともできます。<a href="/ja/features/peek">Peek について詳しく</a>。</p></details>
-        <details class="faq"><summary>どのコンピューターで動きますか？</summary><p>ベータ版は Apple シリコンまたは Intel プロセッサ搭載の Mac 向けです。Windows 版、Linux 版、iPhone 版、Android 版はまだ提供されていません。</p></details>
+        <details class="faq"><summary>どのデバイスで動きますか？</summary><p>ベータ版は Apple シリコンまたは Intel プロセッサ搭載の Mac と、Android のスマートフォン、タブレット、Chromebook 向けです。Windows 版、Linux 版、iPhone 版、iPad 版はまだ提供されていません。</p></details>
         <details class="faq"><summary>アカウントは必要ですか？</summary><p>いいえ。アカウントもテレメトリも解析ツールもありません。<a href="/privacy">プライバシーポリシー</a>をご覧ください。</p></details>
       </div>
     </div>

@@ -51,7 +51,7 @@
 | macOS | Chromium (Blink/V8) | Chromium Views (C++) | Chrome Web Store, MV3 | Sign + notarize; Sparkle-style updates; a `.dmg` download or a Homebrew cask |
 | Windows | Chromium | Chromium Views | Chrome Web Store, MV3 | Code signing; own updater |
 | Linux | Chromium | Chromium Views | Chrome Web Store, MV3 | x64 and arm64, on ungoogled-chromium-portablelinux; .deb and .rpm from our own apt and dnf repos, and Flathub; no AppImage |
-| Android | Chromium fork | Java, on Chromium's Android app | None | Play Store + F-Droid/APK |
+| Android | Chromium fork | Java, on Chromium's Android app | None | Google Play; the signed APK on littlebrowser.app, kept up to date by our own F-Droid repository |
 | ChromeOS | The Android build | The Android build's | None | The Android app from Google Play, in a window, with the sidebar layout when wide; Play serves its arm64 and x64 builds, for both kinds of Chromebook. The Linux build, with extensions, also runs in ChromeOS's Linux environment (Crostini) where the user turns it on |
 | iOS / iPadOS | **WebKit (WKWebView)** — required | Swift (UIKit/SwiftUI) | None (third-party browsers can't load Safari extensions) | App Store |
 
@@ -227,7 +227,7 @@ Safari Web Inspector.
 | HTTPS | HTTPS-First, Balanced mode | Chromium's own default, kept. Pages load over HTTPS, with a warning before a site opens over plain HTTP, except where HTTPS can't be expected (local network names). Strict mode, which warns for every HTTP site, is in Settings → Privacy and security → Security. |
 | DNS | System resolver, with DNS-over-HTTPS upgrade when available | User can pick a provider. |
 | Telemetry | **None** | No UMA/UKM, no field trials from Google. Crash reporting is opt-in. |
-| Google services | Removed | Sign-in, sync, Lens, on-device AI models, Google-hosted suggestions, promos. Help (the Help menu, its shortcut, Settings' "Get help", Android's Help & feedback) opens our site's guide, littlebrowser.app/features, not Google's Chrome help. |
+| Google services | Removed | Sign-in, sync, Lens, Gemini in Chrome (no Gemini button, menu items or requests), on-device AI models, Google-hosted suggestions, promos. Help (the Help menu, its shortcut, Settings' "Get help", Android's Help & feedback) opens our site's guide, littlebrowser.app/features, not Google's Chrome help. |
 | Search | **No default — choice screen on first run** | Offer privacy-respecting engines first (e.g. DuckDuckGo, Brave Search, Startpage), plus the mainstream ones. Search **suggestions off by default** (each keystroke would go to the provider). |
 | Safe Browsing | **Standard mode on** | Local database of hash prefixes; only a short hash prefix is sent to Google on a match, never the URL. "Enhanced" (real-time) mode removed. The threat lists need an agreement with Google; until it is in place the database stays empty ([legal/safe-browsing.md](legal/safe-browsing.md)). |
 | Site isolation | **On** | Costs memory but is our main defence against Spectre-class attacks. Not negotiable. |
@@ -243,9 +243,9 @@ magic. Targets must be measured, not promised.
 
 **Run less**
 - Release builds: official build, PGO, ThinLTO, no symbols in shipped binaries.
-- Remove or default-off: on-device AI model downloads (multiple GB), Lens, Translate, Cast/Media
-  Router (opt-in), Google sync/sign-in, real-time Safe Browsing, field trials, promos, shopping,
-  reading list, side-panel features we don't use.
+- Remove or default-off: on-device AI model downloads (multiple GB), Gemini in Chrome, Lens,
+  Translate, Cast/Media Router (opt-in), Google sync/sign-in, real-time Safe Browsing, field
+  trials, promos, shopping, reading list, side-panel features we don't use.
 - Lighter UI: Views, not a web-based UI.
 
 **Sleep more**
@@ -930,7 +930,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Purpose | What it is | Sees |
 |---|---|---|
 | Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent, and Linux's signed apt and dnf repos; Linux's Flatpak is on Flathub, built from our released files). Homebrew installs download the same files, from a cask in our tap on GitHub (§14), which GitHub serves to `brew` | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§14) |
-| Mobile distribution | App Store, Google Play, F-Droid/APK | — (store's own data) |
+| Mobile distribution | App Store, Google Play; Android's APK and our F-Droid repository (static files on `downloads.littlebrowser.app/fdroid/repo`) | — (store's own data); the downloads host's log, as above |
 | Filter-list updates | Every 4 days, straight from the lists' maintainers: `easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`; an hour later after a failed download | IP, version (the user agent); no cookies |
 | Widevine DRM component | Downloaded from Google, only after the user agrees on first use | IP, version |
 | Safe Browsing | Google's update API (hash prefixes only) | Hash prefixes, IP |
@@ -998,7 +998,7 @@ Little Browser is open source. What that means in practice:
 | Name and IDs | **Little Browser**; site **littlebrowser.app**. App IDs use its reverse: macOS `app.littlebrowser.LittleBrowser`, Android `app.littlebrowser.browser`; iOS takes the same `app.littlebrowser.` prefix. An app ID can't change after release without breaking updates and store listings. Logo and usage rules: `branding/`. |
 | Contributions | **DCO** sign-off (`git commit -s`) rather than a CLA — lighter for contributors; see `CONTRIBUTING.md`. |
 | Trademark | MPL grants no rights to the name or logo. Forks must rebrand (Firefox model). |
-| What stays private | Code-signing keys, update-feed signing keys, the Homebrew tap's deploy key, app-store accounts, the Widevine licence and VMP certificate (forks need their own). |
+| What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key, the Widevine licence and VMP certificate (forks need their own). The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
 | Closed parts we use | The Widevine CDM (downloaded from Google only on user consent); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
 | Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. macOS and Windows decode them with the OS's decoders. Linux has none, so its builds ship ffmpeg's own H.264/AAC decoders, as other Chromium-based browsers on Linux do, and we carry that patent risk. |
@@ -1014,7 +1014,7 @@ Little Browser is open source. What that means in practice:
 | Sync store: checks (with DynamoDB Local and an S3-compatible server as services), the Lambda build, deploy and an end-to-end test | `lb-linux`; deploys on `lb-linux-protected` | Checks when `server/sync-store/` changes; `main` deploys the dev store and tests it, `sync-store-v*` tags deploy the prod store |
 | Chromium build, macOS arm64 and x64 | Macs of our own, one per architecture, each building natively: `lb-macos-arm64` (Apple silicon) and `lb-macos-x64` (Intel), shell runners with a local compiler cache. The Apple silicon Mac signs both architectures' builds (§14, step 5), through a GitLab ID token (`LB_MACOS_SIGNING_ROLE_ARN`). Or, with `LB_MACOS_HOST` `ec2`, arm64 on an EC2 Mac host (mac2-m2pro) allocated per release by the `macos-arm64-host` job | **Release tags only**: hours per version bump; the x64 build is started by hand, as an Intel Mac's cold build takes over 15 hours |
 | Chromium build, Linux x64 and arm64 / Windows | 64 vCPU AWS **spot** instances (300–400 GB disk), one job per host. Linux builds both architectures on the x64 runners, because Chromium's clang and Rust exist for x64 hosts only: arm64 is cross-compiled against Chromium's arm64 sysroot, as Google builds Chrome for arm64 Linux. Its unit tests run natively on a Graviton runner (`lb-linux-arm64-build`, the `linux-arm64-tests` job), from the build job's test binaries. `lb-linux-build` / `lb-windows-build` for merge requests, `lb-linux-release` / `lb-windows-release` for protected refs | Linux (`linux-x64`, `linux-arm64`, `linux-arm64-tests`): every merge request that touches the browser, otherwise manual; release tags join with the Linux packages. Windows: once its recipe exists |
-| Chromium build, Android arm64 and x64 (`android-arm64`, `android-x64`: x64 for Intel and AMD Chromebooks) | `lb-linux-build`, through the `.linux-chromium` CI template the Linux desktop builds use as well: a fresh `ubuntu:26.04` per job, prepared by `desktop/scripts/linux-build-host.sh` (fetch tools, sccache) | `android-arm64`: every merge request that touches the browser, otherwise manual. `android-x64`: **manual**, until the APK ships |
+| Chromium build, Android arm64 and x64 (`android-arm64`, `android-x64`: x64 for Intel and AMD Chromebooks) | `lb-linux-build`, through the `.linux-chromium` CI template the Linux desktop builds use as well: a fresh `ubuntu:26.04` per job, prepared by `desktop/scripts/linux-build-host.sh` (fetch tools, sccache) | `android-arm64`: every merge request that touches the browser, otherwise manual. `android-x64`: manual. On release tags, both as `android-<cpu>-release` on `lb-linux-release` (`sccache/release/`) |
 | Compiler cache | **sccache** via GN `cc_wrapper`, with Clang modules off (sccache caches no compile that uses them), and on Linux built with our patches (`chromium/sccache`, `chromium/scripts/build-sccache.sh`; stock sccache caches none of Chromium's compiles, which pass AllocToken's mode through `-Xclang`), keyed by file content, so it survives `fetch.sh` recreating the tree. S3 bucket for the spot instances, with separate `sccache/mr/` and `sccache/release/` prefixes and roles (a job's container uses its host's role), and a read-only user for builds on our own Linux machines (`android/README.md`); on our own Macs, their own disk (on the EC2 Mac only when it keeps a persistent data volume). Same checkout path on every runner so keys match | Always |
 
 **What a build costs.** A change to our own code on the same Chromium version mostly hits the
@@ -1049,9 +1049,10 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    in `desktop/scripts/release-bot.sh`): a bump of Linux's pin alone, or a change to the file's
    comments, tags nothing, and the bump's merge request says which it is.
    Releases of our own changes on the same Chromium version are tagged by hand with the next
-   revision (`-2`, `-3`, …). A revision is 1 to 9999 without leading zeros: CI's release jobs run
-   on tags of that form only, and the scripts take no other (`release_revision` in
-   `chromium/scripts/lib.sh`).
+   revision (`-2`, `-3`, …). A revision is 1 to 10 without leading zeros, as Android's version
+   code has one digit for it (step 4): CI's release jobs run on tags of that form only, the
+   scripts take no other (`release_revision` in `chromium/scripts/lib.sh`), the `release-tag`
+   check fails a `v*` tag of another form, and `auto-tag` stops rather than tag past `-10`.
 4. **Build.** On the tag, builders run `desktop/scripts/fetch.sh` + `build.sh` from scratch, with
    the compiler cache; keys (Safe Browsing, Widevine signing) are injected from protected
    CI/CD variables, never committed. `LB_RELEASE=<version>` (the tag without its `v`) gives the
@@ -1059,7 +1060,14 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    the release, `157.0.8103.78-3`, on macOS and Android alike (`lb::ReleaseVersion()`), and so
    does the macOS update prompt for the installed version; the user agent and everything else sent
    to sites keep the Chromium version alone. A build without it shows the Chromium version, and
-   one with it stops on a tree that isn't on the release's Chromium version.
+   one with it stops on a tree that isn't on the release's Chromium version. On Android the
+   revision also goes into the version code Google Play and F-Droid compare,
+   `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`android/scripts/version_code.py`:
+   Chromium's own form, whose package digit carries the revision, as we ship one package; its
+   ABI digit is 4 for arm64, 9 for x64, Chromium's for its CHROME_HIGH builds, so a build without
+   a release, ChromePublic's own 2 and 8, is below every release), and the build makes the App
+   Bundle Google Play takes next to the APK. Android's release builds (`android-<cpu>-release`)
+   run on the release runners, starting at once, as the macOS builds do.
 5. **Sign.** macOS Developer ID + notarization → `.dmg`; Windows code signing → installer; Linux
    `.deb`/`.rpm` signed with our repo key (GPG) into the apt and dnf repos, and Flathub's manifest
    moved to the new build. On macOS `package-macos.sh --release <version>` stops on a build made
@@ -1073,9 +1081,24 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    Apple silicon Mac: the Intel Mac's codesign refuses our Developer ID key
    (`errSecInternalComponent`), so `macos-x64` packs its unsigned app, its `args.gn` and its
    entitlements with `pack-macos-build.sh`, and `macos-x64-package` signs that tarball there
-   (`package-macos.sh --input`).
-6. **Internal channel.** The signed `.dmg` is kept as a pipeline artifact for 30 days; internal
-   testers download it from the tag's pipeline.
+   (`package-macos.sh --input`). Android's `android-<cpu>-package` (`package-android.sh`,
+   `sign.sh`) signs the APK with our app signing key (APK signature scheme v3, which every
+   Android from 9 reads) and the
+   App Bundle with our upload key; Google Play re-signs what it delivers with its copy of the app
+   signing key (Play App Signing with our own key), so the APK from our site, F-Droid and Play
+   are one app that updates from any of them. The keys are Secrets Manager's
+   `little-browser/signing/android-app-signing` and `android-upload`, read through a role only
+   release-tag jobs can assume with their GitLab ID token; a signed file must carry the
+   certificate `android/signing/` pins, and a release with no key stops, as Chromium's debug key
+   is never shipped.
+6. **Internal channel.** The signed `.dmg`, and Android's signed APK and App Bundle, are kept as
+   pipeline artifacts for 30 days; internal testers download them from the tag's pipeline. After
+   the Android package job, `android-<cpu>-internal` (`play-android.sh upload`) puts the bundle on
+   Google Play's internal track, so the testers' own phones get the exact Play build within
+   minutes. It may fail, as the first release's does until its bundle is uploaded in Play Console
+   by hand (`android/README.md`), and its failure stops nothing else: no other job needs it.
+   Play takes one edit at a time, so every job that talks to it shares the publish jobs'
+   resource group.
 7. **Publish (manual), one build at a time.** Each platform and architecture has its own chain of
    jobs (build, package, publish, then the GitLab release and, on macOS, the Homebrew cask, both
    needing only the publish), each needing only the one before it, so a build is published as
@@ -1105,8 +1128,28 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    stops if `LB_RELEASE_NOTES` or `LB_SECURITY_RELEASE` is set); `releases.json` stays in version
    order, and the website offers each build's newest file, which can be a release older than the
    newest. A release is a security release when `LB_SECURITY_RELEASE=1` is set on its first
-   publish job, or, unset, when it is on a newer Chromium version than the release before it. Without a `.update.json` (no update key yet) the release is a download only.
-   Published files are never replaced or deleted. Later: the exact build arguments and an SBOM
+   publish job, or, unset, when it is on a newer Chromium version than its platform's release
+   before it. Without a `.update.json` (no update key yet) the release is a download only.
+   Android's `publish-android-<cpu>` (`android/scripts/publish-android.sh`) puts the signed APK
+   on the downloads host and in `releases.json` the same way (stored once: it has no update
+   feed), adds it to our F-Droid repository (`fdroid-repo.sh`: fdroidserver's index, signed with
+   `little-browser/signing/fdroid-repo`, offering each CPU's newest two releases, with the store
+   listing as its description). It needs only the package job, never Google Play, so the APK is
+   out on the downloads host and in the F-Droid repository whether Play is set up or not. Then a
+   person runs `play-android-<cpu>` (`play-android.sh promote`), which moves the bundle the
+   internal job uploaded (or uploads it, if Play hasn't got it) to Google Play's `LB_PLAY_TRACK`
+   track (`play.py`: production when unset; the closed test track before Play grants production
+   access), with the notes its publish job put in `releases.json` as its "What's new", for
+   everyone at once, and sends the store listing again. A Play release
+   keeps one build per CPU, each replacing only its own CPU's older one, so Chromebooks of either
+   kind always have one; as Intel and AMD Chromebooks run arm64 builds too, and Play gives each
+   device the highest version code it runs, x64 goes to Play before arm64. A release Play
+   Console halted, rolls out in stages or holds as a draft stops the job rather than being
+   dropped. Run again after a failure, the publish job skips what the bucket shows it already did
+   (the APK in `releases.json`, the APK in the F-Droid index); a file uploaded but not yet listed
+   is listed, when it is the same file. With `LB_DRY_RUN=1` neither job uploads anything.
+   A release's files are never replaced or deleted; the F-Droid repository keeps copies of each
+   CPU's newest two APKs only, deleting older ones once its new index is served. Later: the exact build arguments and an SBOM
    alongside. Nothing is rebuilt.
 8. **Homebrew.** Once a macOS build is public, its `homebrew-macos-<arch>` job
    (`desktop/scripts/publish-homebrew.sh`) points the cask at it: people install with
@@ -1144,6 +1187,10 @@ person.
 
 **Prerequisites:** Apple Developer account (US$99/yr), a Windows signing identity, the update
 signing key (Sparkle's `generate_keys`, kept in Secrets Manager) and the macOS runner (`desktop/README.md`).
+For Android: a Google Play developer account (a personal account's first release to production
+needs a closed test of at least 12 testers for 14 days in a row, once), Play's service account
+key, the app signing, upload and F-Droid repository keys (`android/README.md`, "Signing keys"),
+and the role that reads them (`LB_ANDROID_SIGNING_ROLE_ARN`).
 The pipeline lives in `.gitlab-ci.yml`. Of its Chromium builds, Android's (`android-arm64`, `android-x64`) and Linux's (`linux-x64`, `linux-arm64`, with `linux-arm64-tests`) have run; the macOS jobs haven't run on the Mac host yet, and the Windows ones don't exist until its platform recipe does.
 
 ---

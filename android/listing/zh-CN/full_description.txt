@@ -1,0 +1,25 @@
+Little Browser 是基于 Chromium 的私密、简洁浏览器。无需账户，没有遥测，什么都不用注册。
+
+空间
+个人、工作、爱好：每个空间都有自己的标签页和颜色，重启后依然还在。空间可以使用独立的配置文件，让各自的登录互不干扰。
+
+PEEK
+长按链接，即可在正在阅读的页面上方预览。无需重新加载就能把它变成标签页。
+
+小窗口
+来自其他应用的链接会在独立的小窗口中打开，不会打扰你的标签页。
+
+平板和 CHROMEBOOK
+在大屏幕上，标签页和空间都在同一个侧边栏里。隐藏它可以看到更多页面，从边缘滑动即可唤回。
+
+默认即私密
+• 使用 EasyList、EasyPrivacy、uBlock 过滤器和 Peter Lowe 的列表，在所有网站上拦截广告和跟踪器。你可以在网站的信息面板中允许该网站的广告。
+• 页面加载前，链接会去掉跟踪参数（utm_source、fbclid、gclid 等）。
+• 默认阻止第三方 Cookie。
+• 没有使用统计、实验或浏览器登录。
+
+你的密码管理器
+首次运行时选择 1Password、Bitwarden 或 Proton Pass，由它为你填写密码。
+
+开源
+Little Browser 是开源软件，采用 Mozilla Public License 2.0 许可：github.com/little-browser/little-browser

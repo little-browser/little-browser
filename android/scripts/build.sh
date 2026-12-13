@@ -9,8 +9,11 @@
 #                                          x64 emulators)
 #
 # Output: android/build/src/out/<cpu>/apks/ChromePublic.apk, signed with Chromium's public debug
-# key. GN args: android/args/android.gn. Then runs our Java's tests (lb_junit_tests).
-# LB_NINJA_FLAGS, LB_CC_WRAPPER and LB_RELEASE work as in desktop/scripts/build.sh.
+# key. GN args: android/args/android.gn. Then checks the APK (check_apk.py) and runs our Java's
+# tests (lb_junit_tests).
+# LB_NINJA_FLAGS, LB_CC_WRAPPER and LB_RELEASE work as in desktop/scripts/build.sh. A release
+# (LB_RELEASE) also gets its version code (version_code.py) and the App Bundle Google Play takes,
+# apks/ChromePublic.aab, which sign.sh signs with the APK.
 set -euo pipefail
 
 ANDROID_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,8 +36,17 @@ mkdir -p "$OUT"
 export PATH="$ANDROID_DIR/third_party/depot_tools:$PATH"
 
 write_gn_args "$OUT" "$CPU" "$ANDROID_DIR/args/android.gn"
-gn_build "$SRC" "$OUT_REL" gn third_party/ninja/ninja chrome_public_apk lb_junit_tests
+TARGETS=(chrome_public_apk lb_junit_tests)
+if [ -n "${LB_RELEASE:-}" ]; then
+  CODE="$(python3 "$ANDROID_DIR/scripts/version_code.py" "$LB_RELEASE" "$CPU")" || exit 1
+  echo "android_override_version_code = \"$CODE\"" >> "$OUT/args.gn"
+  TARGETS+=(chrome_public_bundle)
+fi
+gn_build "$SRC" "$OUT_REL" gn third_party/ninja/ninja "${TARGETS[@]}"
 echo "Built: $OUT/apks/ChromePublic.apk"
+if [ -n "${LB_RELEASE:-}" ]; then echo "Built: $OUT/apks/ChromePublic.aab (version code $CODE)"; fi
+# The APK asks for no advertising ID or ad services (android/patches/no-adservices.patch).
+python3 "$ANDROID_DIR/scripts/check_apk.py" "$SRC" "$OUT/apks/ChromePublic.apk"
 
 # Our Java's Robolectric tests, on this host (chromium/lb/android/BUILD.gn).
 log "lb_junit_tests"

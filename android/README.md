@@ -29,6 +29,13 @@ compiles `//lb`'s targets for every platform (`chromium/lb/AGENTS.md`). The `and
 | `scripts/fetch.sh` | depot_tools, a gclient checkout of Chromium with the Android SDK, NDK and PGO profiles, then the shared patches and ours, and the links to our source tree, into `build/src`; `--patches-only` checks both series still apply |
 | `scripts/build.sh` | Generate args and build `ChromePublic.apk` with GN + Ninja, then run our Java's Robolectric tests (`lb_junit_tests`) |
 | `scripts/java_classpath.py` | Pack the jars on Chrome's Java compile classpath and the generated sources into `java-classpath.tar.gz`, so our Java and the Java our patches change compile with plain `javac` on any machine; tested by `test_java_classpath.py` |
+| `scripts/version_code.py` | A release's version code (Release, below) |
+| `scripts/sign.sh`, `scripts/signing-keys.sh`, `scripts/keys.sh` | Sign a release's APK and App Bundle; make the keys, once; read a key and its pinned certificate |
+| `scripts/play.py` | Google Play's Developer API: upload, promote, store listing |
+| `scripts/fdroid-repo.sh` | Our F-Droid repository on the downloads host |
+| `scripts/package-android.sh`, `scripts/publish-android.sh`, `scripts/play-android.sh`, `scripts/fetch-secrets.sh`, `scripts/release-host.sh` | The release jobs' steps |
+| `signing/` | SHA-256 fingerprints of our keys' certificates, which the scripts check every signature against; `signing-keys.sh` writes each as it makes the key, and until then the release jobs that need it stop |
+| `listing/` | The store listing Google Play and F-Droid show: `en-US`, and each website language's copy, written by `desktop/scripts/site_i18n.py build` from `site-i18n/<lang>.json`'s `listing` part |
 
 `build/` and `third_party/` are git-ignored. The scripts share their helpers with the desktop
 ones (`chromium/scripts/lib.sh`: the series, GN args, gn + ninja, sccache, the CI build log).
@@ -63,6 +70,7 @@ defaults the desktop build has:
 | `settings-no-google-deps`, `settings-no-google` | Settings' Google services, sign-in and Password Manager rows: Settings has no "You and Google" section, its "Autofill" page has no Password Manager card, Delete browsing data has no "Saved passwords", and search suggestions' switch is on the Search engine page |
 | `privacy-default-prefs` | Google sign-in not allowed; Touch to Search off. The other privacy defaults are shared with the desktop (`chromium/lb/browser/prefs/pref_defaults.*`): third-party cookies blocked; search suggestions, hyperlink auditing, address and card autofill, password saving and auto sign-in, and payment-method queries off |
 | `first-run-usage-stats-off` | The first-run screen no longer opts in to usage statistics |
+| `no-adservices` | The ad services permission and configuration Chrome's manifest keeps, though Chromium no longer has the Privacy Sandbox ad APIs that used them. `check_apk.py`, which `build.sh` runs, stops a build whose APK asks for ad services or the advertising ID |
 
 HTTPS-First (balanced mode) is already Chromium's default.
 
@@ -239,3 +247,96 @@ exactly: no fuzz.
   uploaded for the same release. It extends `.linux-chromium`, the template every Linux-hosted Chromium build uses:
   a fresh `ubuntu:26.04` prepared by `desktop/scripts/linux-build-host.sh`, and sccache with its
   cache in S3 (`LB_CC_WRAPPER=sccache`, `sccache/mr/`).
+- On a release tag, `android-<cpu>-release` builds each CPU on the release runner instead
+  (`lb-linux-release`, `sccache/release/`), with the version code and App Bundle, and starts that
+  CPU's release chain (Release, below), waiting for no other job.
+- `android-signing-tests` runs `sign.sh`'s and `signing-keys.sh`'s tests with the real keytool,
+  jarsigner and apksigner, installed as the release jobs install them (`release-host.sh`), on
+  every pipeline; the other script tests skip them where those tools are missing.
+
+## Release
+
+A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for each CPU:
+
+1. `android-<cpu>-release`: `build.sh` with `LB_RELEASE`, which puts the revision into the
+   version code, `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;
+   the ABI digit is 4 for arm64 and 9 for x64, Chromium's for its CHROME_HIGH builds, so a build
+   without a release, ChromePublic's own 2 and 8, is below every release), and builds
+   `ChromePublic.aab`, the App Bundle Google Play takes, next to the APK. A revision is 1 to 10,
+   so it fits one digit; the `release-tag` check fails a `v*` tag in any other form.
+2. `android-<cpu>-package`: `sign.sh` signs the APK with our app signing key and the bundle with
+   our upload key, into `android/build/LittleBrowser-android-<cpu>.apk` and `.aab`: the internal
+   test build, the job's artifacts for 30 days. It doesn't talk to Google Play.
+3. `android-<cpu>-internal`: `play-android.sh upload` puts the bundle on Google Play's internal
+   track (a bundle Play already has, as when the job runs again, isn't sent twice). It may fail,
+   as it does until Play has the app's first build, and no other job needs it. Play takes one
+   edit at a time per account, so every job that talks to Play shares the `downloads` resource
+   group with the publish jobs.
+4. `publish-android-<cpu>` (manual, after testing; needs only the package job):
+   `publish-android.sh` puts the APK on `downloads.littlebrowser.app` and in `releases.json`
+   (`desktop/scripts/publish-release.sh`), from where the website offers it, and adds it to our
+   F-Droid repository (`fdroid-repo.sh`). Google Play doesn't have to be set up for it. Run again
+   after a failure, it skips what is done, as the bucket shows it: the APK listed in
+   `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
+5. `play-android-<cpu>` (manual, after the publish job): `play-android.sh promote` moves the
+   build to Google Play's `LB_PLAY_TRACK` track with the notes the publish job put in
+   `releases.json` (uploading the bundle first if Play doesn't have it), and sends the store
+   listing. With `LB_DRY_RUN=1` it only says what it would send. A track holding a release Play
+   Console halted, rolled out in stages or left as a draft stops it: that is a person's
+   decision, which it never overwrites.
+   Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
+   code it runs: run x64's before arm64's, or those Chromebooks get the new arm64 build, under
+   translation, until x64's joins it (`play.py` warns when that happens).
+6. `release-android-<cpu>`, after the publish job: GitLab's release for the tag lists the build.
+
+People who download the APK add our F-Droid repository once, in F-Droid or another client
+(Droid-ify, Neo Store, Obtainium), which then updates it:
+`https://downloads.littlebrowser.app/fdroid/repo`, whose key's fingerprint is
+`signing/fdroid-repo-certificate.sha256`.
+
+Play App Signing holds a copy of our app signing key, so Play's copy, our APK and F-Droid's are
+one app, signed alike, and any of them updates the others.
+
+### Signing keys
+
+Made once, by a maintainer with access to the Little Browser AWS account, then never replaced
+(an app signing key can't change without breaking every installed copy's updates). Each is a
+Secrets Manager secret the infrastructure repository creates, empty, with the role release-tag
+jobs read them with, `LB_ANDROID_SIGNING_ROLE_ARN`:
+
+| Secret | What |
+|---|---|
+| `little-browser/signing/android-app-signing` | The app signing key: signs the APK; Play holds a copy |
+| `little-browser/signing/android-upload` | The upload key: signs the bundle we send Play |
+| `little-browser/signing/fdroid-repo` | Signs our F-Droid repository's index |
+| `little-browser/play/service-account` | The JSON key of a Google Cloud service account with release access to the app in Play Console |
+
+Make each key with `signing-keys.sh create <android-app-signing|android-upload|fdroid-repo>`
+(keytool, jq and the aws CLI, with `LB_AWS_REGION` set): it stores the key, refuses a secret that
+already has one, and writes its certificate's fingerprint to `signing/`, to commit. Then, in Play
+Console:
+
+1. Create the app, `app.littlebrowser.browser`, and under Setup → App signing choose to use your
+   own key: Play gives `pepk.jar` and an encryption key, and
+   `signing-keys.sh play-export pepk.jar <encryption key> app-key.zip` encrypts the app signing
+   key for upload there. Register the upload key there too, with its certificate from
+   `signing-keys.sh upload-certificate upload.pem`, so Play takes the bundles CI signs with it.
+2. Fill in what Play asks of every app once by hand (content rating, data safety, target
+   audience, the privacy policy at littlebrowser.app/privacy). The listing's text, screenshots
+   (`listing/en-US/images/`, which Play shows for every language) and brand images come from
+   `listing/` and `branding/exports/android` with each release.
+3. Make the service account (Users and permissions → invite its address, with release access to
+   this app) and store its JSON key in `little-browser/play/service-account`.
+4. Play's API works only on an app with a build in Play Console, so the first release's bundle
+   goes there by hand: its `android-arm64-internal` job fails at Play. Download
+   `LittleBrowser-android-arm64.aab` from the `android-arm64-package` job's artifacts, upload it
+   to the internal testing track in Play Console and roll it out, then run the internal job
+   again: `play.py` finds the bundle there and only puts it on the track. Until Play has published the app, it takes only draft
+   releases: `play.py` sends them as drafts, with a warning, to roll out in Play Console.
+5. A personal developer account runs a closed test before its first production release: at
+   least 12 testers opted in for 14 days in a row. Until Play grants production access, set the
+   CI/CD variable `LB_PLAY_TRACK` to `alpha` (the closed test track), and remove it once granted.
+
+Until a key exists, a release's package job stops. Until Play's service account key exists, the
+internal job leaves Google Play out, with a warning, and the Play job stops; neither keeps the
+APK from downloads.littlebrowser.app and the F-Droid repository.

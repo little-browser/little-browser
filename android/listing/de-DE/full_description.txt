@@ -1,0 +1,25 @@
+Little Browser ist ein privater, schlanker Browser auf Basis von Chromium. Kein Konto, keine Telemetrie, keine Anmeldung.
+
+SPACES
+Privat, Arbeit, ein Hobby: Jeder Space hat eigene Tabs und eine eigene Farbe und ist nach einem Neustart wieder da. Ein Space kann in einem eigenen Profil laufen, damit Anmeldungen getrennt bleiben.
+
+PEEK
+Halte einen Link gedrückt, um ihn über der Seite zu öffnen, die du gerade liest. Mach daraus einen Tab, ohne neu zu laden.
+
+KLEINES FENSTER
+Ein Link aus einer anderen App öffnet sich in einem eigenen kleinen Fenster, ohne deine Tabs anzufassen.
+
+TABLETS UND CHROMEBOOKS
+Auf einem großen Bildschirm liegen Tabs und Spaces in einer Seitenleiste. Blende sie für mehr Seite aus und wische vom Rand, um sie zurückzuholen.
+
+STANDARDMÄSSIG PRIVAT
+• Blockiert Werbung und Tracker auf jeder Website, mit EasyList, EasyPrivacy, uBlock-Filtern und der Liste von Peter Lowe. Werbung einer Website lässt sich in ihrem Infofeld erlauben.
+• Links verlieren ihre Tracking-Parameter (utm_source, fbclid, gclid und Ähnliche), bevor die Seite lädt.
+• Drittanbieter-Cookies sind standardmäßig blockiert.
+• Keine Nutzungsstatistiken, Feldtests oder Browser-Anmeldung.
+
+DEIN PASSWORTMANAGER
+Wähle beim ersten Start 1Password, Bitwarden oder Proton Pass, und er füllt deine Passwörter aus.
+
+OPEN SOURCE
+Little Browser ist Open Source, unter der Mozilla Public License 2.0: github.com/little-browser/little-browser

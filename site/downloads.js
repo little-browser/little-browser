@@ -6,9 +6,10 @@
 // site.js draws the result, and desktop/scripts/test_site_downloads.js tests this file in Node.
 //
 // Each platform's builds are published on their own, so one release can have a build for Apple
-// silicon hours or days before its Intel build, or Linux's. A build is a platform, a chip ("arch")
-// and, where a platform ships several, a file format; its current file is the one in the newest
-// release that has that build.
+// silicon hours or days before its Intel build, or Linux's, and a release can be for one platform
+// only (a fix Android needs and macOS doesn't). A build is a platform, a chip ("arch") and, where a
+// platform ships several, a file format; its current file is the one in the newest release that
+// has that build. A build lags behind only its own platform's releases.
 
 (function (exports) {
   // "157.0.8103.78-5" -> [157, 0, 8103, 78, 5]; null for anything else.
@@ -54,8 +55,12 @@
     return [...seen.values()];
   };
 
-  // The builds that a release doesn't have yet: their current file is in an older release.
-  const missingBuilds = (builds, release) => builds.filter((b) => compareReleases(release, b.release) < 0);
+  const hasPlatform = (release, platform) => release.files.some((f) => f.platform === platform);
+
+  // The builds that a release of their platform doesn't have yet: their current file is in an
+  // older release.
+  const missingBuilds = (builds, release) => builds.filter((b) =>
+    compareReleases(release, b.release) < 0 && hasPlatform(release, b.file.platform));
 
   // Systems that run another platform's builds: a Chromebook runs the Android app.
   const BUILDS_OF = { chromeos: 'android' };
@@ -84,13 +89,16 @@
     return { build, others };
   };
 
-  // What the download button offers: { build, others, newer }, newer being the newest release
-  // when this build's file is in an older one; or { why } when there is nothing to offer: 'first'
+  // What the download button offers: { build, others, newer }, newer being its platform's newest
+  // release when this build's file is in an older one; or { why } when there is nothing to offer: 'first'
   // (no build yet), 'chip' (this platform has builds, not for this chip), 'platform', or null
   // (system unknown).
   const offer = (rows, builds, os, arch, preferred) => {
     const { build, others } = pickBuild(builds, os, arch, preferred);
-    if (build) return { build, others, newer: compareReleases(rows[0], build.release) < 0 ? rows[0] : null };
+    if (build) {
+      const newest = rows.find((r) => hasPlatform(r, build.file.platform));
+      return { build, others, newer: compareReleases(newest, build.release) < 0 ? newest : null };
+    }
     if (!rows.length) return { why: 'first' };
     if (arch && builds.some((b) => b.file.platform === buildPlatform(os))) return { why: 'chip' };
     return { why: os ? 'platform' : null };

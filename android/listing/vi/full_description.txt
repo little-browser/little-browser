@@ -1,0 +1,25 @@
+Little Browser là trình duyệt riêng tư, gọn gàng, xây dựng trên Chromium. Không tài khoản, không thu thập dữ liệu, không cần đăng ký.
+
+KHÔNG GIAN
+Cá nhân, công việc, sở thích: mỗi không gian có các thẻ và màu riêng, và vẫn còn sau khi khởi động lại. Một không gian có thể chạy trong hồ sơ riêng để tách biệt các lần đăng nhập.
+
+PEEK
+Nhấn giữ một liên kết để xem trước nó ngay trên trang bạn đang đọc. Biến nó thành thẻ mà không cần tải lại.
+
+CỬA SỔ NHỎ
+Liên kết từ ứng dụng khác mở trong một cửa sổ nhỏ riêng, không động đến các thẻ của bạn.
+
+MÁY TÍNH BẢNG VÀ CHROMEBOOK
+Trên màn hình lớn, các thẻ và không gian nằm trong một thanh bên. Ẩn nó để thấy trang rộng hơn, và vuốt từ cạnh để gọi lại.
+
+RIÊNG TƯ NGAY TỪ ĐẦU
+• Chặn quảng cáo và trình theo dõi trên mọi trang, với EasyList, EasyPrivacy, bộ lọc uBlock và danh sách của Peter Lowe. Bạn có thể cho phép quảng cáo của một trang từ bảng thông tin của trang đó.
+• Liên kết được gỡ bỏ tham số theo dõi (utm_source, fbclid, gclid và những thứ tương tự) trước khi trang tải.
+• Cookie của bên thứ ba bị chặn theo mặc định.
+• Không thống kê sử dụng, thử nghiệm thực địa hay đăng nhập trình duyệt.
+
+TRÌNH QUẢN LÝ MẬT KHẨU CỦA BẠN
+Chọn 1Password, Bitwarden hoặc Proton Pass ở lần chạy đầu tiên, và nó sẽ điền mật khẩu cho bạn.
+
+MÃ NGUỒN MỞ
+Little Browser là mã nguồn mở, theo giấy phép Mozilla Public License 2.0: github.com/little-browser/little-browser

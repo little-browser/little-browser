@@ -282,12 +282,13 @@ PY
 
 # release_revision <release> <Chromium version>: the revision of a release version,
 # <Chromium version>-<revision> as its tag v<release> names it, such as 3 for 157.0.8103.78-3. The
-# revision is 1 to 9999, written without leading zeros (the CI release-tag rules in .gitlab-ci.yml
-# take the same form). A release on another Chromium version than the tree's, or not in that form,
-# is an error.
+# revision is 1 to 10, written without leading zeros (the CI release-tag rules in .gitlab-ci.yml
+# take the same form, and its release-tag job fails a v* tag of another): Android's version code
+# has one digit for it (android/scripts/version_code.py). A release on another Chromium version
+# than the tree's, or not in that form, is an error.
 release_revision() {
   local release="$1" chromium="$2"
-  [[ "$release" =~ ^([0-9]+(\.[0-9]+){3})-([1-9][0-9]{0,3})$ ]] ||
+  [[ "$release" =~ ^([0-9]+(\.[0-9]+){3})-([1-9]|10)$ ]] ||
     die "release $release is not <Chromium version>-<revision>, such as $chromium-1"
   [ "${BASH_REMATCH[1]}" = "$chromium" ] ||
     die "release $release is not on this tree's Chromium version, $chromium"

@@ -19,7 +19,8 @@ shell, Peek, the little window, first run's search engine and password-manager q
 multi-profile, the tablet sidebar on Chromium's vertical tabs, bookmarks file import and the
 phone shell's and tablet sidebar's second passes (steps 3 to 9 below) are built as far as those
 steps say, and so are auto-archive, sync (Settings → Sync, on the
-shared sync service) and Send to device, as their rows below say. Everything else on this page is
+shared sync service) and Send to device, as their rows below say, and the release pipeline
+(step 10). Everything else on this page is
 specified, not built; the order of work is at the end.
 
 ## Approach
@@ -151,7 +152,7 @@ Chromium already has.
 | Import from other browsers | A bookmarks HTML file (home's page panel → Import bookmarks…; tablets: the ⋮ menu), picked with Android's file picker: its bookmarks merge into the window's profile as every import's do, and its keyword searches (those with a keyword) become search engines in Settings → Search engine, though typing a keyword in the address bar isn't available on Android, where Chromium's keyword search is still off; later, sync from a desktop | lb-core's bookmarks-HTML reader (`bookmarks_html.rs`, iOS reads it too) and bookmark merge; the shared `bookmark_merge.*` in `//lb:browser`, which the desktop's importers use too | `ImportBookmarks` (the picker, the summary) over `BookmarksFile` |
 | Extensions (Chrome Web Store) | ❌ None on phones or tablets (design.md §3): Chromium's Android app is built without the extensions platform (`enable_extensions` is off on Android; only Chromium's separate desktop-Android target has a start of it) | — | — |
 | Release version (157.0.8103.78-3) on About and `chrome://version` | Same: Settings → About and `chrome://version`, from the build's `LB_RELEASE` (CI: a release tag) | `lb::ReleaseVersion()` in `//lb:engine` | `android/patches/release-version.patch` (native: About's version and `chrome://version`) |
-| Updater (Sparkle) | The app store's updates | — | — |
+| Updater (Sparkle) | Google Play's updates; the APK from our website updates from our F-Droid repository, through F-Droid or another client, as all three carry our one signing key (design.md §14) | — | — |
 | Check for Updates in the app menu and on the About page | ❌ The app store checks for updates and has its own Update button; an Android app has no app menu | — | — |
 | Quit warning, data folder, keychain name, Dock and menu items | ❌ macOS app concepts: an Android app isn't quit, its data folder is the app's own, passwords go to the autofill service, and it has no Dock or menu bar | — | — |
 | Spaces menu: the menu bar's, and the ⋮ menu's Spaces submenu (every space, New Space…, Manage Spaces…) | Tablets: the ⋮ menu's Spaces ▸, every space, New space… and Archived tabs (no Manage Spaces…: Settings › Spaces is in Settings). ❌ Phones: the space button is one tap away and opens the spaces sheet, which lists the spaces, switches to one, adds one and reaches Settings › Spaces: a submenu in the page panel would only repeat it | The shared space store | `PhoneMenu.forTablet`, `LbPhoneShell.onMenuItem`; shell-menu.patch |
@@ -269,9 +270,14 @@ Each step ends with its tests and docs, and is usable on a device.
    dragged, the toggle's desktop icons (sidebar-toggle-icon.patch), and no sliding in from a
    resting pointer (`SidebarEdge`); the phone's link menu (link-menu-phone.patch), and the Peek
    sheet laid out as macOS's (`PageFrame.peekSpan`, peek-sheet-span.patch).
-10. **Release.** Our signing key (Play App Signing), the Play listing, the APK on
-    downloads.littlebrowser.app, and the `android-x64` CI job on merge requests, where
-    `android-arm64` already runs.
+10. **Release.** In place (design.md §14, android/README.md "Release"): a release tag's
+    version code and App Bundle, our app signing key (Play App Signing with our own key) and
+    upload key, the internal track on the tag, the manual publish of the APK to
+    downloads.littlebrowser.app and our F-Droid repository, which needs nothing of Play, and
+    apart from it the manual publish to Play; the store listing in the website's languages
+    (`android/listing`), with its phone and tablet screenshots. It hasn't run yet, and Play waits
+    for its account and service account. Still to come: the `android-x64` CI job on merge
+    requests, where `android-arm64` already runs.
 
 Chromium builds Android only on Linux x64, so every Android build, local or CI, runs on a
 Linux host (android/README.md).
