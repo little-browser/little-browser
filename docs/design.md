@@ -208,7 +208,8 @@ Safari Web Inspector.
   so the core itself stays plain Rust and its cargo builds need no C++ compiler. The core's
   dependencies are limited to crates Chromium already vendors, at Chromium's versions and
   features, so no new third-party code enters the browser: `serde_json` reads other browsers'
-  JSON files for import. Cargo builds use the crates.io release of the same version.
+  JSON files for import, and `flate2` (its pure-Rust deflate backend) compresses sync files
+  (§8.5). Cargo builds use the crates.io release of the same version.
 - The importers do no file or SQLite access themselves: the shell passes in file contents and the
   rows of its queries, so they need no SQLite binding and are tested with plain strings.
 - On desktop the core is not the source of truth for Chromium's own models (bookmarks, prefs). We
@@ -709,8 +710,13 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **File format.** A header (format version, epoch, a random 32-byte salt), then the body
   encrypted with ChaCha20-Poly1305 under a per-file key, HKDF(content key, salt). A key used for
   one file only can't repeat a nonce. The header is authenticated with the body. The plaintext
-  is the sending device's id and sequence number and the records as JSON, padded to the next
-  size bucket (powers of two from 4 KB).
+  is the sending device's id and sequence number and the records as JSON, compressed with
+  deflate in format version 2, padded to the next size bucket (powers of two from 4 KB), so
+  compression only moves a file down whole buckets. Each device's record says the newest format
+  version it reads (`reads`); a device writes version 2 only while every device of the group says
+  it reads it, since an older one can't read it and would move past it. A device from before
+  version 2 has no `reads` and keeps the group on version 1 until it is updated, and an updated
+  device adds `reads` to its record with its next upload.
 - **Device keys.** Each device has an X25519 key pair; the public half is in its device record.
 - **Device names.** A device record's name is a field like any other: any device of the group can
   change it (Rename), and the newest write wins. Names are cleaned before they are kept: control

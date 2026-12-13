@@ -37,8 +37,9 @@ use serde_json::{json, Value};
 use super::clock::{self, Clock};
 use super::crypto::{Crypto, Key};
 use super::file::{
-    self, open_file, parse_record, parse_seqs, parse_stamp, record_json, seal_file, seqs_json,
-    stamp_json, Content, FileError, Seqs, SyncFile,
+    self, open_file, parse_record, parse_seqs, parse_stamp, record_json, seal_file,
+    seal_file_compressed, seqs_json, stamp_json, Content, FileError, Seqs, SyncFile,
+    COMPRESSED_FILE_VERSION, READS_FILE_VERSION,
 };
 use super::keys::{self, DeviceKey, EpochKeys};
 use super::mirror::{self, Edit, LocalNode, Scope};
@@ -122,6 +123,9 @@ pub const DEVICE_PUBLIC_KEY: &str = "public_key";
 pub const DEVICE_TOKEN_HASH: &str = "token_hash";
 /// `true` once the device turned sync off.
 pub const DEVICE_LEFT: &str = "left";
+/// The newest sync file format version the device reads (file.rs); missing on a device from
+/// before compressed files, which reads only version 1.
+pub const DEVICE_READS: &str = "reads";
 
 /// The recovery record's id, and its fields: the recovery key's public half (base64url) and its
 /// store token's hash.
@@ -456,10 +460,44 @@ impl Engine {
             (DEVICE_PUBLIC_KEY, json!(public_key)),
             (DEVICE_TOKEN_HASH, json!(token_hash)),
             (DEVICE_LEFT, json!(false)),
+            (DEVICE_READS, json!(READS_FILE_VERSION)),
         ] {
             self.edit(&id, Kind::Device, field, value, now);
         }
         self.count_member(&id, now);
+    }
+
+    /// Says in this device's record which file versions it reads, for a device that joined
+    /// before its record had `reads`: once, as the device is still in the group.
+    fn say_what_this_device_reads(&mut self, now: u64) {
+        let id = self.device().to_string();
+        let in_group = self
+            .records
+            .get(&id)
+            .is_some_and(|r| r.kind == Kind::Device && !r.is_deleted() && !device_left(r));
+        if in_group {
+            self.edit(
+                &id,
+                Kind::Device,
+                DEVICE_READS,
+                json!(READS_FILE_VERSION),
+                now,
+            );
+        }
+    }
+
+    /// Whether every device of the group reads compressed files: only then does this one write
+    /// them. A device whose record doesn't say (one from before them, or one just admitted
+    /// whose own record hasn't come yet) reads only plain ones.
+    fn group_reads_compressed(&self) -> bool {
+        self.records
+            .live()
+            .filter(|r| r.kind == Kind::Device && !device_left(r))
+            .all(|r| {
+                r.value(DEVICE_READS)
+                    .and_then(Value::as_u64)
+                    .is_some_and(|v| v >= u64::from(COMPRESSED_FILE_VERSION))
+            })
     }
 
     /// Lets in the device whose `hello` this device approved: writes its device record from the
@@ -868,6 +906,7 @@ impl Engine {
     }
 
     fn prepare(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
+        self.say_what_this_device_reads(now);
         if self.rotation_due() {
             if let Some(outgoing) = self.new_epoch(crypto, now) {
                 return Some(outgoing);
@@ -994,7 +1033,11 @@ impl Engine {
         Upload {
             name: new_file_name(crypto),
             kind,
-            bytes: seal_file(crypto, self.current_keys(), file),
+            bytes: if self.group_reads_compressed() {
+                seal_file_compressed(crypto, self.current_keys(), file)
+            } else {
+                seal_file(crypto, self.current_keys(), file)
+            },
         }
     }
 
@@ -2417,7 +2460,19 @@ mod tests {
         let c = FakeCrypto::default();
         let mut route = Route::default();
         let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
-        let title = |i: u64| json!(format!("{i} {}", "x".repeat(200)));
+        // Titles that compress little, as real ones do once a file is compressed.
+        let title = |i: u64| {
+            let mut x = i.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let noise: String = (0..50)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    format!("{:04x}", x & 0xffff)
+                })
+                .collect();
+            json!(format!("{i} {noise}"))
+        };
         for i in 0..3000 {
             a.edit(&format!("r{i}"), Kind::Bookmark, "title", title(i), T0);
         }
@@ -3139,5 +3194,82 @@ mod tests {
         a.set_recovery(&[2; 32], "hash-r2", T0 + 2);
         assert!(a.has_recovery());
         assert_eq!(a.recovery_token_hash().as_deref(), Some("hash-r2"));
+    }
+
+    /// The format version of `e`'s next upload.
+    fn next_version(c: &FakeCrypto, e: &mut Engine, now: u64) -> u8 {
+        let version = e.next_upload(c, now).expect("an upload").bytes[0];
+        e.uploaded(e.cursor + 1);
+        version
+    }
+
+    #[test]
+    fn a_registered_device_says_it_reads_compressed_files() {
+        let c = FakeCrypto::default();
+        let a = registered(&c, "a", T0);
+        let record = a.records.get(a.device()).expect("its record");
+        assert_eq!(record.value(DEVICE_READS), Some(&json!(READS_FILE_VERSION)));
+    }
+
+    #[test]
+    fn a_group_that_all_reads_them_gets_compressed_files() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        a.edit("r1", Kind::Bookmark, "title", json!("t"), T0 + HOUR);
+        assert_eq!(next_version(&c, &mut a, T0 + HOUR), COMPRESSED_FILE_VERSION);
+    }
+
+    #[test]
+    fn a_device_that_doesnt_say_it_reads_them_keeps_files_plain() {
+        // A device from before compressed files has no `reads` in its record: the others write
+        // plain files it can read, until it says otherwise.
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.edit("old", Kind::Device, DEVICE_NAME, json!("Old Mac"), T0);
+        assert!(!a.group_reads_compressed());
+        a.edit("r1", Kind::Bookmark, "title", json!("t"), T0 + 1);
+        assert_eq!(next_version(&c, &mut a, T0 + 1), file::FILE_VERSION);
+        a.edit("old", Kind::Device, DEVICE_READS, json!(1), T0 + 2);
+        assert!(!a.group_reads_compressed());
+        a.edit("old", Kind::Device, DEVICE_READS, json!(2), T0 + 3);
+        assert!(a.group_reads_compressed());
+        a.edit("r1", Kind::Bookmark, "title", json!("u"), T0 + 4);
+        assert_eq!(next_version(&c, &mut a, T0 + 4), COMPRESSED_FILE_VERSION);
+    }
+
+    #[test]
+    fn a_device_that_left_or_was_removed_holds_nothing_back() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.edit("left", Kind::Device, DEVICE_NAME, json!("Gone"), T0);
+        a.edit("left", Kind::Device, DEVICE_LEFT, json!(true), T0);
+        a.edit("removed", Kind::Device, DEVICE_NAME, json!("Removed"), T0);
+        a.delete("removed", Kind::Device, T0);
+        assert!(a.group_reads_compressed());
+    }
+
+    #[test]
+    fn a_device_from_before_says_it_reads_them_in_its_next_upload() {
+        // Its record was written without `reads`; updated, it adds it as it next writes.
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let id = a.device().to_string();
+        a.edit(&id, Kind::Device, DEVICE_READS, Value::Null, T0);
+        a.next_upload(&c, T0 + 1).expect("an upload");
+        a.uploaded(a.cursor + 1);
+        assert_eq!(
+            a.records.get(&id).and_then(|r| r.value(DEVICE_READS)),
+            Some(&json!(READS_FILE_VERSION))
+        );
+    }
+
+    #[test]
+    fn a_device_not_in_the_group_says_nothing() {
+        let c = FakeCrypto::default();
+        let mut a = device(&c, "a");
+        a.say_what_this_device_reads(T0);
+        assert!(a.records.get(a.device()).is_none());
     }
 }

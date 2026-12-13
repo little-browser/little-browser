@@ -8,10 +8,14 @@
 //! ```text
 //! header   version (1 byte) ‖ epoch (4 bytes, big-endian) ‖ salt (32 random bytes)
 //! body     ChaCha20-Poly1305 under HKDF(content key, salt), zero nonce, the header as AAD, of:
-//!          length (4 bytes, big-endian) ‖ JSON ‖ zeros up to the size bucket
+//!          length (4 bytes, big-endian) ‖ content ‖ zeros up to the size bucket
 //! ```
 //!
-//! Size buckets are powers of two from 4 KB, so a route sees only the padded size. The JSON:
+//! The content is the JSON in version 1 and the JSON compressed with raw deflate in version 2
+//! ([`COMPRESSED_FILE_VERSION`]), which makes a file several times smaller. A device writes
+//! version 2 only once every device of the group reads it (the device record's `reads`,
+//! `Engine`), since an older one can't read it. Size buckets are powers of two from 4 KB, so a
+//! route sees only the padded size. The JSON:
 //!
 //! ```text
 //! {"type": "change", "device": "<id>", "seq": <n>, "time": <millis>, "records": [
@@ -25,7 +29,11 @@
 //! versions can add some, and keep a type they don't know as [`Content::Other`].
 
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
 use serde_json::{json, Map, Value};
 
 use super::clock::Stamp;
@@ -33,8 +41,15 @@ use super::crypto::Crypto;
 use super::keys::{EpochKeys, ZERO_NONCE};
 use super::records::{Field, Kind, Record, RecordSet};
 
-/// The file format's version.
+/// The file format's version whose content is plain JSON.
 pub const FILE_VERSION: u8 = 1;
+/// The file format's version whose content is the JSON compressed with raw deflate.
+pub const COMPRESSED_FILE_VERSION: u8 = 2;
+/// The newest file format version this code reads: what a device's record says it reads.
+pub const READS_FILE_VERSION: u8 = COMPRESSED_FILE_VERSION;
+/// The most a compressed file's JSON may take once decompressed: past the store's largest file
+/// (200 MiB), so a file that decompresses to more isn't one of ours.
+pub const MAX_FILE_JSON: u64 = 256 * 1024 * 1024;
 /// The header's length: version, epoch, salt.
 pub const HEADER_LEN: usize = 1 + 4 + 32;
 /// The smallest size bucket.
@@ -225,16 +240,30 @@ fn file_key(crypto: &dyn Crypto, keys: &EpochKeys, salt: &[u8]) -> [u8; 32] {
     key
 }
 
-/// Encrypts `file` under `keys`, padded to its size bucket.
+/// Encrypts `file` under `keys` as plain JSON (version 1), padded to its size bucket.
 pub fn seal_file(crypto: &dyn Crypto, keys: &EpochKeys, file: &SyncFile) -> Vec<u8> {
-    let json = to_json(file);
-    let len = u32::try_from(json.len()).expect("a sync file under 4 GB");
-    let mut plaintext = Vec::with_capacity(bucket(json.len() + 4));
+    seal(crypto, keys, FILE_VERSION, to_json(file))
+}
+
+/// Encrypts `file` under `keys` with its JSON compressed (version 2), padded to its size bucket:
+/// only for a group whose every device reads version 2.
+pub fn seal_file_compressed(crypto: &dyn Crypto, keys: &EpochKeys, file: &SyncFile) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(&to_json(file))
+        .expect("compressing into memory");
+    let compressed = encoder.finish().expect("compressing into memory");
+    seal(crypto, keys, COMPRESSED_FILE_VERSION, compressed)
+}
+
+fn seal(crypto: &dyn Crypto, keys: &EpochKeys, version: u8, content: Vec<u8>) -> Vec<u8> {
+    let len = u32::try_from(content.len()).expect("a sync file under 4 GB");
+    let mut plaintext = Vec::with_capacity(bucket(content.len() + 4));
     plaintext.extend(len.to_be_bytes());
-    plaintext.extend(json);
+    plaintext.extend(content);
     plaintext.resize(bucket(plaintext.len()), 0);
 
-    let mut header = vec![FILE_VERSION];
+    let mut header = vec![version];
     header.extend(keys.epoch.to_be_bytes());
     let mut salt = [0; 32];
     crypto.random(&mut salt);
@@ -250,7 +279,7 @@ pub fn file_epoch(bytes: &[u8]) -> Result<u32, FileError> {
     if bytes.len() < HEADER_LEN + 16 {
         return Err(FileError::Truncated);
     }
-    if bytes[0] != FILE_VERSION {
+    if bytes[0] != FILE_VERSION && bytes[0] != COMPRESSED_FILE_VERSION {
         return Err(FileError::Version(bytes[0]));
     }
     Ok(u32::from_be_bytes(bytes[1..5].try_into().expect("4 bytes")))
@@ -275,10 +304,31 @@ pub fn open_file(
         .get(..4)
         .map(|b| u32::from_be_bytes(b.try_into().expect("4 bytes")) as usize)
         .ok_or_else(|| format_error("no length"))?;
-    let json = plaintext
+    let content = plaintext
         .get(4..4 + len)
         .ok_or_else(|| format_error("length past the end"))?;
-    from_json(json)
+    if header[0] == COMPRESSED_FILE_VERSION {
+        from_json(&decompress(content)?)
+    } else {
+        from_json(content)
+    }
+}
+
+/// A compressed file's JSON, up to [`MAX_FILE_JSON`].
+fn decompress(content: &[u8]) -> Result<Vec<u8>, FileError> {
+    decompress_at_most(content, MAX_FILE_JSON)
+}
+
+fn decompress_at_most(content: &[u8], most: u64) -> Result<Vec<u8>, FileError> {
+    let mut json = Vec::new();
+    DeflateDecoder::new(content)
+        .take(most + 1)
+        .read_to_end(&mut json)
+        .map_err(|_| format_error("bad compression"))?;
+    if json.len() as u64 > most {
+        return Err(format_error("too large once decompressed"));
+    }
+    Ok(json)
 }
 
 #[cfg(test)]
@@ -430,8 +480,11 @@ mod tests {
     fn short_and_newer_files_are_refused() {
         assert_eq!(file_epoch(&[1; HEADER_LEN + 15]), Err(FileError::Truncated));
         let mut newer = vec![2; HEADER_LEN + 16];
-        newer[0] = 2;
-        assert_eq!(file_epoch(&newer), Err(FileError::Version(2)));
+        newer[0] = READS_FILE_VERSION + 1;
+        assert_eq!(
+            file_epoch(&newer),
+            Err(FileError::Version(READS_FILE_VERSION + 1))
+        );
     }
 
     /// Seals arbitrary plaintext as a file, to test what the reader makes of it.
@@ -539,5 +592,90 @@ mod tests {
                 "{json}"
             );
         }
+    }
+
+    #[test]
+    fn a_compressed_file_round_trips_every_type() {
+        let c = FakeCrypto::default();
+        let k = keys(&c, 1);
+        let seqs: Seqs = [("a".to_string(), 3)].into();
+        for content in [
+            Content::Change,
+            Content::Snapshot {
+                covers: seqs.clone(),
+            },
+            Content::Marker { merged: seqs },
+            Content::Other("later".into()),
+        ] {
+            let file = SyncFile {
+                content,
+                ..sample()
+            };
+            let sealed = seal_file_compressed(&c, &k, &file);
+            assert_eq!(sealed[0], COMPRESSED_FILE_VERSION);
+            assert_eq!(file_epoch(&sealed), Ok(1));
+            assert_eq!(open_file(&c, &k, &sealed), Ok(file));
+        }
+    }
+
+    #[test]
+    fn compressing_makes_a_large_file_several_times_smaller() {
+        let c = FakeCrypto::default();
+        let k = keys(&c, 1);
+        let mut big = sample();
+        for i in 0..2000 {
+            big.records.set(
+                &format!("v{i}"),
+                Kind::HistoryVisit,
+                "url",
+                json!(format!("https://example.com/page/{i}")),
+                st(i, "a"),
+            );
+        }
+        let plain = seal_file(&c, &k, &big).len();
+        let compressed = seal_file_compressed(&c, &k, &big).len();
+        assert!(compressed * 4 <= plain, "{compressed} of {plain}");
+        assert_eq!(
+            open_file(&c, &k, &seal_file_compressed(&c, &k, &big)),
+            Ok(big)
+        );
+    }
+
+    /// Seals `content` as a compressed file's, to test what the reader makes of it.
+    fn seal_compressed_content(c: &FakeCrypto, k: &EpochKeys, content: &[u8]) -> Vec<u8> {
+        seal(c, k, COMPRESSED_FILE_VERSION, content.to_vec())
+    }
+
+    #[test]
+    fn bad_compression_is_a_format_error() {
+        let c = FakeCrypto::default();
+        let k = keys(&c, 1);
+        let sealed = seal_compressed_content(&c, &k, &[0xff; 64]);
+        assert_eq!(
+            open_file(&c, &k, &sealed),
+            Err(FileError::Format("bad compression".into()))
+        );
+    }
+
+    #[test]
+    fn compressed_content_past_the_limit_is_refused() {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&[b' '; 2048]).unwrap();
+        let bomb = encoder.finish().unwrap();
+        assert_eq!(decompress_at_most(&bomb, 2048).map(|j| j.len()), Ok(2048));
+        assert_eq!(
+            decompress_at_most(&bomb, 2047),
+            Err(FileError::Format("too large once decompressed".into()))
+        );
+    }
+
+    #[test]
+    fn a_plain_file_reads_with_a_compressed_header_only_if_it_was_compressed() {
+        // The version is in the authenticated header: changing it fails to decrypt.
+        let c = FakeCrypto::default();
+        let k = keys(&c, 1);
+        let mut sealed = seal_file(&c, &k, &sample());
+        sealed[0] = COMPRESSED_FILE_VERSION;
+        assert_eq!(open_file(&c, &k, &sealed), Err(FileError::Decrypt));
     }
 }

@@ -21,7 +21,8 @@ pinned tab does, the tab to show, restore order, tab names and pinned links), pi
 (`pinned_groups.rs`), auto-archive (`archive.rs`: which today tabs go, what the archive keeps, the
 Archived tabs list's rows), and the search engine and password manager choices (`search_choice.rs`,
 `password_manager.rs`); the import readers for Chrome-family browsers and Arc
-([docs/ux.md §13](../docs/ux.md)). One dependency, `serde_json`.
+([docs/ux.md §13](../docs/ux.md)). Two dependencies, `serde_json` and `flate2` (sync files'
+compression).
 
 Not built yet: sync through the user's own storage (sync through Little Browser's servers is
 built), the conversion of filter lists to WebKit's content-blocker format for iOS, and the UniFFI

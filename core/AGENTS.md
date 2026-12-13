@@ -59,8 +59,9 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
 - **Tracking parameters.** `tracking_params.rs` is the built-in list of parameters that only
   track and strips them from an address (`docs/design.md` §5). Add a parameter only if it never
   changes what a page shows: there is no per-site exception.
-- **Dependencies.** Only `serde_json`, pinned to the version and features Chromium vendors,
-  because the desktop build compiles the core with Chromium's crates. Any other crate (uniffi,
+- **Dependencies.** Only `serde_json` and `flate2` (its `rust_backend`, for compressed sync
+  files), pinned to the versions and features Chromium vendors, because the desktop build
+  compiles the core with Chromium's crates. Any other crate (uniffi,
   adblock-rust, rusqlite, a CRDT library, iroh) needs a justification in `docs/design.md` before
   it goes into `Cargo.toml`, and for desktop it must be one Chromium vendors. Crypto comes from
   the platform through a trait (`docs/design.md` §8.5); RustCrypto crates are dev-dependencies for

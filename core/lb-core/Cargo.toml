@@ -6,11 +6,13 @@ license.workspace = true
 version.workspace = true
 
 # Only crates Chromium vendors, at its versions and features, so the desktop build compiles the
-# same code (docs/design.md §4.4). Not added yet: uniffi (Swift/Kotlin bindings), rusqlite. Sync
-# needs no crate here: its crypto comes from the platform through a trait (docs/design.md §8.5).
+# same code (docs/design.md §4.4). Not added yet: uniffi (Swift/Kotlin bindings), rusqlite. Sync's
+# crypto comes from the platform through a trait (docs/design.md §8.5).
 [dependencies]
 # Reads other browsers' JSON files for import.
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+# Compresses sync files (sync/file.rs): its pure-Rust deflate, as Chromium builds it.
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
 
 # The real primitives behind the `Crypto` trait, for tests/crypto.rs only: the browser gets them
 # from the platform (docs/design.md §8.5). An integration test, because the Chromium build compiles
