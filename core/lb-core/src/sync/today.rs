@@ -18,7 +18,8 @@
 //!   rewrite their records all the time; each device keeps the later of its own and the
 //!   record's, so auto-archive doesn't take a tab another device uses.
 //! - What a tab shows now, whether it sleeps, which tab is active, split views and whether a group
-//!   is collapsed stay on each device; a tab new to a device opens at its record's link.
+//!   is collapsed stay on each device; a tab new to a device opens at its record's link, and the
+//!   shells collapse a group new to a device (`chromium/lb/browser/sync/pinned_records.cc`).
 //!
 //! The shells pass the today tabs across in [`super::pinned::tabs_to_json`]'s format.
 

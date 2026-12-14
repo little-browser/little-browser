@@ -21,8 +21,9 @@ namespace lb {
 // every Chromium platform. A pinned tab's record has its link, its title at the link and its
 // name; a today tab's has its address as its link and when it was last used; a group's record
 // has its title and colour. What a tab shows now, whether it sleeps, which tab is active, split
-// views and whether a group is collapsed stay on each device, and so does a tab on the welcome page
-// (the desktop's own page): it has no record, and a record of one opens nothing. Unit tested in
+// views and whether a group is collapsed stay on each device (a group new to one comes collapsed,
+// unless it holds the active tab), and so does a tab on the welcome page (the desktop's own
+// page): it has no record, and a record of one opens nothing. Unit tested in
 // pinned_records_unittest.cc.
 
 // The link a pinned tab is synced by: its pinned link, else its address.

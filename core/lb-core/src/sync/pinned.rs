@@ -10,7 +10,7 @@
 //! - A pinned tab's record has its link, its title at the link and the name the user gave it.
 //!   What it shows now, whether it sleeps and which tab is active stay on each device.
 //! - A pinned group's record has its name and colour; whether it is collapsed stays on each
-//!   device. Its id is the group's own.
+//!   device, and one new to a device comes collapsed there. Its id is the group's own.
 //! - A pinned tab's id comes from its space, its link and which tab with that link it is in the
 //!   space (the first, the second…), so a device needs to keep no id of its own: two devices that
 //!   pin the same link in a space have one tab, and a tab given another link is another tab.

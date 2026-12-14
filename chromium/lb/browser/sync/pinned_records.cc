@@ -151,6 +151,34 @@ void KeepSplitsOfNeighbours(std::vector<SavedTab>& tabs) {
   }
 }
 
+// Whether group `group_id` is collapsed here: as this device's group with the id has it, since
+// that stays on each device; nullopt for a group new here.
+std::optional<bool> CollapsedHere(const std::vector<const SavedTab*>& live,
+                                  const std::string& group_id) {
+  for (const SavedTab* other : live) {
+    if (other->group_id == group_id) {
+      return other->group_collapsed;
+    }
+  }
+  return std::nullopt;
+}
+
+// Groups `new_here` come collapsed, as imported ones do, so tabs from another device don't fill
+// the sidebar; one that holds the active tab comes expanded, so the shown tab isn't hidden.
+void CollapseGroupsNewHere(std::vector<SavedTab>& tabs, const std::set<std::string>& new_here) {
+  std::set<std::string> holding_active;
+  for (const SavedTab& tab : tabs) {
+    if (tab.active && new_here.contains(tab.group_id)) {
+      holding_active.insert(tab.group_id);
+    }
+  }
+  for (SavedTab& tab : tabs) {
+    if (new_here.contains(tab.group_id)) {
+      tab.group_collapsed = !holding_active.contains(tab.group_id);
+    }
+  }
+}
+
 }  // namespace
 
 GURL PinnedLinkOf(const SavedTab& tab) {
@@ -199,6 +227,7 @@ std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
   const std::vector<int> match = MatchPinnedTabs(live_links, wanted_links);
 
   std::vector<SavedTab> result;
+  std::set<std::string> new_here;
   for (size_t i = 0; i < wanted.size(); ++i) {
     const Wanted& w = wanted[i];
     SavedTab tab;
@@ -213,18 +242,14 @@ std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
     tab.custom.name = w.name;
     tab.custom.pinned_title = w.title;
     if (!w.group_id.empty()) {
-      // Collapsed stays on each device: as this device's group with the id had it.
-      bool collapsed = false;
-      for (const SavedTab* other : live) {
-        if (other->group_id == w.group_id) {
-          collapsed = other->group_collapsed;
-          break;
-        }
-      }
       tab.group_id = w.group_id;
       tab.group_title = w.group_title;
       tab.group_color = w.group_color;
-      tab.group_collapsed = collapsed;
+      const std::optional<bool> collapsed = CollapsedHere(live, w.group_id);
+      if (!collapsed) {
+        new_here.insert(w.group_id);
+      }
+      tab.group_collapsed = collapsed.value_or(false);
     } else {
       tab.group_id.clear();
       tab.group_title.clear();
@@ -239,6 +264,7 @@ std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
       result.push_back(tab);
     }
   }
+  CollapseGroupsNewHere(result, new_here);
   return result;
 }
 
@@ -305,6 +331,7 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
   const std::vector<int> match = MatchTodayTabs(live_ids, wanted_ids);
 
   std::vector<SavedTab> result;
+  std::set<std::string> new_here;
   for (const SavedTab& tab : tabs) {
     if (tab.pinned) {
       result.push_back(tab);
@@ -322,18 +349,17 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
     }
     tab.custom.name = w.name;
     tab.last_used = LaterUse(tab.last_used, w.used);
-    // Collapsed stays on each device: as this device's group with the id had it.
-    bool collapsed = false;
-    for (const SavedTab* other : live) {
-      if (!w.group_id.empty() && other->group_id == w.group_id) {
-        collapsed = other->group_collapsed;
-        break;
-      }
-    }
     tab.group_id = w.group_id;
     tab.group_title = w.group_title;
     tab.group_color = w.group_color;
-    tab.group_collapsed = collapsed;
+    std::optional<bool> collapsed = false;
+    if (!w.group_id.empty()) {
+      collapsed = CollapsedHere(live, w.group_id);
+      if (!collapsed) {
+        new_here.insert(w.group_id);
+      }
+    }
+    tab.group_collapsed = collapsed.value_or(false);
     result.push_back(std::move(tab));
   }
   for (const SavedTab& tab : tabs) {
@@ -349,6 +375,7 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
   if (!result.empty() && std::ranges::none_of(result, &SavedTab::active)) {
     result.front().active = true;
   }
+  CollapseGroupsNewHere(result, new_here);
   return result;
 }
 

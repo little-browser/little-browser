@@ -548,7 +548,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   from its space, its link and which tab with that link it is in the space (the first, the
   second…), so no platform keeps an id of its own and two devices that pin the same link in a
   space have one tab (`core/lb-core/src/sync/pinned.rs`). What a pinned tab shows now, whether it
-  sleeps, the active tab and whether a pinned group is collapsed stay on each device.
+  sleeps, the active tab and whether a pinned group is collapsed stay on each device; a group new
+  to a device comes collapsed there, unless it holds the active tab.
 - **Profiles.** A profile's record id is the one its bookmarks and spaces name in their `profile`
   field; each device keeps its profiles' ids (on Chromium platforms in Local State,
   `lb.sync_profiles`). A device that joins a group, or starts one, first reads the group's files
@@ -980,7 +981,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 |---|---|---|
 | Bookmarks | On | |
 | Spaces and pinned tabs | On | Spaces (and profiles, which always sync), pinned tabs and pinned groups; same place and order on every device; space layout only on desktop; logins don't sync |
-| Open tabs and groups | On | Today tabs, today groups and the archive; same place and order on every device; the page a tab shows, the shown tab, split views and whether a group is collapsed stay on each device, and so does a tab on the desktop's welcome page |
+| Open tabs and groups | On | Today tabs, today groups and the archive; same place and order on every device; the page a tab shows, the shown tab, split views and whether a group is collapsed stay on each device (a group new to one comes collapsed), and so does a tab on the desktop's welcome page |
 | Settings | On | Platform-specific settings stay local |
 | Autofill addresses | On | While the profile saves and fills addresses |
 | History | On | The last 30 days |

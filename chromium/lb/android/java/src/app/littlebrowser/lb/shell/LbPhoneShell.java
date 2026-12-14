@@ -2550,7 +2550,9 @@ public class LbPhoneShell {
                     model.mergeListOfTabsToExistingGroup(
                             joining, token, null, TabGroupMergeNotificationType.DONT_NOTIFY);
                 } else {
+                    // New here: collapsed as its record says, unless it holds the shown tab.
                     model.createTabGroupForTabGroupSync(joining, token);
+                    model.setTabGroupCollapsed(token, firstOf.get(entry.getKey()).groupCollapsed);
                 }
             }
             // In the synced order, after the pinned tabs, a group at a time: everything before

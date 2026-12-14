@@ -124,7 +124,7 @@ TEST(PinnedRecordsTest, SyncedTabsComeInTheirOrderAndKeepWhatStaysHere) {
   EXPECT_FALSE(applied[3].pinned);
 }
 
-TEST(PinnedRecordsTest, GroupsTakeTheSyncedTitleAndColourAndKeepCollapsedHere) {
+TEST(PinnedRecordsTest, GroupsTakeTheSyncedTitleAndColourKeepCollapsedHereAndComeCollapsed) {
   SavedTab a = Pinned("https://a.example/", "g1");
   a.group_collapsed = true;
   const std::string target =
@@ -144,7 +144,19 @@ TEST(PinnedRecordsTest, GroupsTakeTheSyncedTitleAndColourAndKeepCollapsedHere) {
     EXPECT_TRUE(applied[i].group_collapsed);
   }
   EXPECT_EQ(applied[2].group_id, "g2");
-  EXPECT_FALSE(applied[2].group_collapsed);  // a group new here starts open
+  EXPECT_TRUE(applied[2].group_collapsed);  // a group new here comes collapsed
+}
+
+TEST(PinnedRecordsTest, AGroupOpenHereStaysOpen) {
+  // Its tab here is expanded; another device collapsed the group and added a tab to it.
+  const std::vector<SavedTab> here = {Pinned("https://a.example/", "g1")};
+  SavedTab b = Pinned("https://b.example/", "g1");
+  b.group_collapsed = true;
+  const std::vector<SavedTab> applied =
+      WithSyncedPinnedTabs(here, Edited({Pinned("https://a.example/", "g1"), b}));
+  ASSERT_EQ(applied.size(), 2u);
+  EXPECT_FALSE(applied[0].group_collapsed);
+  EXPECT_FALSE(applied[1].group_collapsed);
 }
 
 TEST(PinnedRecordsTest, ATabOutOfItsGroupLosesIt) {
@@ -244,6 +256,22 @@ TEST(PinnedRecordsTest, TodayTabsWithoutAnIdOrWithAnEarlierTabsGetANewOne) {
                                Today("https://a.example/"), Today("https://copy.example/")}));
 }
 
+TEST(PinnedRecordsTest, ANewGroupHoldingTheActiveTabComesExpanded) {
+  // The shown tab here went into a new group on another device, beside one more new group.
+  SavedTab shown = Loose("https://a.example/");
+  shown.active = true;
+  const std::vector<SavedTab> here = {shown, Loose("https://b.example/")};
+  const std::vector<SavedTab> applied = WithSyncedTodayTabs(
+      here, TodayNodesJson("s1", {Grouped("https://a.example/", "G1"),
+                                  Grouped("https://new.example/", "G1"),
+                                  Grouped("https://b.example/", "G2")}));
+  ASSERT_EQ(applied.size(), 3u);
+  EXPECT_TRUE(applied[0].active);
+  EXPECT_FALSE(applied[0].group_collapsed);
+  EXPECT_FALSE(applied[1].group_collapsed);
+  EXPECT_TRUE(applied[2].group_collapsed);
+}
+
 TEST(PinnedRecordsTest, SyncedTodayTabsReplaceTheTodayTabsHereInTheirOrder) {
   SavedTab here_a = Grouped("https://a.example/", "G1");
   here_a.active = true;
@@ -274,7 +302,8 @@ TEST(PinnedRecordsTest, SyncedTodayTabsReplaceTheTodayTabsHereInTheirOrder) {
   EXPECT_TRUE(applied[2].group_collapsed);
   EXPECT_TRUE(applied[3].group_collapsed);
   EXPECT_FALSE(applied[3].active);
-  EXPECT_FALSE(applied[5].group_collapsed);
+  EXPECT_TRUE(applied[5].group_collapsed);  // a group new here comes collapsed
+  EXPECT_FALSE(applied[1].group_collapsed);  // a tab in no group has no group to collapse
   EXPECT_EQ(applied[5].group_title, u"Shop");
   EXPECT_FALSE(applied[5].pinned);
   EXPECT_EQ(applied[3].custom.sync_id, "id https://new.example/");

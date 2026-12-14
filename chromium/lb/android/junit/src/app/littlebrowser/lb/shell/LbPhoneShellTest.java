@@ -3496,8 +3496,13 @@ public class LbPhoneShellTest {
         synced.add(grouped("https://a/next", g1, "Holiday", aId));
         synced.add(grouped("https://new/", g1, "Holiday", "n1"));
         synced.add(looseSaved("https://loose/", looseId));
-        synced.add(grouped("https://c/", g3, "Shop", "c1"));
-        synced.add(grouped("https://loose2/", g3, "Shop", loose2Id));
+        // G3 is new here: sync's records have it collapsed (pinned_records.cc).
+        SpaceStore.SavedTab c = grouped("https://c/", g3, "Shop", "c1");
+        c.groupCollapsed = true;
+        synced.add(c);
+        SpaceStore.SavedTab inG3 = grouped("https://loose2/", g3, "Shop", loose2Id);
+        inG3.groupCollapsed = true;
+        synced.add(inG3);
         w.shell.showSyncedTodayTabs();
         assertEquals(
                 List.of(
@@ -3521,6 +3526,9 @@ public class LbPhoneShellTest {
         assertTrue(w.shell.snapshot().get(3).asleep);
         assertTrue(w.tabs.contains(a));  // the same tab, still open here
         assertFalse(w.tabs.contains(gone));
+        // The group new here comes collapsed; one that was here keeps its own state.
+        verify(w.model).setTabGroupCollapsed(g3, true);
+        verify(w.model, never()).setTabGroupCollapsed(eq(g1), anyBoolean());
     }
 
     // A tab keeps the later of its own last use and its record's (another device's), so

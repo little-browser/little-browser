@@ -1106,6 +1106,7 @@ void SidebarController::ShowSyncedTodayTabs() {
   // takes its tabs. A group keeps its id on every device, as long as no other window here has a
   // group with it; while one does, its tabs stay in none.
   TabGroupModel* groups = model->group_model();
+  std::set<tab_groups::TabGroupId> made_here;  // new here: they take their record's collapsed
   if (groups) {
     std::vector<int> leaving;
     for (size_t k = 0; k < slots.size(); ++k) {
@@ -1157,6 +1158,7 @@ void SidebarController::ShowSyncedTodayTabs() {
         model->AddToExistingGroup(joining, group);
       } else {
         model->AddToGroupForRestore(joining, group);
+        made_here.insert(group);
       }
     }
   }
@@ -1201,14 +1203,17 @@ void SidebarController::ShowSyncedTodayTabs() {
   }
 
   // Names, ids, when another device last used a tab, and the groups' names and colours (whether
-  // a group is collapsed stays).
+  // a group is collapsed stays; a group new here comes as its record says, collapsed unless it
+  // holds the shown tab).
   for (size_t k = 0; k < slots.size(); ++k) {
     TabCustom custom = wanted_of[k]->custom;
     custom.synced_use = wanted_of[k]->last_used;
     SetTabCustom(slots[k], std::move(custom));
     const std::optional<tab_groups::TabGroupId> group = slots[k]->GetGroup();
     if (group && groups && group_of(slots[k]) == wanted_of[k]->group_id) {
-      const bool collapsed = groups->GetTabGroup(*group)->visual_data()->is_collapsed();
+      const bool collapsed = made_here.contains(*group)
+                                 ? wanted_of[k]->group_collapsed
+                                 : groups->GetTabGroup(*group)->visual_data()->is_collapsed();
       // The uint32_t constructor maps an unknown colour (e.g. from a newer build) to grey.
       model->ChangeTabGroupVisuals(
           *group, tab_groups::TabGroupVisualData(wanted_of[k]->group_title,
