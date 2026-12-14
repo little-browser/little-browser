@@ -29,9 +29,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use super::crypto::{Crypto, Key};
 use super::driver::{self, Driver};
-use super::engine::Engine;
+use super::engine::{Engine, Received};
 use super::join::{JoinFailure, JoinStep};
-use super::keys::{self, DeviceKey, EpochKeys};
+use super::keys::{self, DeviceKey, EpochKeys, KeyFile};
 use super::recovery::{PhraseError, RecoveryPhrase};
 use super::store::{self, Code, Download, FileEntry, Group, Request, Response, StoreError};
 
@@ -248,50 +248,48 @@ impl Restoring {
     }
 
     /// The device of the group the files make, with its own record to upload. `None` when the
-    /// phrase opens no key file, or a newer epoch isn't sealed to it.
+    /// phrase opens no key file, or the group's newest epoch isn't sealed to it.
     ///
-    /// The phrase's oldest epoch is trusted for being sealed to the recovery key, whose public
-    /// half only the group's devices know; each newer one only when its key file is authentic
-    /// under the epoch before (`keys`). "Newer" means an authentic key file of the epoch after
-    /// the newest the phrase opens: one anyone could have uploaded says nothing.
+    /// It reads the group's files as a device holding the recovery key would, by every rule a
+    /// device reads key files with (`Engine::received`), from the epoch whose key file the
+    /// phrase's own key wrote ([`Engine::anchor_recovery`]): nobody without the phrase could
+    /// have. A phrase made before such key files has none; then its oldest epoch is trusted,
+    /// which a device that held the group's keys could fake.
     fn driver(&self, crypto: &dyn Crypto, now: u64) -> Option<Driver> {
         let recovery = self.phrase.key(crypto);
-        let key_files = || {
-            self.fetched
-                .iter()
-                .filter(|(_, bytes)| keys::is_key_file(bytes))
-                .map(|(_, bytes)| bytes.as_slice())
-        };
-        let mut opened: Vec<_> = key_files()
-            .filter_map(|bytes| Some((keys::open_key_file(crypto, &recovery, bytes).ok()?, bytes)))
+        let opened: Vec<KeyFile> = self
+            .fetched
+            .iter()
+            .filter(|(_, bytes)| keys::is_key_file(bytes))
+            .filter_map(|(_, bytes)| keys::read_key_file(crypto, &recovery, bytes).ok())
             .collect();
-        opened.sort_by_key(|(k, _)| k.epoch);
-        let oldest = opened.first()?.0.epoch;
-        let mut found: Vec<EpochKeys> = Vec::new();
-        for (k, bytes) in opened {
-            let chained = found
+        let anchored: Vec<EpochKeys> = opened
+            .iter()
+            .filter(|f| f.writer == Some(recovery.public))
+            .map(|f| f.keys.clone())
+            .collect();
+        let start = if anchored.is_empty() {
+            let oldest = opened.iter().map(|f| f.keys.epoch).min()?;
+            opened
                 .iter()
-                .any(|p| keys::key_file_authentic(crypto, p, bytes));
-            if k.epoch == oldest || chained {
-                found.push(k);
-            }
-        }
-        let newest = found.iter().map(|k| k.epoch).max()?;
-        let newer = key_files().any(|bytes| {
-            found
-                .iter()
-                .filter(|k| k.epoch == newest)
-                .any(|k| keys::key_file_authentic(crypto, k, bytes))
-        });
-        if newer {
-            return None;
-        }
-        let mut engine = Engine::joined(&self.device, self.device_key.clone(), found)?;
+                .filter(|f| f.keys.epoch == oldest)
+                .map(|f| f.keys.clone())
+                .collect()
+        } else {
+            anchored
+        };
+        let mut engine = Engine::joined(&self.device, recovery, start)?;
+        let mut removed = false;
         for (entry, bytes) in &self.fetched {
             if engine.listed(entry) {
-                engine.received(crypto, entry, bytes, now);
+                // A newer epoch isn't sealed to the phrase: it was replaced, or removed.
+                removed |= engine.received(crypto, entry, bytes, now) == Received::Removed;
             }
         }
+        if removed {
+            return None;
+        }
+        engine.use_device_key(self.device_key.clone());
         engine.register(&self.name, &self.platform, &self.token.1, now);
         Some(Driver::new(engine, self.own(), true))
     }
@@ -520,6 +518,75 @@ mod tests {
         };
         assert_eq!(back.engine().current_keys(), a.engine().current_keys());
         assert!(!back.engine().all_keys().contains(&theirs));
+        assert_eq!(title(&back, "b1").as_deref(), Some("Kept"));
+    }
+
+    #[test]
+    fn a_key_file_sealed_to_the_phrase_by_a_device_removed_since_isnt_trusted() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let mut lost = Driver::new(
+            Engine::new(
+                "lost",
+                DeviceKey::generate(&c),
+                EpochKeys::derive(&c, 1, [3; 32]),
+            ),
+            Group {
+                id: [9; 16],
+                token: [2; 32],
+            },
+            true,
+        );
+        lost.engine_mut()
+            .register("Lost", "macos", &store::token_hash(&c, &[2; 32]), T0);
+        store.add_token(lost.group(), &[2; 32]);
+        check(&c, &mut store, &mut lost, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 2);
+        check(&c, &mut store, &mut lost, T0 + 3);
+        // The stolen device knows the recovery key's public half: it seals a key of its own to
+        // it, at an epoch older than the phrase's, before the user removes it.
+        let recovery = phrase.key(&c).public;
+        let theirs = EpochKeys::generate(&c, 1);
+        let forged = keys::key_file(
+            &c,
+            &EpochKeys::generate(&c, 0),
+            &theirs,
+            lost.engine().device_key(),
+            &[recovery],
+        );
+        upload(&mut store, "theirs", forged);
+        a.engine_mut().remove("lost", T0 + 4);
+        check(&c, &mut store, &mut a, T0 + 4);
+        assert_eq!(a.engine().current_keys().epoch, 3);
+
+        let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {
+            panic!("not restored");
+        };
+        assert_eq!(back.engine().current_keys(), a.engine().current_keys());
+        assert!(!back.engine().all_keys().contains(&theirs));
+        assert_eq!(title(&back, "b1").as_deref(), Some("Kept"));
+    }
+
+    #[test]
+    fn a_phrase_made_while_a_device_read_only_older_key_files_trusts_its_oldest_epoch() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        // A device of the group whose version reads only key files that name no writer.
+        a.engine_mut().edit(
+            "old",
+            Kind::Device,
+            super::super::engine::DEVICE_READS,
+            json!(2),
+            T0 + 1,
+        );
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {
+            panic!("not restored");
+        };
+        assert_eq!(back.engine().current_keys(), a.engine().current_keys());
         assert_eq!(title(&back, "b1").as_deref(), Some("Kept"));
     }
 

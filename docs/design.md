@@ -729,7 +729,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   to the recovery key if there is one. Each entry is sealed with X25519 twice, an ephemeral key's
   and the writer's own device key's with the recipient's, then HKDF ("little-browser sync key
   file entry") and ChaCha20-Poly1305, the header as associated data: only the writer could have
-  sealed it. Entries don't say whom they are for, so a device tries each; after them comes the
+  sealed it. The key file of the epoch a new recovery phrase starts has the recovery key itself as
+  its writer (§8.7). Entries don't say whom they are for, so a device tries each; after them comes the
   list of every recipient's public key, sealed under a key HKDF derives from the new sync key
   ("little-browser sync key file recipients"). The file ends with a MAC over everything before
   it: HMAC-SHA256 (HKDF with the MAC key as salt) under a key HKDF derives from the previous
@@ -858,9 +859,16 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   keep only the public half and the token's hash, and every epoch's key is also sealed to the
   recovery key. So a stolen device can't use it, the phrase stays valid through every removal,
   and a new device finds the group, reads its key files and joins with the phrase and the route
-  alone. Restoring trusts the oldest epoch sealed to the recovery key and every newer one by the
-  key files' chain (§8.5); the phrase counts as replaced or removed only when an authentic key
-  file for the next epoch isn't sealed to it. Restoring adds the new device to the group and
+  alone. The device that makes the phrase, while it still has it, writes the key file of the
+  epoch the phrase starts with the recovery key as its writer (§8.5), which nobody without the
+  phrase could; it goes up with the next check, or, if a device was let in or removed before
+  then, the epoch starts with an ordinary key file instead. Restoring reads the group's files as a
+  device holding the recovery key would, by the rules every device reads key files by (§8.5),
+  from that epoch on; the phrase counts as replaced or removed when an authentic key file of a
+  newer epoch isn't sealed to it. A phrase whose epoch has no such key file (made while a device
+  of the group read only version 2 key files, or by an earlier version) is restored from the
+  oldest epoch sealed to the recovery key, which a device that once held the group's keys could
+  fake: making a new phrase gives it one. Restoring adds the new device to the group and
   never replaces its own data: what it has meets the group's as when joining (§8.3). A restore
   that fails or is cancelled takes the token it put on the store off again. Making a new phrase,
   or removing it, starts a new epoch and takes the old token off the store, so the old phrase

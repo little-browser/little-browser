@@ -328,6 +328,9 @@ pub struct Engine {
     /// When keeping the group's tokens again would take more off: a token the store kept for
     /// being new (wall-clock milliseconds).
     sweep_after: Option<u64>,
+    /// The key file of the epoch a new recovery phrase starts, written with the phrase's own key
+    /// as its writer while this device had it ([`Engine::anchor_recovery`]), until it is up.
+    recovery_key_file: Option<Vec<u8>>,
     /// Each platform tree as it last went up ([`Engine::mirror_local`]), by its name.
     mirrors: BTreeMap<String, Vec<LocalNode>>,
 }
@@ -351,6 +354,7 @@ impl Engine {
             snapshot_first: false,
             swept: BTreeSet::new(),
             sweep_after: None,
+            recovery_key_file: None,
             mirrors: BTreeMap::new(),
         }
     }
@@ -410,6 +414,12 @@ impl Engine {
     /// This device's key pair, for the shell to keep in the keychain.
     pub fn device_key(&self) -> &DeviceKey {
         &self.device_key
+    }
+
+    /// Becomes the device with this key pair: restoring reads the route as the recovery key,
+    /// then goes on as the new device it is.
+    pub(super) fn use_device_key(&mut self, device_key: DeviceKey) {
+        self.device_key = device_key;
     }
 
     /// What the device knows each file on the route is.
@@ -759,6 +769,7 @@ impl Engine {
     /// the old phrase's token hash, for the shell to take off the sync store.
     pub fn set_recovery(&mut self, public_key: &Key, token_hash: &str, now: u64) -> Option<String> {
         let old = self.recovery_token_hash();
+        self.recovery_key_file = None;
         // A record an older version deleted to remove the phrase comes back.
         self.revive(RECOVERY_RECORD, Kind::Recovery, now);
         self.edit_together(
@@ -776,6 +787,7 @@ impl Engine {
     /// Removes the recovery phrase: the next epoch isn't sealed to it. Answers its token hash.
     /// The record stays, its fields `null`, so a phrase made later is the group's again.
     pub fn remove_recovery(&mut self, now: u64) -> Option<String> {
+        self.recovery_key_file = None;
         let old = self.recovery_token_hash()?;
         self.edit_together(
             RECOVERY_RECORD,
@@ -787,6 +799,41 @@ impl Engine {
             now,
         );
         Some(old)
+    }
+
+    /// Writes the key file of the epoch that the phrase [`Engine::set_recovery`] just set starts,
+    /// with the phrase's own key (`recovery`, which only the phrase gives) as its writer: the key
+    /// file restoring from that phrase trusts (`restore.rs`), since no other device could have
+    /// written it. It goes up with the next check, as that epoch's key file, if the group's
+    /// devices are still the ones it was sealed to; otherwise the epoch starts without it. Only
+    /// once every device reads version 3 key files, which name their writer.
+    pub fn anchor_recovery(&mut self, crypto: &dyn Crypto, recovery: &DeviceKey) {
+        self.recovery_key_file = None;
+        let ours = self.recovery_public_key() == Some(b64(&recovery.public).as_str());
+        if !ours || !self.group_reads(keys::KEY_FILE_VERSION) {
+            return;
+        }
+        let Some(epoch) = self.current_keys().epoch.checked_add(1) else {
+            return;
+        };
+        let keys = EpochKeys::generate(crypto, epoch);
+        let recipients = self.epoch_recipients();
+        let bytes = keys::key_file(crypto, self.current_keys(), &keys, recovery, &recipients);
+        self.recovery_key_file = Some(bytes);
+    }
+
+    /// Who a new epoch's key goes to: the remaining devices, and the recovery key if there is
+    /// one.
+    fn epoch_recipients(&self) -> Vec<Key> {
+        let recovery_key: Option<Key> = self
+            .recovery_public_key()
+            .and_then(unb64)
+            .and_then(|k| k.try_into().ok());
+        self.remaining_devices()
+            .iter()
+            .map(|(_, key)| *key)
+            .chain(recovery_key)
+            .collect()
     }
 
     /// Local edits of several fields of one record under one stamp, so every device keeps all of
@@ -1237,36 +1284,49 @@ impl Engine {
     /// after the last epoch number (only a broken or hostile key file makes one).
     fn new_epoch(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
         let epoch = self.current_keys().epoch.checked_add(1)?;
-        let keys = EpochKeys::generate(crypto, epoch);
         let remaining = self.remaining_devices();
         let recovery = self.recovery_public_key().map(str::to_string);
-        let recovery_key: Option<Key> = recovery
-            .as_deref()
-            .and_then(unb64)
-            .and_then(|k| k.try_into().ok());
-        let recipients: Vec<Key> = remaining
-            .iter()
-            .map(|(_, key)| *key)
-            .chain(recovery_key)
-            .collect();
-        // Version 3 once every device reads it: a device that doesn't would never learn the
-        // epoch's key.
-        let bytes = if self.group_reads(keys::KEY_FILE_VERSION) {
-            keys::key_file(
-                crypto,
-                self.current_keys(),
-                &keys,
-                &self.device_key,
-                &recipients,
-            )
-        } else {
-            keys::legacy_key_file(crypto, self.current_keys(), &keys, &recipients)
-        };
-        let file = keys::read_key_file(crypto, &self.device_key, &bytes).unwrap_or(KeyFile {
-            keys,
-            writer: None,
-            recipients: None,
+        let recipients = self.epoch_recipients();
+        // The phrase's own key file, when it is still this epoch's and for these devices.
+        let anchored = self.recovery_key_file.clone().and_then(|bytes| {
+            let file = keys::read_key_file(crypto, &self.device_key, &bytes).ok()?;
+            let same = |list: &[Key]| list.iter().copied().collect::<BTreeSet<Key>>();
+            let fits = file.keys.epoch == epoch
+                && file
+                    .recipients
+                    .as_deref()
+                    .is_some_and(|r| same(r) == same(&recipients));
+            fits.then_some((bytes, file))
         });
+        if anchored.is_none() {
+            self.recovery_key_file = None;
+        }
+        let (bytes, file) = match anchored {
+            Some(anchored) => anchored,
+            None => {
+                let keys = EpochKeys::generate(crypto, epoch);
+                // Version 3 once every device reads it: a device that doesn't would never learn
+                // the epoch's key.
+                let bytes = if self.group_reads(keys::KEY_FILE_VERSION) {
+                    keys::key_file(
+                        crypto,
+                        self.current_keys(),
+                        &keys,
+                        &self.device_key,
+                        &recipients,
+                    )
+                } else {
+                    keys::legacy_key_file(crypto, self.current_keys(), &keys, &recipients)
+                };
+                let file =
+                    keys::read_key_file(crypto, &self.device_key, &bytes).unwrap_or(KeyFile {
+                        keys,
+                        writer: None,
+                        recipients: None,
+                    });
+                (bytes, file)
+            }
+        };
         let record = epoch_record_id(epoch);
         let recovery = recovery.map_or(Value::Null, Value::from);
         self.edit(&record, Kind::Epoch, EPOCH_RECOVERY, recovery, now);
@@ -1341,6 +1401,8 @@ impl Engine {
             _ => {}
         }
         if let Some(file) = outgoing.new_keys {
+            // The phrase's own key file went up, or a key file made it out of date.
+            self.recovery_key_file = None;
             self.take_key_file(file, cursor);
             // Everything is written again under the new key.
             self.snapshot_first = true;
@@ -1664,6 +1726,7 @@ impl Engine {
             "snapshot_first": self.snapshot_first,
             "swept": self.swept,
             "sweep_after": self.sweep_after,
+            "recovery_key_file": self.recovery_key_file.as_deref().map(b64),
             "mirrors": mirrors,
         })
         .to_string()
@@ -1744,6 +1807,14 @@ impl Engine {
             sweep_after: match v.get("sweep_after") {
                 None | Some(Value::Null) => None,
                 Some(t) => Some(t.as_u64().ok_or_else(|| bad("sweep_after"))?),
+            },
+            recovery_key_file: match v.get("recovery_key_file") {
+                None | Some(Value::Null) => None,
+                Some(f) => Some(
+                    f.as_str()
+                        .and_then(unb64)
+                        .ok_or_else(|| bad("recovery_key_file"))?,
+                ),
             },
             mirrors,
         };
@@ -4244,5 +4315,85 @@ mod tests {
         route.sync(&c, &mut b, T0 + HOUR);
         b.keep_token_hash("other", T0 + 2 * HOUR);
         assert!(!b.has_pending());
+    }
+
+    /// The writer of the key file `e` uploads next, as `e` reads it.
+    fn next_key_file_writer(c: &FakeCrypto, e: &mut Engine, now: u64) -> Option<Key> {
+        let upload = e.next_upload(c, now)?;
+        assert_eq!(upload.kind, UploadKind::Keys);
+        keys::read_key_file(c, e.device_key(), &upload.bytes)
+            .unwrap()
+            .writer
+    }
+
+    #[test]
+    fn a_new_phrase_starts_its_epoch_with_a_key_file_its_own_key_wrote() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let phrase = DeviceKey::generate(&c);
+        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
+        a.anchor_recovery(&c, &phrase);
+        // Kept through a restart before it goes up.
+        let mut a = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert_eq!(
+            next_key_file_writer(&c, &mut a, T0 + MIN),
+            Some(phrase.public)
+        );
+        route.sync(&c, &mut a, T0 + MIN);
+        assert_eq!(a.recovery_key_file, None);
+        route.sync(&c, &mut b, T0 + MIN);
+        assert_eq!(b.current_keys(), a.current_keys());
+        assert!(!a.rotation_due() && !b.rotation_due());
+    }
+
+    #[test]
+    fn a_phrases_key_file_for_devices_that_changed_since_isnt_used() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let phrase = DeviceKey::generate(&c);
+        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
+        a.anchor_recovery(&c, &phrase);
+        a.remove("b", T0 + MIN);
+        let own = a.device_key().public;
+        assert_eq!(next_key_file_writer(&c, &mut a, T0 + MIN), Some(own));
+        assert_eq!(a.recovery_key_file, None);
+    }
+
+    #[test]
+    fn a_phrases_own_key_file_needs_the_groups_phrase_and_devices_that_read_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let phrase = DeviceKey::generate(&c);
+        // Not the group's phrase.
+        a.anchor_recovery(&c, &phrase);
+        assert_eq!(a.recovery_key_file, None);
+        // Replaced, or removed, before it went up.
+        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
+        a.anchor_recovery(&c, &phrase);
+        a.set_recovery(&[5; 32], "hash-r2", T0 + MIN);
+        assert_eq!(a.recovery_key_file, None);
+        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
+        a.anchor_recovery(&c, &phrase);
+        a.remove_recovery(T0 + MIN);
+        assert_eq!(a.recovery_key_file, None);
+        // A device that reads only key files naming no writer.
+        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
+        a.edit("b", Kind::Device, DEVICE_READS, json!(2), T0 + MIN);
+        a.anchor_recovery(&c, &phrase);
+        assert_eq!(a.recovery_key_file, None);
+        // State with a broken one doesn't load.
+        let mut bad: Value = serde_json::from_str(&a.save()).unwrap();
+        bad["recovery_key_file"] = json!("not base64!");
+        let err = Engine::load(&bad.to_string(), a.device_key().clone(), a.all_keys());
+        assert_eq!(err.err(), Some(LoadError("recovery_key_file".into())));
     }
 }
