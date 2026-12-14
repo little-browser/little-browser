@@ -125,6 +125,45 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // A row's and a card's surface and title take home's colours for the theme, so a title reads
+    // on its surface in dark mode too.
+    @Test
+    public void rowsAndCardsAreLightInTheLightTheme() {
+        assertRowsAndCardsIn(HomeColors.LIGHT);
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "night")
+    public void rowsAndCardsAreDarkInDarkMode() {
+        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        assertRowsAndCardsIn(HomeColors.NIGHT);
+    }
+
+    private void assertRowsAndCardsIn(HomeColors colors) {
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(7, "https://p.example/", "P", true),
+                                        new TabInfo(8, "https://a.example/", "A", false))))
+                .when(mShell)
+                .snapshot();
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        // "Pinned", P's row, "Tabs", A's card.
+        for (int position : new int[] {1, 3}) {
+            View tab = bind(pageAdapter(view, 0), position);
+            assertEquals(
+                    colors.surface,
+                    ((GradientDrawable) tab.getBackground()).getColor().getDefaultColor());
+            assertEquals(
+                    colors.ink(0xff),
+                    ((TextView) tab.findViewWithTag("title")).getCurrentTextColor());
+        }
+        view.dismiss();
+    }
+
     // A group's header collapses it on a tap and gives its menu when held; a line follows the
     // group, before the loose tab after it.
     @Test

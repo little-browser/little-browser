@@ -830,8 +830,9 @@ final class AllTabsView {
         }
 
         /**
-         * A tab as a row (docs/ux.md §10, Home): a white rounded strip with the site's icon, the
-         * title on one line and ✕. No tab is marked as the shown one: home is for picking.
+         * A tab as a row (docs/ux.md §10, Home): a rounded strip (HomeColors) with the site's
+         * icon, the title on one line and ✕. No tab is marked as the shown one: home is for
+         * picking.
          */
         private void bindRow(LinearLayout view, TabInfo tab, boolean indented) {
             Context context = view.getContext();
@@ -847,6 +848,8 @@ final class AllTabsView {
             icon.setAlpha(faded ? FADED : 1f);
             view.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
             TextView title = text(context, titleOf(tab), 15);
+            title.setTextColor(ink(0xff));
+            title.setTag("title");
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setPadding(dp(10), 0, dp(4), 0);
@@ -856,7 +859,7 @@ final class AllTabsView {
         }
 
         /**
-         * A tab as a card: a white rounded tile with its preview (the shown space's; others'
+         * A tab as a card: a rounded tile (HomeColors) with its preview (the shown space's; others'
          * tabs aren't loaded, and show the site's initial), then the site's icon, the title and
          * ✕, and the site under them.
          */
@@ -873,7 +876,7 @@ final class AllTabsView {
             // A tab not loaded since a restart has no preview yet (they are kept in memory): its
             // site's initial stands in, under the preview that covers it once there is one.
             FrameLayout frame = new FrameLayout(context);
-            frame.setBackgroundColor(mIncognito ? Color.rgb(0x3a, 0x35, 0x42) : 0xFFEEF0F4);
+            frame.setBackgroundColor(colors().previewFrame);
             TextView initial =
                     text(context, previewInitial(TabInfo.siteOf(tab.url), titleOf(tab)), 28);
             initial.setGravity(Gravity.CENTER);
@@ -900,6 +903,8 @@ final class AllTabsView {
             caption.setAlpha(faded ? FADED : 1f);
             caption.addView(siteIcon(context, tab), new LinearLayout.LayoutParams(dp(20), dp(20)));
             TextView title = text(context, titleOf(tab), 13);
+            title.setTextColor(ink(0xff));
+            title.setTag("title");
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -944,7 +949,7 @@ final class AllTabsView {
             ImageView icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             String letter = previewInitial(TabInfo.siteOf(tab.url), titleOf(tab));
-            icon.setImageDrawable(new LetterTile(letter, mIncognito, dp(5), dp(11)));
+            icon.setImageDrawable(new LetterTile(letter, colors(), dp(5), dp(11)));
             icon.setClipToOutline(true);
             mShell.loadFavicon(
                     tab.url,
@@ -1011,17 +1016,22 @@ final class AllTabsView {
     /** Incognito's own colour, its ＋ and its buttons'. */
     static final int INCOGNITO_TINT = 0xFFB47EF1;
 
-    /** A row's or card's background: white, or incognito's dark, with rounded corners. */
+    /** Home's colours for the theme, or incognito's. */
+    private HomeColors colors() {
+        return HomeColors.of(mActivity, mIncognito);
+    }
+
+    /** A row's or card's background, with rounded corners: white, or dark in dark mode. */
     private GradientDrawable surface(int radius) {
         GradientDrawable surface = new GradientDrawable();
         surface.setCornerRadius(radius);
-        surface.setColor(mIncognito ? Color.rgb(0x2d, 0x29, 0x35) : Color.WHITE);
+        surface.setColor(colors().surface);
         return surface;
     }
 
-    /** The text's own colour at {@code alpha}: dark ink, or light on incognito's dark page. */
+    /** The text's own colour at {@code alpha}: dark ink, or light in dark mode and incognito. */
     private int ink(int alpha) {
-        return mIncognito ? Color.argb(alpha, 0xee, 0xee, 0xee) : Color.argb(alpha, 0x1f, 0x1f, 0x1f);
+        return colors().ink(alpha);
     }
 
     private static android.graphics.drawable.@Nullable Drawable ripple(Context context) {
@@ -1057,11 +1067,11 @@ final class AllTabsView {
                 new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final int mRadius;
 
-        LetterTile(String letter, boolean dark, int radius, int textSize) {
+        LetterTile(String letter, HomeColors colors, int radius, int textSize) {
             mLetter = letter;
             mRadius = radius;
-            mTile.setColor(dark ? Color.rgb(0x4a, 0x43, 0x56) : Color.rgb(0xe8, 0xea, 0xef));
-            mText.setColor(dark ? Color.rgb(0xee, 0xee, 0xee) : Color.rgb(0x33, 0x33, 0x33));
+            mTile.setColor(colors.tile);
+            mText.setColor(colors.tileText);
             mText.setTextSize(textSize);
             mText.setFakeBoldText(true);
             mText.setTextAlign(android.graphics.Paint.Align.CENTER);
