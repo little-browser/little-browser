@@ -29,6 +29,7 @@ PAGE = '''<!doctype html>
 <main>
   <h1>Peek</h1>
   <p>Press <kbd>⌘</kbd> to <a href="/downloads">download</a> it.</p>
+  <p>Pick one, or <button data-peek>replay it</button>.</p>
   <details class="faq"><summary>What is Peek?</summary><p>A link preview.</p></details>
   <a href="/privacy">Privacy</a> <a href="https://example.com/features">x</a>
 </main>
@@ -44,6 +45,7 @@ FR = {
         'Peek': 'Peek',
         'Features': 'Fonctions',
         'Press <kbd>⌘</kbd> to <a href="/downloads">download</a> it.': 'Appuyez sur <kbd>⌘</kbd> pour le <a href="/downloads">télécharger</a>.',
+        'Pick one, or <button data-peek>replay it</button>.': 'Choisissez, ou <button data-peek>rejouez</button>.',
         'What is Peek?': 'Qu’est-ce que Peek ?',
         'A link preview.': 'Un aperçu de lien.',
         'Privacy': 'Confidentialité',
@@ -81,8 +83,10 @@ class Extract(Env):
         tr, _ = si.pages()
         keys = si.all_keys(tr)
         for k in ['Peek — Little Browser', 'Preview links.', 'Peek', 'Features', 'What is Peek?', 'A link preview.',
-                  'Press <kbd>⌘</kbd> to <a href="/downloads">download</a> it.', 'Light', 'Language']:
+                  'Press <kbd>⌘</kbd> to <a href="/downloads">download</a> it.', 'Light', 'Language',
+                  'Pick one, or <button data-peek>replay it</button>.']:
             self.assertIn(k, keys)
+        self.assertNotIn('replay it', keys)  # a button in a sentence goes with it
         self.assertNotIn('⌘', keys)  # no letters: not text
         self.assertEqual(si.js_keys(), ['Hello', '{0} thing', '{0} things'])
 
@@ -104,6 +108,7 @@ class Render(Env):
         self.assertIn('content="Aperçu des liens."', out)
         self.assertIn('aria-label="Clair"', out)
         self.assertIn('<h1>Peek</h1>', out)
+        self.assertIn('<p>Choisissez, ou <button data-peek>rejouez</button>.</p>', out)
 
     def test_links_and_urls_follow_the_language(self):
         out = self.files['fr/features/peek/index.html']

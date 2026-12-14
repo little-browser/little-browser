@@ -67,8 +67,9 @@ UNTRANSLATED = {'privacy/index.html', 'terms/index.html', '404.html'}
 # Texts the pages' markup doesn't carry but the tool writes.
 EXTRA_STRINGS = ['Language']
 
+# A button in a sentence (the home page demo's "replay") is translated with the sentence, as a link is.
 INLINE = {'a', 'b', 'i', 'em', 'strong', 'kbd', 'code', 'span', 'br', 'small', 'mark', 'abbr', 'sub',
-          'sup', 'u', 's', 'wbr'}
+          'sup', 'u', 's', 'wbr', 'button'}
 TEXT_BLOCKS = {'p', 'li', 'td', 'th', 'summary', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'dd',
                'figcaption', 'caption', 'label', 'button', 'title', 'blockquote'}
 VOID = {'br', 'img', 'meta', 'link', 'input', 'hr', 'wbr', 'source', 'path', 'circle', 'rect', 'use',
