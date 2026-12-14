@@ -1066,7 +1066,7 @@ Little Browser is open source. What that means in practice:
 | What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key, the Widevine licence and VMP certificate (forks need their own). The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
 | Closed parts we use | The Widevine CDM (downloaded from Google only on user consent); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
-| Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. macOS and Windows decode them with the OS's decoders. Linux has none, so its builds ship ffmpeg's own H.264/AAC decoders, as other Chromium-based browsers on Linux do, and we carry that patent risk. |
+| Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. macOS, Windows and Android decode them with the OS's decoders. Linux has none, so its builds ship ffmpeg's own H.264/AAC decoders, as other Chromium-based browsers on Linux do, and we carry that patent risk. |
 | Security | `SECURITY.md`: private reporting through GitHub's private vulnerability reporting; we follow Chromium security releases within days. |
 | Trust | Publish build arguments and an SBOM per release; reproducible builds as a goal. |
 | Governance | Core team decides for now; write a governance doc before accepting outside maintainers. |

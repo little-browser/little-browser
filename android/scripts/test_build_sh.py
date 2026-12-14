@@ -130,6 +130,14 @@ class BuildShTest(unittest.TestCase):
             from_arg_file = set(re.findall(r"^(\w+) = ", f.read(), re.M))
         self.assertEqual(written - from_arg_file - CHROMIUM_BUILD_ARGS - declared_lb_args(), set())
 
+    def test_the_build_has_the_codecs_streaming_sites_use(self):
+        # Chromium builds H.264/AAC, HEVC and HLS only into Chrome-branded builds; without them most
+        # streams, DRM ones included, don't play. The release writes them as desktop's arg file does.
+        self.build("arm64", release="158.0.8127.107-3")
+        args = self.args("arm64")
+        self.assertIn("proprietary_codecs = true\n", args)
+        self.assertIn('ffmpeg_branding = "Chrome"\n', args)
+
     def test_an_apk_that_fails_its_check_stops_the_build(self):
         open(os.path.join(self.tmp, "apk-fails"), "w").close()
         result = self.build()

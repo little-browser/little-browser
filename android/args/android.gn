@@ -25,3 +25,8 @@ google_default_client_secret = ""
 
 # No field trials from Google: not even the testing config compiled into the binary.
 disable_fieldtrial_testing_config = true
+
+# Codecs for streaming sites (H.264/AAC, HEVC, HLS), which most DRM streams use too: Android's own
+# decoders (docs/design.md section 13, Codecs). Chromium turns these on only for Chrome-branded builds.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
