@@ -183,6 +183,13 @@
         <p class="arc-note">Inspirado no Arc, que está sendo descontinuado. <a href="/pt-br/arc-alternative">Vindo do Arc?</a></p>
       </div>
 
+      <!-- The demos, one per platform; site.js shows the visitor's (demo.js' demoFor) and the
+           switcher, which a page without scripts leaves hidden on the Mac's. -->
+      <div class="demo-pick" role="group" aria-label="Escolha uma demonstração" hidden>
+        <button type="button" data-demo-pick="macos" aria-pressed="true" translate="no">macOS</button>
+        <button type="button" data-demo-pick="android" aria-pressed="false" translate="no">Android</button>
+      </div>
+      <div class="demo" data-demo="macos">
       <div class="mock" aria-label="Janela do Little Browser: uma barra lateral à esquerda com a barra de ferramentas no topo; a página à direita">
         <aside class="m-side">
           <div class="m-top">
@@ -301,7 +308,141 @@
         <!-- The demo's pointer. -->
         <div class="m-cursor" aria-hidden="true"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.3 2.9-1.3-2.7-6.2h5.7z"/></svg><kbd>⇧</kbd></div>
       </div>
-      <p class="mock-caption">A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>repetir o Peek</button>.</p>
+      <p class="mock-caption">Uma prévia do design, não uma captura de tela. Escolha um espaço na parte de baixo da barra lateral ou <button data-peek>repita o Peek</button>.</p>
+      </div>
+
+      <!-- The Android phone (docs/ux.md §10): the page, the bar at the bottom, home over the page
+           (the tab count), the spaces sheet (the space button), a link's menu and the Peek sheet.
+           Its texts are the Mac window's, so they share its translations. site.js plays it. -->
+      <div class="demo" data-demo="android" hidden>
+      <div class="phone" aria-label="Little Browser em um celular Android: a página, com a barra embaixo">
+        <div class="p-status" aria-hidden="true"><span>9:41</span><span class="p-sys"><i></i><i></i></span></div>
+        <div class="p-screen">
+          <div class="p-page">
+            <article class="m-article">
+              <p class="m-kicker">Ensaio · 6 min de leitura</p>
+              <h4 class="m-title">O que um link sabe sobre você</h4>
+              <p class="m-byline">Por Mara Lindqvist · 18 de novembro</p>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <circle cx="300" cy="66" r="18" class="sun"/>
+                <path d="M0 92 C60 70 110 74 170 88 S290 104 400 80 V120 H0Z" class="hill1"/>
+                <path d="M0 104 C80 90 150 96 230 108 S340 112 400 102 V120 H0Z" class="hill2"/>
+              </svg>
+              <p>Copie um link de uma newsletter e olhe o final: uma cauda de letras e números que não tem nada a ver com a página. Ela diz quem enviou você, de qual e-mail, em que dia.</p>
+              <p>Nada disso é necessário para mostrar a página. Está ali para o site saber de onde você veio, o truque por trás da maioria dos <a class="m-link" data-peek data-peek-link>parâmetros de rastreamento</a>: pequenas etiquetas que seguem você de link em link.</p>
+              <p>Um navegador pode cortá-las antes mesmo de a página carregar. A página continua igual. Só o rastro some.</p>
+              <p class="m-more">Toque e segure um link e escolha Visualizar página para espiá-lo sem sair da página.</p>
+            </article>
+            <!-- The rest of the essay, as lines: room to scroll, which hides the bar. -->
+            <div class="p-rest" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+          <div class="p-blank" hidden>
+            <div class="m-article">
+              <h4 class="m-title"></h4>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+              </svg>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <!-- Home: a page per space, side by side; each its pinned tabs as rows, then its tabs as
+               cards. The open tab's card is marked (data-url: its site, for the bar). -->
+          <div class="p-home">
+            <div class="p-track">
+              <div class="p-hpage" data-space="0">
+                <div class="p-sec">Fixadas</div>
+                <div class="p-row"><b style="background:#3f63c2"></b>Calendário</div>
+                <div class="p-row"><b style="background:#c2513f"></b>E-mail</div>
+                <div class="p-sec">Abas</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>O que um link sabe sobre você</div>
+                  <div class="p-card" data-url="recipes.example"><b style="background:#2c8c8c"></b>Receitas para um domingo preguiçoso</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="1">
+                <div class="p-sec">Fixadas</div>
+                <div class="p-row"><b style="background:#5a9a3c"></b>Calendário de plantio</div>
+                <div class="p-sec">Abas</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="seedlist.example"><b style="background:#c2413f"></b>Quando semear tomates</div>
+                  <div class="p-card" data-url="seedlist.example"><b style="background:#3c8f6a"></b>Tabela de plantas companheiras</div>
+                  <div class="p-card" data-url="soil.example"><b style="background:#8a6a3c"></b>Compostagem em dez passos</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="2">
+                <div class="p-sec">Fixadas</div>
+                <div class="p-row"><b style="background:#6b4fc2"></b>Chat da equipe</div>
+                <div class="p-row"><b style="background:#d0a12a"></b>Tarefas</div>
+                <div class="p-sec">Abas</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="docs.example"><b style="background:#2f7fd0"></b>Plano trimestral</div>
+                  <div class="p-card" data-url="docs.example"><b style="background:#4f9a8a"></b>Notas de reunião</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="3">
+                <div class="p-sec">Fixadas</div>
+                <div class="p-row"><b style="background:#b0427a"></b>Lista de leitura</div>
+                <div class="p-sec">Abas</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="longreads.example"><b style="background:#c26a2f"></b>A arte tranquila de caminhar</div>
+                  <div class="p-card" data-url="longreads.example"><b style="background:#5a6ab0"></b>Contos curtos para uma viagem de trem</div>
+                  <div class="p-card" data-url="letters.example"><b style="background:#7a8a3c"></b>Um ano de cartas</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- The bar: the space button, the page's domain (on home, the address), the tab count, ＋. -->
+          <div class="p-bar">
+            <button type="button" class="p-space" aria-label="Espaços"><span class="p-disc">🏡</span></button>
+            <span class="p-dom"><span class="p-lock" aria-hidden="true">🔒</span><span class="p-url">fieldnotes.example</span><span class="p-chev" aria-hidden="true">⌃</span></span>
+            <span class="p-addr">Pesquise ou digite um endereço</span>
+            <button type="button" class="p-count" aria-label="Abas"><span>2</span></button>
+            <span class="p-plus" aria-hidden="true">＋</span>
+            <span class="p-up" aria-hidden="true">⌃</span>
+          </div>
+          <div class="p-scrim"></div>
+          <!-- The spaces sheet: each space, the shown one marked. -->
+          <div class="p-sheet p-spaces">
+            <i class="p-grab"></i>
+            <div class="p-sheet-head">Espaços</div>
+            <button type="button" data-h="222" title="Pessoal" aria-pressed="true" aria-label="Espaço Pessoal">🏡</button>
+            <button type="button" data-h="150" title="Jardim" aria-pressed="false" aria-label="Espaço Jardim">🌱</button>
+            <button type="button" data-h="24" title="Trabalho" aria-pressed="false" aria-label="Espaço Trabalho">💼</button>
+            <button type="button" data-h="300" title="Leitura" aria-pressed="false" aria-label="Espaço Leitura">📚</button>
+          </div>
+          <!-- A link's menu, held: its address, then Chromium's items, Preview page among them. -->
+          <div class="p-sheet p-menu" aria-hidden="true">
+            <div class="p-menu-url" translate="no">linkguide.example/tracking-parameters</div>
+            <div class="p-item">Abrir em nova aba</div>
+            <div class="p-item">Abrir em aba anônima</div>
+            <div class="p-item p-preview">Visualizar página</div>
+            <div class="p-item">Copiar endereço do link</div>
+          </div>
+          <!-- Peek: the sheet from the bottom, its header naming the site; dragged down, it closes. -->
+          <div class="p-sheet p-peek" aria-hidden="true">
+            <i class="p-grab"></i>
+            <div class="p-peek-head"><span class="p-peek-x">×</span><span class="p-peek-site">linkguide.example</span><span class="p-peek-open">⤢</span></div>
+            <article class="m-article">
+              <p class="m-kicker">Guia de links</p>
+              <h4 class="m-title">Parâmetros de rastreamento, explicados</h4>
+              <p>Um parâmetro de rastreamento é uma etiqueta adicionada ao fim de um link, como utm_source ou fbclid. Ela diz ao site, e a quem cuida dos anúncios dele, de onde veio o clique.</p>
+              <p>Tire-a e o link continua funcionando. Nada na página precisa dela.</p>
+              <ul class="m-list">
+                <li>Adicionados por newsletters, anúncios e apps sociais.</li>
+                <li>Lidos pelo site e pelas análises dele.</li>
+                <li>Seguros de remover: a página continua igual.</li>
+              </ul>
+            </article>
+          </div>
+          <!-- The demo's finger: a touch, a ring while it holds. -->
+          <i class="p-touch" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="mock-caption">Uma prévia do design, não uma captura de tela. Toque no botão do espaço ou no número de abas na barra ou <button data-peek>repita a demonstração</button>.</p>
+      </div>
     </div>
   </section>
 

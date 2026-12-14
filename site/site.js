@@ -48,10 +48,15 @@
     applyTheme(t);
   });
 
+  // The demos' players, by demo.js' DEMOS name: start() plays one now, stop() ends it. The
+  // switcher below picks which demo shows.
+  const players = {};
+
   // Product mock: spaces, each with its own colour, tabs and page, and the demo.
   const mock = document.querySelector('.mock');
   if (mock) {
     const spaces = [...mock.querySelectorAll('.m-spaces button')];
+    for (const b of spaces) b.style.setProperty('--h', b.dataset.h);
     // The first space's open tab is the article (.m-page); another's is a plain page (.m-blank)
     // with its open tab's title. Without .m-blank (a page cached from before it), only the
     // colour and the name change.
@@ -219,7 +224,8 @@
       };
       mock.addEventListener('focusin', stop);
       mock.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); });
-      for (const el of document.querySelectorAll('[data-peek]')) {
+      // Its own replay buttons: the page has a demo per platform.
+      for (const el of (mock.closest('.demo') || document).querySelectorAll('[data-peek]')) {
         el.addEventListener('click', (e) => {
           e.preventDefault();
           // The whole window in view, below the sticky header.
@@ -243,7 +249,239 @@
         if (!mock.contains(document.activeElement)) playIn(700);
       }, { threshold: 0.5 });
       io.observe(mock);
+      players.macos = { start: () => { io.disconnect(); play(); }, stop };
     }
+  }
+
+  // The Android phone (docs/ux.md §10): the bar's space button opens the spaces sheet, its tab
+  // count home, a card on home shows its tab, and scrolling the page hides the bar. Its demo
+  // follows the Mac's: through the spaces on home (a swipe to the next, the spaces sheet back to
+  // the first), to the open tab, a scroll that hides the bar, a long-press on the link and Preview
+  // page, the Peek dragged away, and back up, the bar with it. A finger does the touches.
+  const phone = document.querySelector('.phone');
+  const P = window.LBDemo;
+  if (phone && P && P.phoneTour) {
+    const q = (sel) => phone.querySelector(sel);
+    const screen = q('.p-screen');
+    const page = q('.p-page');
+    const blank = q('.p-blank');
+    const link = q('[data-peek-link]');
+    const finger = q('.p-touch');
+    const spaceBtn = q('.p-space');
+    const count = q('.p-count');
+    const spaces = [...phone.querySelectorAll('.p-spaces button')];
+    const homePages = [...phone.querySelectorAll('.p-hpage')];
+    let shown = 0;
+    for (const b of spaces) b.style.setProperty('--h', b.dataset.h);
+    // A space's open tab (its .on card) shown, or a card picked on its page of home.
+    const showTab = (card) => {
+      const i = homePages.indexOf(card.closest('.p-hpage'));
+      for (const c of homePages[i].querySelectorAll('.p-card')) c.classList.toggle('on', c === card);
+      const first = i === 0 && card === homePages[0].querySelector('.p-card');
+      page.hidden = !first;
+      blank.hidden = first;
+      blank.querySelector('.m-title').textContent = card.textContent.trim();
+      q('.p-url').textContent = card.dataset.url || '';
+    };
+    // Space i, its colour and icon on the bar, its page of home in view and its open tab behind.
+    const setSpace = (i) => {
+      shown = i;
+      const b = spaces[i];
+      phone.style.setProperty('--ws-hue', b.dataset.h);
+      phone.style.setProperty('--p-space', String(i));
+      q('.p-disc').textContent = b.textContent.trim();
+      for (const s of spaces) s.setAttribute('aria-pressed', String(s === b));
+      q('.p-count span').textContent = String(homePages[i].querySelectorAll('.p-row, .p-card').length);
+      showTab(homePages[i].querySelector('.p-card.on') || homePages[i].querySelector('.p-card'));
+    };
+    const SHEETS = ['spaces-open', 'menu-open', 'peek-open', 'peek-drag', 'menu-pick'];
+    const closeSheets = () => phone.classList.remove(...SHEETS);
+    // Scrolling the page down hides the bar, up brings it back, as reading does.
+    let lastTop = 0;
+    page.addEventListener('scroll', () => {
+      const top = page.scrollTop;
+      if (Math.abs(top - lastTop) < 4) return;
+      phone.classList.toggle('bar-hidden', top > lastTop && top > 8);
+      lastTop = top;
+    }, { passive: true });
+
+    // The visitor's taps.
+    spaceBtn.addEventListener('click', () => {
+      phone.classList.toggle('spaces-open');
+    });
+    spaces.forEach((b, i) => b.addEventListener('click', () => { setSpace(i); closeSheets(); }));
+    count.addEventListener('click', () => phone.classList.toggle('home'));
+    for (const card of phone.querySelectorAll('.p-card')) {
+      card.addEventListener('click', () => { showTab(card); phone.classList.remove('home'); });
+    }
+    q('.p-scrim').addEventListener('click', closeSheets);
+
+    // The demo. An element's middle in the screen's coordinates: for a wrapped link, its longest line's.
+    const at = (el, fx = 0.5, fy = 0.5) => {
+      const s = screen.getBoundingClientRect();
+      const r = P.aimRect(el.getClientRects()) || el.getBoundingClientRect();
+      return [r.left + r.width * fx - s.left, r.top + r.height * fy - s.top];
+    };
+    const runs = P.runs(setTimeout);
+    const wait = runs.wait;
+    let later = 0;
+    const playIn = (ms) => {
+      clearTimeout(later);
+      later = setTimeout(() => play(), ms);
+    };
+    const point = ([x, y]) => { finger.style.transform = `translate(${x}px, ${y}px)`; };
+    const tap = async (id) => {
+      finger.classList.add('press');
+      await wait(id, 160);
+      finger.classList.remove('press');
+    };
+    // A drag from one point to another: the finger down, along, and up.
+    const drag = async (id, from, to, during) => {
+      point(from);
+      await wait(id, 650);
+      finger.classList.add('press', 'drag');
+      await wait(id, 120);
+      point(to);
+      during();
+      await wait(id, 620);
+      finger.classList.remove('press', 'drag');
+    };
+    const reset = () => {
+      phone.classList.remove('home', 'bar-hidden', ...SHEETS);
+      finger.classList.remove('on', 'press', 'drag', 'hold');
+    };
+    const play = async () => {
+      clearTimeout(later);
+      const id = runs.start();
+      reset();
+      setSpace(0);
+      page.scrollTop = 0;
+      lastTop = 0;
+      const s = screen.getBoundingClientRect();
+      finger.style.transition = 'none';
+      point([s.width * 0.7, s.height * 0.78]);
+      void finger.offsetWidth;
+      finger.style.transition = '';
+      try {
+        await wait(id, 50);
+        finger.classList.add('on');
+        // Home, from the tab count.
+        point(at(count));
+        await wait(id, 850);
+        await tap(id);
+        phone.classList.add('home');
+        await wait(id, 900);
+        for (const step of P.phoneTour(spaces.length)) {
+          if (step.by === 'swipe') {
+            await drag(id, [s.width * 0.78, s.height * 0.42], [s.width * 0.22, s.height * 0.42], () => setSpace(step.to));
+          } else {
+            point(at(spaceBtn));
+            await wait(id, 800);
+            await tap(id);
+            phone.classList.add('spaces-open');
+            await wait(id, 700);
+            point(at(spaces[step.to], 0.3));
+            await wait(id, 750);
+            await tap(id);
+            setSpace(step.to);
+            closeSheets();
+          }
+          await wait(id, 800);
+        }
+        // Its open tab, from its card.
+        point(at(homePages[0].querySelector('.p-card.on')));
+        await wait(id, 850);
+        await tap(id);
+        phone.classList.remove('home');
+        await wait(id, 900);
+        // Reading on: the page scrolls to the link and the bar hides.
+        const top = P.phoneScrollTop(link.getBoundingClientRect(), page.getBoundingClientRect(), page.scrollTop,
+          page.scrollHeight - page.clientHeight, 70, 90);
+        await drag(id, [s.width * 0.55, s.height * 0.72], [s.width * 0.55, s.height * 0.4],
+          () => page.scrollTo({ top, behavior: 'smooth' }));
+        await wait(id, 500);
+        // The link, held: its menu, and Preview page.
+        point(at(link));
+        await wait(id, 900);
+        finger.classList.add('press', 'hold');
+        await wait(id, 650);
+        finger.classList.remove('press', 'hold');
+        phone.classList.add('menu-open');
+        await wait(id, 900);
+        point(at(q('.p-preview'), 0.35));
+        await wait(id, 800);
+        phone.classList.add('menu-pick');
+        await tap(id);
+        await wait(id, 120);
+        phone.classList.remove('menu-open', 'menu-pick');
+        phone.classList.add('peek-open');
+        await wait(id, 2200);
+        // The Peek dragged down by its header, and gone.
+        const head = at(q('.p-peek-head'));
+        await drag(id, head, [head[0], head[1] + s.height * 0.3], () => phone.classList.add('peek-drag'));
+        phone.classList.remove('peek-open', 'peek-drag');
+        await wait(id, 700);
+        // Back up: the bar comes back with it.
+        await drag(id, [s.width * 0.55, s.height * 0.35], [s.width * 0.55, s.height * 0.7],
+          () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+        await wait(id, 400);
+        finger.classList.remove('on');
+      } catch (e) {
+        if (e !== P.STOPPED) throw e;
+      }
+    };
+    // The visitor takes over with a tap or focus in the phone, as on the Mac's window.
+    const stop = () => {
+      clearTimeout(later);
+      runs.stop();
+      finger.classList.remove('on', 'press', 'drag', 'hold');
+    };
+    phone.addEventListener('focusin', stop);
+    phone.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); });
+    for (const el of (phone.closest('.demo') || document).querySelectorAll('[data-peek]')) {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        const nav = document.querySelector('.nav');
+        const by = P.scrollToShow(phone.getBoundingClientRect(), nav ? nav.getBoundingClientRect().bottom : 0, innerHeight);
+        if (by === null) play();
+        else {
+          scrollBy({ top: by, behavior: 'smooth' });
+          playIn(450);
+        }
+      });
+    }
+    setSpace(0);
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((x) => x.isIntersecting)) return;
+      io.disconnect();
+      if (!phone.contains(document.activeElement)) playIn(700);
+    }, { threshold: 0.5 });
+    io.observe(phone);
+    players.android = { start: () => { io.disconnect(); play(); }, stop };
+  }
+
+  // The switcher: the visitor's platform's demo first (demo.js' demoFor), the others a tap away.
+  // Without scripts, or a page cached from before it, the Mac's demo shows alone.
+  const pick = document.querySelector('.demo-pick');
+  const LD = window.LBDownloads;
+  if (pick && P && P.demoFor && LD && LD.osFrom) {
+    const demos = [...document.querySelectorAll('.demo[data-demo]')];
+    const buttons = [...pick.querySelectorAll('[data-demo-pick]')];
+    const show = (name, start) => {
+      for (const d of demos) {
+        const on = d.dataset.demo === name;
+        if (!on && !d.hidden && players[d.dataset.demo]) players[d.dataset.demo].stop();
+        d.hidden = !on;
+      }
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.demoPick === name));
+      if (start && players[name]) players[name].start();
+    };
+    const uad = navigator.userAgentData;
+    const os = LD.osFrom(navigator.userAgent, (uad && uad.platform) || navigator.platform, navigator.maxTouchPoints);
+    const mobile = uad && typeof uad.mobile === 'boolean' ? uad.mobile : /Mobile/.test(navigator.userAgent);
+    show(P.demoFor(os, mobile), false);
+    pick.hidden = false;
+    for (const b of buttons) b.addEventListener('click', () => show(b.dataset.demoPick, true));
   }
 
   // Downloads: a button for this visitor's system (home page and /downloads), and the list of
@@ -286,19 +524,11 @@
     };
     const store = (os) => STORE_PAGES[D.buildPlatform(os)];
 
-    // Best guess at the OS and, on a computer, the chip (downloads.js' archFromBrowser). iPadOS
-    // reports itself as a Mac with touch; a Chromebook's browser, as Linux on X11 with CrOS.
+    // Best guess at the OS (downloads.js' osFrom) and, on a computer, the chip (archFromBrowser).
     const detect = async () => {
       const ua = navigator.userAgent;
       const uad = navigator.userAgentData;
-      const p = (uad && uad.platform) || navigator.platform || '';
-      let os = null;
-      if (/iPhone|iPad|iPod/.test(ua) || (/Mac/i.test(p) && navigator.maxTouchPoints > 1)) os = 'ios';
-      else if (/Android/i.test(ua)) os = 'android';
-      else if (/Mac/i.test(p)) os = 'macos';
-      else if (/Win/i.test(p)) os = 'windows';
-      else if (/CrOS/.test(ua) || /Chrome ?OS/i.test(p)) os = 'chromeos';
-      else if (/Linux|X11/i.test(p)) os = 'linux';
+      const os = D.osFrom(ua, (uad && uad.platform) || navigator.platform, navigator.maxTouchPoints);
       let hints = null;
       if (['macos', 'windows', 'linux', 'chromeos'].includes(os) && uad && uad.getHighEntropyValues) {
         try { hints = await uad.getHighEntropyValues(['architecture', 'bitness']); } catch {}

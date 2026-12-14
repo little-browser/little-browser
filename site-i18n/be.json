@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Іх чытае сайт і яго аналітыка.",
   "Safe to remove: the page stays the same.": "Іх можна смела прыбраць: старонка не зменіцца.",
   "That's why some browsers remove the common ones for you, before the page loads.": "Таму некаторыя браўзеры самі прыбіраюць самыя распаўсюджаныя яшчэ да загрузкі старонкі.",
-  "replay the Peek": "паўтарыць Peek",
   "Small on purpose.": "Малы наўмысна.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Толькі некалькі рэчаў, зробленых старанна. Нічога над старонкай, ніякай панэлі закладак, ніякіх значкоў і ўсплывальных вокнаў. Старонка займае амаль усё акно.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Адна бакавая панэль для ўсяго</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "На Mac ён правярае новую версію кожныя чатыры гадзіны і пытаецца перад устаноўкай, праверыўшы падпіс абнаўлення, а абнаўленне бяспекі нельга прапусціць. На Android кожную новую версію прыносіць наш рэпазіторый F-Droid. У абодвух выпадках выпраўленні з асноўнага Chromium даходзяць да вас неўзабаве пасля выхаду.",
   "Which devices does it run on?": "На якіх прыладах ён працуе?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "Бэта — для Mac з Apple silicon або Intel і для тэлефонаў, планшэтаў і Chromebook на Android. Версій для Windows, Linux, iPhone і iPad пакуль няма.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser — невялікі прыватны браўзер з адкрытым кодам для Mac і Android, натхнёны Arc. Бакавая панэль, прасторы, перадпрагляд спасылак Peek і нічога пра вас на нашых серверах. Імпартуе вашы прасторы і ўкладкі з Arc."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser — невялікі прыватны браўзер з адкрытым кодам для Mac і Android, натхнёны Arc. Бакавая панэль, прасторы, перадпрагляд спасылак Peek і нічога пра вас на нашых серверах. Імпартуе вашы прасторы і ўкладкі з Arc.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Гэта макет, а не здымак экрана. Выберыце прастору ўнізе бакавой панэлі або <button data-peek>паўтарыце Peek</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Гэта макет, а не здымак экрана. Націсніце кнопку прасторы або колькасць укладак на панэлі ці <button data-peek>паўтарыце дэманстрацыю</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Утрымлівайце спасылку і выберыце «Папярэдні прагляд старонкі», каб зазірнуць у яе, не пакідаючы старонку.",
+  "Search or address": "Пошук або адрас",
+  "Open in new tab": "Адкрыць у новай укладцы",
+  "Open in incognito tab": "Адкрыць ва ўкладцы інкогніта",
+  "Preview page": "Папярэдні прагляд старонкі",
+  "Copy link address": "Скапіраваць адрас спасылкі",
+  "Choose a demo": "Выберыце дэманстрацыю",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Little Browser на тэлефоне Android: старонка, унізе панэль"
  },
  "js": {
   "iPhone and iPad": "iPhone і iPad",

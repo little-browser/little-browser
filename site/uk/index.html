@@ -183,6 +183,13 @@
         <p class="arc-note">Натхненний Arc, який закривають. <a href="/uk/arc-alternative">Переходите з Arc?</a></p>
       </div>
 
+      <!-- The demos, one per platform; site.js shows the visitor's (demo.js' demoFor) and the
+           switcher, which a page without scripts leaves hidden on the Mac's. -->
+      <div class="demo-pick" role="group" aria-label="Виберіть демонстрацію" hidden>
+        <button type="button" data-demo-pick="macos" aria-pressed="true" translate="no">macOS</button>
+        <button type="button" data-demo-pick="android" aria-pressed="false" translate="no">Android</button>
+      </div>
+      <div class="demo" data-demo="macos">
       <div class="mock" aria-label="Вікно Little Browser: бічна панель ліворуч, угорі на ній панель інструментів; сторінка праворуч">
         <aside class="m-side">
           <div class="m-top">
@@ -301,7 +308,141 @@
         <!-- The demo's pointer. -->
         <div class="m-cursor" aria-hidden="true"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.3 2.9-1.3-2.7-6.2h5.7z"/></svg><kbd>⇧</kbd></div>
       </div>
-      <p class="mock-caption">A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>переглянути Peek ще раз</button>.</p>
+      <p class="mock-caption">Це макет, а не знімок екрана. Виберіть простір унизу бічної панелі або <button data-peek>перегляньте Peek ще раз</button>.</p>
+      </div>
+
+      <!-- The Android phone (docs/ux.md §10): the page, the bar at the bottom, home over the page
+           (the tab count), the spaces sheet (the space button), a link's menu and the Peek sheet.
+           Its texts are the Mac window's, so they share its translations. site.js plays it. -->
+      <div class="demo" data-demo="android" hidden>
+      <div class="phone" aria-label="Little Browser на телефоні Android: сторінка, унизу панель">
+        <div class="p-status" aria-hidden="true"><span>9:41</span><span class="p-sys"><i></i><i></i></span></div>
+        <div class="p-screen">
+          <div class="p-page">
+            <article class="m-article">
+              <p class="m-kicker">Есей · 6 хв читання</p>
+              <h4 class="m-title">Що посилання знає про вас</h4>
+              <p class="m-byline">Авторка: Мара Ліндквіст · 18 листопада</p>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <circle cx="300" cy="66" r="18" class="sun"/>
+                <path d="M0 92 C60 70 110 74 170 88 S290 104 400 80 V120 H0Z" class="hill1"/>
+                <path d="M0 104 C80 90 150 96 230 108 S340 112 400 102 V120 H0Z" class="hill2"/>
+              </svg>
+              <p>Скопіюйте посилання з розсилки й подивіться на його кінець: хвіст із літер і цифр, що не має нічого спільного зі сторінкою. Він каже, хто вас надіслав, з якого листа й котрого дня.</p>
+              <p>Нічого з цього не потрібно, щоб показати вам сторінку. Воно там, щоб сайт знав, звідки ви прийшли, — на цьому побудована більшість <a class="m-link" data-peek data-peek-link>параметрів відстеження</a>: маленьких міток, що йдуть за вами від посилання до посилання.</p>
+              <p>Браузер може відрізати їх ще до того, як сторінка завантажиться. Сторінка виглядає так само. Зникає лише слід.</p>
+              <p class="m-more">Утримуйте посилання й виберіть «Попередній перегляд сторінки», щоб зазирнути в нього, не залишаючи сторінки.</p>
+            </article>
+            <!-- The rest of the essay, as lines: room to scroll, which hides the bar. -->
+            <div class="p-rest" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+          <div class="p-blank" hidden>
+            <div class="m-article">
+              <h4 class="m-title"></h4>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+              </svg>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <!-- Home: a page per space, side by side; each its pinned tabs as rows, then its tabs as
+               cards. The open tab's card is marked (data-url: its site, for the bar). -->
+          <div class="p-home">
+            <div class="p-track">
+              <div class="p-hpage" data-space="0">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#3f63c2"></b>Календар</div>
+                <div class="p-row"><b style="background:#c2513f"></b>Пошта</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>Що посилання знає про вас</div>
+                  <div class="p-card" data-url="recipes.example"><b style="background:#2c8c8c"></b>Рецепти для лінивої неділі</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="1">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#5a9a3c"></b>Календар посадок</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="seedlist.example"><b style="background:#c2413f"></b>Коли сіяти томати</div>
+                  <div class="p-card" data-url="seedlist.example"><b style="background:#3c8f6a"></b>Таблиця сумісних посадок</div>
+                  <div class="p-card" data-url="soil.example"><b style="background:#8a6a3c"></b>Компост за десять кроків</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="2">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#6b4fc2"></b>Чат команди</div>
+                <div class="p-row"><b style="background:#d0a12a"></b>Завдання</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="docs.example"><b style="background:#2f7fd0"></b>Квартальний план</div>
+                  <div class="p-card" data-url="docs.example"><b style="background:#4f9a8a"></b>Нотатки зустрічей</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="3">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#b0427a"></b>Список для читання</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="longreads.example"><b style="background:#c26a2f"></b>Тихе мистецтво ходьби</div>
+                  <div class="p-card" data-url="longreads.example"><b style="background:#5a6ab0"></b>Оповідання для поїздки потягом</div>
+                  <div class="p-card" data-url="letters.example"><b style="background:#7a8a3c"></b>Рік у листах</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- The bar: the space button, the page's domain (on home, the address), the tab count, ＋. -->
+          <div class="p-bar">
+            <button type="button" class="p-space" aria-label="Простори"><span class="p-disc">🏡</span></button>
+            <span class="p-dom"><span class="p-lock" aria-hidden="true">🔒</span><span class="p-url">fieldnotes.example</span><span class="p-chev" aria-hidden="true">⌃</span></span>
+            <span class="p-addr">Пошук або адреса</span>
+            <button type="button" class="p-count" aria-label="Tabs"><span>2</span></button>
+            <span class="p-plus" aria-hidden="true">＋</span>
+            <span class="p-up" aria-hidden="true">⌃</span>
+          </div>
+          <div class="p-scrim"></div>
+          <!-- The spaces sheet: each space, the shown one marked. -->
+          <div class="p-sheet p-spaces">
+            <i class="p-grab"></i>
+            <div class="p-sheet-head">Простори</div>
+            <button type="button" data-h="222" title="Особисте" aria-pressed="true" aria-label="Особистий простір">🏡</button>
+            <button type="button" data-h="150" title="Садівництво" aria-pressed="false" aria-label="Простір «Садівництво»">🌱</button>
+            <button type="button" data-h="24" title="Робота" aria-pressed="false" aria-label="Робочий простір">💼</button>
+            <button type="button" data-h="300" title="Читання" aria-pressed="false" aria-label="Простір «Читання»">📚</button>
+          </div>
+          <!-- A link's menu, held: its address, then Chromium's items, Preview page among them. -->
+          <div class="p-sheet p-menu" aria-hidden="true">
+            <div class="p-menu-url" translate="no">linkguide.example/tracking-parameters</div>
+            <div class="p-item">Відкрити в новій вкладці</div>
+            <div class="p-item">Відкрити в анонімній вкладці</div>
+            <div class="p-item p-preview">Попередній перегляд сторінки</div>
+            <div class="p-item">Копіювати адресу посилання</div>
+          </div>
+          <!-- Peek: the sheet from the bottom, its header naming the site; dragged down, it closes. -->
+          <div class="p-sheet p-peek" aria-hidden="true">
+            <i class="p-grab"></i>
+            <div class="p-peek-head"><span class="p-peek-x">×</span><span class="p-peek-site">linkguide.example</span><span class="p-peek-open">⤢</span></div>
+            <article class="m-article">
+              <p class="m-kicker">Довідник про посилання</p>
+              <h4 class="m-title">Що таке параметри відстеження</h4>
+              <p>Параметр відстеження — це мітка в кінці посилання, як-от utm_source чи fbclid. Вона каже сайту й тому, хто показує на ньому рекламу, звідки прийшов клік.</p>
+              <p>Приберіть її, і посилання все одно працює. Сторінці вона не потрібна.</p>
+              <ul class="m-list">
+                <li>Їх додають розсилки, реклама й соцмережі.</li>
+                <li>Їх читає сайт і його аналітика.</li>
+                <li>Їх можна сміливо прибрати: сторінка не зміниться.</li>
+              </ul>
+            </article>
+          </div>
+          <!-- The demo's finger: a touch, a ring while it holds. -->
+          <i class="p-touch" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="mock-caption">Це макет, а не знімок екрана. Торкніться кнопки простору або кількості вкладок на панелі чи <button data-peek>перегляньте демонстрацію ще раз</button>.</p>
+      </div>
     </div>
   </section>
 

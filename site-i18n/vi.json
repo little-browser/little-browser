@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Do trang web và công cụ phân tích của nó đọc.",
   "Safe to remove: the page stays the same.": "Bỏ đi cũng không sao: trang vẫn như cũ.",
   "That's why some browsers remove the common ones for you, before the page loads.": "Vì vậy một số trình duyệt tự bỏ những tham số phổ biến giúp bạn, trước khi trang tải.",
-  "replay the Peek": "phát lại Peek",
   "Small on purpose.": "Nhỏ có chủ đích.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Chỉ vài thứ, làm cẩn thận. Không có gì phía trên trang, không có thanh dấu trang, không huy hiệu hay cửa sổ bật lên. Trang có gần như cả cửa sổ.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Một thanh bên cho mọi thứ</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "Trên Mac, nó kiểm tra phiên bản mới bốn giờ một lần và hỏi trước khi cài, sau khi kiểm tra chữ ký của bản cập nhật, và bản cập nhật bảo mật không thể bỏ qua. Trên Android, kho F-Droid của chúng tôi mang đến từng phiên bản mới. Dù theo cách nào, các bản vá từ Chromium upstream cũng đến với bạn ngay sau khi được phát hành.",
   "Which devices does it run on?": "Nó chạy trên những thiết bị nào?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "Bản beta dành cho Mac dùng Apple silicon hoặc Intel, và cho điện thoại, máy tính bảng và Chromebook chạy Android. Phiên bản Windows, Linux, iPhone và iPad chưa có.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser là trình duyệt nhỏ gọn, riêng tư, mã nguồn mở cho Mac và Android, lấy cảm hứng từ Arc. Một thanh bên, không gian, xem trước liên kết Peek, và không có gì về bạn trên máy chủ của chúng tôi. Nhập được các không gian và tab Arc của bạn."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser là trình duyệt nhỏ gọn, riêng tư, mã nguồn mở cho Mac và Android, lấy cảm hứng từ Arc. Một thanh bên, không gian, xem trước liên kết Peek, và không có gì về bạn trên máy chủ của chúng tôi. Nhập được các không gian và tab Arc của bạn.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Đây là bản xem trước thiết kế, không phải ảnh chụp màn hình. Chọn một không gian ở cuối thanh bên, hoặc <button data-peek>phát lại Peek</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Đây là bản xem trước thiết kế, không phải ảnh chụp màn hình. Chạm vào nút không gian hoặc số thẻ trên thanh, hoặc <button data-peek>phát lại bản minh họa</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Nhấn giữ một liên kết rồi chọn Xem trước trang để xem lướt qua mà không rời trang.",
+  "Search or address": "Tìm kiếm hoặc nhập địa chỉ",
+  "Open in new tab": "Mở trong thẻ mới",
+  "Open in incognito tab": "Mở trong thẻ ẩn danh",
+  "Preview page": "Xem trước trang",
+  "Copy link address": "Sao chép địa chỉ liên kết",
+  "Choose a demo": "Chọn bản minh họa",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Little Browser trên điện thoại Android: trang web, với thanh ở dưới cùng"
  },
  "js": {
   "iPhone and iPad": "iPhone và iPad",

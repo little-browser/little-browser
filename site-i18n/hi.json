@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "साइट और उसका एनालिटिक्स इन्हें पढ़ते हैं।",
   "Safe to remove: the page stays the same.": "हटाना सुरक्षित है: पेज वैसा ही रहता है।",
   "That's why some browsers remove the common ones for you, before the page loads.": "इसीलिए कुछ ब्राउज़र आम पैरामीटर आपके लिए पेज लोड होने से पहले ही हटा देते हैं।",
-  "replay the Peek": "Peek फिर से चलाएँ",
   "Small on purpose.": "जान-बूझकर छोटा।",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "बस कुछ ही चीज़ें, सावधानी से बनाई गई। पेज के ऊपर कुछ नहीं, कोई बुकमार्क बार नहीं, और कोई बैज या पॉप-अप नहीं। पेज को लगभग पूरी विंडो मिलती है।",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">हर चीज़ के लिए एक साइडबार</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "Mac पर यह हर चार घंटे में नया वर्शन देखता है और अपडेट का सिग्नेचर जाँचकर इंस्टॉल करने से पहले पूछता है, और सुरक्षा अपडेट छोड़ा नहीं जा सकता। Android पर, हमारी F-Droid रिपॉज़िटरी हर नया वर्शन लाती है। दोनों ही तरह, अपस्ट्रीम Chromium के सुधार जारी होने के कुछ ही समय बाद आप तक पहुँच जाते हैं।",
   "Which devices does it run on?": "यह किन डिवाइस पर चलता है?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "बीटा Apple silicon या Intel वाले Mac और Android फ़ोन, टैबलेट और Chromebook के लिए है। Windows, Linux, iPhone और iPad वर्शन अभी उपलब्ध नहीं हैं।",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser Mac और Android के लिए एक छोटा, प्राइवेट, ओपन-सोर्स ब्राउज़र है, जो Arc से प्रेरित है। एक साइडबार, स्पेस, Peek लिंक प्रीव्यू, और हमारे सर्वर पर आपके बारे में कुछ नहीं। आपके Arc स्पेस और टैब इंपोर्ट करता है।"
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser Mac और Android के लिए एक छोटा, प्राइवेट, ओपन-सोर्स ब्राउज़र है, जो Arc से प्रेरित है। एक साइडबार, स्पेस, Peek लिंक प्रीव्यू, और हमारे सर्वर पर आपके बारे में कुछ नहीं। आपके Arc स्पेस और टैब इंपोर्ट करता है।",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "यह डिज़ाइन की झलक है, स्क्रीनशॉट नहीं। साइडबार के नीचे कोई स्पेस चुनें, या <button data-peek>Peek फिर से चलाएँ</button>।",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "यह डिज़ाइन की झलक है, स्क्रीनशॉट नहीं। बार पर स्पेस बटन या टैब की गिनती पर टैप करें, या <button data-peek>डेमो फिर से चलाएँ</button>।",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "पेज छोड़े बिना किसी लिंक पर झाँकने के लिए उसे दबाकर रखें, फिर पेज की झलक देखें चुनें।",
+  "Search or address": "खोजें या पता डालें",
+  "Open in new tab": "नए टैब में खोलें",
+  "Open in incognito tab": "गुप्त टैब में खोलें",
+  "Preview page": "पेज की झलक देखें",
+  "Copy link address": "लिंक का पता कॉपी करें",
+  "Choose a demo": "डेमो चुनें",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Android फ़ोन पर Little Browser: पेज, और नीचे बार"
  },
  "js": {
   "iPhone and iPad": "iPhone और iPad",

@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Lus par le site et ses outils d’analyse.",
   "Safe to remove: the page stays the same.": "Sans risque à retirer : la page reste la même.",
   "That's why some browsers remove the common ones for you, before the page loads.": "C’est pourquoi certains navigateurs retirent les plus courants pour vous, avant le chargement de la page.",
-  "replay the Peek": "rejouer le Peek",
   "Small on purpose.": "Petit, volontairement.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Peu de choses, faites avec soin. Rien au-dessus de la page, pas de barre de favoris, ni pastilles ni fenêtres surgissantes. La page occupe presque toute la fenêtre.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Une seule barre latérale pour tout</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "Sur Mac, il cherche une nouvelle version toutes les quatre heures et demande avant de l’installer, après avoir vérifié la signature de la mise à jour, et une mise à jour de sécurité ne peut pas être ignorée. Sur Android, notre dépôt F-Droid apporte chaque nouvelle version. Dans les deux cas, les correctifs de Chromium en amont vous parviennent peu après leur sortie.",
   "Which devices does it run on?": "Sur quels appareils fonctionne-t-il ?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "La bêta est pour les Mac avec puce Apple ou processeur Intel, et pour les téléphones, tablettes et Chromebooks Android. Les versions Windows, Linux, iPhone et iPad ne sont pas encore disponibles.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser est un petit navigateur privé et open source pour Mac et Android, inspiré d’Arc. Une barre latérale, des espaces, l’aperçu de liens Peek, et rien sur vous sur nos serveurs. Importe vos espaces et onglets Arc."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser est un petit navigateur privé et open source pour Mac et Android, inspiré d’Arc. Une barre latérale, des espaces, l’aperçu de liens Peek, et rien sur vous sur nos serveurs. Importe vos espaces et onglets Arc.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Un aperçu du design, pas une capture d’écran. Choisissez un espace en bas de la barre latérale, ou <button data-peek>rejouez le Peek</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Un aperçu du design, pas une capture d’écran. Touchez le bouton de l’espace ou le nombre d’onglets dans la barre, ou <button data-peek>rejouez la démo</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Appuyez longuement sur un lien, puis sur Aperçu de la page, pour y jeter un œil sans quitter la page.",
+  "Search or address": "Rechercher ou saisir une adresse",
+  "Open in new tab": "Ouvrir dans un nouvel onglet",
+  "Open in incognito tab": "Ouvrir dans un onglet de navigation privée",
+  "Preview page": "Aperçu de la page",
+  "Copy link address": "Copier l’adresse du lien",
+  "Choose a demo": "Choisir une démo",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Little Browser sur un téléphone Android : la page, avec la barre en bas"
  },
  "js": {
   "iPhone and iPad": "iPhone et iPad",

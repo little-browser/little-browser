@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Их читает сайт и его аналитика.",
   "Safe to remove: the page stays the same.": "Их можно смело убрать: страница не изменится.",
   "That's why some browsers remove the common ones for you, before the page loads.": "Поэтому некоторые браузеры сами убирают самые распространённые ещё до загрузки страницы.",
-  "replay the Peek": "показать Peek ещё раз",
   "Small on purpose.": "Маленький намеренно.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Немного вещей, но сделанных аккуратно. Ничего над страницей, без панели закладок, без значков и всплывающих окон. Странице достаётся почти всё окно.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Одна боковая панель для всего</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "На Mac он проверяет новую версию каждые четыре часа и спрашивает перед установкой, предварительно проверив подпись обновления, а обновление безопасности пропустить нельзя. На Android каждую новую версию приносит наш репозиторий F-Droid. В обоих случаях исправления из основного Chromium доходят до вас вскоре после выхода.",
   "Which devices does it run on?": "На каких устройствах он работает?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "Бета рассчитана на Mac с Apple silicon или Intel и на телефоны, планшеты и Chromebook на Android. Версий для Windows, Linux, iPhone и iPad пока нет.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser — небольшой приватный браузер с открытым кодом для Mac и Android, вдохновлённый Arc. Боковая панель, пространства, предпросмотр ссылок Peek и никаких данных о вас на наших серверах. Импортирует ваши пространства и вкладки из Arc."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser — небольшой приватный браузер с открытым кодом для Mac и Android, вдохновлённый Arc. Боковая панель, пространства, предпросмотр ссылок Peek и никаких данных о вас на наших серверах. Импортирует ваши пространства и вкладки из Arc.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Это макет, а не снимок экрана. Выберите пространство внизу боковой панели или <button data-peek>покажите Peek ещё раз</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Это макет, а не снимок экрана. Нажмите на кнопку пространства или на число вкладок на панели или <button data-peek>покажите демонстрацию ещё раз</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Удерживайте палец на ссылке и выберите «Предпросмотр страницы», чтобы заглянуть в неё, не покидая страницу.",
+  "Search or address": "Поиск или адрес",
+  "Open in new tab": "Открыть в новой вкладке",
+  "Open in incognito tab": "Открыть в режиме инкогнито",
+  "Preview page": "Предпросмотр страницы",
+  "Copy link address": "Копировать адрес ссылки",
+  "Choose a demo": "Выберите демонстрацию",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Little Browser на телефоне Android: страница, внизу панель"
  },
  "js": {
   "iPhone and iPad": "iPhone и iPad",

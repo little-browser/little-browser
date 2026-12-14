@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Lidos pelo site e pelas análises dele.",
   "Safe to remove: the page stays the same.": "Seguros de remover: a página continua igual.",
   "That's why some browsers remove the common ones for you, before the page loads.": "Por isso alguns navegadores removem os mais comuns para você, antes de a página carregar.",
-  "replay the Peek": "repetir o Peek",
   "Small on purpose.": "Pequeno de propósito.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Poucas coisas, feitas com cuidado. Nada acima da página, sem barra de favoritos, sem selos nem pop-ups. A página fica com quase toda a janela.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Uma barra lateral para tudo</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "No Mac, ele procura uma nova versão a cada quatro horas e pergunta antes de instalá-la, depois de verificar a assinatura da atualização, e uma atualização de segurança não pode ser pulada. No Android, nosso repositório do F-Droid traz cada nova versão. De um jeito ou de outro, as correções do Chromium original chegam logo depois de serem lançadas.",
   "Which devices does it run on?": "Em quais dispositivos ele roda?",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "O beta é para Macs com Apple silicon ou Intel e para celulares, tablets e Chromebooks com Android. As versões para Windows, Linux, iPhone e iPad ainda não estão disponíveis.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "O Little Browser é um navegador pequeno, privado e de código aberto para Mac e Android, inspirado no Arc. Uma barra lateral, espaços, pré-visualização de links com o Peek e nada sobre você em nossos servidores. Importa seus espaços e abas do Arc."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "O Little Browser é um navegador pequeno, privado e de código aberto para Mac e Android, inspirado no Arc. Uma barra lateral, espaços, pré-visualização de links com o Peek e nada sobre você em nossos servidores. Importa seus espaços e abas do Arc.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Uma prévia do design, não uma captura de tela. Escolha um espaço na parte de baixo da barra lateral ou <button data-peek>repita o Peek</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Uma prévia do design, não uma captura de tela. Toque no botão do espaço ou no número de abas na barra ou <button data-peek>repita a demonstração</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Toque e segure um link e escolha Visualizar página para espiá-lo sem sair da página.",
+  "Search or address": "Pesquise ou digite um endereço",
+  "Open in new tab": "Abrir em nova aba",
+  "Open in incognito tab": "Abrir em aba anônima",
+  "Preview page": "Visualizar página",
+  "Copy link address": "Copiar endereço do link",
+  "Choose a demo": "Escolha uma demonstração",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Little Browser em um celular Android: a página, com a barra embaixo"
  },
  "js": {
   "iPhone and iPad": "iPhone e iPad",

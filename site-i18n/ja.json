@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "サイトとそのアクセス解析が読み取ります。",
   "Safe to remove: the page stays the same.": "取り除いても大丈夫。ページは変わりません。",
   "That's why some browsers remove the common ones for you, before the page loads.": "だから一部のブラウザは、よくあるものをページの読み込み前に取り除いてくれます。",
-  "replay the Peek": "Peek をもう一度再生",
   "Small on purpose.": "あえて小さく。",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "機能は少数に絞って、丁寧に作っています。ページの上には何もなく、ブックマークバーなし、バッジやポップアップもなし。ウィンドウのほとんどをページに使えます。",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">すべてをひとつのサイドバーに</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "Mac では 4 時間ごとに新しいバージョンを確認し、アップデートの署名を検証したうえで、インストール前に確認を求めます。セキュリティアップデートはスキップできません。Android では、私たちの F-Droid リポジトリから新しいバージョンが届きます。どちらでも、上流の Chromium の修正は公開後すぐに届きます。",
   "Which devices does it run on?": "どのデバイスで動きますか？",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "ベータ版は Apple シリコンまたは Intel プロセッサ搭載の Mac と、Android のスマートフォン、タブレット、Chromebook 向けです。Windows 版、Linux 版、iPhone 版、iPad 版はまだ提供されていません。",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser は、Arc に着想を得た、Mac と Android 向けの小さくてプライバシー重視のオープンソースブラウザです。サイドバー、スペース、Peek によるリンクプレビューを備え、あなたの情報が私たちのサーバーに残ることはありません。Arc のスペースとタブもインポートできます。"
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Little Browser は、Arc に着想を得た、Mac と Android 向けの小さくてプライバシー重視のオープンソースブラウザです。サイドバー、スペース、Peek によるリンクプレビューを備え、あなたの情報が私たちのサーバーに残ることはありません。Arc のスペースとタブもインポートできます。",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "デザインのプレビューで、スクリーンショットではありません。サイドバー下部でスペースを選ぶか、<button data-peek>Peek をもう一度再生</button>してください。",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "デザインのプレビューで、スクリーンショットではありません。バーのスペースボタンかタブ数をタップするか、<button data-peek>デモをもう一度再生</button>してください。",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "リンクを長押しして「ページをプレビュー」を選ぶと、ページを離れずにのぞき見できます。",
+  "Search or address": "検索またはアドレスを入力",
+  "Open in new tab": "新しいタブで開く",
+  "Open in incognito tab": "シークレット タブで開く",
+  "Preview page": "ページをプレビュー",
+  "Copy link address": "リンクアドレスをコピー",
+  "Choose a demo": "デモを選択",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Android スマートフォンの Little Browser：ページと、下部のバー"
  },
  "js": {
   "iPhone and iPad": "iPhone と iPad",

@@ -183,6 +183,13 @@
         <p class="arc-note">提供終了となる Arc に着想を得ました。<a href="/ja/arc-alternative">Arc からお越しですか？</a></p>
       </div>
 
+      <!-- The demos, one per platform; site.js shows the visitor's (demo.js' demoFor) and the
+           switcher, which a page without scripts leaves hidden on the Mac's. -->
+      <div class="demo-pick" role="group" aria-label="デモを選択" hidden>
+        <button type="button" data-demo-pick="macos" aria-pressed="true" translate="no">macOS</button>
+        <button type="button" data-demo-pick="android" aria-pressed="false" translate="no">Android</button>
+      </div>
+      <div class="demo" data-demo="macos">
       <div class="mock" aria-label="Little Browser のウィンドウ：左にサイドバー、その上部にツールバー、右にページ">
         <aside class="m-side">
           <div class="m-top">
@@ -301,7 +308,141 @@
         <!-- The demo's pointer. -->
         <div class="m-cursor" aria-hidden="true"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.3 2.9-1.3-2.7-6.2h5.7z"/></svg><kbd>⇧</kbd></div>
       </div>
-      <p class="mock-caption">A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>Peek をもう一度再生</button>.</p>
+      <p class="mock-caption">デザインのプレビューで、スクリーンショットではありません。サイドバー下部でスペースを選ぶか、<button data-peek>Peek をもう一度再生</button>してください。</p>
+      </div>
+
+      <!-- The Android phone (docs/ux.md §10): the page, the bar at the bottom, home over the page
+           (the tab count), the spaces sheet (the space button), a link's menu and the Peek sheet.
+           Its texts are the Mac window's, so they share its translations. site.js plays it. -->
+      <div class="demo" data-demo="android" hidden>
+      <div class="phone" aria-label="Android スマートフォンの Little Browser：ページと、下部のバー">
+        <div class="p-status" aria-hidden="true"><span>9:41</span><span class="p-sys"><i></i><i></i></span></div>
+        <div class="p-screen">
+          <div class="p-page">
+            <article class="m-article">
+              <p class="m-kicker">エッセイ · 読了 6 分</p>
+              <h4 class="m-title">リンクはあなたについて何を知っているか</h4>
+              <p class="m-byline">Mara Lindqvist · 11月18日</p>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <circle cx="300" cy="66" r="18" class="sun"/>
+                <path d="M0 92 C60 70 110 74 170 88 S290 104 400 80 V120 H0Z" class="hill1"/>
+                <path d="M0 104 C80 90 150 96 230 108 S340 112 400 102 V120 H0Z" class="hill2"/>
+              </svg>
+              <p>ニュースレターのリンクをコピーして、末尾を見てください。ページとは関係のない、文字と数字の長い尻尾があります。誰が、どのメールから、何日にあなたを送り込んだのかを伝えるものです。</p>
+              <p>ページを表示するのに、そのどれも必要ありません。サイトがあなたの来た場所を知るためにあるもので、ほとんどの<a class="m-link" data-peek data-peek-link>トラッキングパラメータ</a>の仕組みです。リンクからリンクへとあなたを追いかける小さなタグです。</p>
+              <p>ブラウザは、ページが読み込まれる前にそれを切り落とせます。ページの見た目は何も変わりません。足跡だけが消えます。</p>
+              <p class="m-more">リンクを長押しして「ページをプレビュー」を選ぶと、ページを離れずにのぞき見できます。</p>
+            </article>
+            <!-- The rest of the essay, as lines: room to scroll, which hides the bar. -->
+            <div class="p-rest" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+          <div class="p-blank" hidden>
+            <div class="m-article">
+              <h4 class="m-title"></h4>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+              </svg>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <!-- Home: a page per space, side by side; each its pinned tabs as rows, then its tabs as
+               cards. The open tab's card is marked (data-url: its site, for the bar). -->
+          <div class="p-home">
+            <div class="p-track">
+              <div class="p-hpage" data-space="0">
+                <div class="p-sec">ピン留め</div>
+                <div class="p-row"><b style="background:#3f63c2"></b>カレンダー</div>
+                <div class="p-row"><b style="background:#c2513f"></b>メール</div>
+                <div class="p-sec">タブ</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>リンクはあなたについて何を知っているか</div>
+                  <div class="p-card" data-url="recipes.example"><b style="background:#2c8c8c"></b>のんびり日曜日のレシピ</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="1">
+                <div class="p-sec">ピン留め</div>
+                <div class="p-row"><b style="background:#5a9a3c"></b>植え付けカレンダー</div>
+                <div class="p-sec">タブ</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="seedlist.example"><b style="background:#c2413f"></b>トマトの種まき時期</div>
+                  <div class="p-card" data-url="seedlist.example"><b style="background:#3c8f6a"></b>コンパニオンプランツ早見表</div>
+                  <div class="p-card" data-url="soil.example"><b style="background:#8a6a3c"></b>10ステップでできる堆肥づくり</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="2">
+                <div class="p-sec">ピン留め</div>
+                <div class="p-row"><b style="background:#6b4fc2"></b>チームチャット</div>
+                <div class="p-row"><b style="background:#d0a12a"></b>タスク</div>
+                <div class="p-sec">タブ</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="docs.example"><b style="background:#2f7fd0"></b>四半期計画</div>
+                  <div class="p-card" data-url="docs.example"><b style="background:#4f9a8a"></b>会議メモ</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="3">
+                <div class="p-sec">ピン留め</div>
+                <div class="p-row"><b style="background:#b0427a"></b>リーディングリスト</div>
+                <div class="p-sec">タブ</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="longreads.example"><b style="background:#c26a2f"></b>歩くことの静かな技法</div>
+                  <div class="p-card" data-url="longreads.example"><b style="background:#5a6ab0"></b>電車で読む短編集</div>
+                  <div class="p-card" data-url="letters.example"><b style="background:#7a8a3c"></b>手紙の一年</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- The bar: the space button, the page's domain (on home, the address), the tab count, ＋. -->
+          <div class="p-bar">
+            <button type="button" class="p-space" aria-label="スペース"><span class="p-disc">🏡</span></button>
+            <span class="p-dom"><span class="p-lock" aria-hidden="true">🔒</span><span class="p-url">fieldnotes.example</span><span class="p-chev" aria-hidden="true">⌃</span></span>
+            <span class="p-addr">検索またはアドレスを入力</span>
+            <button type="button" class="p-count" aria-label="タブ"><span>2</span></button>
+            <span class="p-plus" aria-hidden="true">＋</span>
+            <span class="p-up" aria-hidden="true">⌃</span>
+          </div>
+          <div class="p-scrim"></div>
+          <!-- The spaces sheet: each space, the shown one marked. -->
+          <div class="p-sheet p-spaces">
+            <i class="p-grab"></i>
+            <div class="p-sheet-head">スペース</div>
+            <button type="button" data-h="222" title="プライベート" aria-pressed="true" aria-label="プライベートのスペース">🏡</button>
+            <button type="button" data-h="150" title="ガーデン" aria-pressed="false" aria-label="ガーデンのスペース">🌱</button>
+            <button type="button" data-h="24" title="仕事" aria-pressed="false" aria-label="仕事のスペース">💼</button>
+            <button type="button" data-h="300" title="読書" aria-pressed="false" aria-label="読書のスペース">📚</button>
+          </div>
+          <!-- A link's menu, held: its address, then Chromium's items, Preview page among them. -->
+          <div class="p-sheet p-menu" aria-hidden="true">
+            <div class="p-menu-url" translate="no">linkguide.example/tracking-parameters</div>
+            <div class="p-item">新しいタブで開く</div>
+            <div class="p-item">シークレット タブで開く</div>
+            <div class="p-item p-preview">ページをプレビュー</div>
+            <div class="p-item">リンクアドレスをコピー</div>
+          </div>
+          <!-- Peek: the sheet from the bottom, its header naming the site; dragged down, it closes. -->
+          <div class="p-sheet p-peek" aria-hidden="true">
+            <i class="p-grab"></i>
+            <div class="p-peek-head"><span class="p-peek-x">×</span><span class="p-peek-site">linkguide.example</span><span class="p-peek-open">⤢</span></div>
+            <article class="m-article">
+              <p class="m-kicker">リンクガイド</p>
+              <h4 class="m-title">トラッキングパラメータとは</h4>
+              <p>トラッキングパラメータとは、utm_source や fbclid のように、リンクの末尾に付けられるタグのことです。クリックがどこから来たのかを、サイトとその広告の運営者に伝えます。</p>
+              <p>取り除いても、リンクはそのまま使えます。ページはそれを必要としていません。</p>
+              <ul class="m-list">
+                <li>ニュースレター、広告、SNS アプリが付け加えます。</li>
+                <li>サイトとそのアクセス解析が読み取ります。</li>
+                <li>取り除いても大丈夫。ページは変わりません。</li>
+              </ul>
+            </article>
+          </div>
+          <!-- The demo's finger: a touch, a ring while it holds. -->
+          <i class="p-touch" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="mock-caption">デザインのプレビューで、スクリーンショットではありません。バーのスペースボタンかタブ数をタップするか、<button data-peek>デモをもう一度再生</button>してください。</p>
+      </div>
     </div>
   </section>
 

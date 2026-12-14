@@ -183,6 +183,13 @@
         <p class="arc-note">Lấy cảm hứng từ Arc, vốn sắp ngừng hoạt động. <a href="/vi/arc-alternative">Bạn đang chuyển từ Arc?</a></p>
       </div>
 
+      <!-- The demos, one per platform; site.js shows the visitor's (demo.js' demoFor) and the
+           switcher, which a page without scripts leaves hidden on the Mac's. -->
+      <div class="demo-pick" role="group" aria-label="Chọn bản minh họa" hidden>
+        <button type="button" data-demo-pick="macos" aria-pressed="true" translate="no">macOS</button>
+        <button type="button" data-demo-pick="android" aria-pressed="false" translate="no">Android</button>
+      </div>
+      <div class="demo" data-demo="macos">
       <div class="mock" aria-label="Cửa sổ Little Browser: thanh bên ở bên trái với thanh công cụ ở trên cùng; trang web ở bên phải">
         <aside class="m-side">
           <div class="m-top">
@@ -301,7 +308,141 @@
         <!-- The demo's pointer. -->
         <div class="m-cursor" aria-hidden="true"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.3 2.9-1.3-2.7-6.2h5.7z"/></svg><kbd>⇧</kbd></div>
       </div>
-      <p class="mock-caption">A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>phát lại Peek</button>.</p>
+      <p class="mock-caption">Đây là bản xem trước thiết kế, không phải ảnh chụp màn hình. Chọn một không gian ở cuối thanh bên, hoặc <button data-peek>phát lại Peek</button>.</p>
+      </div>
+
+      <!-- The Android phone (docs/ux.md §10): the page, the bar at the bottom, home over the page
+           (the tab count), the spaces sheet (the space button), a link's menu and the Peek sheet.
+           Its texts are the Mac window's, so they share its translations. site.js plays it. -->
+      <div class="demo" data-demo="android" hidden>
+      <div class="phone" aria-label="Little Browser trên điện thoại Android: trang web, với thanh ở dưới cùng">
+        <div class="p-status" aria-hidden="true"><span>9:41</span><span class="p-sys"><i></i><i></i></span></div>
+        <div class="p-screen">
+          <div class="p-page">
+            <article class="m-article">
+              <p class="m-kicker">Bài luận · 6 phút đọc</p>
+              <h4 class="m-title">Một đường link biết gì về bạn</h4>
+              <p class="m-byline">Của Mara Lindqvist · 18 tháng 11</p>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <circle cx="300" cy="66" r="18" class="sun"/>
+                <path d="M0 92 C60 70 110 74 170 88 S290 104 400 80 V120 H0Z" class="hill1"/>
+                <path d="M0 104 C80 90 150 96 230 108 S340 112 400 102 V120 H0Z" class="hill2"/>
+              </svg>
+              <p>Sao chép một đường link từ bản tin và nhìn vào phần cuối: một chuỗi chữ và số chẳng liên quan gì đến trang. Nó cho biết ai đã gửi bạn đến, từ email nào, vào ngày nào.</p>
+              <p>Trang không cần những thứ đó để hiển thị. Chúng ở đó để trang web biết bạn đến từ đâu, chính là mánh khóe đằng sau phần lớn <a class="m-link" data-peek data-peek-link>tham số theo dõi</a>: những thẻ nhỏ đi theo bạn từ link này sang link khác.</p>
+              <p>Trình duyệt có thể cắt bỏ chúng trước cả khi trang tải xong. Trang vẫn y như cũ. Chỉ có dấu vết là biến mất.</p>
+              <p class="m-more">Nhấn giữ một liên kết rồi chọn Xem trước trang để xem lướt qua mà không rời trang.</p>
+            </article>
+            <!-- The rest of the essay, as lines: room to scroll, which hides the bar. -->
+            <div class="p-rest" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+          <div class="p-blank" hidden>
+            <div class="m-article">
+              <h4 class="m-title"></h4>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+              </svg>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <!-- Home: a page per space, side by side; each its pinned tabs as rows, then its tabs as
+               cards. The open tab's card is marked (data-url: its site, for the bar). -->
+          <div class="p-home">
+            <div class="p-track">
+              <div class="p-hpage" data-space="0">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#3f63c2"></b>Lịch</div>
+                <div class="p-row"><b style="background:#c2513f"></b>Thư</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>Một đường link biết gì về bạn</div>
+                  <div class="p-card" data-url="recipes.example"><b style="background:#2c8c8c"></b>Công thức cho một Chủ nhật lười biếng</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="1">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#5a9a3c"></b>Lịch gieo trồng</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="seedlist.example"><b style="background:#c2413f"></b>Khi nào gieo cà chua</div>
+                  <div class="p-card" data-url="seedlist.example"><b style="background:#3c8f6a"></b>Bảng trồng xen</div>
+                  <div class="p-card" data-url="soil.example"><b style="background:#8a6a3c"></b>Ủ phân trong mười bước</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="2">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#6b4fc2"></b>Trò chuyện nhóm</div>
+                <div class="p-row"><b style="background:#d0a12a"></b>Công việc</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="docs.example"><b style="background:#2f7fd0"></b>Kế hoạch quý</div>
+                  <div class="p-card" data-url="docs.example"><b style="background:#4f9a8a"></b>Ghi chú cuộc họp</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="3">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#b0427a"></b>Danh sách đọc</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="longreads.example"><b style="background:#c26a2f"></b>Nghệ thuật lặng lẽ của việc đi bộ</div>
+                  <div class="p-card" data-url="longreads.example"><b style="background:#5a6ab0"></b>Truyện ngắn cho chuyến tàu</div>
+                  <div class="p-card" data-url="letters.example"><b style="background:#7a8a3c"></b>Một năm thư từ</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- The bar: the space button, the page's domain (on home, the address), the tab count, ＋. -->
+          <div class="p-bar">
+            <button type="button" class="p-space" aria-label="Không gian"><span class="p-disc">🏡</span></button>
+            <span class="p-dom"><span class="p-lock" aria-hidden="true">🔒</span><span class="p-url">fieldnotes.example</span><span class="p-chev" aria-hidden="true">⌃</span></span>
+            <span class="p-addr">Tìm kiếm hoặc nhập địa chỉ</span>
+            <button type="button" class="p-count" aria-label="Tabs"><span>2</span></button>
+            <span class="p-plus" aria-hidden="true">＋</span>
+            <span class="p-up" aria-hidden="true">⌃</span>
+          </div>
+          <div class="p-scrim"></div>
+          <!-- The spaces sheet: each space, the shown one marked. -->
+          <div class="p-sheet p-spaces">
+            <i class="p-grab"></i>
+            <div class="p-sheet-head">Không gian</div>
+            <button type="button" data-h="222" title="Cá nhân" aria-pressed="true" aria-label="Không gian Cá nhân">🏡</button>
+            <button type="button" data-h="150" title="Vườn" aria-pressed="false" aria-label="Không gian Vườn">🌱</button>
+            <button type="button" data-h="24" title="Công việc" aria-pressed="false" aria-label="Không gian Công việc">💼</button>
+            <button type="button" data-h="300" title="Đọc sách" aria-pressed="false" aria-label="Không gian Đọc sách">📚</button>
+          </div>
+          <!-- A link's menu, held: its address, then Chromium's items, Preview page among them. -->
+          <div class="p-sheet p-menu" aria-hidden="true">
+            <div class="p-menu-url" translate="no">linkguide.example/tracking-parameters</div>
+            <div class="p-item">Mở trong thẻ mới</div>
+            <div class="p-item">Mở trong thẻ ẩn danh</div>
+            <div class="p-item p-preview">Xem trước trang</div>
+            <div class="p-item">Sao chép địa chỉ liên kết</div>
+          </div>
+          <!-- Peek: the sheet from the bottom, its header naming the site; dragged down, it closes. -->
+          <div class="p-sheet p-peek" aria-hidden="true">
+            <i class="p-grab"></i>
+            <div class="p-peek-head"><span class="p-peek-x">×</span><span class="p-peek-site">linkguide.example</span><span class="p-peek-open">⤢</span></div>
+            <article class="m-article">
+              <p class="m-kicker">Cẩm nang link</p>
+              <h4 class="m-title">Giải thích về tham số theo dõi</h4>
+              <p>Tham số theo dõi là một thẻ được thêm vào cuối link, như utm_source hay fbclid. Nó cho trang web, và bên chạy quảng cáo cho trang, biết cú nhấp đến từ đâu.</p>
+              <p>Bỏ nó đi, link vẫn hoạt động. Trang chẳng cần đến nó.</p>
+              <ul class="m-list">
+                <li>Do bản tin, quảng cáo và mạng xã hội thêm vào.</li>
+                <li>Do trang web và công cụ phân tích của nó đọc.</li>
+                <li>Bỏ đi cũng không sao: trang vẫn như cũ.</li>
+              </ul>
+            </article>
+          </div>
+          <!-- The demo's finger: a touch, a ring while it holds. -->
+          <i class="p-touch" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="mock-caption">Đây là bản xem trước thiết kế, không phải ảnh chụp màn hình. Chạm vào nút không gian hoặc số thẻ trên thanh, hoặc <button data-peek>phát lại bản minh họa</button>.</p>
+      </div>
     </div>
   </section>
 

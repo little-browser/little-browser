@@ -183,6 +183,13 @@
         <p class="arc-note">Εμπνευσμένο από το Arc, που διακόπτεται. <a href="/el/arc-alternative">Έρχεστε από το Arc;</a></p>
       </div>
 
+      <!-- The demos, one per platform; site.js shows the visitor's (demo.js' demoFor) and the
+           switcher, which a page without scripts leaves hidden on the Mac's. -->
+      <div class="demo-pick" role="group" aria-label="Επιλέξτε επίδειξη" hidden>
+        <button type="button" data-demo-pick="macos" aria-pressed="true" translate="no">macOS</button>
+        <button type="button" data-demo-pick="android" aria-pressed="false" translate="no">Android</button>
+      </div>
+      <div class="demo" data-demo="macos">
       <div class="mock" aria-label="Παράθυρο του Little Browser: πλαϊνή γραμμή αριστερά με τη γραμμή εργαλείων στην κορυφή της· η σελίδα δεξιά">
         <aside class="m-side">
           <div class="m-top">
@@ -301,7 +308,141 @@
         <!-- The demo's pointer. -->
         <div class="m-cursor" aria-hidden="true"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1.5 1.5v16.2l4.1-3.9 2.7 6.3 2.9-1.3-2.7-6.2h5.7z"/></svg><kbd>⇧</kbd></div>
       </div>
-      <p class="mock-caption">A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>επανάληψη του Peek</button>.</p>
+      <p class="mock-caption">Προεπισκόπηση του σχεδίου, όχι στιγμιότυπο οθόνης. Διαλέξτε έναν χώρο στο κάτω μέρος της πλαϊνής γραμμής ή <button data-peek>δείτε ξανά το Peek</button>.</p>
+      </div>
+
+      <!-- The Android phone (docs/ux.md §10): the page, the bar at the bottom, home over the page
+           (the tab count), the spaces sheet (the space button), a link's menu and the Peek sheet.
+           Its texts are the Mac window's, so they share its translations. site.js plays it. -->
+      <div class="demo" data-demo="android" hidden>
+      <div class="phone" aria-label="Το Little Browser σε τηλέφωνο Android: η σελίδα, με τη γραμμή στο κάτω μέρος">
+        <div class="p-status" aria-hidden="true"><span>9:41</span><span class="p-sys"><i></i><i></i></span></div>
+        <div class="p-screen">
+          <div class="p-page">
+            <article class="m-article">
+              <p class="m-kicker">Δοκίμιο · 6 λεπτά ανάγνωσης</p>
+              <h4 class="m-title">Τι ξέρει ένας σύνδεσμος για εσάς</h4>
+              <p class="m-byline">Της Mara Lindqvist · 18 Νοεμβρίου</p>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <circle cx="300" cy="66" r="18" class="sun"/>
+                <path d="M0 92 C60 70 110 74 170 88 S290 104 400 80 V120 H0Z" class="hill1"/>
+                <path d="M0 104 C80 90 150 96 230 108 S340 112 400 102 V120 H0Z" class="hill2"/>
+              </svg>
+              <p>Αντιγράψτε έναν σύνδεσμο από ένα newsletter και κοιτάξτε το τέλος του: μια ουρά από γράμματα και αριθμούς που δεν έχει καμία σχέση με τη σελίδα. Λέει ποιος σας έστειλε, από ποιο email, ποια μέρα.</p>
+              <p>Τίποτα από αυτά δεν χρειάζεται για να δείτε τη σελίδα. Υπάρχει για να ξέρει ο ιστότοπος από πού ήρθατε, το κόλπο πίσω από τις περισσότερες <a class="m-link" data-peek data-peek-link>παραμέτρους παρακολούθησης</a>: μικρές ετικέτες που σας ακολουθούν από σύνδεσμο σε σύνδεσμο.</p>
+              <p>Ένα πρόγραμμα περιήγησης μπορεί να τις κόψει πριν καν φορτώσει η σελίδα. Η σελίδα φαίνεται ακριβώς ίδια. Μόνο το ίχνος χάνεται.</p>
+              <p class="m-more">Πατήστε παρατεταμένα έναν σύνδεσμο και επιλέξτε Προεπισκόπηση σελίδας για να του ρίξετε μια ματιά χωρίς να φύγετε από τη σελίδα.</p>
+            </article>
+            <!-- The rest of the essay, as lines: room to scroll, which hides the bar. -->
+            <div class="p-rest" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <!-- Another space's open tab: its title over lines of text. site.js writes the title. -->
+          <div class="p-blank" hidden>
+            <div class="m-article">
+              <h4 class="m-title"></h4>
+              <svg class="m-art" viewBox="0 0 400 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+                <rect width="400" height="120" class="sky"/>
+                <path d="M0 96 C90 76 160 84 240 98 S350 100 400 90 V120 H0Z" class="hill1"/>
+              </svg>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <!-- Home: a page per space, side by side; each its pinned tabs as rows, then its tabs as
+               cards. The open tab's card is marked (data-url: its site, for the bar). -->
+          <div class="p-home">
+            <div class="p-track">
+              <div class="p-hpage" data-space="0">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#3f63c2"></b>Ημερολόγιο</div>
+                <div class="p-row"><b style="background:#c2513f"></b>Αλληλογραφία</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="fieldnotes.example"><b style="background:#e07b39"></b>Τι ξέρει ένας σύνδεσμος για εσάς</div>
+                  <div class="p-card" data-url="recipes.example"><b style="background:#2c8c8c"></b>Συνταγές για μια τεμπέλικη Κυριακή</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="1">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#5a9a3c"></b>Ημερολόγιο φύτευσης</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="seedlist.example"><b style="background:#c2413f"></b>Πότε σπέρνουμε ντομάτες</div>
+                  <div class="p-card" data-url="seedlist.example"><b style="background:#3c8f6a"></b>Πίνακας συγκαλλιέργειας</div>
+                  <div class="p-card" data-url="soil.example"><b style="background:#8a6a3c"></b>Κομπόστ σε δέκα βήματα</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="2">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#6b4fc2"></b>Συνομιλία ομάδας</div>
+                <div class="p-row"><b style="background:#d0a12a"></b>Εργασίες</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="docs.example"><b style="background:#2f7fd0"></b>Τριμηνιαίο πλάνο</div>
+                  <div class="p-card" data-url="docs.example"><b style="background:#4f9a8a"></b>Σημειώσεις συσκέψεων</div>
+                </div>
+              </div>
+              <div class="p-hpage" data-space="3">
+                <div class="p-sec">Pinned</div>
+                <div class="p-row"><b style="background:#b0427a"></b>Λίστα ανάγνωσης</div>
+                <div class="p-sec">Tabs</div>
+                <div class="p-cards">
+                  <div class="p-card on" data-url="longreads.example"><b style="background:#c26a2f"></b>Η ήσυχη τέχνη του περπατήματος</div>
+                  <div class="p-card" data-url="longreads.example"><b style="background:#5a6ab0"></b>Διηγήματα για ένα ταξίδι με τρένο</div>
+                  <div class="p-card" data-url="letters.example"><b style="background:#7a8a3c"></b>Ένας χρόνος γράμματα</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- The bar: the space button, the page's domain (on home, the address), the tab count, ＋. -->
+          <div class="p-bar">
+            <button type="button" class="p-space" aria-label="Χώροι"><span class="p-disc">🏡</span></button>
+            <span class="p-dom"><span class="p-lock" aria-hidden="true">🔒</span><span class="p-url">fieldnotes.example</span><span class="p-chev" aria-hidden="true">⌃</span></span>
+            <span class="p-addr">Αναζήτηση ή διεύθυνση</span>
+            <button type="button" class="p-count" aria-label="Tabs"><span>2</span></button>
+            <span class="p-plus" aria-hidden="true">＋</span>
+            <span class="p-up" aria-hidden="true">⌃</span>
+          </div>
+          <div class="p-scrim"></div>
+          <!-- The spaces sheet: each space, the shown one marked. -->
+          <div class="p-sheet p-spaces">
+            <i class="p-grab"></i>
+            <div class="p-sheet-head">Χώροι</div>
+            <button type="button" data-h="222" title="Προσωπικά" aria-pressed="true" aria-label="Προσωπικός χώρος">🏡</button>
+            <button type="button" data-h="150" title="Garden" aria-pressed="false" aria-label="Χώρος Garden">🌱</button>
+            <button type="button" data-h="24" title="Work" aria-pressed="false" aria-label="Χώρος Work">💼</button>
+            <button type="button" data-h="300" title="Reading" aria-pressed="false" aria-label="Χώρος Reading">📚</button>
+          </div>
+          <!-- A link's menu, held: its address, then Chromium's items, Preview page among them. -->
+          <div class="p-sheet p-menu" aria-hidden="true">
+            <div class="p-menu-url" translate="no">linkguide.example/tracking-parameters</div>
+            <div class="p-item">Άνοιγμα σε νέα καρτέλα</div>
+            <div class="p-item">Άνοιγμα σε καρτέλα ανώνυμης περιήγησης</div>
+            <div class="p-item p-preview">Προεπισκόπηση σελίδας</div>
+            <div class="p-item">Αντιγραφή διεύθυνσης συνδέσμου</div>
+          </div>
+          <!-- Peek: the sheet from the bottom, its header naming the site; dragged down, it closes. -->
+          <div class="p-sheet p-peek" aria-hidden="true">
+            <i class="p-grab"></i>
+            <div class="p-peek-head"><span class="p-peek-x">×</span><span class="p-peek-site">linkguide.example</span><span class="p-peek-open">⤢</span></div>
+            <article class="m-article">
+              <p class="m-kicker">Οδηγός συνδέσμων</p>
+              <h4 class="m-title">Οι παράμετροι παρακολούθησης, εξηγημένες</h4>
+              <p>Μια παράμετρος παρακολούθησης είναι μια ετικέτα στο τέλος ενός συνδέσμου, όπως utm_source ή fbclid. Λέει στον ιστότοπο, και σε όποιον τρέχει τις διαφημίσεις του, από πού ήρθε το κλικ.</p>
+              <p>Αφαιρέστε την και ο σύνδεσμος εξακολουθεί να λειτουργεί. Τίποτα στη σελίδα δεν τη χρειάζεται.</p>
+              <ul class="m-list">
+                <li>Τις προσθέτουν newsletter, διαφημίσεις και κοινωνικές εφαρμογές.</li>
+                <li>Τις διαβάζει ο ιστότοπος και τα εργαλεία ανάλυσής του.</li>
+                <li>Αφαιρούνται με ασφάλεια: η σελίδα μένει ίδια.</li>
+              </ul>
+            </article>
+          </div>
+          <!-- The demo's finger: a touch, a ring while it holds. -->
+          <i class="p-touch" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="mock-caption">Προεπισκόπηση του σχεδίου, όχι στιγμιότυπο οθόνης. Πατήστε το κουμπί του χώρου ή τον αριθμό καρτελών στη γραμμή ή <button data-peek>δείτε ξανά την επίδειξη</button>.</p>
+      </div>
     </div>
   </section>
 

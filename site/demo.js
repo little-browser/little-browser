@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// littlebrowser.app: the rules of the home page demo, which run is playing, which spaces it visits,
-// and where it points and scrolls. No page access: site.js plays the demo, and desktop/scripts/test_site_demo.js tests
+// littlebrowser.app: the rules of the home page demos (a Mac window, an Android phone): which one a
+// visitor sees first, which run is playing, which spaces it visits, and where it points and scrolls. No page access: site.js plays the demo, and desktop/scripts/test_site_demo.js tests
 // this file in Node.
 
 (function (exports) {
@@ -51,5 +51,33 @@
     return Array.from({ length: count }, (_, i) => (from + i + 1) % count);
   };
 
-  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow, tour });
+  // The demos, in the switcher's order. A platform's demo shows what its app looks like there.
+  const DEMOS = ['macos', 'android'];
+
+  // The demo a visitor sees first, from downloads.js' osFrom: an Android phone's (mobile) is the
+  // phone's. An Android tablet or a Chromebook runs the app with a sidebar, as a Mac's window has
+  // it, and a system without a build yet (iPhone, Windows, Linux, unknown) sees the Mac's.
+  const demoFor = (os, mobile) => (os === 'android' && mobile ? 'android' : 'macos');
+
+  // The phone's tour of the spaces on home, one page per space: each step is the space it goes to,
+  // and how: a swipe to the next page, or the spaces sheet to go back round to an earlier one.
+  const phoneTour = (count, from = 0) => {
+    let at = from;
+    return tour(count, from).map((to) => {
+      const by = to === at + 1 ? 'swipe' : 'sheet';
+      at = to;
+      return { to, by };
+    });
+  };
+
+  // How far the phone's page scrolls before the long-press: to put the link in view (revealTop),
+  // and at least least px down, so that the bar hides as reading does; within 0..maxTop.
+  const phoneScrollTop = (link, page, scrollTop, maxTop, margin = 0, least = 0) => {
+    const top = revealTop(link, page, scrollTop, margin);
+    const want = Math.max(top === null ? scrollTop : top, scrollTop + least);
+    return Math.max(0, Math.min(maxTop, want));
+  };
+
+  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow, tour, DEMOS, demoFor, phoneTour,
+    phoneScrollTop });
 })(typeof module === 'object' && module.exports ? module.exports : (window.LBDemo = {}));

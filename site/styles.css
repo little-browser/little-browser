@@ -56,8 +56,8 @@
   color-scheme: dark;
 }
 
-/* Product-mock tokens live on .mock so they follow its own --ws-hue. */
-.mock {
+/* Product-mock tokens live on .mock (and the phone's .phone) so they follow its own --ws-hue. */
+.mock, .phone {
   --m-sidebar: hsl(var(--ws-hue) 32% 89%);
   --m-row: hsl(0 0% 100% / 0.88);
   --m-page: #fff;
@@ -68,7 +68,7 @@
   --m-backdrop: hsl(var(--ws-hue) 30% 10% / 0.28);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .mock {
+  :root:not([data-theme='light']) .mock, :root:not([data-theme='light']) .phone {
     --m-sidebar: hsl(var(--ws-hue) 16% 14%);
     --m-row: hsl(0 0% 100% / 0.13);
     --m-page: #1f1f22;
@@ -79,7 +79,7 @@
     --m-backdrop: hsl(var(--ws-hue) 30% 4% / 0.5);
   }
 }
-:root[data-theme='dark'] .mock {
+:root[data-theme='dark'] .mock, :root[data-theme='dark'] .phone {
   --m-sidebar: hsl(var(--ws-hue) 16% 14%);
   --m-row: hsl(0 0% 100% / 0.13);
   --m-page: #1f1f22;
@@ -310,8 +310,8 @@ section.alt { background: var(--bg-alt); }
 .m-link { color: var(--m-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
 .m-more { font-size: 12px; color: var(--m-dim); }
 /* The lines of another space's page: text drawn as bars, the last one short. */
-.m-blank .m-article i { display: block; height: 9px; margin: 3px 0; border-radius: 5px; background: hsl(var(--ws-hue) 12% 50% / 0.16); }
-.m-blank .m-article i:last-child { width: 62%; }
+.m-blank .m-article i, .p-blank .m-article i, .p-rest i { display: block; height: 9px; margin: 3px 0; border-radius: 5px; background: hsl(var(--ws-hue) 12% 50% / 0.16); }
+.m-blank .m-article i:last-child, .p-blank .m-article i:last-child, .p-rest i:nth-child(5n) { width: 62%; }
 .m-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .m-list li::marker { color: var(--m-accent); }
 
@@ -391,6 +391,167 @@ section.alt { background: var(--bg-alt); }
 .mock.keys-on .m-keys { opacity: 1; transform: translate(-50%, 0); }
 .mock-caption { text-align: center; margin-top: 18px; font-size: 14px; color: var(--ink-dim); }
 .mock-caption button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------------------------------------------------------------- demo switcher */
+
+/* One button per platform's demo, above it; site.js shows it and keeps aria-pressed. */
+.demo-pick { display: flex; justify-content: center; gap: 4px; width: max-content; margin: 0 auto 18px; padding: 4px; border-radius: 999px; background: hsl(0 0% 50% / 0.08); border: 1px solid var(--line); }
+.demo-pick[hidden], .demo[hidden] { display: none; }
+.demo-pick button { font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-dim); background: none; border: 0; border-radius: 999px; padding: 6px 16px; cursor: pointer; }
+.demo-pick button[aria-pressed='true'] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px hsl(0 0% 0% / 0.14); }
+
+/* ---------------------------------------------------------------- phone mock */
+
+/* The Android phone (docs/ux.md §10): a screen in a bezel, the bar at its bottom. site.js plays
+   its demo with classes on .phone: home (home over the page), spaces-open, menu-open and
+   peek-open (a sheet up, the screen dimmed), bar-hidden (scrolled down to read); --p-space is the
+   home page in view. */
+.phone {
+  --ws-hue: 222;
+  --bh: 52px;
+  --p-bar: hsl(var(--ws-hue) 28% 95%);
+  --p-pill: #fff;
+  --p-wash: hsl(var(--ws-hue) 32% 94%);
+  --p-disc: hsl(var(--ws-hue) 62% 82%);
+  --p-prev: hsl(var(--ws-hue) 50% 86%), hsl(var(--ws-hue) 40% 76%);
+  --p-rim: transparent;
+  position: relative;
+  height: min(640px, 82vh);
+  aspect-ratio: 9 / 18.5;
+  max-width: 100%;
+  margin: 0 auto;
+  border: 9px solid #16161a;
+  border-radius: 40px;
+  background: var(--m-page);
+  /* In dark mode a thin rim keeps the bezel apart from the page behind it. */
+  box-shadow: 0 0 0 1px var(--p-rim), var(--shadow);
+  display: flex; flex-direction: column;
+  overflow: hidden; overflow: clip;
+  color: var(--m-fg);
+  font-size: 12.5px;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-theme='dark'] .phone { --p-bar: hsl(var(--ws-hue) 12% 16%); --p-pill: hsl(0 0% 100% / 0.1); --p-wash: hsl(var(--ws-hue) 16% 12%); --p-disc: hsl(var(--ws-hue) 38% 34%); --p-prev: hsl(var(--ws-hue) 30% 30%), hsl(var(--ws-hue) 26% 22%); --p-rim: hsl(0 0% 100% / 0.14); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .phone { --p-bar: hsl(var(--ws-hue) 12% 16%); --p-pill: hsl(0 0% 100% / 0.1); --p-wash: hsl(var(--ws-hue) 16% 12%); --p-disc: hsl(var(--ws-hue) 38% 34%); --p-prev: hsl(var(--ws-hue) 30% 30%), hsl(var(--ws-hue) 26% 22%); --p-rim: hsl(0 0% 100% / 0.14); }
+}
+.phone button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.p-status { flex: none; height: 28px; padding: 0 22px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; }
+.p-sys { display: flex; gap: 5px; }
+.p-sys i { width: 13px; height: 8px; border-radius: 2px; background: currentColor; opacity: 0.7; }
+.p-sys i:first-child { width: 10px; clip-path: polygon(0 100%, 100% 0, 100% 100%); border-radius: 0; }
+.p-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; }
+.p-page, .p-blank {
+  position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none;
+  padding: 10px 18px calc(var(--bh) + 24px);
+}
+.p-page::-webkit-scrollbar { display: none; }
+.p-blank[hidden], .p-page[hidden] { display: none; }
+.phone .m-article { font-size: 12.5px; line-height: 1.55; gap: 9px; }
+.phone .m-title { font-size: 20px; }
+.phone .m-art { height: 76px; }
+.p-rest { margin-top: 18px; }
+
+/* The bar: hides as the page scrolls down, back when it scrolls up. Over a page the domain and ＋;
+   on home the address and ⌃ (the tab count stays second from the end). */
+.p-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; height: var(--bh);
+  display: flex; align-items: center; gap: 4px; padding: 0 6px;
+  background: var(--p-bar); border-top: 1px solid var(--m-line);
+  transition: transform 240ms var(--ease), background-color 320ms var(--ease);
+}
+.phone.bar-hidden .p-bar { transform: translateY(100%); }
+.p-space { flex: none; width: 42px; height: 42px; display: grid; place-items: center; }
+.p-disc { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; background: var(--p-disc); transition: background-color 320ms var(--ease); }
+.p-dom, .p-addr {
+  flex: 1; min-width: 0; height: 36px; border-radius: 18px; background: var(--p-pill);
+  box-shadow: inset 0 0 0 1px var(--m-line);
+  display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; white-space: nowrap;
+}
+.p-addr { justify-content: flex-start; color: var(--m-dim); overflow: hidden; text-overflow: ellipsis; display: none; }
+.p-url { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.p-lock { font-size: 10px; opacity: 0.6; }
+.p-chev, .p-up { color: var(--m-dim); }
+.p-count { flex: none; width: 38px; height: 42px; display: grid; place-items: center; }
+.p-count span { min-width: 21px; height: 21px; padding: 0 3px; border: 2px solid currentColor; border-radius: 6px; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.p-plus, .p-up { flex: none; width: 34px; text-align: center; font-size: 19px; }
+.p-up { display: none; font-size: 15px; }
+.phone.home .p-dom, .phone.home .p-plus { display: none; }
+.phone.home .p-addr { display: flex; }
+.phone.home .p-up { display: block; }
+
+/* Home: over the page, above the bar; a page per space side by side, --p-space in view. */
+.p-home {
+  position: absolute; left: 0; right: 0; top: 0; bottom: var(--bh); z-index: 2;
+  background: var(--p-wash); overflow: hidden;
+  transform: translateY(100%); visibility: hidden;
+  transition: transform 300ms var(--ease), visibility 0s 300ms, background-color 320ms var(--ease);
+}
+.phone.home .p-home { transform: none; visibility: visible; transition: transform 300ms var(--ease), background-color 320ms var(--ease); }
+.p-track { display: flex; height: 100%; transform: translateX(calc(var(--p-space, 0) * -100%)); transition: transform 420ms var(--ease); }
+.p-hpage { flex: 0 0 100%; min-width: 0; padding: 6px 12px; overflow: hidden; }
+.p-sec { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--m-dim); margin: 10px 4px 6px; }
+.p-row { background: var(--m-page); border-radius: 10px; padding: 8px 10px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--m-dim); }
+.p-row b, .p-card b { width: 14px; height: 14px; border-radius: 4px; display: inline-block; vertical-align: -2px; margin-right: 7px; }
+.p-row b { opacity: 0.55; }
+.p-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* A card: the page's preview above its icon and title. */
+.p-card {
+  border-radius: 12px; padding: 78px 8px 8px; font-size: 11px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background:
+    linear-gradient(hsl(var(--ws-hue) 12% 50% / 0.16), hsl(var(--ws-hue) 12% 50% / 0.16)) 10px 46px / 70% 5px no-repeat,
+    linear-gradient(hsl(var(--ws-hue) 12% 50% / 0.16), hsl(var(--ws-hue) 12% 50% / 0.16)) 10px 56px / 52% 5px no-repeat,
+    linear-gradient(var(--p-prev)) 0 0 / 100% 36px no-repeat,
+    var(--m-page);
+  box-shadow: 0 0 0 1px var(--m-line) inset;
+}
+
+/* Sheets from the bottom over the dimmed screen: the spaces, a link's menu, the Peek. */
+.p-scrim { position: absolute; inset: 0; z-index: 4; background: var(--m-backdrop); opacity: 0; pointer-events: none; transition: opacity 280ms var(--ease); }
+.phone.spaces-open .p-scrim, .phone.menu-open .p-scrim, .phone.peek-open .p-scrim { opacity: 1; pointer-events: auto; }
+.p-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  background: var(--m-page); border-radius: 20px 20px 0 0; padding: 4px 12px 14px;
+  box-shadow: 0 -6px 24px hsl(var(--ws-hue) 40% 10% / 0.18);
+  transform: translateY(105%); visibility: hidden;
+  transition: transform 320ms var(--ease), visibility 0s 320ms;
+}
+.phone.spaces-open .p-spaces, .phone.menu-open .p-menu, .phone.peek-open .p-peek { transform: none; visibility: visible; transition: transform 320ms var(--ease); }
+.p-grab { display: block; width: 34px; height: 4px; border-radius: 2px; background: var(--m-dim); opacity: 0.4; margin: 6px auto 8px; }
+.p-sheet-head { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--m-dim); margin: 0 6px 4px; }
+/* A space: its icon on a disc of its colour (--h), then its name (the title). */
+.p-spaces button {
+  display: flex; align-items: center; width: 100%; height: 44px; border-radius: 12px; padding: 0 0 0 15px; font-size: 16px;
+  background: radial-gradient(circle 16px at 24px 50%, hsl(var(--h, 222) 60% 82%) 96%, transparent 100%);
+}
+.p-spaces button::after { content: attr(title); margin-left: 16px; font-size: 13px; }
+.p-spaces button[aria-pressed='true'] { background-color: hsl(var(--h, 222) 40% 60% / 0.14); }
+.p-spaces button[aria-pressed='true']::after { font-weight: 600; }
+.p-menu { padding-top: 12px; }
+.p-menu-url { font-size: 11px; color: var(--m-dim); padding: 2px 10px 8px; border-bottom: 1px solid var(--m-line); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-item { padding: 10px; border-radius: 10px; font-size: 13px; transition: background-color 160ms var(--ease); }
+.phone.menu-pick .p-preview { background: hsl(var(--ws-hue) 40% 60% / 0.18); }
+.p-peek { top: 9%; padding: 4px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+.p-peek-head { display: flex; align-items: center; gap: 8px; padding: 0 14px 8px; border-bottom: 1px solid var(--m-line); color: var(--m-accent); font-size: 15px; }
+.p-peek-site { flex: 1; text-align: center; font-size: 12px; color: var(--m-fg); }
+.p-peek .m-article { padding: 14px 18px; }
+/* Dragged down: the sheet follows the finger, then goes. */
+.phone.peek-drag .p-peek { transform: translateY(30%); transition: transform 380ms var(--ease); }
+
+/* The demo's finger: a soft disc where it touches, which a ring grows round while it holds. */
+.p-touch {
+  position: absolute; left: 0; top: 0; z-index: 6; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  border-radius: 50%; background: hsl(0 0% 50% / 0.35); border: 2px solid hsl(0 0% 100% / 0.8);
+  box-shadow: 0 2px 8px hsl(0 0% 0% / 0.2); pointer-events: none;
+  opacity: 0; transition: transform 700ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease);
+}
+.p-touch.on { opacity: 1; }
+.p-touch.press { scale: 0.8; }
+.p-touch.drag { transition: transform 600ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease); }
+.p-touch::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid var(--m-accent); opacity: 0; scale: 0.6; }
+.p-touch.hold::after { opacity: 1; scale: 1; transition: scale 600ms linear, opacity 120ms; }
 
 /* ---------------------------------------------------------------- features */
 

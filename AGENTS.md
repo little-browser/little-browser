@@ -63,7 +63,7 @@ python3 -m unittest discover -s chromium/scripts -p 'test_*.py'  # the shared sc
 python3 -m unittest discover -s desktop/scripts -p 'test_*.py'   # the desktop scripts' own tests
 python3 -m unittest discover -s android/scripts -p 'test_*.py'   # the Android scripts' own tests
 python3 -m unittest discover -s server/sync-store/scripts -p 'test_*.py'  # the sync store's deploy script
-node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js  # the website's download logic and home page demo
+node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js  # the website's download logic and home page demos
 shellcheck chromium/scripts/*.sh desktop/scripts/*.sh desktop/platforms/*.sh core/scripts/*.sh android/scripts/*.sh server/sync-store/scripts/*.sh
 android/scripts/fetch.sh --patches-only   # after changing chromium/patches, android/patches or chromium/VERSIONS
 ```

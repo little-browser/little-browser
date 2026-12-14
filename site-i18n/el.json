@@ -409,7 +409,6 @@
   "Read by the site and its analytics.": "Τις διαβάζει ο ιστότοπος και τα εργαλεία ανάλυσής του.",
   "Safe to remove: the page stays the same.": "Αφαιρούνται με ασφάλεια: η σελίδα μένει ίδια.",
   "That's why some browsers remove the common ones for you, before the page loads.": "Γι’ αυτό κάποια προγράμματα περιήγησης αφαιρούν τις συνηθισμένες για εσάς, πριν φορτώσει η σελίδα.",
-  "replay the Peek": "επανάληψη του Peek",
   "Small on purpose.": "Μικρό σκόπιμα.",
   "Only a few things, done carefully. Nothing above the page, no bookmarks bar, and no badges or pop-ups. The page gets almost all of the window.": "Λίγα πράγματα, φτιαγμένα με προσοχή. Τίποτα πάνω από τη σελίδα, χωρίς γραμμή σελιδοδεικτών, χωρίς εμβλήματα ή αναδυόμενα παράθυρα. Η σελίδα παίρνει σχεδόν όλο το παράθυρο.",
   "<a href=\"/features/sidebar\">One sidebar for everything</a>": "<a href=\"/features/sidebar\">Μία πλαϊνή γραμμή για όλα</a>",
@@ -608,7 +607,17 @@
   "On a Mac it checks for a new version every four hours and asks before installing it, after checking the update's signature, and a security update can't be skipped. On Android, our F-Droid repository brings each new version. Either way, fixes from upstream Chromium reach you soon after they ship.": "Σε Mac ελέγχει για νέα έκδοση κάθε τέσσερις ώρες και ρωτά πριν την εγκαταστήσει, αφού ελέγξει την υπογραφή της ενημέρωσης, και μια ενημέρωση ασφαλείας δεν μπορεί να παραλειφθεί. Στο Android, το αποθετήριό μας F-Droid φέρνει κάθε νέα έκδοση. Σε κάθε περίπτωση, οι διορθώσεις από το upstream Chromium σας φτάνουν σύντομα μετά την κυκλοφορία τους.",
   "Which devices does it run on?": "Σε ποιες συσκευές τρέχει;",
   "The beta is for Macs with Apple silicon or Intel, and for Android phones, tablets and Chromebooks. Windows, Linux, iPhone and iPad versions are not available yet.": "Η beta είναι για Mac με Apple silicon ή Intel και για κινητά, tablet και Chromebook με Android. Εκδόσεις για Windows, Linux, iPhone και iPad δεν είναι ακόμη διαθέσιμες.",
-  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Το Little Browser είναι ένα μικρό, ιδιωτικό πρόγραμμα περιήγησης ανοιχτού κώδικα για Mac και Android, εμπνευσμένο από το Arc. Πλαϊνή γραμμή, χώροι, προεπισκοπήσεις συνδέσμων Peek και τίποτα για εσάς στους διακομιστές μας. Εισάγει τους χώρους και τις καρτέλες σας από το Arc."
+  "Little Browser is a small, private, open-source browser for Mac and Android, inspired by Arc. A sidebar, spaces, Peek link previews, and nothing about you on our servers. Imports your Arc spaces and tabs.": "Το Little Browser είναι ένα μικρό, ιδιωτικό πρόγραμμα περιήγησης ανοιχτού κώδικα για Mac και Android, εμπνευσμένο από το Arc. Πλαϊνή γραμμή, χώροι, προεπισκοπήσεις συνδέσμων Peek και τίποτα για εσάς στους διακομιστές μας. Εισάγει τους χώρους και τις καρτέλες σας από το Arc.",
+  "A design preview, not a screenshot. Pick a space at the bottom of the sidebar, or <button data-peek>replay the Peek</button>.": "Προεπισκόπηση του σχεδίου, όχι στιγμιότυπο οθόνης. Διαλέξτε έναν χώρο στο κάτω μέρος της πλαϊνής γραμμής ή <button data-peek>δείτε ξανά το Peek</button>.",
+  "A design preview, not a screenshot. Tap the space button or the tab count on the bar, or <button data-peek>replay the demo</button>.": "Προεπισκόπηση του σχεδίου, όχι στιγμιότυπο οθόνης. Πατήστε το κουμπί του χώρου ή τον αριθμό καρτελών στη γραμμή ή <button data-peek>δείτε ξανά την επίδειξη</button>.",
+  "Touch and hold a link, then Preview page, to peek at it without leaving the page.": "Πατήστε παρατεταμένα έναν σύνδεσμο και επιλέξτε Προεπισκόπηση σελίδας για να του ρίξετε μια ματιά χωρίς να φύγετε από τη σελίδα.",
+  "Search or address": "Αναζήτηση ή διεύθυνση",
+  "Open in new tab": "Άνοιγμα σε νέα καρτέλα",
+  "Open in incognito tab": "Άνοιγμα σε καρτέλα ανώνυμης περιήγησης",
+  "Preview page": "Προεπισκόπηση σελίδας",
+  "Copy link address": "Αντιγραφή διεύθυνσης συνδέσμου",
+  "Choose a demo": "Επιλέξτε επίδειξη",
+  "Little Browser on an Android phone: the page, with the bar at the bottom": "Το Little Browser σε τηλέφωνο Android: η σελίδα, με τη γραμμή στο κάτω μέρος"
  },
  "js": {
   "iPhone and iPad": "iPhone και iPad",

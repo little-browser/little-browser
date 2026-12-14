@@ -174,3 +174,56 @@ test('with one space or none there is nowhere to go', () => {
   assert.deepEqual(D.tour(1), []);
   assert.deepEqual(D.tour(0), []);
 });
+
+test('an Android phone sees the phone demo first', () => {
+  assert.equal(D.demoFor('android', true), 'android');
+});
+
+test('an Android tablet and a Chromebook see the Mac window: their app has its sidebar', () => {
+  assert.equal(D.demoFor('android', false), 'macos');
+  assert.equal(D.demoFor('chromeos', false), 'macos');
+});
+
+test('a system without a build yet, or none known, sees the Mac window', () => {
+  for (const os of ['macos', 'ios', 'windows', 'linux', null]) {
+    assert.equal(D.demoFor(os, os === 'ios'), 'macos');
+  }
+});
+
+test('every demo the visitor can be given is one of the demos', () => {
+  for (const os of ['android', 'macos', 'ios', 'windows', 'linux', 'chromeos', null]) {
+    for (const mobile of [true, false]) assert.ok(D.DEMOS.includes(D.demoFor(os, mobile)));
+  }
+});
+
+test('the phone swipes to each next space on home, and takes the spaces sheet back to the first', () => {
+  assert.deepEqual(D.phoneTour(4), [
+    { to: 1, by: 'swipe' }, { to: 2, by: 'swipe' }, { to: 3, by: 'swipe' }, { to: 0, by: 'sheet' },
+  ]);
+});
+
+test('the phone tour from a later space wraps round through the sheet', () => {
+  assert.deepEqual(D.phoneTour(3, 1), [{ to: 2, by: 'swipe' }, { to: 0, by: 'sheet' }, { to: 1, by: 'swipe' }]);
+});
+
+test('the phone has no tour with one space or none', () => {
+  assert.deepEqual(D.phoneTour(1), []);
+  assert.deepEqual(D.phoneTour(0), []);
+});
+
+test('the phone scrolls a link below the fold into the middle of its page', () => {
+  const page = rect(0, 0, 300, 500);
+  const link = rect(20, 700, 80, 16);
+  assert.equal(D.phoneScrollTop(link, page, 0, 2000, 70, 90), D.revealTop(link, page, 0, 70));
+});
+
+test('the phone scrolls at least a little with the link in view, so that the bar hides', () => {
+  const page = rect(0, 0, 300, 500);
+  assert.equal(D.phoneScrollTop(rect(20, 200, 80, 16), page, 0, 2000, 70, 90), 90);
+});
+
+test('the phone never scrolls past the end of its page', () => {
+  const page = rect(0, 0, 300, 500);
+  assert.equal(D.phoneScrollTop(rect(20, 200, 80, 16), page, 0, 40, 70, 90), 40);
+  assert.equal(D.phoneScrollTop(rect(20, 900, 80, 16), page, 0, 300, 70, 90), 300);
+});

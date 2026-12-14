@@ -120,6 +120,20 @@
     return /aarch64|arm64/i.test(ua) ? 'arm64' : /x86_64|amd64/i.test(ua) ? 'x64' : null;
   };
 
-  Object.assign(exports, { versionParts, compareReleases, releaseRows, buildKey, currentBuilds,
+  // Best guess at the OS from the browser's user agent, its platform (userAgentData's or
+  // navigator.platform) and its touch points. iPadOS reports itself as a Mac with touch; a
+  // Chromebook's browser, as Linux on X11 with CrOS. null if none of ours.
+  const osFrom = (ua, platform, touchPoints) => {
+    const p = platform || '';
+    if (/iPhone|iPad|iPod/.test(ua) || (/Mac/i.test(p) && touchPoints > 1)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    if (/Mac/i.test(p)) return 'macos';
+    if (/Win/i.test(p)) return 'windows';
+    if (/CrOS/.test(ua) || /Chrome ?OS/i.test(p)) return 'chromeos';
+    if (/Linux|X11/i.test(p)) return 'linux';
+    return null;
+  };
+
+  Object.assign(exports, { osFrom, versionParts, compareReleases, releaseRows, buildKey, currentBuilds,
     missingBuilds, buildPlatform, platformBuilds, pickBuild, offer, archFromBrowser });
 })(typeof module === 'object' && module.exports ? module.exports : (window.LBDownloads = {}));

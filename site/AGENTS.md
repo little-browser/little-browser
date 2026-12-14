@@ -40,11 +40,22 @@ step, no cookies, no analytics.
   `desktop/scripts/test_site_downloads.js`) works out each build's newest file, which may be in an
   older release than the newest: the download button and the platform cards offer that, and a
   release still waiting for a build says so. `site.js` draws the result.
-- **The home page demo** plays once by itself when the mock comes into view, and again from
-  *replay the Peek*: it clicks through the spaces, each with its own tabs, back to the first, then
-  peeks at a link there. A click or focus in the mock stops it. `demo.js` (no page access; tested by
-  `desktop/scripts/test_site_demo.js`) holds its rules: which run plays, where the pointer aims,
-  and how far the mock's page and the window scroll to show it. `site.js` plays it.
+- **The home page demos**, one per platform whose app looks different (the Mac's window, an Android
+  phone), share one scenario: through the spaces, back to the first, then a Peek at a link there,
+  with the browser's chrome hidden and shown again (the Mac's sidebar; the phone's bar, which
+  scrolling hides). The phone's texts are the Mac's wherever they can be, so they share its
+  translations. A demo plays once by itself when it comes into view, again from its *replay*
+  button, and when the visitor picks it; a click or focus in it stops it.
+- **Which demo first:** the switcher above them (hidden without scripts, which leave the Mac's)
+  starts on the visitor's platform: an Android phone gets the phone. Everyone else gets the Mac's,
+  Android tablets and Chromebooks too (their app has the sidebar), and so do systems with no build
+  yet (iPhone, Windows, Linux) until their own demo exists. Adding a platform's demo: its markup in
+  a `.demo` block, a button in `.demo-pick`, its name in `DEMOS` and `demoFor`, and its player in
+  `site.js`.
+- `demo.js` (no page access; tested by `desktop/scripts/test_site_demo.js`) holds the demos'
+  rules: which demo a visitor gets, which run plays, the spaces each tour visits and how, where
+  the pointer or finger aims, and how far the pages and the window scroll. `site.js` plays them.
+  The OS comes from `downloads.js`' `osFrom`, which the download button uses too.
 - The release notes are the `Release-note:` lines of the commits (`desktop/scripts/release_notes.py`),
   published in `releases.json`. `/releases` and `/downloads` read the same file in the browser.
 

@@ -276,3 +276,16 @@ test('offer: a Chromebook waits for Android, whatever Linux has', () => {
   const armOnly = D.releaseRows([release('157.0.8103.78-1', file('android', 'arm64'))], all);
   assert.deepEqual(D.offer(armOnly, D.currentBuilds(armOnly), 'chromeos', 'x64', 'arm64'), { why: 'chip' });
 });
+
+test('osFrom tells the systems apart from the user agent, platform and touch', () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
+  assert.equal(D.osFrom(mac, 'MacIntel', 0), 'macos');
+  assert.equal(D.osFrom(mac, 'MacIntel', 5), 'ios'); // an iPad asking for the desktop site
+  assert.equal(D.osFrom('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'iPhone', 5), 'ios');
+  assert.equal(D.osFrom('Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile Safari/537.36', 'Linux armv8l', 5), 'android');
+  assert.equal(D.osFrom('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32', 0), 'windows');
+  assert.equal(D.osFrom('Mozilla/5.0 (X11; CrOS x86_64 16002.0.0)', 'Linux x86_64', 0), 'chromeos');
+  assert.equal(D.osFrom('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64', 0), 'linux');
+  assert.equal(D.osFrom('Mozilla/5.0', '', 0), null);
+  assert.equal(D.osFrom('Mozilla/5.0', undefined, 0), null);
+});
