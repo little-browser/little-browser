@@ -120,7 +120,7 @@ TEST_F(WebStoreTest, StorePagesAreRecognised) {
 
 TEST_F(WebStoreTest, StoreUpdateUrlIsRecognised) {
   // Store extensions carry this update URL in their manifest; it decides that they update from
-  // the store (patches/lb/extension-updates.patch).
+  // the store (patches/lb/update-checks.patch).
   EXPECT_TRUE(
       extension_urls::IsWebstoreUpdateUrl(GURL("https://clients2.google.com/service/update2/crx")));
   EXPECT_FALSE(

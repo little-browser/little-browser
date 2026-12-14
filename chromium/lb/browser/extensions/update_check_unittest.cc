@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Store extensions update through update_client (docs/design.md section 5). These tests run an
-// update check the way the extension updater does, against a local server, and look at what goes
-// out (patches/lb/extension-updates.patch): a check for an extension (product id CRX) is sent and
-// carries no pings, no install id and no hardware fields; a check for anything else, such as the
-// component updater, stays blocked.
+// Store extensions and the Widevine CDM update through update_client (docs/design.md section 5).
+// These tests run an update check the way the extension and component updaters do, against a
+// local server, and look at what goes out (patches/lb/update-checks.patch): a check for an
+// extension (product id CRX) is sent and carries no pings, no install id and no hardware fields;
+// the component updater (product id CHROME) sends Widevine's check alone; anything else stays
+// blocked. No updater sends events (the pings that report downloads, installs and updates).
 
 #include <memory>
 #include <optional>
@@ -26,10 +27,12 @@
 #include "components/update_client/crx_update_item.h"
 #include "components/update_client/net/url_loader_post_interceptor.h"
 #include "components/update_client/persisted_data.h"
+#include "components/update_client/ping_manager.h"
 #include "components/update_client/test_activity_data_service.h"
 #include "components/update_client/test_configurator.h"
 #include "components/update_client/update_client.h"
 #include "components/update_client/update_query_params.h"
+#include "lb/browser/update/update_checks.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace lb {
@@ -59,27 +62,35 @@ class ExtensionUpdateCheckTest : public testing::Test {
 
   // Runs one update check for kExtensionId, with the configuration's product id set to `prod_id`.
   // Returns whether the check finished.
-  bool CheckForUpdate(const std::string& prod_id) {
+  bool CheckForUpdate(const std::string& prod_id) { return CheckForUpdate(prod_id, {kExtensionId}); }
+
+  // Runs one update check for `ids`, as the component updater checks all its components at once.
+  bool CheckForUpdate(const std::string& prod_id, const std::vector<std::string>& ids) {
     config_->SetProdId(prod_id);
-    // An extension in use, with an install id: upstream would send the id and an active-day ping.
-    config_->GetPersistedData()->SetInstallId(kExtensionId,
-                                              "{11111111-2222-3333-4444-555555555555}");
-    config_->GetActivityDataService()->SetActiveBit(kExtensionId, true);
+    // Each in use, with an install id: upstream would send the id and an active-day ping.
+    for (const std::string& id : ids) {
+      config_->GetPersistedData()->SetInstallId(id, "{11111111-2222-3333-4444-555555555555}");
+      config_->GetActivityDataService()->SetActiveBit(id, true);
+    }
     scoped_refptr<update_client::UpdateClient> client = update_client::UpdateClientFactory(config_);
     bool finished = false;
     base::RunLoop run_loop;
-    client->CheckForUpdate(
-        kExtensionId,
+    client->Update(
+        ids,
         base::BindOnce(
             [](const std::vector<std::string>& ids,
                base::OnceCallback<void(
                    const std::vector<std::optional<update_client::CrxComponent>>&)> callback) {
-              update_client::CrxComponent component;
-              component.app_id = kExtensionId;
-              component.pk_hash = base::ToVector(update_client::jebg_hash);
-              component.version = base::Version("1.0");
-              component.installer = nullptr;
-              std::move(callback).Run({component});
+              std::vector<std::optional<update_client::CrxComponent>> components;
+              for (const std::string& id : ids) {
+                update_client::CrxComponent component;
+                component.app_id = id;
+                component.pk_hash = base::ToVector(update_client::jebg_hash);
+                component.version = base::Version("1.0");
+                component.installer = nullptr;
+                components.push_back(component);
+              }
+              std::move(callback).Run(components);
             }),
         base::DoNothing(), /*is_foreground=*/true,
         base::BindOnce(
@@ -155,11 +166,74 @@ TEST_F(ExtensionUpdateCheckTest, ExtensionChecksCarryNoHardwareFields) {
   EXPECT_TRUE(request->contains("prodversion")) << *root;
 }
 
-TEST_F(ExtensionUpdateCheckTest, OtherChecksStayBlocked) {
-  // The component updater's product id ("chrome"), and any other.
-  for (const char* prod_id : {"chrome", "fake_prodid"}) {
-    EXPECT_FALSE(CheckForUpdate(prod_id)) << prod_id;
+// The ids the update check request asks about.
+std::vector<std::string> AppIds(const base::DictValue& root) {
+  std::vector<std::string> ids;
+  if (const base::ListValue* apps = root.FindListByDottedPath("request.apps")) {
+    for (const base::Value& app : *apps) {
+      if (const std::string* id = app.GetDict().FindString("appid")) {
+        ids.push_back(*id);
+      }
+    }
   }
+  return ids;
+}
+
+std::string ComponentsProdId() {
+  return update_client::UpdateQueryParams::GetProdIdString(
+      update_client::UpdateQueryParams::ProdId::CHROME);
+}
+
+TEST_F(ExtensionUpdateCheckTest, WidevineChecksGoOut) {
+  EXPECT_TRUE(CheckForUpdate(ComponentsProdId(), {kWidevineCdmComponentId}));
+  const std::optional<base::DictValue> root = UpdateCheckRequest();
+  ASSERT_TRUE(root) << interceptor_->GetRequestsAsString();
+  EXPECT_EQ(AppIds(*root), std::vector<std::string>{kWidevineCdmComponentId}) << *root;
+  const base::DictValue& app = (*root->FindListByDottedPath("request.apps"))[0].GetDict();
+  EXPECT_FALSE(app.contains("ping")) << *root;
+  EXPECT_FALSE(app.contains("iid")) << *root;
+  EXPECT_FALSE(root->FindDict("request")->contains("hw")) << *root;
+}
+
+TEST_F(ExtensionUpdateCheckTest, ComponentChecksSendWidevineAlone) {
+  // The component updater asks about all its components at once; only Widevine is sent.
+  EXPECT_TRUE(CheckForUpdate(ComponentsProdId(), {kExtensionId, kWidevineCdmComponentId}));
+  const std::optional<base::DictValue> root = UpdateCheckRequest();
+  ASSERT_TRUE(root) << interceptor_->GetRequestsAsString();
+  EXPECT_EQ(AppIds(*root), std::vector<std::string>{kWidevineCdmComponentId}) << *root;
+}
+
+TEST_F(ExtensionUpdateCheckTest, OtherComponentChecksStayBlocked) {
+  EXPECT_FALSE(CheckForUpdate(ComponentsProdId(), {kExtensionId}));
+  EXPECT_EQ(interceptor_->GetCount(), 0) << interceptor_->GetRequestsAsString();
+}
+
+TEST_F(ExtensionUpdateCheckTest, NoEventsAreSent) {
+  // What the component updater reports after installing the Widevine CDM: a download, an install
+  // and an update, each successful.
+  for (const std::string& prod_id : {CrxProdId(), ComponentsProdId()}) {
+    config_->SetProdId(prod_id);
+    auto ping_manager = base::MakeRefCounted<update_client::PingManager>(config_);
+    update_client::CrxComponent component;
+    component.app_id = kWidevineCdmComponentId;
+    component.version = base::Version("4.10.3112.0");
+    std::vector<base::DictValue> events;
+    for (int type : {14, 63, 3}) {
+      events.push_back(base::DictValue().Set("eventtype", type).Set("eventresult", 1));
+    }
+    base::RunLoop run_loop;
+    ping_manager->SendPing("{11111111-2222-3333-4444-555555555555}", component,
+                           std::move(events), run_loop.QuitClosure());
+    run_loop.Run();
+  }
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(interceptor_->GetCount(), 0) << interceptor_->GetRequestsAsString();
+}
+
+TEST_F(ExtensionUpdateCheckTest, OtherChecksStayBlocked) {
+  // Any other product id, even for Widevine.
+  EXPECT_FALSE(CheckForUpdate("fake_prodid"));
+  EXPECT_FALSE(CheckForUpdate("fake_prodid", {kWidevineCdmComponentId}));
   EXPECT_EQ(interceptor_->GetCount(), 0) << interceptor_->GetRequestsAsString();
 }
 

@@ -3,9 +3,9 @@
 > Status: **not yet applied**; we apply once a build can be downloaded from
 > https://littlebrowser.app. Sources checked 2026-11-17.
 > Widevine support is compiled into the desktop build (`enable_widevine = true` in
-> `desktop/args/common.gn`) and no CDM ships with it. The design is that the CDM is downloaded from
-> Google only when a site needs it **and** the user agrees; the patch that restricts the component
-> updater to Widevine and adds the consent prompt is not built yet (`desktop/patches/series`).
+> `desktop/args/common.gn`) and no CDM ships with it. The browser downloads the CDM from Google at
+> startup through Chromium's component updater, which fetches nothing else
+> (`desktop/patches/lb/update-checks.patch`), and keeps it up to date.
 > Until a licence exists, the build has no licensed or VMP-signed CDM host.
 > Route: **apply to Google directly, ask castLabs for a quote in parallel as a fallback, apply as
 > an individual, and apply only once a release is downloadable from littlebrowser.app.**
@@ -27,7 +27,7 @@ own licence; our certificates don't cover their builds.
 |---|---|---|---|
 | 1 | **Widevine licence agreement** with Google | Contract that permits a product to integrate and distribute the Widevine client (the CDM). Google says one is required, and charges no fee. | All desktop |
 | 2 | **VMP signing** (Verified Media Path) | Google-issued certificates let us produce `.sig` files for our browser binaries. The CDM checks these files to verify it runs inside an approved, unmodified host. Without them, many services refuse to issue a licence, so nothing plays. | **Windows, macOS** only. The Linux CDM does not support VMP. |
-| 3 | **CDM delivery** | Chromium downloads the CDM as a *component* through the component updater and keeps it updated. Our build keeps that path but triggers it only after the user consents. | All desktop |
+| 3 | **CDM delivery** | Chromium downloads the CDM as a *component* through the component updater and keeps it updated. Our build keeps that path for the CDM alone: downloaded at startup, then checked for updates every few hours. | All desktop |
 
 What a **browser** needs differs from a **streaming service**. A streaming service needs a
 *licence server* (Google's Cloud License Service or the License Server SDK) to issue content keys.
@@ -97,7 +97,7 @@ gets. *(Widely reported; not stated on the official pages we read.)*
   others met delays or refusals. Some applicants got an agreement and then heard nothing more for
   over a year. [R2] The Register reported Brave's 2017 delays, and Electron developers saying it
   "can take months" to get a certificate, passphrase and key. [R4]
-- **Brave.** Brave ships Widevine **off until the user accepts a prompt**: the same model as ours.
+- **Brave.** Brave ships Widevine **off until the user accepts a prompt**; ours downloads it at startup, as Chrome does.
   On Windows and macOS the CDM is installed and updated by the component updater. Brave's (now
   deprecated) Linux page says Linux moved to the component too, from Brave 1.20. [R5]
 - **Vivaldi.** Users install or refresh Widevine from `vivaldi://components`, which confirms
@@ -129,10 +129,10 @@ Google first and get a castLabs quote in parallel.
 - [ ] **Have code signing in place, or planned with a date**: an Apple Developer ID
       (notarisation) and a Windows Authenticode certificate. Google and castLabs will ask how
       binaries are signed and distributed.
-- [ ] **Have the consent UX documented** (design.md §7.12): CDM off by default, downloaded only
-      after the user agrees. Note: `desktop/args/common.gn` has `enable_widevine = true`, and
-      `desktop/patches/domsub-exclude.txt` keeps the component-updater/Widevine paths
-      un-substituted. The consent patch itself is not built yet.
+- [x] **Have the CDM delivery documented** (design.md §7.12): downloaded from Google at startup
+      through the component updater, which fetches nothing else (`lb/update-checks.patch`);
+      `desktop/args/common.gn` has `enable_widevine = true`, and
+      `desktop/patches/domsub-exclude.txt` keeps the component updater's paths un-substituted.
 - [ ] **Have a working build that can load a CDM** (even an unsigned dev build), so you can
       demonstrate it if asked.
 - [ ] **Have a security-updates commitment** written down: we follow Chromium stable security
@@ -218,10 +218,9 @@ Google first and get a castLabs quote in parallel.
 >   and I expect fewer than 10,000 users in the first year.
 >
 > **How we would use Widevine**
-> - The CDM is **not bundled**. It is off by default. When a site first requests Widevine, the user
->   sees a prompt ("This site needs Widevine from Google. Enable?"), and only after they agree does
->   the browser fetch the CDM through Chromium's standard component updater. Updates then follow the
->   normal component path.
+> - The CDM is **not bundled**. The browser fetches it at startup through Chromium's standard
+>   component updater, the only component it fetches, and updates follow the normal component
+>   path. Our update checks carry no usage pings or install ids.
 > - The Widevine CDM binary, our licence agreement, VMP certificates and signing keys will never be
 >   published in our open-source repository. Signing happens only in our private release pipeline,
 >   and the keys are kept in a secrets store. Third-party forks of our code would not be covered by
@@ -307,7 +306,7 @@ Google first and get a castLabs quote in parallel.
 | Signed agreement, correspondence | Private document store (e.g. a password manager's secure notes or a private drive) |
 | VMP private keys, passphrases | Secrets store / HSM used by the release pipeline; never on contributors' machines |
 | VMP certificates | Release pipeline secrets |
-| CDM binary | Never stored; fetched by users' browsers from Google after consent |
+| CDM binary | Never stored; fetched by users' browsers from Google |
 
 Add `*.pem`, `*.key`, `*.csr` and `*vmp*` patterns to `.gitignore` before generating keys.
 

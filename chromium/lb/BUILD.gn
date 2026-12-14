@@ -527,6 +527,17 @@ if (!is_android) {
   }
 }
 
+# Which update checks may reach an update server: extensions', and the Widevine CDM's among the
+# component updater's (browser/update/update_checks.h). components/update_client depends on it
+# (desktop/patches/lb/update-checks.patch), so it depends on //base only.
+source_set("update_checks") {
+  sources = [
+    "browser/update/update_checks.cc",
+    "browser/update/update_checks.h",
+  ]
+  deps = [ "//base" ]
+}
+
 if (is_mac) {
   # Little Browser's own Safe Storage keychain item, and when an existing install keeps the
   # password from Chromium's item (browser/keychain/keychain_key.h). Chromium's os_crypt and
@@ -629,6 +640,7 @@ if (!is_android) {
       "browser/ui/views/frame/contents_card_unittest.cc",
       "core_bridge/core_bridge_unittest.cc",
       "common/page_names_unittest.cc",
+      "browser/update/update_checks_unittest.cc",
       "browser/update/update_reminder_unittest.cc",
       "browser/version/release_version_unittest.cc",
     ]
@@ -637,6 +649,7 @@ if (!is_android) {
       ":engine",
       ":model",
       ":page_names",
+      ":update_checks",
       "//base",
       "//base/test:test_support",
       "//components/bookmarks/browser",  # merging imported bookmarks

@@ -455,18 +455,20 @@ These sites need standard web media features, all present in Chromium/WebKit if 
 | VP9, AV1, Opus | Built in | Built in | Built in (AV1 depends on device hardware) |
 | HEVC (used by some BiliBili streams) | Hardware decoders via OS, where available | Hardware decoders | Native |
 | HLS / DASH (Media Source Extensions) | Built in | Built in | Built in (HLS native) |
-| DRM — Netflix, Disney+, Spotify, paid YouTube content | **Widevine, off until first use**: licensed and signed, but downloaded from Google only after the user agrees on the first site that needs it | Widevine via the OS | FairPlay via WebKit, works out of the box |
+| DRM — Netflix, Disney+, Spotify, paid YouTube content | **Widevine**: licensed and signed; the CDM is downloaded from Google at startup and kept up to date, and used without asking when a site needs it | Widevine via the OS | FairPlay via WebKit, works out of the box |
 
 **DRM details.** Paid streaming sites send encrypted media; the browser decrypts it through the
 EME web standard using a closed-source Content Decryption Module (CDM). Streaming services only accept
 Widevine (Google), FairPlay (Apple) or PlayReady (Microsoft). For desktop we need: (1) a Widevine
 licence agreement with Google (small browsers report long waits); (2) a
 Widevine-approved ("VMP") signature on our Windows/macOS binaries, without which most services refuse
-to play or drop quality; (3) the CDM download, served by Google and only triggered when a site needs
-it **and** the user agrees ("This site needs Widevine from Google. Enable?"). Expect third-party
+to play or drop quality; (3) the CDM download, served by Google through Chromium's component
+updater: the one component it fetches, at startup, and checks for updates every few hours. Playing
+contacts no one but the site: the CDM runs locally, and the site's own licence server gives the keys.
+Chromium's Protected content setting (Site settings) turns playback off. Expect third-party
 desktop browsers to be capped at roughly 720p–1080p by services; 4K usually needs hardware DRM.
-On Linux the CDM exists for x64 only: Google publishes none for Linux arm64, so there a site that
-needs DRM is told it can't play, instead of being asked to download Widevine. The Linux CDM has no
+On Linux the CDM exists for x64 only: Google publishes none for Linux arm64, so there sites that
+need DRM can't play. The Linux CDM has no
 VMP, so Linux needs no signature, and services cap it lower still.
 Mobile needs none of this. Application process, checklist and drafts: [legal/widevine.md](legal/widevine.md).
 
@@ -997,7 +999,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent, and Linux's signed apt and dnf repos; Linux's Flatpak is on Flathub, built from our released files). Homebrew installs download the same files, from a cask in our tap on GitHub (§14), which GitHub serves to `brew` | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§14) |
 | Mobile distribution | App Store, Google Play; Android's APK and our F-Droid repository (static files on `downloads.littlebrowser.app/fdroid/repo`) | — (store's own data); the downloads host's log, as above |
 | Filter-list updates | Every 4 days, straight from the lists' maintainers: `easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`; an hour later after a failed download | IP, version (the user agent); no cookies |
-| Widevine DRM component | Downloaded from Google, only after the user agrees on first use | IP, version |
+| Widevine DRM component (desktop) | Chromium's component updater, `update.googleapis.com`: the CDM's download, then an update check at startup and every few hours, with no pings, install id or hardware fields; no other component is fetched | IP, the CDM's version, browser version, OS, language |
 | Safe Browsing | Google's update API (hash prefixes only) | Hash prefixes, IP |
 | Extensions (desktop) | The Chrome Web Store: its pages, the extension download, update checks to `update.googleapis.com` every few hours while extensions are installed, and `chromewebstore.googleapis.com` for the details of an extension being installed from the first-run password manager choice or an import, one another program installed, or one being repaired | IP, the update check's contents (§5): installed extensions' ids, versions, state and install dates, browser version, OS, language; the store page also sees which extensions are installed |
 | Crash reports | **Opt-in** only, self-hosted | Crash dump |
@@ -1024,7 +1026,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | macOS desktop | Builds and runs: sidebar, spaces and profiles, pinned tabs as a list, command bar, search-engine and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker (network filtering), Peek, the little window, Safe Browsing (standard), branding, quit warning, the updater (Sparkle; in releases packaged with the update key), import from other browsers, tracking-parameter stripping, element hiding, auto-archive, sync and Send to device |
 | Linux (x64, arm64) desktop | Builds in CI, with its unit tests, but hasn't been run as a browser yet: its platform entry (on ungoogled-chromium-portablelinux), its data folder and keyring name, the CI jobs that build both architectures on the x64 build runners (arm64's tests run on an arm64 runner), and the Linux halves of the macOS features (import, the window buttons in the title row, the hidden sidebar's edge, the little window's menu item and shortcut, the space keys, the quit warning) |
 | Windows desktop | Not built: its platform recipe isn't wired up |
-| Our auto-PiP for any video, on-demand Widevine | Specified, not built |
+| Our auto-PiP for any video | Specified, not built |
 | `lb-core` | Data model, sync records with their merge and tree reading (§8.3), the sync file format and keys over a platform `Crypto` trait (§8.5), the sync store client and a whole check of it for the shells to send (§8.8), one device's side of a route: change files, read markers, snapshots, devices and epochs, and when to check (§8.4, §8.7, §8.8), pairing by a typed code over CPace (§8.6), the recovery phrase (§8.7), the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores run on AWS |
@@ -1064,7 +1066,7 @@ Little Browser is open source. What that means in practice:
 | Contributions | **DCO** sign-off (`git commit -s`) rather than a CLA — lighter for contributors; see `CONTRIBUTING.md`. |
 | Trademark | MPL grants no rights to the name or logo. Forks must rebrand (Firefox model). |
 | What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key, the Widevine licence and VMP certificate (forks need their own). The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
-| Closed parts we use | The Widevine CDM (downloaded from Google only on user consent); OS media decoders. Nothing closed is in our repo. |
+| Closed parts we use | The Widevine CDM (downloaded from Google by the desktop builds); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
 | Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. macOS, Windows and Android decode them with the OS's decoders. Linux has none, so its builds ship ffmpeg's own H.264/AAC decoders, as other Chromium-based browsers on Linux do, and we carry that patent risk. |
 | Security | `SECURITY.md`: private reporting through GitHub's private vulnerability reporting; we follow Chromium security releases within days. |

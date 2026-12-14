@@ -189,11 +189,11 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
      mode sends "URLs and bits of page content" for suspicious pages (client-side phishing
      detection), and Chrome also checks risky downloads with Google. With a key in place, audit
      these, disable what goes beyond hash-prefix lookups, and fix the Settings text.
-2. **Widevine on demand.** The CDM arrives through Chromium's component updater from Google
-   (`enable_widevine = true` in `args/common.gn`). ungoogled's domain substitution breaks those
-   URLs, so the updater paths are excluded from substitution
-   (`patches/domsub-exclude.txt`). Not built yet: a patch that restricts the updater to Widevine
-   only, after user consent.
+2. **Widevine.** The CDM arrives through Chromium's component updater from Google
+   (`enable_widevine = true` in `args/common.gn`): downloaded at startup, then checked for updates
+   every few hours. ungoogled's domain substitution breaks those URLs, so the updater paths are
+   excluded from substitution (`patches/domsub-exclude.txt`). `lb/update-checks.patch` lets the
+   component updater check for the Widevine CDM and nothing else (below).
 3. **Extensions from the Chrome Web Store, updated without pings.** ungoogled keeps extensions
    but cuts them off from the store; we undo that and keep Manifest V2 off:
 
@@ -208,9 +208,10 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    Updates: store extensions update through `update_client` from `update.googleapis.com`; those
    installed by policy, by another program or from a self-hosted server through
    `ExtensionDownloader`. ungoogled's `block-requests.patch` stops every `update_client` check;
-   `lb/extension-updates.patch` lets extensions' checks (product id CRX) through, while the
-   component updater's stay stopped, and takes out the pings, the install id and the hardware
-   fields. `ExtensionDownloader` sends no pings because its ping domain stays domain-substituted.
+   `lb/update-checks.patch` lets extensions' checks (product id CRX) and the component
+   updater's check for the Widevine CDM through (`chromium/lb/browser/update/update_checks.h`),
+   while every other component's stays stopped, and takes out the pings, the install id and the
+   hardware fields. `ExtensionDownloader` sends no pings because its ping domain stays domain-substituted.
    What a check carries is listed in `docs/design.md` §5. `lb/web-store-no-referrer-chain.patch`
    keeps Safe Browsing's referrer chain from the store page.
 

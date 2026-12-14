@@ -23,7 +23,7 @@ core/ungoogled-chromium/move-js-optimizer-unfamiliar-sites.patch
 extra/ungoogled-chromium/remove-uneeded-ui.patch
 # Takes the Chrome Web Store out of extensions: no update checks, no store-process isolation, store
 # extensions treated as off-store. We install and update extensions from the store (docs/design.md
-# section 5); lb/extension-updates.patch keeps the one part we want, no usage pings.
+# section 5); lb/update-checks.patch keeps the one part we want, no usage pings.
 core/ungoogled-chromium/disable-webstore-urls.patch
 # Keeps Manifest V2 extensions running. We are MV3 only (docs/design.md section 5), as upstream is.
 core/ungoogled-chromium/extensions-manifestv2.patch
