@@ -6,8 +6,9 @@
 //! fresh random ids, so they can share a table or a bucket with anything else.
 
 use crate::ids::{BlobKey, FileName, GroupId, SlotId};
-use crate::storage::{Commit, CommitOutcome, Group, Slot, Storage};
+use crate::storage::{Commit, CommitOutcome, Group, Minted, Slot, Storage};
 use bytes::Bytes;
+use std::collections::BTreeMap;
 
 const NOW: u64 = 1_800_000_000;
 
@@ -54,6 +55,7 @@ pub async fn run<S: Storage>(storage: &S) {
     groups(storage).await;
     expiry(storage).await;
     tokens(storage).await;
+    replacing_tokens(storage).await;
     files(storage).await;
     commits(storage).await;
     removal(storage).await;
@@ -140,13 +142,20 @@ async fn expiry<S: Storage>(storage: &S) {
         .unwrap();
     assert!(
         !storage
-            .add_token(&group.id, &[8; 32], 16, gone)
+            .add_token(&group.id, &[8; 32], &[7; 32], 16, gone)
             .await
             .unwrap()
     );
     assert_eq!(
         storage
             .remove_token(&group.id, &[7; 32], gone)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        storage
+            .replace_tokens(&group.id, &[[7; 32]], &[[8; 32]], gone)
             .await
             .unwrap(),
         None
@@ -196,37 +205,46 @@ async fn token_hashes<S: Storage>(storage: &S, id: &GroupId) -> Vec<[u8; 32]> {
 
 async fn tokens<S: Storage>(storage: &S) {
     let group = new_group(storage).await;
+    assert!(group.minted.is_empty());
     assert!(
         storage
-            .add_token(&group.id, &[2; 32], 3, NOW)
+            .add_token(&group.id, &[2; 32], &[7; 32], 3, NOW)
             .await
             .unwrap()
     );
     assert!(
         storage
-            .add_token(&group.id, &[1; 32], 3, NOW)
+            .add_token(&group.id, &[1; 32], &[2; 32], 3, NOW + 5)
             .await
             .unwrap()
     );
-    // Sorted, whatever the order they came in.
+    // Sorted, whatever the order they came in, each with which let it in and when.
+    let read = storage.group(&group.id, NOW).await.unwrap().unwrap();
+    assert_eq!(read.tokens, [[1; 32], [2; 32], [7; 32]]);
+    let minted = |by, at| Minted { by, at };
     assert_eq!(
-        token_hashes(storage, &group.id).await,
-        [[1; 32], [2; 32], [7; 32]]
+        read.minted,
+        BTreeMap::from([
+            ([1; 32], minted([2; 32], NOW + 5)),
+            ([2; 32], minted([7; 32], NOW)),
+        ])
     );
-    // Full, but adding one it has still succeeds.
+    // Full, but adding one it has still succeeds, and keeps when it came first.
     assert!(
         !storage
-            .add_token(&group.id, &[3; 32], 3, NOW)
+            .add_token(&group.id, &[3; 32], &[7; 32], 3, NOW)
             .await
             .unwrap()
     );
     assert!(
         storage
-            .add_token(&group.id, &[2; 32], 3, NOW)
+            .add_token(&group.id, &[2; 32], &[1; 32], 3, NOW + 9)
             .await
             .unwrap()
     );
-    assert_eq!(token_hashes(storage, &group.id).await.len(), 3);
+    let read = storage.group(&group.id, NOW).await.unwrap().unwrap();
+    assert_eq!(read.tokens.len(), 3);
+    assert_eq!(read.minted[&[2; 32]], minted([7; 32], NOW));
 
     assert_eq!(
         storage
@@ -242,7 +260,9 @@ async fn tokens<S: Storage>(storage: &S) {
             .unwrap(),
         Some(2)
     );
-    assert_eq!(token_hashes(storage, &group.id).await, [[1; 32], [7; 32]]);
+    let read = storage.group(&group.id, NOW).await.unwrap().unwrap();
+    assert_eq!(read.tokens, [[1; 32], [7; 32]]);
+    assert_eq!(read.minted.keys().collect::<Vec<_>>(), [&[1; 32]]);
     assert_eq!(
         storage
             .remove_token(&group.id, &[1; 32], NOW)
@@ -258,11 +278,73 @@ async fn tokens<S: Storage>(storage: &S) {
         Some(0)
     );
     let other = GroupId::random();
-    assert!(!storage.add_token(&other, &[2; 32], 3, NOW).await.unwrap());
+    assert!(
+        !storage
+            .add_token(&other, &[2; 32], &[7; 32], 3, NOW)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         storage.remove_token(&other, &[2; 32], NOW).await.unwrap(),
         None
     );
+    assert_eq!(
+        storage
+            .replace_tokens(&other, &[[2; 32]], &[[3; 32]], NOW)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+async fn replacing_tokens<S: Storage>(storage: &S) {
+    let group = new_group(storage).await;
+    for (token, by) in [([1; 32], [7; 32]), ([2; 32], [1; 32])] {
+        assert!(
+            storage
+                .add_token(&group.id, &token, &by, 16, NOW)
+                .await
+                .unwrap()
+        );
+    }
+    // Not the tokens the group has any more: nothing changes.
+    assert_eq!(
+        storage
+            .replace_tokens(&group.id, &[[1; 32], [7; 32]], &[[7; 32]], NOW)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+    assert_eq!(token_hashes(storage, &group.id).await.len(), 3);
+    // The ones that stay keep how they came; a new one comes with none.
+    assert_eq!(
+        storage
+            .replace_tokens(
+                &group.id,
+                &[[1; 32], [2; 32], [7; 32]],
+                &[[2; 32], [7; 32], [9; 32]],
+                NOW
+            )
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    let read = storage.group(&group.id, NOW).await.unwrap().unwrap();
+    assert_eq!(read.tokens, [[2; 32], [7; 32], [9; 32]]);
+    let minted = Minted {
+        by: [1; 32],
+        at: NOW,
+    };
+    assert_eq!(read.minted, BTreeMap::from([([2; 32], minted)]));
+    // The same tokens again changes nothing.
+    assert_eq!(
+        storage
+            .replace_tokens(&group.id, &read.tokens, &read.tokens, NOW)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    assert_eq!(storage.group(&group.id, NOW).await.unwrap().unwrap(), read);
 }
 
 async fn files<S: Storage>(storage: &S) {

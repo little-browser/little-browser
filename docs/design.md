@@ -817,15 +817,26 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   device to sync starts a new epoch, since the leaving device still knows the key. On the group's
   last device it also deletes the group from the sync store.
 - **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That
-  takes the removed device's token, as its device record gives it, off the sync store, and starts
-  a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a new
-  snapshot under the new key; files of the old epoch are deleted once every active device has
+  starts a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a
+  new snapshot under the new key; files of the old epoch are deleted once every active device has
   moved on (their key files stay). The other devices keep their tokens and read the new key from
   the epoch's key file. The removed device keeps what it already downloaded and can read nothing
-  newer. A device may still reach the route after its removal (own storage, or another token it
-  let in while it was in the group); what keeps it out then is the new epoch's key, which it
-  can't replace with one of its own, and the old key, under which nothing it writes counts any
-  more (§8.5).
+  newer.
+- **Shutting it out of the sync store.** The device that removes it takes its token, as its
+  device record gives it, off the sync store, unless the record gives another device's token or
+  the recovery phrase's (any device can write any record, so a stolen one could have). Then every
+  device of the group, at its first check after reading the removal, keeps only the group's
+  tokens: the ones its device records and the recovery record give (`POST …/tokens/keep`,
+  §8.8). That takes off every token the removed device let in, and every one those let in, which
+  no record names; and since every device does it, a removal made by a version that doesn't
+  still shuts the device out. A device that finds another hash than its own token's in its device
+  record writes its own back, so keeping the group's tokens keeps it. A device let in by one that
+  stays has a day for its own record to reach the route before keeping the group's tokens would
+  take it off: until then the store keeps it, and devices keep the group's tokens again when that
+  day is up. A device may still reach the route after its removal (own storage, a store without
+  `tokens/keep`, or for that day when it was let in less than a day before its removal); what
+  keeps it out then is the new epoch's key, which it can't replace with one of its own, and the
+  old key, under which nothing it writes counts any more (§8.5).
 - **Who starts the epoch.** An epoch record lists the devices its key went to, one field each,
   so two devices let in at the same time on two devices both count. The first remaining device
   to sync after one of them left or was removed starts the next epoch. When two do it at once,
@@ -888,8 +899,12 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
     commits it (`POST …/files/{file}/commit`). `GET …/files/{file}` answers with the file or
     redirects to where it can be fetched. `DELETE …/files/{file}`.
   - `POST /v1/groups/{id}/tokens` lets another device in with its own token (pairing, up to 16
-    per group); `DELETE …/tokens/{hash}` shuts one out (removing a device, or one leaving), and
-    the last one going deletes the group. `DELETE /v1/groups/{id}` deletes the group.
+    per group); the store keeps which token let it in, and when. `DELETE …/tokens/{hash}` shuts
+    one out (removing a device, or one leaving), and the last one going deletes the group.
+    `POST …/tokens/keep` takes off every token but the caller's, those it names (by hash) and
+    those a token that stays let in less than a day before; a token that goes takes the ones it
+    let in with it. Its answer says when keeping the same tokens would take more off, once a
+    token kept for being new is a day old. `DELETE /v1/groups/{id}` deletes the group.
   - `PUT`, `GET` and `DELETE /v1/pairing/{slot}`: a pairing slot holding one message of up to
     4 KB, which either device replaces. Creating it needs a puzzle as hard as a group's, and
     each IP address can create at most 30 slots in 5 minutes, since the slots typed codes pick
@@ -901,7 +916,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   challenge harder than 32 bits. An upload address's headers go with the upload except
   `content-length` and `host`, which the network sets. `file_exists` on an upload, an upload
   address or a commit means an earlier send of the same file landed, so it counts as sent.
-  `group_full` makes the device delete what it can (§8.4) and try again at a later check. A
+  `group_full` makes the device delete what it can (§8.4) and try again at a later check. After
+  a device was removed (§8.7), a check ends with `tokens/keep`, once, and again when its answer
+  says; a store without it (`not_found`, `method_not_allowed`) is taken as having nothing to do,
+  and a failure asks again at the next check. A
   download is checked against the size the list gave. A request times out after 2 minutes without
   progress, or after an hour in all, so a large snapshot on a slow link still finishes.
 - **When devices check.** On opening and coming to the front, on opening Settings → Sync, right
@@ -926,7 +944,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   `group_full`, as is a file larger than a whole group: the device deletes what can go and, when
   that made room, tries once more; otherwise it says the group's data has run out of room, keeps
   its changes and checks again every 30 minutes.
-- **What it sees.** IP addresses, group ids, how many files, their padded sizes and when. **No
+- **What it sees.** IP addresses, group ids, how many files, their padded sizes and when, and
+  when each device was let in and by which (as token hashes). **No
   request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
   are off), only aggregate metrics (requests, bytes, groups, blocked requests), and once a day
   a report over all groups: how many there are, how many devices and recovery phrases they

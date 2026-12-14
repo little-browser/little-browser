@@ -17,7 +17,7 @@
 
 use crate::ids::{BlobKey, FileName, GroupId, SlotId, hex, unhex};
 use crate::storage::{
-    Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
+    Address, Commit, CommitOutcome, FileEntry, Group, Minted, Result, Slot, Storage, StorageError,
 };
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
@@ -59,8 +59,17 @@ struct StoredFile {
 }
 
 #[derive(Serialize, Deserialize)]
+struct StoredMinted {
+    token: String,
+    by: String,
+    at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
 struct StoredGroup {
     tokens: Vec<String>,
+    #[serde(default)]
+    minted: Vec<StoredMinted>,
     cursor: u64,
     bytes: u64,
     uploads_hour: u32,
@@ -77,6 +86,15 @@ impl GroupState {
         let g = &self.group;
         StoredGroup {
             tokens: g.tokens.iter().map(|t| hex(t)).collect(),
+            minted: g
+                .minted
+                .iter()
+                .map(|(token, m)| StoredMinted {
+                    token: hex(token),
+                    by: hex(&m.by),
+                    at: m.at,
+                })
+                .collect(),
             cursor: g.cursor,
             bytes: g.bytes,
             uploads_hour: g.uploads_hour,
@@ -105,6 +123,17 @@ impl GroupState {
                 .tokens
                 .iter()
                 .map(|t| unhex(t))
+                .collect::<Option<_>>()?,
+            minted: stored
+                .minted
+                .iter()
+                .map(|m| {
+                    let minted = Minted {
+                        by: unhex(&m.by)?,
+                        at: m.at,
+                    };
+                    Some((unhex(&m.token)?, minted))
+                })
                 .collect::<Option<_>>()?,
             cursor: stored.cursor,
             bytes: stored.bytes,
@@ -334,6 +363,7 @@ impl Storage for FsStorage {
         &self,
         id: &GroupId,
         token_sha256: &[u8; 32],
+        by: &[u8; 32],
         max: usize,
         now: u64,
     ) -> Result<bool> {
@@ -351,6 +381,8 @@ impl Storage for FsStorage {
         let before = g.clone();
         g.group.tokens.push(*token_sha256);
         g.group.tokens.sort();
+        let minted = Minted { by: *by, at: now };
+        g.group.minted.insert(*token_sha256, minted);
         self.save_or_undo(g, before).await?;
         Ok(true)
     }
@@ -367,10 +399,34 @@ impl Storage for FsStorage {
         };
         let before = g.clone();
         g.group.tokens.retain(|t| t != token_sha256);
+        g.group.minted.remove(token_sha256);
         if g.group.tokens.len() != before.group.tokens.len() {
             self.save_or_undo(g, before).await?;
         }
         Ok(Some(g.group.tokens.len()))
+    }
+
+    async fn replace_tokens(
+        &self,
+        id: &GroupId,
+        expected: &[[u8; 32]],
+        tokens: &[[u8; 32]],
+        now: u64,
+    ) -> Result<Option<bool>> {
+        let mut state = self.state.lock().await;
+        let Some(g) = live_mut(&mut state, id, now) else {
+            return Ok(None);
+        };
+        if g.group.tokens != expected {
+            return Ok(Some(false));
+        }
+        let before = g.clone();
+        g.group.tokens = tokens.to_vec();
+        g.group.minted.retain(|t, _| tokens.contains(t));
+        if g.group.tokens != before.group.tokens {
+            self.save_or_undo(g, before).await?;
+        }
+        Ok(Some(true))
     }
 
     async fn delete_group(&self, id: &GroupId) -> Result<()> {
@@ -604,6 +660,12 @@ mod tests {
                     .await
                     .unwrap()
             );
+            assert!(
+                storage
+                    .add_token(&id, &[2; 32], &[1; 32], 16, 7)
+                    .await
+                    .unwrap()
+            );
             storage
                 .put_blob(&id, &key, Bytes::from_static(b"body"))
                 .await
@@ -627,8 +689,10 @@ mod tests {
         let group = storage.group(&id, 0).await.unwrap().unwrap();
         assert_eq!(
             (group.cursor, group.bytes, group.tokens),
-            (1, 4, vec![[1; 32]])
+            (1, 4, vec![[1; 32], [2; 32]])
         );
+        let minted = Minted { by: [1; 32], at: 7 };
+        assert_eq!(group.minted, BTreeMap::from([([2; 32], minted)]));
         let file = storage
             .file(&id, &FileName::parse("f").unwrap())
             .await
@@ -669,8 +733,19 @@ mod tests {
         let meta = storage.dir(&group.id).join("meta.json");
         std::fs::remove_file(&meta).unwrap();
         std::fs::create_dir_all(meta.join("in-the-way")).unwrap();
-        assert!(storage.add_token(&group.id, &[2; 32], 16, 0).await.is_err());
+        assert!(
+            storage
+                .add_token(&group.id, &[2; 32], &[1; 32], 16, 0)
+                .await
+                .is_err()
+        );
         assert!(storage.remove_token(&group.id, &[1; 32], 0).await.is_err());
+        assert!(
+            storage
+                .replace_tokens(&group.id, &[[1; 32]], &[[3; 32]], 0)
+                .await
+                .is_err()
+        );
         assert!(storage.touch_group(&group.id, 5, 2_000, 0).await.is_err());
         assert!(
             storage

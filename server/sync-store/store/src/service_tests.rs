@@ -47,6 +47,8 @@ struct Wrap {
     inline: AtomicU64,
     addresses: AtomicBool,
     races: AtomicU32,
+    /// That many token replacements find another token let in first.
+    token_races: AtomicU32,
     bad_address: AtomicBool,
     /// The next commit lands, but its answer is lost: 1, as an error; 2, as a write retried
     /// after it landed, which then finds its own file there.
@@ -90,11 +92,12 @@ impl Storage for Wrap {
         &self,
         id: &GroupId,
         token_sha256: &[u8; 32],
+        by: &[u8; 32],
         max: usize,
         now: u64,
     ) -> Result<bool> {
         self.check()?;
-        self.inner.add_token(id, token_sha256, max, now).await
+        self.inner.add_token(id, token_sha256, by, max, now).await
     }
     async fn remove_token(
         &self,
@@ -104,6 +107,25 @@ impl Storage for Wrap {
     ) -> Result<Option<usize>> {
         self.check()?;
         self.inner.remove_token(id, token_sha256, now).await
+    }
+    async fn replace_tokens(
+        &self,
+        id: &GroupId,
+        expected: &[[u8; 32]],
+        tokens: &[[u8; 32]],
+        now: u64,
+    ) -> Result<Option<bool>> {
+        self.check()?;
+        let races = self.token_races.load(Ordering::SeqCst);
+        if races > 0 {
+            // A token the request doesn't name lets another in first.
+            self.token_races.store(races - 1, Ordering::SeqCst);
+            let by = [0xee; 32];
+            self.inner
+                .add_token(id, &[races as u8; 32], &by, 16, now)
+                .await?;
+        }
+        self.inner.replace_tokens(id, expected, tokens, now).await
     }
     async fn delete_group(&self, id: &GroupId) -> Result<()> {
         self.check()?;
@@ -335,6 +357,7 @@ impl Test {
             inline: AtomicU64::new(u64::MAX),
             addresses: AtomicBool::new(false),
             races: AtomicU32::new(0),
+            token_races: AtomicU32::new(0),
             bad_address: AtomicBool::new(false),
             landed: AtomicU32::new(0),
             shared_counts: AtomicBool::new(false),
@@ -613,6 +636,7 @@ async fn authentication() {
         (Method::POST, "/files"),
         (Method::GET, "/tokens"),
         (Method::PUT, "/tokens/a"),
+        (Method::GET, "/tokens/keep"),
         (Method::POST, "/files/a"),
         (Method::GET, "/files/a/commit"),
     ] {
@@ -1169,6 +1193,148 @@ async fn each_device_has_its_own_token() {
         .group_call(&laptop, Method::DELETE, "/tokens/short", b"")
         .await;
     assert_eq!(bad.error(), "bad_token");
+}
+
+impl Test {
+    /// `by` lets in a new device's token.
+    async fn let_in(&self, by: &Made) -> Made {
+        let made = Made {
+            id: by.id.clone(),
+            token: Token::random().to_string(),
+        };
+        let body = json!({ "token": made.token }).to_string();
+        let reply = self
+            .group_call(by, Method::POST, "/tokens", body.as_bytes())
+            .await;
+        assert_eq!(reply.status, StatusCode::CREATED);
+        made
+    }
+
+    /// `by` keeps only its own token and `tokens`.
+    async fn keep(&self, by: &Made, tokens: &[&Made]) -> Reply {
+        let hashes: Vec<String> = tokens.iter().map(|m| token_hash(&m.token)).collect();
+        let body = json!({ "tokens": hashes }).to_string();
+        self.group_call(by, Method::POST, "/tokens/keep", body.as_bytes())
+            .await
+    }
+
+    async fn reaches(&self, device: &Made) -> bool {
+        let head = self.group_call(device, Method::GET, "/head", b"").await;
+        head.status == StatusCode::OK
+    }
+}
+
+#[tokio::test]
+async fn keeping_tokens_takes_off_a_removed_devices_and_every_one_it_let_in() {
+    let t = Test::new().await;
+    let grace = Limits::default().token_grace_seconds;
+    let laptop = t.create().await;
+    let phone = t.let_in(&laptop).await;
+    let stolen = t.let_in(&laptop).await;
+    t.advance(2 * 86_400);
+    // The stolen device lets in tokens no device record names, and they let in more.
+    let hidden = t.let_in(&stolen).await;
+    let deeper = t.let_in(&hidden).await;
+    // Meanwhile the laptop lets in a device whose record isn't on the route yet.
+    t.advance(60);
+    let joining = t.let_in(&laptop).await;
+
+    // The laptop removed the stolen device: it keeps itself and the phone.
+    let reply = t.keep(&laptop, &[&phone]).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json(), json!({ "removed": 3, "again_after": grace }));
+    for (device, reaches) in [
+        (&laptop, true),
+        (&phone, true),
+        (&joining, true),
+        (&stolen, false),
+        (&hidden, false),
+        (&deeper, false),
+    ] {
+        assert_eq!(t.reaches(device).await, reaches);
+    }
+
+    // Kept for being new only for a while: unnamed after it, the joining device's token goes.
+    t.advance(grace - 1);
+    let reply = t.keep(&laptop, &[&phone]).await;
+    assert_eq!(reply.json(), json!({ "removed": 0, "again_after": 1 }));
+    t.advance(1);
+    let reply = t.keep(&laptop, &[&phone]).await;
+    assert_eq!(reply.json(), json!({ "removed": 1 }));
+    assert!(!t.reaches(&joining).await);
+    // Named, a token stays however old; the caller's own always does.
+    let reply = t.keep(&phone, &[]).await;
+    assert_eq!(reply.json(), json!({ "removed": 1 }));
+    assert!(t.reaches(&phone).await);
+    assert!(!t.reaches(&laptop).await);
+}
+
+#[tokio::test]
+async fn a_token_let_in_before_the_store_knew_by_which_stays_only_named() {
+    let t = Test::new().await;
+    let laptop = t.create().await;
+    let old = Made {
+        id: laptop.id.clone(),
+        token: Token::random().to_string(),
+    };
+    let id = GroupId::parse(&laptop.id).unwrap();
+    let hash = Token::parse(&old.token).unwrap().hash();
+    let group = t.group(&laptop).await.unwrap();
+    let mut tokens = group.tokens.clone();
+    tokens.push(hash);
+    tokens.sort();
+    // As a store from before `Minted` added it: no record of which let it in.
+    t.storage()
+        .replace_tokens(&id, &group.tokens, &tokens, t.now())
+        .await
+        .unwrap();
+    assert!(t.reaches(&old).await);
+    let reply = t.keep(&laptop, &[&old]).await;
+    assert_eq!(reply.json(), json!({ "removed": 0 }));
+    let reply = t.keep(&laptop, &[]).await;
+    assert_eq!(reply.json(), json!({ "removed": 1 }));
+    assert!(!t.reaches(&old).await);
+}
+
+#[tokio::test]
+async fn keeping_tokens_decides_again_when_another_token_came_meanwhile() {
+    let t = Test::new().await;
+    let laptop = t.create().await;
+    let stolen = t.let_in(&laptop).await;
+    t.advance(2 * 86_400);
+    t.storage().token_races.store(1, Ordering::SeqCst);
+    let reply = t.keep(&laptop, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert!(!t.reaches(&stolen).await);
+    assert!(t.reaches(&laptop).await);
+    // Another token every time: the store gives up for now.
+    let other = t.let_in(&laptop).await;
+    t.advance(2 * 86_400);
+    t.storage().token_races.store(9, Ordering::SeqCst);
+    let reply = t.keep(&laptop, &[]).await;
+    assert_eq!(reply.error(), "busy");
+    assert!(t.reaches(&other).await);
+}
+
+#[tokio::test]
+async fn keeping_tokens_refuses_what_isnt_a_list_of_hashes() {
+    let t = Test::new().await;
+    let laptop = t.create().await;
+    for (body, error) in [
+        (json!({ "tokens": ["short"] }).to_string(), "bad_token"),
+        (json!({ "tokens": "x" }).to_string(), "bad_request"),
+        ("not json".to_string(), "bad_request"),
+        (
+            json!({ "tokens": vec![token_hash(&laptop.token); 65] }).to_string(),
+            "bad_request",
+        ),
+    ] {
+        let reply = t
+            .group_call(&laptop, Method::POST, "/tokens/keep", body.as_bytes())
+            .await;
+        assert_eq!(reply.error(), error, "{body}");
+    }
+    assert!(t.reaches(&laptop).await);
 }
 
 #[tokio::test]

@@ -223,6 +223,56 @@ async fn a_group_syncs_through_the_browsers_client() {
 }
 
 #[tokio::test]
+async fn keeping_only_the_groups_tokens_through_the_browsers_client() {
+    let with_token = |group: &Group, token: Key| Group {
+        token,
+        ..group.clone()
+    };
+    // Tokens kept for being new only for no time at all: a token goes unless named.
+    let store = Store::start(Limits {
+        token_grace_seconds: 0,
+        ..easy_limits()
+    })
+    .await;
+    let laptop = created(&store).await;
+    let phone = with_token(&laptop, store::new_token(C));
+    let stolen = with_token(&laptop, store::new_token(C));
+    let hidden = with_token(&laptop, store::new_token(C));
+    for (by, new) in [(&laptop, &phone), (&laptop, &stolen), (&stolen, &hidden)] {
+        store::read_done(&store.send(by.add_token(C, &new.token)).await).unwrap();
+    }
+    let named = [store::token_hash(C, &phone.token)];
+    let answer = store.send(laptop.keep_tokens(C, &named)).await;
+    assert_eq!(store::read_kept(&answer), Ok(None));
+    for (device, reaches) in [
+        (&laptop, true),
+        (&phone, true),
+        (&stolen, false),
+        (&hidden, false),
+    ] {
+        let head = store::read_head(&store.send(device.head()).await);
+        assert_eq!(head.is_ok(), reaches);
+    }
+
+    // By default a device just let in stays a day, and the answer says when to ask again.
+    let store = Store::start(easy_limits()).await;
+    let laptop = created(&store).await;
+    let joining = with_token(&laptop, store::new_token(C));
+    store::read_done(&store.send(laptop.add_token(C, &joining.token)).await).unwrap();
+    let answer = store.send(laptop.keep_tokens(C, &[])).await;
+    let again = store::read_kept(&answer).unwrap().unwrap();
+    assert!((86_000..=86_400).contains(&again), "{again}");
+    assert!(store::read_head(&store.send(joining.head()).await).is_ok());
+
+    // A store from before the call has no such path under …/tokens, as this one has no
+    // `…/tokens/kept`: the browser takes its answer for that.
+    let mut old = laptop.keep_tokens(C, &[]);
+    old.path = old.path.replace("/tokens/keep", "/tokens/kept");
+    let err = store::read_kept(&store.send(old).await).unwrap_err();
+    assert!(store::is_unsupported(&err), "{err:?}");
+}
+
+#[tokio::test]
 async fn a_pairing_slot_round() {
     let store = Store::start(easy_limits()).await;
     let mut slot = [0; 32];

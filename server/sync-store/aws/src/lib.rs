@@ -7,7 +7,7 @@
 //!
 //! | Item | `pk` | `sk` | Fields |
 //! |---|---|---|---|
-//! | Group | `G#<group>` | `META` | `tokens` (a binary set of token hashes), `cursor`, `bytes`, `uploads_hour`, `hour`, `download_bytes_day`, `day`, `seen_day`, `expires` |
+//! | Group | `G#<group>` | `META` | `tokens` (a binary set of token hashes), `m_<token hash, hex>` for each token another let in (that token's hash, then when, 8 bytes big-endian), `cursor`, `bytes`, `uploads_hour`, `hour`, `download_bytes_day`, `day`, `seen_day`, `expires` |
 //! | File, by cursor | `G#<group>` | `F#<cursor, 20 digits>` | `file`, `size`, `key` |
 //! | File, by name | `G#<group>` | `N#<file>` | `cursor`, `size`, `key` |
 //! | Pairing slot | `P#<slot>` | `P` | `body`, `expires` |
@@ -30,15 +30,15 @@ use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{Delete as S3Delete, ObjectIdentifier};
 use bytes::Bytes;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 use std::time::Duration;
-use sync_store::ids::{BlobKey, FileName, GroupId, SlotId, b64};
+use sync_store::ids::{BlobKey, FileName, GroupId, SlotId, b64, hex};
 use sync_store::limits::Limits;
 use sync_store::rate::ClientAddress;
 use sync_store::service::{Metric, Report};
 use sync_store::storage::{
-    Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
+    Address, Commit, CommitOutcome, FileEntry, Group, Minted, Result, Slot, Storage, StorageError,
 };
 
 type Item = HashMap<String, AttributeValue>;
@@ -117,6 +117,37 @@ fn get_hashes(item: &Item, name: &str) -> Result<Vec<[u8; 32]>> {
     Ok(hashes)
 }
 
+/// The attribute of a group's `META` that says how a token came (its `Minted`).
+fn minted_attribute(token: &[u8; 32]) -> String {
+    format!("m_{}", hex(token))
+}
+
+fn minted_value(minted: &Minted) -> AttributeValue {
+    let mut bytes = minted.by.to_vec();
+    bytes.extend(minted.at.to_be_bytes());
+    AttributeValue::B(bytes.into())
+}
+
+/// The `Minted` of each of `tokens` that has one.
+fn get_minted(item: &Item, tokens: &[[u8; 32]]) -> Result<BTreeMap<[u8; 32], Minted>> {
+    let mut out = BTreeMap::new();
+    for token in tokens {
+        let Some(value) = item.get(&minted_attribute(token)) else {
+            continue;
+        };
+        let bytes = value
+            .as_b()
+            .map_err(|_| StorageError("minted isn't bytes".into()))?
+            .as_ref();
+        let (by, at) = bytes
+            .split_first_chunk::<32>()
+            .and_then(|(by, at)| Some((*by, u64::from_be_bytes(at.try_into().ok()?))))
+            .ok_or_else(|| StorageError("minted isn't 40 bytes".into()))?;
+        out.insert(*token, Minted { by, at });
+    }
+    Ok(out)
+}
+
 fn hash_set(hash: &[u8; 32]) -> AttributeValue {
     AttributeValue::Bs(vec![hash.to_vec().into()])
 }
@@ -178,9 +209,11 @@ impl AwsStorage {
     }
 
     fn parse_group(id: GroupId, item: &Item) -> Result<Group> {
+        let tokens = get_hashes(item, "tokens")?;
         Ok(Group {
             id,
-            tokens: get_hashes(item, "tokens")?,
+            minted: get_minted(item, &tokens)?,
+            tokens,
             cursor: get_n(item, "cursor")?,
             bytes: get_n(item, "bytes")?,
             uploads_hour: get_n(item, "uploads_hour")? as u32,
@@ -678,16 +711,18 @@ impl Storage for AwsStorage {
         &self,
         id: &GroupId,
         token_sha256: &[u8; 32],
+        by: &[u8; 32],
         max: usize,
         now: u64,
     ) -> Result<bool> {
+        let minted = Minted { by: *by, at: now };
         let result = self
             .dynamo
             .update_item()
             .table_name(&self.table)
             .key("pk", s(group_pk(id)))
             .key("sk", s("META"))
-            .update_expression("ADD tokens :t")
+            .update_expression("ADD tokens :t SET #m = if_not_exists(#m, :m)")
             .condition_expression(
                 "attribute_exists(pk) AND #e > :now AND (attribute_not_exists(tokens) \
                  OR size(tokens) < :max OR contains(tokens, :h))",
@@ -697,6 +732,8 @@ impl Storage for AwsStorage {
             .expression_attribute_values(":t", hash_set(token_sha256))
             .expression_attribute_values(":h", AttributeValue::B(token_sha256.to_vec().into()))
             .expression_attribute_values(":max", n(max))
+            .expression_attribute_names("#m", minted_attribute(token_sha256))
+            .expression_attribute_values(":m", minted_value(&minted))
             .send()
             .await;
         match result {
@@ -718,9 +755,10 @@ impl Storage for AwsStorage {
             .table_name(&self.table)
             .key("pk", s(group_pk(id)))
             .key("sk", s("META"))
-            .update_expression("DELETE tokens :t")
+            .update_expression("DELETE tokens :t REMOVE #m")
             .condition_expression("attribute_exists(pk) AND #e > :now")
             .expression_attribute_names("#e", "expires")
+            .expression_attribute_names("#m", minted_attribute(token_sha256))
             .expression_attribute_values(":now", n(now))
             .expression_attribute_values(":t", hash_set(token_sha256))
             .return_values(aws_sdk_dynamodb::types::ReturnValue::AllNew)
@@ -733,6 +771,63 @@ impl Storage for AwsStorage {
             }
             Err(e) if is_ccf(&e) => Ok(None),
             Err(e) => Err(fail("remove token", &e)),
+        }
+    }
+
+    async fn replace_tokens(
+        &self,
+        id: &GroupId,
+        expected: &[[u8; 32]],
+        tokens: &[[u8; 32]],
+        now: u64,
+    ) -> Result<Option<bool>> {
+        // The set is the expected one: as many members, each of them there.
+        let mut condition = String::from("attribute_exists(pk) AND #e > :now AND ");
+        if expected.is_empty() {
+            condition.push_str("attribute_not_exists(tokens)");
+        } else {
+            condition.push_str("size(tokens) = :count");
+            for i in 0..expected.len() {
+                condition.push_str(&format!(" AND contains(tokens, :h{i})"));
+            }
+        }
+        let gone: Vec<&[u8; 32]> = expected.iter().filter(|t| !tokens.contains(t)).collect();
+        let mut update = String::from("SET tokens = :new");
+        if !gone.is_empty() {
+            let names: Vec<String> = (0..gone.len()).map(|i| format!("#m{i}")).collect();
+            update.push_str(&format!(" REMOVE {}", names.join(", ")));
+        }
+        let mut request = self
+            .dynamo
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", s(group_pk(id)))
+            .key("sk", s("META"))
+            .update_expression(update)
+            .condition_expression(condition)
+            .expression_attribute_names("#e", "expires")
+            .expression_attribute_values(":now", n(now))
+            .expression_attribute_values(
+                ":new",
+                AttributeValue::Bs(tokens.iter().map(|t| t.to_vec().into()).collect()),
+            );
+        if !expected.is_empty() {
+            request = request.expression_attribute_values(":count", n(expected.len()));
+        }
+        for (i, hash) in expected.iter().enumerate() {
+            request = request.expression_attribute_values(
+                format!(":h{i}"),
+                AttributeValue::B(hash.to_vec().into()),
+            );
+        }
+        for (i, token) in gone.iter().enumerate() {
+            request = request.expression_attribute_names(format!("#m{i}"), minted_attribute(token));
+        }
+        match request.send().await {
+            Ok(_) => Ok(Some(true)),
+            // Changed since, or gone: which, the group says.
+            Err(e) if is_ccf(&e) => Ok(self.group(id, now).await?.map(|_| false)),
+            Err(e) => Err(fail("replace tokens", &e)),
         }
     }
 

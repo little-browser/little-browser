@@ -35,6 +35,10 @@ pub struct Limits {
     pub pairing_bytes: u64,
     /// Write tokens per group: one per device and one for the recovery key.
     pub group_tokens: usize,
+    /// How long a token that another let in stays when a device keeps only the tokens it names
+    /// (`POST …/tokens/keep`) without naming it: time for the device being added to put its
+    /// device record on the route.
+    pub token_grace_seconds: u64,
     /// How long upload and download addresses work.
     pub address_seconds: u64,
     /// Most files in one file list.
@@ -60,6 +64,7 @@ impl Default for Limits {
             pairing_seconds: 600,
             pairing_bytes: 4096,
             group_tokens: 16,
+            token_grace_seconds: 86_400,
             address_seconds: 300,
             list_files: 1000,
         }

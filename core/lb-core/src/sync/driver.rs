@@ -67,6 +67,7 @@ enum Waiting {
     Upload(Upload, UploadAddress),
     Commit(Upload),
     Delete(String),
+    Keep,
 }
 
 /// One device's checks of one group on a sync store.
@@ -95,6 +96,8 @@ pub struct Driver {
     changed: bool,
     removed: bool,
     running: bool,
+    /// This check kept the group's store tokens already.
+    kept: bool,
 }
 
 impl Driver {
@@ -118,6 +121,7 @@ impl Driver {
             changed: false,
             removed: false,
             running: false,
+            kept: false,
         }
     }
 
@@ -197,6 +201,7 @@ impl Driver {
         self.full = false;
         self.freed = false;
         self.retried = false;
+        self.kept = false;
         self.running = true;
     }
 
@@ -362,6 +367,17 @@ impl Driver {
                 self.freed |= self.full;
                 Ok(self.delete_next(crypto, now))
             }
+            Waiting::Keep => {
+                let again = match store::read_kept(answer) {
+                    Ok(again) => again,
+                    // A store from before the call: removing by hash is all it has.
+                    Err(err) if store::is_unsupported(&err) => None,
+                    Err(err) => return Err(err),
+                };
+                let again_ms = again.map(|seconds| seconds.saturating_mul(1000));
+                self.engine.tokens_kept(again_ms, now);
+                Ok(Some(self.done()))
+            }
         }
     }
 
@@ -430,6 +446,8 @@ impl Driver {
     /// Reading is done: write.
     fn after_reading(&mut self, crypto: &dyn Crypto, now: u64) -> Step {
         self.read = true;
+        let own = store::token_hash(crypto, &self.group.token);
+        self.engine.keep_token_hash(&own, now);
         self.write(crypto, now)
             .unwrap_or(Step::Done(Outcome::Checked))
     }
@@ -479,14 +497,33 @@ impl Driver {
                 self.freed = false;
                 self.write(crypto, now)
             }
-            // The upload waits for the next check, when there may be room.
-            None if self.full => Some(Step::Done(Outcome::Full)),
-            None => Some(Step::Done(if self.uploaded {
-                Outcome::Uploaded
-            } else {
-                Outcome::Checked
-            })),
+            None => Some(self.keep_tokens(crypto, now)),
         }
+    }
+
+    /// Writing is done: once a device was removed, keep only the group's store tokens
+    /// ([`Engine::tokens_to_keep`]), then end.
+    fn keep_tokens(&mut self, crypto: &dyn Crypto, now: u64) -> Step {
+        if !self.kept {
+            if let Some(hashes) = self.engine.tokens_to_keep(now) {
+                self.kept = true;
+                let request = self.group.keep_tokens(crypto, &hashes);
+                self.waiting = Waiting::Keep;
+                return Step::Send(request);
+            }
+        }
+        self.done()
+    }
+
+    fn done(&self) -> Step {
+        // An upload that didn't fit waits for the next check, when there may be room.
+        Step::Done(if self.full {
+            Outcome::Full
+        } else if self.uploaded {
+            Outcome::Uploaded
+        } else {
+            Outcome::Checked
+        })
     }
 
     fn failed(&mut self, err: StoreError) -> Step {
@@ -743,11 +780,148 @@ mod tests {
         let (mut a, mut b) = pair(&c, &mut store);
         check(&c, &mut store, &mut b, T0 + 1);
         check(&c, &mut store, &mut a, T0 + 2);
-        // a removes b, but its token stays (as on own storage).
+        // a removes b, but its token stays (as on own storage, or with a token it hid).
         a.engine_mut().remove("b", T0 + 3);
         check(&c, &mut store, &mut a, T0 + 3);
+        store.add_token(b.group(), &b.group().token.clone());
         assert_eq!(a.engine().current_keys().epoch, 2);
         assert_eq!(check(&c, &mut store, &mut b, T0 + 4), Step::Removed);
+    }
+
+    /// a, b and c, each knowing the others' records; b has let in a token no record names.
+    fn three_with_a_hidden_token(c: &FakeCrypto, store: &mut FakeStore) -> [Driver; 3] {
+        let (mut a, mut b) = pair(c, store);
+        let mut third = device(c, "c", 3, true);
+        store.add_token(third.group(), &[3; 32]);
+        check(c, store, &mut b, T0 + 1);
+        check(c, store, &mut third, T0 + 2);
+        check(c, store, &mut a, T0 + 3);
+        check(c, store, &mut b, T0 + 4);
+        check(c, store, &mut third, T0 + 5);
+        store.add_token(b.group(), &[8; 32]);
+        [a, b, third]
+    }
+
+    fn keeps(store: &FakeStore, from: usize) -> usize {
+        store.requests[from..]
+            .iter()
+            .filter(|r| r.starts_with("POST") && r.ends_with("/tokens/keep"))
+            .count()
+    }
+
+    #[test]
+    fn removing_a_device_takes_every_token_it_let_in_off_the_store() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, b, third] = three_with_a_hidden_token(&c, &mut store);
+        let hash = a.engine_mut().remove("b", T0 + 10);
+        assert_eq!(hash, Some(store::token_hash(&c, &[2; 32])));
+        let from = store.requests.len();
+        assert_eq!(
+            check(&c, &mut store, &mut a, T0 + 10),
+            Step::Done(Outcome::Uploaded)
+        );
+        assert_eq!(keeps(&store, from), 1);
+        for (token, kept) in [
+            ([1; 32], true),
+            ([3; 32], true),
+            ([2; 32], false),
+            ([8; 32], false),
+        ] {
+            assert_eq!(store.has_token(a.group(), &token), kept);
+        }
+        // Once.
+        let from = store.requests.len();
+        check(&c, &mut store, &mut a, T0 + 11);
+        assert_eq!(keeps(&store, from), 0);
+        drop((b, third));
+    }
+
+    #[test]
+    fn a_device_keeps_the_groups_tokens_after_reading_that_another_removed_one() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, _b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        // a's store can't keep tokens (or a is a version that doesn't): b's stay there.
+        store.no_keep = true;
+        a.engine_mut().remove("b", T0 + 10);
+        check(&c, &mut store, &mut a, T0 + 10);
+        assert!(store.has_token(a.group(), &[8; 32]));
+        // Asked once, it isn't asked again.
+        let from = store.requests.len();
+        check(&c, &mut store, &mut a, T0 + 11);
+        assert_eq!(keeps(&store, from), 0);
+        // c, reading the removal, has a store that can.
+        store.no_keep = false;
+        check(&c, &mut store, &mut third, T0 + 12);
+        assert!(!store.has_token(a.group(), &[8; 32]));
+        assert!(!store.has_token(a.group(), &[2; 32]));
+        assert!(store.has_token(a.group(), &[1; 32]));
+    }
+
+    #[test]
+    fn tokens_kept_for_being_new_are_kept_again_once_they_are_old() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            keep_again_after: Some(60),
+            ..FakeStore::default()
+        };
+        let [mut a, _b, _c] = three_with_a_hidden_token(&c, &mut store);
+        a.engine_mut().remove("b", T0 + 10);
+        check(&c, &mut store, &mut a, T0 + 10);
+        store.keep_again_after = None;
+        let from = store.requests.len();
+        check(&c, &mut store, &mut a, T0 + 10 + 59_999);
+        assert_eq!(keeps(&store, from), 0);
+        check(&c, &mut store, &mut a, T0 + 10 + 60_000);
+        assert_eq!(keeps(&store, from), 1);
+        check(&c, &mut store, &mut a, T0 + 10 + 120_000);
+        assert_eq!(keeps(&store, from), 1);
+    }
+
+    #[test]
+    fn keeping_tokens_that_fails_is_tried_again_next_check() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, _b, _c] = three_with_a_hidden_token(&c, &mut store);
+        a.engine_mut().remove("b", T0 + 10);
+        a.start();
+        let mut answer = None;
+        let outcome = loop {
+            match a.next(&c, answer.take(), T0 + 10) {
+                Step::Send(r) if r.path.ends_with("/tokens/keep") => {
+                    answer = Some(refuse(503, "busy"));
+                }
+                Step::Send(r) => answer = Some(store.answer(&r)),
+                done => break done,
+            }
+        };
+        assert_eq!(outcome, Step::Done(Outcome::Unreachable));
+        assert!(store.has_token(a.group(), &[8; 32]));
+        check(&c, &mut store, &mut a, T0 + 11);
+        assert!(!store.has_token(a.group(), &[8; 32]));
+    }
+
+    #[test]
+    fn a_device_whose_record_another_wrote_over_keeps_its_token() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, mut b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        // b, stolen, writes over c's token hash before it is removed; c puts it back.
+        b.engine_mut().edit(
+            "c",
+            Kind::Device,
+            super::super::engine::DEVICE_TOKEN_HASH,
+            json!("x"),
+            T0 + 6,
+        );
+        check(&c, &mut store, &mut b, T0 + 6);
+        check(&c, &mut store, &mut third, T0 + 7);
+        check(&c, &mut store, &mut a, T0 + 8);
+        a.engine_mut().remove("b", T0 + 10);
+        check(&c, &mut store, &mut a, T0 + 10);
+        assert!(store.has_token(a.group(), &[3; 32]));
+        assert_ne!(check(&c, &mut store, &mut third, T0 + 11), Step::Removed);
     }
 
     #[test]

@@ -416,6 +416,14 @@ impl Group {
         self.request(Method::Delete, &format!("/tokens/{token_hash}"))
     }
 
+    /// `POST …/tokens/keep`: takes every token off the group but this device's own, those
+    /// whose hashes ([`token_hash`]) are named, and those the store keeps for being new
+    /// ([`read_kept`]); with a token that goes, those it let in go too.
+    pub fn keep_tokens(&self, crypto: &dyn Crypto, hashes: &[String]) -> Request {
+        self.request(Method::Post, "/tokens/keep")
+            .json(crypto, json!({"tokens": hashes}))
+    }
+
     /// `DELETE /v1/groups/{id}`: the group's last device turned sync off.
     pub fn delete(&self) -> Request {
         self.request(Method::Delete, "")
@@ -583,6 +591,26 @@ pub fn solve(crypto: &dyn Crypto, challenge: &Challenge) -> Option<u64> {
 /// Any answer that only says "done": 200, 201 or 204.
 pub fn read_done(r: &Response) -> Result<(), StoreError> {
     success(r)
+}
+
+/// `POST …/tokens/keep`'s answer: in how many seconds keeping the same tokens would take
+/// more off (a token kept for being new grows old), or `None` when it wouldn't. A store from
+/// before this call refuses it as `not_found` or `method_not_allowed` ([`is_unsupported`]).
+pub fn read_kept(r: &Response) -> Result<Option<u64>, StoreError> {
+    let v = json_body(r)?;
+    match v.get("again_after") {
+        None | Some(Value::Null) => Ok(None),
+        Some(again) => Ok(Some(
+            again
+                .as_u64()
+                .ok_or(StoreError::Unexpected("again_after"))?,
+        )),
+    }
+}
+
+/// Whether the store doesn't have the call at all: one from before it.
+pub fn is_unsupported(err: &StoreError) -> bool {
+    matches!(err.code(), Some(Code::NotFound | Code::MethodNotAllowed))
 }
 
 /// `GET …/head`.
@@ -850,6 +878,11 @@ mod tests {
                 Method::Delete,
                 format!("v1/groups/{id}/tokens/{}", token_hash(&c, &[3; 32])),
             ),
+            (
+                g.keep_tokens(&c, &[]),
+                Method::Post,
+                format!("v1/groups/{id}/tokens/keep"),
+            ),
             (g.delete(), Method::Delete, format!("v1/groups/{id}")),
         ];
         for (r, method, path) in cases {
@@ -887,8 +920,34 @@ mod tests {
         assert_eq!(body, json!({"size": 9}));
         let body: Value = serde_json::from_slice(&g.add_token(&c, &[3; 32]).body).unwrap();
         assert_eq!(body, json!({"token": b64(&[3; 32])}));
+        let keep = g.keep_tokens(&c, &["h1".into(), "h2".into()]);
+        let body: Value = serde_json::from_slice(&keep.body).unwrap();
+        assert_eq!(body, json!({"tokens": ["h1", "h2"]}));
         assert!(g.head().body.is_empty());
         assert_eq!(header(&g.head(), BODY_HASH_HEADER), None);
+    }
+
+    #[test]
+    fn keeping_tokens_answers_when_to_keep_them_again_and_old_stores_dont_have_it() {
+        let ok = |body: &str| read_kept(&answer(200, body));
+        assert_eq!(ok(r#"{"removed": 2}"#), Ok(None));
+        assert_eq!(ok(r#"{"removed": 0, "again_after": null}"#), Ok(None));
+        assert_eq!(ok(r#"{"removed": 1, "again_after": 60}"#), Ok(Some(60)));
+        assert_eq!(
+            ok(r#"{"again_after": "soon"}"#),
+            Err(StoreError::Unexpected("again_after"))
+        );
+        for (status, code, unsupported) in [
+            (405, "method_not_allowed", true),
+            (404, "not_found", true),
+            (503, "busy", false),
+            (403, "wrong_token", false),
+        ] {
+            let body = format!(r#"{{"error": "{code}"}}"#);
+            let err = read_kept(&answer(status, &body)).unwrap_err();
+            assert_eq!(is_unsupported(&err), unsupported, "{code}");
+        }
+        assert!(!is_unsupported(&StoreError::Unreachable));
     }
 
     #[test]

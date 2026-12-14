@@ -31,6 +31,10 @@ pub(crate) struct FakeStore {
     pub(crate) address_headers: Vec<(String, String)>,
     /// A group's most bytes, as `max_bytes` (0: no limit).
     pub(crate) max_bytes: usize,
+    /// `POST …/tokens/keep`: refused as a store from before it does (`method_not_allowed`).
+    pub(crate) no_keep: bool,
+    /// … or answered with this `again_after`.
+    pub(crate) keep_again_after: Option<u64>,
     pub(crate) uploads: BTreeMap<String, Vec<u8>>,
     pub(crate) requests: Vec<String>,
 }
@@ -131,6 +135,7 @@ impl FakeStore {
                     self.max_bytes,
                     self.bodies,
                 );
+                let (no_keep, keep_again_after) = (self.no_keep, self.keep_again_after);
                 let address_headers: serde_json::Map<String, Value> = self
                     .address_headers
                     .iter()
@@ -246,6 +251,31 @@ impl FakeStore {
                         g.tokens.insert(body["token"].as_str().unwrap().to_string());
                         json_answer(204, json!({}))
                     }
+                    // The tokens let in lately and which let them in aren't kept here: the
+                    // named ones and the caller's stay.
+                    (Method::Post, ["tokens", "keep"]) if no_keep => {
+                        refuse(405, "method_not_allowed")
+                    }
+                    (Method::Post, ["tokens", "keep"]) => {
+                        let c = FakeCrypto::default();
+                        let keep: Vec<&str> = body["tokens"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|h| h.as_str().unwrap())
+                            .collect();
+                        let before = g.tokens.len();
+                        g.tokens.retain(|t| {
+                            let key: Key =
+                                crate::sync::store::unb64(t).unwrap().try_into().unwrap();
+                            *t == token || keep.contains(&token_hash(&c, &key).as_str())
+                        });
+                        let mut answer = json!({"removed": before - g.tokens.len()});
+                        if let Some(again) = keep_again_after {
+                            answer["again_after"] = json!(again);
+                        }
+                        json_answer(200, answer)
+                    }
                     (Method::Delete, ["tokens", hash]) => {
                         let c = FakeCrypto::default();
                         g.tokens.retain(|t| {
@@ -267,6 +297,10 @@ impl FakeStore {
 
     pub(crate) fn tokens(&self, group: &Group) -> usize {
         self.groups[&b64(&group.id)].tokens.len()
+    }
+
+    pub(crate) fn has_token(&self, group: &Group, token: &Key) -> bool {
+        self.groups[&b64(&group.id)].tokens.contains(&b64(token))
     }
 
     pub(crate) fn add_token(&mut self, group: &Group, token: &Key) {

@@ -268,6 +268,43 @@ async fn a_group_syncs_and_pairs() {
         .await;
     assert_eq!(status, StatusCode::CREATED);
     let first = sync_store::ids::b64(&Token::parse(&token).unwrap().hash());
+    let second = sync_store::ids::b64(&Token::parse(&new_token).unwrap().hash());
+    // The second device lets in a third, then keeps only its own token: the first goes, the
+    // third (just let in by one that stays) stays for now.
+    let third = Token::random().to_string();
+    let (status, _) = store
+        .json(
+            Method::POST,
+            &g("/tokens"),
+            &new_token,
+            json!({ "token": third }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, kept) = store
+        .json(
+            Method::POST,
+            &g("/tokens/keep"),
+            &token,
+            json!({ "tokens": [second] }),
+        )
+        .await;
+    assert_eq!((status, &kept["removed"]), (StatusCode::OK, &json!(0)));
+    assert!(kept["again_after"].as_u64().is_some());
+    let (status, kept) = store
+        .json(
+            Method::POST,
+            &g("/tokens/keep"),
+            &new_token,
+            json!({ "tokens": [] }),
+        )
+        .await;
+    assert_eq!((status, &kept["removed"]), (StatusCode::OK, &json!(1)));
+    let (status, _) = store
+        .json(Method::GET, &g("/head"), &third, Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Removing the first by its hash: gone already, which changes nothing.
     let (status, _) = store
         .json(
             Method::DELETE,

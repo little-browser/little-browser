@@ -106,8 +106,9 @@ SHA-256(challenge bytes ‖ nonce as 8 bytes big-endian) starts with `difficulty
 | `POST /v1/groups/{g}/files/{name}/commit` | `{"upload"}` | 201 `{"cursor"}`; again, 200 `{"cursor"}`. An address works for one commit: a body sent to it again isn't committed |
 | `GET /v1/groups/{g}/files/{name}` | | 200 the file, or 307 to `Location`: fetch it there **without** the token |
 | `DELETE /v1/groups/{g}/files/{name}` | | 204, also when there was no such file |
-| `POST /v1/groups/{g}/tokens` | `{"token"}`: another device's | 201 `{}`; one the group has, 200 `{}` |
+| `POST /v1/groups/{g}/tokens` | `{"token"}`: another device's | 201 `{}`, the store keeping which token let it in and when; one the group has, 200 `{}` |
 | `DELETE /v1/groups/{g}/tokens/{hash}` | | 204, also when the group has no such token: `hash` is the token's SHA-256 (base64url). The group's last token going deletes the group |
+| `POST /v1/groups/{g}/tokens/keep` | `{"tokens": [hash, …]}`, at most 64 | 200 `{"removed", "again_after"}`: every token goes but the caller's, those named and those a token that stays let in less than a day ago, so a token that goes takes the ones it let in with it. `again_after`, when a token stayed only for being new: in how many seconds keeping the same tokens would take more off. 503 `busy` when tokens kept changing meanwhile |
 | `DELETE /v1/groups/{g}` | | 204 |
 | `PUT /v1/pairing/{slot}` | the message, up to 4 KB | 201 created (needs `X-Sync-Challenge` and `X-Sync-Nonce` with a solved pairing challenge; 409 `slot_taken` if the slot exists), 204 replaced (without them) |
 | `GET /v1/pairing/{slot}` | | 200 the message |

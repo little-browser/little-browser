@@ -16,6 +16,7 @@ use futures_util::stream::{self, StreamExt};
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -137,6 +138,43 @@ pub struct Handled {
     pub metrics: Vec<(Metric, u64)>,
 }
 
+/// The tokens a group keeps when a device names the ones to keep (`listed`, its own among
+/// them): those, and each that a kept token let in less than `grace` seconds before `now`, so a
+/// device being added, whose device record isn't on the route yet, stays. A token let in by
+/// one that goes, goes too: a removed device can't keep the group through tokens it let in.
+/// Sorted, as `Group::tokens` is.
+pub(crate) fn kept_tokens(
+    group: &Group,
+    listed: &BTreeSet<[u8; 32]>,
+    grace: u64,
+    now: u64,
+) -> Vec<[u8; 32]> {
+    let mut kept: BTreeSet<[u8; 32]> = group
+        .tokens
+        .iter()
+        .filter(|t| listed.contains(*t))
+        .copied()
+        .collect();
+    loop {
+        let more: Vec<[u8; 32]> = group
+            .tokens
+            .iter()
+            .filter(|t| !kept.contains(*t))
+            .filter(|t| {
+                group
+                    .minted
+                    .get(*t)
+                    .is_some_and(|m| kept.contains(&m.by) && m.at.saturating_add(grace) > now)
+            })
+            .copied()
+            .collect();
+        if more.is_empty() {
+            return kept.into_iter().collect();
+        }
+        kept.extend(more);
+    }
+}
+
 /// A refusal: status, the `error` code clients act on, and when to try again.
 #[derive(Debug)]
 struct Refusal {
@@ -237,6 +275,14 @@ struct CreateGroup {
 struct NewToken {
     token: String,
 }
+
+#[derive(Deserialize)]
+struct KeepTokens {
+    tokens: Vec<String>,
+}
+
+/// Most token hashes one `POST …/tokens/keep` names.
+const KEEP_TOKENS_MAX: usize = 64;
 
 #[derive(Deserialize)]
 struct UploadRequest {
@@ -401,7 +447,11 @@ impl<S: Storage> Service<S> {
 
     /// The group, if the request carries its token. A device connecting moves the group's
     /// deletion date (one write a day at most).
-    async fn authenticate(&self, headers: &HeaderMap, id: &GroupId) -> Result<Group, Refusal> {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        id: &GroupId,
+    ) -> Result<(Group, [u8; 32]), Refusal> {
         let token = header_str(headers, TOKEN_HEADER)
             .and_then(Token::parse)
             .ok_or(refuse(StatusCode::UNAUTHORIZED, "token_required"))?;
@@ -428,7 +478,7 @@ impl<S: Storage> Service<S> {
                 .touch_group(id, group.seen_day, group.expires, now)
                 .await?;
         }
-        Ok(group)
+        Ok((group, hash))
     }
 
     async fn group_route(
@@ -446,7 +496,7 @@ impl<S: Storage> Service<S> {
             (&Method::DELETE, [])
                 | (&Method::GET, ["head"])
                 | (&Method::GET, ["files"])
-                | (&Method::POST, ["tokens"])
+                | (&Method::POST, ["tokens"] | ["tokens", "keep"])
                 | (&Method::DELETE, ["tokens", _])
                 | (&Method::PUT | &Method::GET | &Method::DELETE, ["files", _])
                 | (&Method::POST, ["files", _, "upload" | "commit"])
@@ -467,7 +517,7 @@ impl<S: Storage> Service<S> {
                 refuse(StatusCode::NOT_FOUND, "not_found")
             });
         }
-        let group = self.authenticate(request.headers(), &id).await?;
+        let (group, caller) = self.authenticate(request.headers(), &id).await?;
         let now = self.clock.now();
         let body = request.body();
         match (method, rest) {
@@ -516,12 +566,25 @@ impl<S: Storage> Service<S> {
                 }
                 if !self
                     .storage
-                    .add_token(&id, &hash, self.limits.group_tokens, now)
+                    .add_token(&id, &hash, &caller, self.limits.group_tokens, now)
                     .await?
                 {
                     return Err(refuse(StatusCode::CONFLICT, "too_many_tokens"));
                 }
                 Ok(json_response(StatusCode::CREATED, json!({})))
+            }
+            (Method::POST, ["tokens", "keep"]) => {
+                let request: KeepTokens = parse_json(body)?;
+                if request.tokens.len() > KEEP_TOKENS_MAX {
+                    return Err(bad_request("bad_request"));
+                }
+                let mut listed = request
+                    .tokens
+                    .iter()
+                    .map(|t| unb64::<32>(t).ok_or(bad_request("bad_token")))
+                    .collect::<Result<BTreeSet<_>, _>>()?;
+                listed.insert(caller);
+                self.keep_tokens(group, &listed).await
             }
             (Method::DELETE, ["tokens", hash]) => {
                 let hash: [u8; 32] = unb64(hash).ok_or(bad_request("bad_token"))?;
@@ -539,6 +602,48 @@ impl<S: Storage> Service<S> {
             }
             _ => unreachable!("checked above"),
         }
+    }
+
+    /// `POST …/tokens/keep`: takes every token off the group but `listed` and those that
+    /// [`kept_tokens`] keeps for being new, as one change of the group's tokens.
+    async fn keep_tokens(&self, mut group: Group, listed: &BTreeSet<[u8; 32]>) -> Reply {
+        let grace = self.limits.token_grace_seconds;
+        for _ in 0..8 {
+            let now = self.clock.now();
+            let kept = kept_tokens(&group, listed, grace, now);
+            // Its own token went since it was let in: it was removed.
+            if kept.is_empty() {
+                return Err(refuse(StatusCode::FORBIDDEN, "wrong_token"));
+            }
+            let removed = group.tokens.len() - kept.len();
+            let replaced = removed == 0
+                || self
+                    .storage
+                    .replace_tokens(&group.id, &group.tokens, &kept, now)
+                    .await?
+                    .ok_or(refuse(StatusCode::NOT_FOUND, "no_group"))?;
+            if replaced {
+                // When the first token kept only for being new would go, if still not listed.
+                let again = kept
+                    .iter()
+                    .filter(|t| !listed.contains(*t))
+                    .filter_map(|t| group.minted.get(t))
+                    .map(|m| (m.at + grace).saturating_sub(now))
+                    .min();
+                let mut answer = json!({"removed": removed});
+                if let Some(again) = again {
+                    answer["again_after"] = json!(again);
+                }
+                return Ok(json_response(StatusCode::OK, answer));
+            }
+            // Another device's token came or went since: decide again.
+            group = self
+                .storage
+                .group(&group.id, now)
+                .await?
+                .ok_or(refuse(StatusCode::NOT_FOUND, "no_group"))?;
+        }
+        Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "busy"))
     }
 
     async fn list(

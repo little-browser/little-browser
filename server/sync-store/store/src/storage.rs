@@ -11,6 +11,7 @@
 
 use crate::ids::{BlobKey, FileName, GroupId, SlotId};
 use bytes::Bytes;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 
@@ -35,6 +36,9 @@ pub struct Group {
     pub id: GroupId,
     /// The SHA-256 of each device's write token (and the recovery key's), sorted.
     pub tokens: Vec<[u8; 32]>,
+    /// For each of `tokens` that another let in: which, and when. The group's first token has
+    /// none, nor do tokens let in before the store kept this.
+    pub minted: BTreeMap<[u8; 32], Minted>,
     /// The newest file's cursor; 0 before the first file. Cursors count up from 1 per group.
     pub cursor: u64,
     /// Bytes stored.
@@ -57,6 +61,7 @@ impl Group {
         Self {
             id,
             tokens: vec![token_sha256],
+            minted: BTreeMap::new(),
             cursor: 0,
             bytes: 0,
             uploads_hour: 0,
@@ -67,6 +72,14 @@ impl Group {
             expires,
         }
     }
+}
+
+/// How a token came to be the group's: the token (its hash) that let it in, and when (Unix
+/// seconds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Minted {
+    pub by: [u8; 32],
+    pub at: u64,
 }
 
 /// A committed file.
@@ -140,24 +153,37 @@ pub trait Storage: Send + Sync + 'static {
         now: u64,
     ) -> impl Future<Output = Result<()>> + Send;
 
-    /// Adds a token's hash unless the group has `max` already (then `false`). Adding one it has
-    /// succeeds and changes nothing. `false` too when the group doesn't exist or has expired.
+    /// Adds a token's hash, let in by the token `by` at `now` (its `Minted`), unless the group
+    /// has `max` already (then `false`). Adding one it has succeeds and changes nothing, but may
+    /// give it a `Minted` if it had none. `false` too when the group doesn't exist or has expired.
     fn add_token(
         &self,
         id: &GroupId,
         token_sha256: &[u8; 32],
+        by: &[u8; 32],
         max: usize,
         now: u64,
     ) -> impl Future<Output = Result<bool>> + Send;
 
-    /// Removes a token's hash. Answers how many tokens the group has left, or `None` when it
-    /// doesn't exist or has expired. Removing one it doesn't have changes nothing.
+    /// Removes a token's hash, with its `Minted`. Answers how many tokens the group has left, or
+    /// `None` when it doesn't exist or has expired. Removing one it doesn't have changes nothing.
     fn remove_token(
         &self,
         id: &GroupId,
         token_sha256: &[u8; 32],
         now: u64,
     ) -> impl Future<Output = Result<Option<usize>>> + Send;
+
+    /// Makes `tokens` (sorted, never empty) the group's tokens if they are still `expected`
+    /// (then `Some(true)`); the tokens that go lose their `Minted`. `Some(false)` when they
+    /// changed since they were read, `None` when the group doesn't exist or has expired.
+    fn replace_tokens(
+        &self,
+        id: &GroupId,
+        expected: &[[u8; 32]],
+        tokens: &[[u8; 32]],
+        now: u64,
+    ) -> impl Future<Output = Result<Option<bool>>> + Send;
 
     /// Deletes the group with its files. Deleting a group that doesn't exist succeeds.
     fn delete_group(&self, id: &GroupId) -> impl Future<Output = Result<()>> + Send;

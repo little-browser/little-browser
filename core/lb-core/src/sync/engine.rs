@@ -33,7 +33,7 @@
 //! - **A route that lost its data** ([`Engine::route_lost`]): the device starts over with a
 //!   snapshot, and the others do the same when they notice.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
@@ -322,6 +322,12 @@ pub struct Engine {
     merged: Seqs,
     /// Upload a snapshot before anything else: the route lost its data, or a new epoch began.
     snapshot_first: bool,
+    /// The removed devices whose store tokens are known to be gone: the store kept only the
+    /// group's after they were removed ([`Engine::tokens_to_keep`]).
+    swept: BTreeSet<String>,
+    /// When keeping the group's tokens again would take more off: a token the store kept for
+    /// being new (wall-clock milliseconds).
+    sweep_after: Option<u64>,
     /// Each platform tree as it last went up ([`Engine::mirror_local`]), by its name.
     mirrors: BTreeMap<String, Vec<LocalNode>>,
 }
@@ -343,6 +349,8 @@ impl Engine {
             sizes: BTreeMap::new(),
             merged: Seqs::new(),
             snapshot_first: false,
+            swept: BTreeSet::new(),
+            sweep_after: None,
             mirrors: BTreeMap::new(),
         }
     }
@@ -658,6 +666,10 @@ impl Engine {
     /// device to sync start a new epoch without it. Answers its store token's hash, for the
     /// shell to take off the sync store (`Group::remove_token`); `None` when there is no such
     /// device, or it is this one.
+    ///
+    /// A device can write any hash into its own record, another device's among them: a hash that
+    /// is another's, or the recovery phrase's, isn't answered (an empty one is). Its real token
+    /// goes when a device keeps only the group's ([`Engine::tokens_to_keep`]).
     pub fn remove(&mut self, device: &str, now: u64) -> Option<String> {
         if device == self.device() {
             return None;
@@ -671,7 +683,67 @@ impl Engine {
             .unwrap_or_default()
             .to_string();
         self.delete(device, Kind::Device, now);
+        if self.group_token_hashes().contains(&token_hash) {
+            return Some(String::new());
+        }
         Some(token_hash)
+    }
+
+    /// The store token hashes of the group's devices (those not removed and not left) and of its
+    /// recovery phrase.
+    fn group_token_hashes(&self) -> BTreeSet<String> {
+        self.records
+            .live()
+            .filter(|r| r.kind == Kind::Device && !device_left(r))
+            .filter_map(|r| r.text(DEVICE_TOKEN_HASH))
+            .chain(self.recovery_token_hash().as_deref())
+            .filter(|h| !h.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The removed devices, by id.
+    fn removed_devices(&self) -> BTreeSet<String> {
+        self.records
+            .records()
+            .filter(|r| r.kind == Kind::Device && r.is_deleted())
+            .map(|r| r.id.clone())
+            .collect()
+    }
+
+    /// The store token hashes to keep (`Group::keep_tokens`) at wall-clock `now`, once this
+    /// device has read the group: when a device was removed since the store last kept only the
+    /// group's, or a token the store kept then for being new may have grown old. A removed
+    /// device may have let in tokens that no record names, or written another's hash into its
+    /// record: those go only this way. Every device of the group asks this after reading, so a
+    /// device removed by one that doesn't is shut out all the same.
+    pub fn tokens_to_keep(&self, now: u64) -> Option<Vec<String>> {
+        let removed = self.removed_devices();
+        let due = !removed.is_subset(&self.swept) || self.sweep_after.is_some_and(|t| now >= t);
+        due.then(|| self.group_token_hashes().into_iter().collect())
+    }
+
+    /// The store kept the tokens [`Engine::tokens_to_keep`] named, at wall-clock `now`:
+    /// `again_after_ms`, when keeping them again later would take more off. Also on a store
+    /// that can't (`None`): then only removing by hash shuts a device out.
+    pub fn tokens_kept(&mut self, again_after_ms: Option<u64>, now: u64) {
+        self.swept = self.removed_devices();
+        self.sweep_after = again_after_ms.map(|ms| now.saturating_add(ms));
+    }
+
+    /// Puts this device's store token hash back into its record when it isn't there (another
+    /// device wrote over it), so that keeping the group's tokens keeps this device's.
+    pub fn keep_token_hash(&mut self, token_hash: &str, now: u64) {
+        let id = self.device().to_string();
+        let wrong = self.records.get(&id).is_some_and(|r| {
+            r.kind == Kind::Device
+                && !r.is_deleted()
+                && !device_left(r)
+                && r.text(DEVICE_TOKEN_HASH) != Some(token_hash)
+        });
+        if wrong {
+            self.edit(&id, Kind::Device, DEVICE_TOKEN_HASH, json!(token_hash), now);
+        }
     }
 
     /// This device turns sync off: it marks itself as left, so the next remaining device starts a
@@ -1590,6 +1662,8 @@ impl Engine {
             "sizes": self.sizes,
             "merged": seqs_json(&self.merged),
             "snapshot_first": self.snapshot_first,
+            "swept": self.swept,
+            "sweep_after": self.sweep_after,
             "mirrors": mirrors,
         })
         .to_string()
@@ -1661,6 +1735,16 @@ impl Engine {
             snapshot_first: v["snapshot_first"]
                 .as_bool()
                 .ok_or_else(|| bad("snapshot_first"))?,
+            // Missing in state saved before the engine kept them: no removed device's tokens
+            // are known to be gone, so the next check keeps only the group's.
+            swept: match v.get("swept") {
+                None => BTreeSet::new(),
+                Some(s) => serde_json::from_value(s.clone()).map_err(|_| bad("swept"))?,
+            },
+            sweep_after: match v.get("sweep_after") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(t.as_u64().ok_or_else(|| bad("sweep_after"))?),
+            },
             mirrors,
         };
         keys.into_iter().for_each(|k| engine.add_keys(k));
@@ -4005,5 +4089,160 @@ mod tests {
         let mut a = device(&c, "a");
         a.say_what_this_device_reads(T0);
         assert!(a.records.get(a.device()).is_none());
+    }
+
+    #[test]
+    fn after_a_removal_every_device_keeps_only_the_groups_store_tokens() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut c3) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        let mut left = registered(&c, "left", T0);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut c3, &mut left],
+            T0,
+            2,
+        );
+        a.set_recovery(&[4; 32], "hash-r", T0 + MIN);
+        left.leave(T0 + MIN);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut left],
+            T0 + MIN,
+            2,
+        );
+        // No device was removed yet: nothing to keep.
+        assert_eq!(b.tokens_to_keep(T0 + HOUR), None);
+
+        a.remove("c", T0 + HOUR);
+        let group = ["hash-a", "hash-b", "hash-r"].map(String::from).to_vec();
+        assert_eq!(a.tokens_to_keep(T0 + HOUR), Some(group.clone()));
+        // The others, once they read it, as much: the device that removed it may not ask.
+        assert_eq!(b.tokens_to_keep(T0 + HOUR), None);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + HOUR, 1);
+        assert_eq!(b.tokens_to_keep(T0 + 2 * HOUR), Some(group.clone()));
+
+        // Kept: not again, until a token kept for being new grows old.
+        b.tokens_kept(Some(MIN), T0 + 2 * HOUR);
+        assert_eq!(b.tokens_to_keep(T0 + 2 * HOUR + MIN - 1), None);
+        assert_eq!(b.tokens_to_keep(T0 + 2 * HOUR + MIN), Some(group));
+        b.tokens_kept(None, T0 + 3 * HOUR);
+        assert_eq!(b.tokens_to_keep(T0 + DAY), None);
+        // Saved and loaded, that holds; another removal asks again.
+        let loaded = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
+        assert_eq!(loaded.tokens_to_keep(T0 + DAY), None);
+        b.tokens_kept(Some(MIN), T0 + 3 * HOUR);
+        let loaded = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
+        assert_eq!(loaded.sweep_after, Some(T0 + 3 * HOUR + MIN));
+        b.remove("a", T0 + DAY);
+        assert_eq!(
+            b.tokens_to_keep(T0 + DAY),
+            Some(["hash-b", "hash-r"].map(String::from).to_vec())
+        );
+    }
+
+    #[test]
+    fn state_saved_before_tokens_were_kept_keeps_them_once_after_a_removal() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
+        let fields = saved.as_object_mut().unwrap();
+        fields.remove("swept");
+        fields.remove("sweep_after");
+        let loaded =
+            Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert_eq!(loaded.tokens_to_keep(T0), None);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        a.remove("b", T0 + MIN);
+        a.tokens_kept(None, T0 + MIN);
+        let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
+        saved.as_object_mut().unwrap().remove("swept");
+        let loaded =
+            Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert!(loaded.tokens_to_keep(T0 + MIN).is_some());
+        for (field, value) in [("swept", json!("b")), ("sweep_after", json!("soon"))] {
+            let mut bad: Value = serde_json::from_str(&a.save()).unwrap();
+            bad[field] = value;
+            let err = Engine::load(&bad.to_string(), a.device_key().clone(), a.all_keys());
+            assert_eq!(err.err(), Some(LoadError(field.into())));
+        }
+    }
+
+    #[test]
+    fn removing_a_device_whose_record_names_anothers_token_takes_none_off() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut lost = registered(&c, "lost", T0);
+        let mut lost2 = registered(&c, "lost2", T0);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut lost, &mut lost2],
+            T0,
+            2,
+        );
+        a.set_recovery(&[4; 32], "hash-r", T0 + MIN);
+        // Before they were removed, stolen devices named b's token as their own, and the
+        // recovery phrase's.
+        lost.keep_token_hash("hash-b", T0 + MIN);
+        lost2.keep_token_hash("hash-r", T0 + MIN);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut lost, &mut lost2],
+            T0 + MIN,
+            2,
+        );
+        assert_eq!(a.remove("lost", T0 + HOUR), Some(String::new()));
+        assert_eq!(a.remove("lost2", T0 + HOUR), Some(String::new()));
+        // Its own: that one.
+        assert_eq!(a.remove("b", T0 + HOUR), Some("hash-b".into()));
+        assert_eq!(a.remove("nobody", T0 + HOUR), None);
+    }
+
+    #[test]
+    fn a_device_puts_its_own_token_hash_back_into_its_record() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        // a writes over b's hash; b puts it back.
+        a.edit(
+            "b",
+            Kind::Device,
+            DEVICE_TOKEN_HASH,
+            json!("forged"),
+            T0 + MIN,
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + MIN, 1);
+        assert_eq!(
+            b.records().get("b").unwrap().text(DEVICE_TOKEN_HASH),
+            Some("forged")
+        );
+        b.keep_token_hash("hash-b", T0 + 2 * MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 2 * MIN, 1);
+        assert_eq!(
+            a.records().get("b").unwrap().text(DEVICE_TOKEN_HASH),
+            Some("hash-b")
+        );
+        // Nothing to write when it is right, or the device left.
+        assert!(!b.has_pending());
+        b.keep_token_hash("hash-b", T0 + HOUR);
+        assert!(!b.has_pending());
+        b.leave(T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        b.keep_token_hash("other", T0 + 2 * HOUR);
+        assert!(!b.has_pending());
     }
 }
