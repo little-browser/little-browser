@@ -45,8 +45,9 @@ use super::records::{Field, Kind, Record, RecordSet};
 pub const FILE_VERSION: u8 = 1;
 /// The file format's version whose content is the JSON compressed with raw deflate.
 pub const COMPRESSED_FILE_VERSION: u8 = 2;
-/// The newest file format version this code reads: what a device's record says it reads.
-pub const READS_FILE_VERSION: u8 = COMPRESSED_FILE_VERSION;
+/// What a device's record says it reads: 2, compressed files; 3, those and key files of version 3
+/// ([`super::keys::KEY_FILE_VERSION`]).
+pub const READS_FILE_VERSION: u8 = super::keys::KEY_FILE_VERSION;
 /// The most a compressed file's JSON may take once decompressed: past the store's largest file
 /// (200 MiB), so a file that decompresses to more isn't one of ours.
 pub const MAX_FILE_JSON: u64 = 256 * 1024 * 1024;

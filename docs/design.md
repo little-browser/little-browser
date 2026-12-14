@@ -681,8 +681,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   cover, then by time, never by the writer's clock alone. A device reading the route merges the
   snapshots there and then the change files after them.
 - **Epoch changes.** Once every active device writes in a new epoch and a snapshot of it is up,
-  the files of older epochs go: their change files once a snapshot covers them. Key files are
-  never deleted: they chain the epochs together (§8.5).
+  the files of older epochs go: their change files once a snapshot covers them, and files
+  refused for being under a replaced key (§8.5). Key files are never deleted: they chain the
+  epochs together (§8.5).
 - **Inactive devices.** A device that hasn't synced for 90 days is inactive: the others stop
   waiting for it before writing snapshots. When it comes back it merges the latest snapshot and
   uploads its offline changes as usual.
@@ -713,30 +714,54 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   is the sending device's id and sequence number and the records as JSON, compressed with
   deflate in format version 2, padded to the next size bucket (powers of two from 4 KB), so
   compression only moves a file down whole buckets. Each device's record says the newest format
-  version it reads (`reads`); a device writes version 2 only while every device of the group says
-  it reads it, since an older one can't read it and would move past it. A device from before
-  version 2 has no `reads` and keeps the group on version 1 until it is updated, and an updated
-  device adds `reads` to its record with its next upload.
+  version it reads (`reads`: 2, compressed files; 3, those and key files of version 3); a device
+  writes a version only while every device of the group says it reads it, since an older one
+  can't read it and would move past it. A device from before version 2 has no `reads` and keeps
+  the group on version 1 until it is updated, and an updated device raises `reads` in its record
+  with its next upload.
 - **Device keys.** Each device has an X25519 key pair; the public half is in its device record.
 - **Device names.** A device record's name is a field like any other: any device of the group can
   change it (Rename), and the newest write wins. Names are cleaned before they are kept: control
   characters out, spaces collapsed and trimmed, at most 40 characters (lb-core's
   `engine::clean_device_name`).
-- **Key files.** A new epoch's key file (format version 2) holds its sync key sealed to each
-  remaining device and to the recovery key if there is one (anonymous X25519 sealing, with HKDF
-  and ChaCha20-Poly1305, the header as associated data); its entries don't say whom they are for,
-  so a device tries each. It ends with a MAC over the header and every entry: HMAC-SHA256 (HKDF
-  with the MAC key as salt) under a key HKDF derives from the previous epoch's sync key
-  ("little-browser sync key file mac"). So only a device holding epoch N−1's key can write epoch
-  N's key file, and key files exist only for epochs from 2 on: a group's first epoch has none, its
-  founder makes the key and other devices get it from a welcome (§8.6). A device takes an epoch's
-  key from a key file, or concludes from one that it was removed (no entry sealed to it, for an
-  epoch after its own), only when the MAC verifies under an epoch N−1 key it holds: it moves one
-  epoch at a time, and reading in cursor order brings each epoch's key file before the next. A
-  key file that doesn't verify is left alone, never taken as removal, so whoever can upload a
-  file (another token, the store) can neither hand a device a key of their own nor make the group
-  think it was removed. Key files stay on the route, so a device that was away for long still
-  finds the chain to the current epoch. A key file sealed to no one is refused as malformed.
+- **Key files.** A new epoch's key file (format version 3) names the device that wrote it (its
+  public key, in the header) and holds the epoch's sync key sealed to each remaining device and
+  to the recovery key if there is one. Each entry is sealed with X25519 twice, an ephemeral key's
+  and the writer's own device key's with the recipient's, then HKDF ("little-browser sync key
+  file entry") and ChaCha20-Poly1305, the header as associated data: only the writer could have
+  sealed it. Entries don't say whom they are for, so a device tries each; after them comes the
+  list of every recipient's public key, sealed under a key HKDF derives from the new sync key
+  ("little-browser sync key file recipients"). The file ends with a MAC over everything before
+  it: HMAC-SHA256 (HKDF with the MAC key as salt) under a key HKDF derives from the previous
+  epoch's sync key ("little-browser sync key file mac"). So only a device holding epoch N−1's
+  key can write epoch N's key file, and key files exist only for epochs from 2 on: a group's
+  first epoch has none, its founder makes the key and other devices get it from a welcome
+  (§8.6). A device takes an epoch's key from a key file, or concludes from one that it was
+  removed (the epoch's first key file it knows of has no entry sealed to it), only when the MAC
+  verifies under an epoch N−1 key it holds: it moves one epoch at a time, and reading in cursor
+  order brings each epoch's key file before the next. A key file that doesn't verify is left
+  alone, never taken as removal, so whoever can upload a file (another token, the store) can
+  neither hand a device a key of their own nor make the group think it was removed.
+  The MAC alone doesn't keep out the device being removed, which holds epoch N−1's key. So a
+  second key file of an epoch counts only when the one before it on the route went to its
+  writer and to everyone it goes to (two remaining devices that started the epoch at once), and
+  the latest such key file's key is the one written with; a device whose own key file isn't
+  allowed after an earlier one drops its key. A device also never writes with a key whose file
+  a removed or departed device wrote or received: it starts the next epoch first. Key files of
+  version 2 (no writer, no list, entries sealed by an ephemeral key only) are still written while
+  a device of the group doesn't read version 3, and read until the group's key files have gone
+  to version 3; until then a removed device could still hand the others a key of its own
+  (`core/lb-core/src/sync/keys.rs`, `engine.rs`). Key files stay on the route, so a device that
+  was away for long still finds the chain to the current epoch. A key file sealed to no one is
+  refused as malformed.
+- **Replaced keys.** A sync file under a key that a key file before it on the route replaced (a
+  newer epoch's, or a later one of its epoch) is refused, whoever wrote it: a removed device
+  still holds the old key and could otherwise write records everyone merges. A device that
+  uploaded under a key before reading the key file that replaced it writes a snapshot under the
+  new key once it has, which brings what the others refused. Refused files go when the files of
+  older epochs go (§8.4). A device keeps, outside the keychain, where each of its keys came from
+  (its key file's place on the route, writer and recipients), so a replaced key stays replaced
+  across restarts and a route that lost its files.
 - **Primitives:** ChaCha20-Poly1305 (IETF, 96-bit nonce), HKDF-SHA256, HMAC-SHA256, X25519,
   SHA-256 and the system's random generator, and for pairing CPace (§8.6). BoringSSL has all of
   them, CryptoKit all but CPace. XChaCha20 is avoided
@@ -792,16 +817,20 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   device to sync starts a new epoch, since the leaving device still knows the key. On the group's
   last device it also deletes the group from the sync store.
 - **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That
-  takes the removed device's token off the sync store, so it can't reach the group's files any
-  more, and starts a new epoch: a new sync key sealed to the remaining devices (and the recovery
-  key) and a new snapshot under the new key; files of the old epoch are deleted once every active
-  device has moved on (their key files stay). The other devices keep their tokens and read the new key from the epoch's
-  key file. The removed device keeps what it already downloaded and can read nothing newer.
+  takes the removed device's token, as its device record gives it, off the sync store, and starts
+  a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a new
+  snapshot under the new key; files of the old epoch are deleted once every active device has
+  moved on (their key files stay). The other devices keep their tokens and read the new key from
+  the epoch's key file. The removed device keeps what it already downloaded and can read nothing
+  newer. A device may still reach the route after its removal (own storage, or another token it
+  let in while it was in the group); what keeps it out then is the new epoch's key, which it
+  can't replace with one of its own, and the old key, under which nothing it writes counts any
+  more (§8.5).
 - **Who starts the epoch.** An epoch record lists the devices its key went to, one field each,
   so two devices let in at the same time on two devices both count. The first remaining device
   to sync after one of them left or was removed starts the next epoch. When two do it at once,
-  the epoch gets two keys: files under either stay readable, and every device writes with the one
-  that sorts first. A current epoch whose key file is on the route but whose epoch record isn't
+  the epoch gets two keys: every device writes with the later key file's key (§8.5), and the
+  device whose key was replaced writes again under it what the others refused. A current epoch whose key file is on the route but whose epoch record isn't
   (its device stopped in between) is started again. Epochs are numbered up to `u32::MAX`, and
   none comes after it.
 - **Letting a device in** (§8.6) writes the new device's device record, from its hello, along

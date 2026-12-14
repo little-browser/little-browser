@@ -508,12 +508,12 @@ mod tests {
         upload(
             &mut store,
             "random",
-            keys::key_file(&c, &guessed, &theirs, &[stranger]),
+            keys::key_file(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[stranger]),
         );
         upload(
             &mut store,
             "theirs",
-            keys::key_file(&c, &guessed, &theirs, &[recovery]),
+            keys::key_file(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[recovery]),
         );
         let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {
             panic!("not restored");

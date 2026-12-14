@@ -251,7 +251,10 @@ impl Crypto for Counted<'_> {
 pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
     use super::clock::Stamp;
     use super::file::{seal_file, Content, SyncFile};
-    use super::keys::{key_file, key_file_authentic, open_key_file, DeviceKey, EpochKeys};
+    use super::keys::{
+        key_file, key_file_authentic, legacy_key_file, open_key_file, read_key_file, DeviceKey,
+        EpochKeys,
+    };
     use super::records::{Kind, RecordSet};
     use serde_json::json;
 
@@ -288,17 +291,36 @@ pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
         &c.sha256(&seal_file(&c, &keys, &file)),
         &hex("5fef97f4151c88fd98c9024fc6ca8a9ba727e41f9373eb72ae2643195bb9fe71"),
     )?;
-    // The next epoch's key file, sealed to one device and authenticated by this epoch.
+    // The next epoch's key file in the version before, sealed to one device and authenticated
+    // by this epoch.
     let next = EpochKeys::derive(&c, 2, [0x43; 32]);
     let device = DeviceKey::from_private(&c, [0x44; 32]);
-    let bytes = key_file(&c, &keys, &next, &[device.public]);
+    let bytes = legacy_key_file(&c, &keys, &next, &[device.public]);
     expect(
         "key file",
         &c.sha256(&bytes),
         &hex("6bd341105f5a359cb55196005114f97aade4ae2d145fb4208fd04528abbd05cd"),
     )?;
-    if !key_file_authentic(&c, &keys, &bytes) || open_key_file(&c, &device, &bytes) != Ok(next) {
+    if !key_file_authentic(&c, &keys, &bytes)
+        || open_key_file(&c, &device, &bytes) != Ok(next.clone())
+    {
         return Err("key file: doesn't open or authenticate".into());
+    }
+    // The same in version 3, written by another device and sealed to both.
+    let writer = DeviceKey::from_private(&c, [0x45; 32]);
+    let bytes = key_file(&c, &keys, &next, &writer, &[writer.public, device.public]);
+    expect(
+        "key file v3",
+        &c.sha256(&bytes),
+        &hex("cdd8436085599224f42f56ed08bd6685a2b5ef893615ce06a32752c47f36e711"),
+    )?;
+    let read = read_key_file(&c, &device, &bytes).map_err(|e| format!("key file v3: {e:?}"))?;
+    if !key_file_authentic(&c, &keys, &bytes)
+        || read.keys != next
+        || read.writer != Some(writer.public)
+        || read.recipients != Some(vec![writer.public, device.public])
+    {
+        return Err("key file v3: doesn't open or authenticate".into());
     }
     Ok(())
 }

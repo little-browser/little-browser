@@ -28,6 +28,14 @@
 //!   Restoring trusts the phrase's oldest epoch for being sealed to the recovery key, whose
 //!   public half only the group's devices know, and every newer one by the chain.
 //!
+//! **Key files say who wrote them and to whom (version 3).** The MAC only shows that the writer
+//! held epoch N − 1's key, which the device being removed holds too. So each entry is also
+//! sealed by the writer's own device key, named in the header, and the file lists every
+//! recipient, sealed under the new key: a recipient knows which device made the key and who else
+//! has it. The engine takes a second key file for an epoch only from a device the first one
+//! went to, and only when it goes to no one the first one left out, so a removed device can't
+//! hand the group a key of its own (`engine`'s `received_keys`).
+//!
 //! The labels below are part of the format: changing one makes every existing group unreadable.
 
 use super::crypto::{Crypto, Key};
@@ -35,6 +43,8 @@ use super::crypto::{Crypto, Key};
 const CONTENT_KEY_INFO: &[u8] = b"little-browser sync content key";
 const SEAL_INFO: &[u8] = b"little-browser sync seal";
 const KEY_FILE_MAC_INFO: &[u8] = b"little-browser sync key file mac";
+const ENTRY_INFO: &[u8] = b"little-browser sync key file entry";
+const LIST_INFO: &[u8] = b"little-browser sync key file recipients";
 
 /// Every message is under a key of its own, so the nonce can always be zero.
 pub(crate) const ZERO_NONCE: [u8; 12] = [0; 12];
@@ -142,12 +152,21 @@ pub fn open(crypto: &dyn Crypto, device: &DeviceKey, aad: &[u8], sealed: &[u8]) 
     crypto.aead_open(&key, &ZERO_NONCE, aad, body)
 }
 
-/// The key file's format version.
-pub const KEY_FILE_VERSION: u8 = 2;
+/// The key file's format version: the writer's public key in the header, each entry sealed by
+/// the writer's device key as well as an ephemeral one, and the list of recipients.
+pub const KEY_FILE_VERSION: u8 = 3;
+/// The version before: entries sealed by an ephemeral key only, no writer and no list. Written
+/// while a device of the group doesn't read version 3, and read until the group's key files go
+/// to version 3.
+pub const LEGACY_KEY_FILE_VERSION: u8 = 2;
 /// A key file's first byte. A sync file's first byte is its version, so the two never mix.
 pub const KEY_FILE_MARK: u8 = b'K';
 const KEY_FILE_HEADER: usize = 1 + 1 + 4;
+const KEY_FILE_HEADER_V3: usize = KEY_FILE_HEADER + 32;
 const KEY_FILE_ENTRY: usize = 32 + SEAL_OVERHEAD;
+/// Each recipient's public key in the list, and the list's tag once.
+const KEY_FILE_LISTED: usize = 32;
+const KEY_FILE_LIST_TAG: usize = 16;
 const KEY_FILE_MAC: usize = 32;
 
 /// Why a key file gave no keys.
@@ -162,6 +181,16 @@ pub enum KeyFileError {
     NotSealedToThisDevice,
 }
 
+/// What a key file says to one of its recipients.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyFile {
+    pub keys: EpochKeys,
+    /// From a key file of version 3: the device that wrote it (its public key), which sealed
+    /// the entry this device opened, and the public keys it went to, in the file's order.
+    pub writer: Option<Key>,
+    pub recipients: Option<Vec<Key>>,
+}
+
 /// The MAC of a key file's header and entries (`signed`), under a key HKDF derives from the
 /// previous epoch's sync key. The MAC is HKDF too, with that key as its salt: HKDF's extract step
 /// is HMAC-SHA256 keyed by the salt, so the result is a PRF of the key and the bytes, from the
@@ -174,18 +203,91 @@ fn key_file_mac(crypto: &dyn Crypto, previous: &EpochKeys, signed: &[u8]) -> Key
     mac
 }
 
-/// Epoch `keys.epoch`'s key file: its sync key sealed to each recipient (the group's devices and
-/// the recovery key), then the MAC under `previous`, the epoch before it, whose keys the writer
-/// holds. Entries carry no recipient's name; a device tries each. Recipients whose public key is
-/// unusable are left out.
+/// The key of a version 3 entry: X25519 of the ephemeral key and of the writer's device key,
+/// each with the recipient's, so only the writer (or the recipient itself) can make it.
+fn entry_key(
+    crypto: &dyn Crypto,
+    ephemeral_shared: &Key,
+    writer_shared: &Key,
+    ephemeral: &Key,
+    recipient: &Key,
+    writer: &Key,
+) -> Key {
+    let mut key = [0; 32];
+    crypto.hkdf_sha256(
+        &[&ephemeral_shared[..], &writer_shared[..]].concat(),
+        &[&ephemeral[..], &recipient[..], &writer[..]].concat(),
+        ENTRY_INFO,
+        &mut key,
+    );
+    key
+}
+
+/// The key the list of recipients is sealed under, from the file's sync key: only a recipient
+/// reads it, and no one can make one for a key they don't have.
+fn list_key(crypto: &dyn Crypto, sync_key: &Key) -> Key {
+    let mut key = [0; 32];
+    crypto.hkdf_sha256(sync_key, &[], LIST_INFO, &mut key);
+    key
+}
+
+/// Epoch `keys.epoch`'s key file of version 3, written by `writer`: its sync key sealed to each
+/// recipient (the group's devices and the recovery key) by an ephemeral key and the writer's
+/// own, the list of recipients sealed under the sync key, then the MAC under `previous`, the
+/// epoch before it, whose keys the writer holds. Entries carry no recipient's name; a device
+/// tries each. Recipients whose public key is unusable are left out of both.
 pub fn key_file(
+    crypto: &dyn Crypto,
+    previous: &EpochKeys,
+    keys: &EpochKeys,
+    writer: &DeviceKey,
+    recipients: &[Key],
+) -> Vec<u8> {
+    debug_assert_eq!(previous.epoch.checked_add(1), Some(keys.epoch));
+    let mut out = vec![KEY_FILE_MARK, KEY_FILE_VERSION];
+    out.extend(keys.epoch.to_be_bytes());
+    out.extend(writer.public);
+    let aad = out.clone();
+    let mut listed = Vec::new();
+    for recipient in recipients {
+        let ephemeral = DeviceKey::generate(crypto);
+        let shared = (
+            crypto.x25519(&ephemeral.private, recipient),
+            crypto.x25519(&writer.private, recipient),
+        );
+        let (Some(ephemeral_shared), Some(writer_shared)) = shared else {
+            continue;
+        };
+        let key = entry_key(
+            crypto,
+            &ephemeral_shared,
+            &writer_shared,
+            &ephemeral.public,
+            recipient,
+            &writer.public,
+        );
+        out.extend(ephemeral.public);
+        out.extend(crypto.aead_seal(&key, &ZERO_NONCE, &aad, &keys.sync_key));
+        listed.extend(recipient);
+    }
+    let list_key = list_key(crypto, &keys.sync_key);
+    out.extend(crypto.aead_seal(&list_key, &ZERO_NONCE, &aad, &listed));
+    let mac = key_file_mac(crypto, previous, &out);
+    out.extend(mac);
+    out
+}
+
+/// Epoch `keys.epoch`'s key file of version 2 ([`LEGACY_KEY_FILE_VERSION`]), for a group with a
+/// device that doesn't read version 3: its sync key sealed to each recipient by an ephemeral key
+/// only, then the MAC under `previous`.
+pub fn legacy_key_file(
     crypto: &dyn Crypto,
     previous: &EpochKeys,
     keys: &EpochKeys,
     recipients: &[Key],
 ) -> Vec<u8> {
     debug_assert_eq!(previous.epoch.checked_add(1), Some(keys.epoch));
-    let mut out = vec![KEY_FILE_MARK, KEY_FILE_VERSION];
+    let mut out = vec![KEY_FILE_MARK, LEGACY_KEY_FILE_VERSION];
     out.extend(keys.epoch.to_be_bytes());
     let aad = out.clone();
     for recipient in recipients {
@@ -203,24 +305,41 @@ pub fn is_key_file(bytes: &[u8]) -> bool {
     bytes.first() == Some(&KEY_FILE_MARK)
 }
 
-/// The epoch of a key file, without opening or authenticating it. A key file sealed to no one is
-/// malformed: a group's key file always has at least the device that wrote it.
+/// A key file's version, its header's length and how many entries it has, checking only its
+/// shape. A key file sealed to no one is malformed: a group's key file always has at least the
+/// device that wrote it.
+fn shape(bytes: &[u8]) -> Result<(u8, usize, usize), KeyFileError> {
+    if bytes.len() < KEY_FILE_HEADER + KEY_FILE_MAC || bytes[0] != KEY_FILE_MARK {
+        return Err(KeyFileError::Malformed);
+    }
+    let (header, per_entry, fixed) = match bytes[1] {
+        LEGACY_KEY_FILE_VERSION => (KEY_FILE_HEADER, KEY_FILE_ENTRY, KEY_FILE_MAC),
+        KEY_FILE_VERSION => (
+            KEY_FILE_HEADER_V3,
+            KEY_FILE_ENTRY + KEY_FILE_LISTED,
+            KEY_FILE_LIST_TAG + KEY_FILE_MAC,
+        ),
+        other => return Err(KeyFileError::Version(other)),
+    };
+    let body = bytes
+        .len()
+        .checked_sub(header + fixed)
+        .ok_or(KeyFileError::Malformed)?;
+    if body == 0 || !body.is_multiple_of(per_entry) {
+        return Err(KeyFileError::Malformed);
+    }
+    Ok((bytes[1], header, body / per_entry))
+}
+
+/// The epoch of a key file, without opening or authenticating it.
 pub fn key_file_epoch(bytes: &[u8]) -> Result<u32, KeyFileError> {
-    if bytes.len() < KEY_FILE_HEADER + KEY_FILE_MAC
-        || !(bytes.len() - KEY_FILE_HEADER - KEY_FILE_MAC).is_multiple_of(KEY_FILE_ENTRY)
-    {
-        return Err(KeyFileError::Malformed);
-    }
-    if bytes[0] != KEY_FILE_MARK {
-        return Err(KeyFileError::Malformed);
-    }
-    if bytes[1] != KEY_FILE_VERSION {
-        return Err(KeyFileError::Version(bytes[1]));
-    }
-    if bytes.len() == KEY_FILE_HEADER + KEY_FILE_MAC {
-        return Err(KeyFileError::Malformed);
-    }
+    shape(bytes)?;
     Ok(u32::from_be_bytes(bytes[2..6].try_into().expect("4 bytes")))
+}
+
+/// A key file's version, once its shape is right.
+pub fn key_file_version(bytes: &[u8]) -> Result<u8, KeyFileError> {
+    shape(bytes).map(|(version, _, _)| version)
 }
 
 /// Whether a key file was written by a holder of `previous`, the epoch before its own: its MAC
@@ -245,15 +364,72 @@ pub fn open_key_file(
     device: &DeviceKey,
     bytes: &[u8],
 ) -> Result<EpochKeys, KeyFileError> {
+    read_key_file(crypto, device, bytes).map(|file| file.keys)
+}
+
+/// What a key file says to `device`: its epoch's keys and, from version 3, who wrote it and whom
+/// it went to. A version 3 entry opens only when the writer named in the header sealed it, and
+/// its list only for a file whose list names `device`. This doesn't authenticate the file under
+/// the epoch before: check [`key_file_authentic`] too.
+pub fn read_key_file(
+    crypto: &dyn Crypto,
+    device: &DeviceKey,
+    bytes: &[u8],
+) -> Result<KeyFile, KeyFileError> {
     let epoch = key_file_epoch(bytes)?;
-    let (aad, rest) = bytes.split_at(KEY_FILE_HEADER);
-    let entries = &rest[..rest.len() - KEY_FILE_MAC];
-    entries
+    let (version, header, count) = shape(bytes)?;
+    let (aad, rest) = bytes.split_at(header);
+    let entries = &rest[..count * KEY_FILE_ENTRY];
+    let sync_key = |opened: Option<Vec<u8>>| opened.and_then(|k| Key::try_from(k).ok());
+    if version == LEGACY_KEY_FILE_VERSION {
+        return entries
+            .chunks(KEY_FILE_ENTRY)
+            .find_map(|entry| sync_key(open(crypto, device, aad, entry)))
+            .map(|key| KeyFile {
+                keys: EpochKeys::derive(crypto, epoch, key),
+                writer: None,
+                recipients: None,
+            })
+            .ok_or(KeyFileError::NotSealedToThisDevice);
+    }
+    let writer: Key = aad[KEY_FILE_HEADER..].try_into().expect("32 bytes");
+    let not_ours = || KeyFileError::NotSealedToThisDevice;
+    let writer_shared = crypto
+        .x25519(&device.private, &writer)
+        .ok_or_else(not_ours)?;
+    let key = entries
         .chunks(KEY_FILE_ENTRY)
-        .find_map(|entry| open(crypto, device, aad, entry))
-        .and_then(|key| Key::try_from(key).ok())
-        .map(|key| EpochKeys::derive(crypto, epoch, key))
-        .ok_or(KeyFileError::NotSealedToThisDevice)
+        .find_map(|entry| {
+            let (ephemeral, sealed) = entry.split_at(32);
+            let ephemeral: Key = ephemeral.try_into().ok()?;
+            let shared = crypto.x25519(&device.private, &ephemeral)?;
+            let key = entry_key(
+                crypto,
+                &shared,
+                &writer_shared,
+                &ephemeral,
+                &device.public,
+                &writer,
+            );
+            sync_key(crypto.aead_open(&key, &ZERO_NONCE, aad, sealed))
+        })
+        .ok_or_else(not_ours)?;
+    let list = &rest[count * KEY_FILE_ENTRY..rest.len() - KEY_FILE_MAC];
+    let listed = crypto
+        .aead_open(&list_key(crypto, &key), &ZERO_NONCE, aad, list)
+        .ok_or_else(not_ours)?;
+    let recipients: Vec<Key> = listed
+        .chunks(KEY_FILE_LISTED)
+        .map(|k| k.try_into().expect("32 bytes each"))
+        .collect();
+    if recipients.len() != count || !recipients.contains(&device.public) {
+        return Err(KeyFileError::Malformed);
+    }
+    Ok(KeyFile {
+        keys: EpochKeys::derive(crypto, epoch, key),
+        writer: Some(writer),
+        recipients: Some(recipients),
+    })
 }
 
 #[cfg(test)]
@@ -302,9 +478,18 @@ mod tests {
     /// A key file of `keys`, written by a holder of the epoch before.
     fn file_of(c: &FakeCrypto, keys: &EpochKeys, recipients: &[Key]) -> (EpochKeys, Vec<u8>) {
         let previous = EpochKeys::generate(c, keys.epoch - 1);
-        let file = key_file(c, &previous, keys, recipients);
+        let file = key_file(c, &previous, keys, &DeviceKey::generate(c), recipients);
         (previous, file)
     }
+
+    /// The same, in the version before.
+    fn legacy_of(c: &FakeCrypto, keys: &EpochKeys, recipients: &[Key]) -> (EpochKeys, Vec<u8>) {
+        let previous = EpochKeys::generate(c, keys.epoch - 1);
+        let file = legacy_key_file(c, &previous, keys, recipients);
+        (previous, file)
+    }
+
+    const V3_ENTRY: usize = KEY_FILE_ENTRY + KEY_FILE_LISTED;
 
     #[test]
     fn a_key_file_opens_for_each_recipient_and_no_one_else() {
@@ -324,9 +509,10 @@ mod tests {
         );
         assert_eq!(
             file.len(),
-            KEY_FILE_HEADER + 3 * KEY_FILE_ENTRY + KEY_FILE_MAC
+            KEY_FILE_HEADER_V3 + 3 * V3_ENTRY + KEY_FILE_LIST_TAG + KEY_FILE_MAC
         );
-        assert_eq!(file[1], 2);
+        assert_eq!(file[1], 3);
+        assert_eq!(key_file_version(&file), Ok(3));
         assert_eq!(key_file_epoch(&file), Ok(7));
         assert!(key_file_authentic(&c, &previous, &file));
         assert!(is_key_file(&file));
@@ -341,6 +527,107 @@ mod tests {
         assert_eq!(
             open_key_file(&c, &removed, &file),
             Err(KeyFileError::NotSealedToThisDevice)
+        );
+        // The version before opens the same way.
+        let (previous, legacy) = legacy_of(&c, &keys, &[devices[0].public, [0; 32]]);
+        assert_eq!(
+            legacy.len(),
+            KEY_FILE_HEADER + KEY_FILE_ENTRY + KEY_FILE_MAC
+        );
+        assert_eq!(key_file_version(&legacy), Ok(2));
+        assert!(key_file_authentic(&c, &previous, &legacy));
+        assert_eq!(open_key_file(&c, &devices[0], &legacy), Ok(keys.clone()));
+        assert_eq!(
+            read_key_file(&c, &devices[0], &legacy),
+            Ok(KeyFile {
+                keys,
+                writer: None,
+                recipients: None
+            })
+        );
+        assert_eq!(
+            open_key_file(&c, &removed, &legacy),
+            Err(KeyFileError::NotSealedToThisDevice)
+        );
+    }
+
+    #[test]
+    fn a_key_file_names_its_writer_and_every_recipient() {
+        let c = FakeCrypto::default();
+        let keys = EpochKeys::generate(&c, 4);
+        let previous = EpochKeys::generate(&c, 3);
+        let (writer, phone) = (DeviceKey::generate(&c), DeviceKey::generate(&c));
+        let recovery = DeviceKey::generate(&c).public;
+        let file = key_file(
+            &c,
+            &previous,
+            &keys,
+            &writer,
+            &[writer.public, [0; 32], phone.public, recovery],
+        );
+        let read = read_key_file(&c, &phone, &file).unwrap();
+        assert_eq!(read.keys, keys);
+        assert_eq!(read.writer, Some(writer.public));
+        assert_eq!(
+            read.recipients,
+            Some(vec![writer.public, phone.public, recovery])
+        );
+        assert_eq!(read_key_file(&c, &writer, &file).unwrap(), read);
+    }
+
+    #[test]
+    fn an_entry_opens_only_from_the_writer_the_header_names() {
+        // Whoever holds the epoch before can write a key file, but not one that says another
+        // device wrote it: its entries are sealed by the writer's own device key.
+        let c = FakeCrypto::default();
+        let keys = EpochKeys::generate(&c, 4);
+        let previous = EpochKeys::generate(&c, 3);
+        let (writer, impostor, phone) = (
+            DeviceKey::generate(&c),
+            DeviceKey::generate(&c),
+            DeviceKey::generate(&c),
+        );
+        let mut file = key_file(&c, &previous, &keys, &impostor, &[phone.public]);
+        file[KEY_FILE_HEADER..KEY_FILE_HEADER_V3].copy_from_slice(&writer.public);
+        assert_eq!(
+            read_key_file(&c, &phone, &file),
+            Err(KeyFileError::NotSealedToThisDevice)
+        );
+        // A writer whose public key is unusable opens nothing.
+        file[KEY_FILE_HEADER..KEY_FILE_HEADER_V3].fill(0);
+        assert_eq!(
+            read_key_file(&c, &phone, &file),
+            Err(KeyFileError::NotSealedToThisDevice)
+        );
+    }
+
+    #[test]
+    fn a_key_file_whose_list_was_changed_or_leaves_out_its_reader_opens_nothing() {
+        let c = FakeCrypto::default();
+        let keys = EpochKeys::generate(&c, 4);
+        let previous = EpochKeys::generate(&c, 3);
+        let (writer, phone) = (DeviceKey::generate(&c), DeviceKey::generate(&c));
+        let file = key_file(&c, &previous, &keys, &writer, &[phone.public]);
+        let list_at = KEY_FILE_HEADER_V3 + KEY_FILE_ENTRY;
+        let mut changed = file.clone();
+        changed[list_at] ^= 1;
+        assert_eq!(
+            read_key_file(&c, &phone, &changed),
+            Err(KeyFileError::NotSealedToThisDevice)
+        );
+        // A list sealed properly that doesn't name the device reading it.
+        let mut other = file.clone();
+        let stranger = DeviceKey::generate(&c).public;
+        let sealed = c.aead_seal(
+            &list_key(&c, &keys.sync_key),
+            &ZERO_NONCE,
+            &file[..KEY_FILE_HEADER_V3],
+            &stranger,
+        );
+        other.splice(list_at..list_at + 32 + KEY_FILE_LIST_TAG, sealed);
+        assert_eq!(
+            read_key_file(&c, &phone, &other),
+            Err(KeyFileError::Malformed)
         );
     }
 
@@ -377,6 +664,11 @@ mod tests {
             assert!(!key_file_authentic(&c, &previous, &tampered), "byte {at}");
         }
         // An entry taken out, or one added from another file of the epoch.
+        let (previous, file) = legacy_of(
+            &c,
+            &EpochKeys::generate(&c, 2),
+            &[device.public, DeviceKey::generate(&c).public],
+        );
         let mut cut = file.clone();
         cut.drain(KEY_FILE_HEADER..KEY_FILE_HEADER + KEY_FILE_ENTRY);
         assert_eq!(key_file_epoch(&cut), Ok(2));
@@ -391,13 +683,17 @@ mod tests {
     fn a_key_file_moved_to_another_epoch_does_not_open() {
         let c = FakeCrypto::default();
         let device = DeviceKey::generate(&c);
-        let (previous, mut file) = file_of(&c, &EpochKeys::generate(&c, 2), &[device.public]);
-        file[5] = 3;
-        assert_eq!(
-            open_key_file(&c, &device, &file),
-            Err(KeyFileError::NotSealedToThisDevice)
-        );
-        assert!(!key_file_authentic(&c, &previous, &file));
+        for (previous, mut file) in [
+            file_of(&c, &EpochKeys::generate(&c, 2), &[device.public]),
+            legacy_of(&c, &EpochKeys::generate(&c, 2), &[device.public]),
+        ] {
+            file[5] = 3;
+            assert_eq!(
+                open_key_file(&c, &device, &file),
+                Err(KeyFileError::NotSealedToThisDevice)
+            );
+            assert!(!key_file_authentic(&c, &previous, &file));
+        }
     }
 
     #[test]
@@ -420,10 +716,30 @@ mod tests {
         let mut no_mac = with_mac(&[b'K', 2, 0, 0, 0, 1], 1);
         no_mac.truncate(KEY_FILE_HEADER + KEY_FILE_ENTRY);
         assert_eq!(key_file_epoch(&no_mac), Err(KeyFileError::Malformed));
+        // Version 3's own shape: a longer header, each entry listed, and the list's tag.
+        let mut v3 = vec![b'K', 3, 0, 0, 0, 1];
+        v3.resize(
+            KEY_FILE_HEADER_V3 + V3_ENTRY + KEY_FILE_LIST_TAG + KEY_FILE_MAC,
+            0,
+        );
+        assert_eq!(key_file_epoch(&v3), Ok(1));
+        assert_eq!(
+            key_file_epoch(&v3[..v3.len() - 1]),
+            Err(KeyFileError::Malformed)
+        );
+        assert_eq!(
+            key_file_epoch(&v3[..KEY_FILE_HEADER_V3]),
+            Err(KeyFileError::Malformed)
+        );
+        assert_eq!(key_file_epoch(&with_mac(&[b'K', 2, 0, 0, 0, 1], 1)), Ok(1));
         // The first version, which had no MAC, and a newer one.
         assert_eq!(
             key_file_epoch(&with_mac(&[b'K', 1, 0, 0, 0, 1], 1)),
             Err(KeyFileError::Version(1))
+        );
+        assert_eq!(
+            key_file_version(&with_mac(&[b'K', 4, 0, 0, 0, 1], 1)),
+            Err(KeyFileError::Version(4))
         );
         assert_eq!(
             open_key_file(&c, &device, &with_mac(&[b'K', 9, 0, 0, 0, 1], 1)),
@@ -443,8 +759,10 @@ mod tests {
             open_key_file(&c, &device, &empty),
             Err(KeyFileError::Malformed)
         );
-        // Nor one whose every recipient was unusable.
+        // Nor one whose every recipient was unusable, in either version.
         let (_, none) = file_of(&c, &EpochKeys::generate(&c, 9), &[[0; 32]]);
+        assert_eq!(key_file_epoch(&none), Err(KeyFileError::Malformed));
+        let (_, none) = legacy_of(&c, &EpochKeys::generate(&c, 9), &[[0; 32]]);
         assert_eq!(key_file_epoch(&none), Err(KeyFileError::Malformed));
     }
 }

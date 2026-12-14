@@ -24,9 +24,12 @@
 //!   them left or was removed, the next remaining device to sync starts a new epoch: a key file
 //!   sealed to the devices that remain and authenticated by the epoch before it (`keys`), then a
 //!   snapshot under the new key. Files of older epochs go once every active device writes in the
-//!   new one; key files stay. Two devices starting the same epoch at
-//!   once each make a key; files under either stay readable, and every device writes with the
-//!   one whose key sorts first.
+//!   new one; key files stay. Two devices starting the same epoch at once each make a key, and
+//!   every device writes with the later key file's. A second key file of an epoch counts only
+//!   from a device the one before it went to, and to no one it left out; a file under a key that
+//!   a key file before it replaced is refused; and a key a removed device wrote or received is
+//!   never written with ([`Engine::received`], `rotation_due`). So a removed device, which still
+//!   holds the old key, can neither hand the group a key of its own nor write records it merges.
 //! - **A route that lost its data** ([`Engine::route_lost`]): the device starts over with a
 //!   snapshot, and the others do the same when they notice.
 
@@ -41,7 +44,7 @@ use super::file::{
     seal_file_compressed, seqs_json, stamp_json, Content, FileError, Seqs, SyncFile,
     COMPRESSED_FILE_VERSION, READS_FILE_VERSION,
 };
-use super::keys::{self, DeviceKey, EpochKeys};
+use super::keys::{self, DeviceKey, EpochKeys, KeyFile};
 use super::mirror::{self, Edit, LocalNode, Scope};
 use super::pairing::Hello;
 use super::records::{Kind, Record, RecordSet};
@@ -167,6 +170,10 @@ pub enum Known {
     },
     /// An epoch's key file.
     Keys { epoch: u32 },
+    /// A sync file under a key that a key file before it on the route had replaced: a removed
+    /// device's, or one written by a device that hadn't read the new key yet, which writes a
+    /// snapshot under it once it has. It goes when the files of older epochs go.
+    Refused,
     /// A file this device can't read (not ours, broken, or of a kind or version it doesn't
     /// know). It is left alone.
     Unreadable,
@@ -209,8 +216,9 @@ struct Outgoing {
     known: Known,
     /// The local edits it carries, which go back to `pending` if it fails.
     taken: RecordSet,
-    /// A new epoch's keys, which this device writes with once the key file is up.
-    new_keys: Option<EpochKeys>,
+    /// A new epoch's key file as this device reads it, whose keys it writes with once the key
+    /// file is up.
+    new_keys: Option<KeyFile>,
 }
 
 /// What reading a file meant.
@@ -246,6 +254,50 @@ pub struct DeviceInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadError(pub String);
 
+/// A key of the group this device holds, and what it knows of where the key came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Held {
+    keys: EpochKeys,
+    /// The route's cursor of its key file, once this device read or wrote it.
+    cursor: Option<u64>,
+    /// From a key file of version 3: the device that wrote it and the public keys it went to.
+    writer: Option<Key>,
+    recipients: Option<Vec<Key>>,
+    /// Files under this key from this cursor on are refused: a key file there replaced it.
+    retired: Option<u64>,
+}
+
+impl Held {
+    fn new(keys: EpochKeys) -> Self {
+        Held {
+            keys,
+            cursor: None,
+            writer: None,
+            recipients: None,
+            retired: None,
+        }
+    }
+
+    fn retire(&mut self, at: u64) {
+        self.retired = Some(self.retired.map_or(at, |r| r.min(at)));
+    }
+
+    /// Whether a later key file of its epoch may stand beside this one's: it was written by a
+    /// device this one went to, and goes to no one this one left out. A key file of version 2
+    /// says neither, so nothing is known against it.
+    fn allows(&self, later: &Held) -> bool {
+        let Some(recipients) = &self.recipients else {
+            return true;
+        };
+        later.writer.is_none_or(|w| recipients.contains(&w))
+            && later
+                .recipients
+                .iter()
+                .flatten()
+                .all(|r| recipients.contains(r))
+    }
+}
+
 /// One device's sync state for one group.
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -253,13 +305,15 @@ pub struct Engine {
     device_key: DeviceKey,
     /// Every epoch's keys this device has; more than one for an epoch two devices started at
     /// once.
-    keys: BTreeMap<u32, Vec<EpochKeys>>,
+    keys: BTreeMap<u32, Vec<Held>>,
     records: RecordSet,
     pending: RecordSet,
     outgoing: Option<Outgoing>,
     /// This device's last uploaded change file.
     seq: u64,
     cursor: u64,
+    /// The cursor of this device's last upload.
+    last_upload: u64,
     files: BTreeMap<String, Known>,
     /// The size on the route of each change file and snapshot in `files` whose size this device
     /// has seen: what the snapshot rule weighs ([`Engine::snapshot_due`]).
@@ -278,12 +332,13 @@ impl Engine {
         Engine {
             clock: Clock::new(device),
             device_key,
-            keys: [(keys.epoch, vec![keys])].into(),
+            keys: [(keys.epoch, vec![Held::new(keys)])].into(),
             records: RecordSet::new(),
             pending: RecordSet::new(),
             outgoing: None,
             seq: 0,
             cursor: 0,
+            last_upload: 0,
             files: BTreeMap::new(),
             sizes: BTreeMap::new(),
             merged: Seqs::new(),
@@ -315,19 +370,33 @@ impl Engine {
         self.cursor
     }
 
-    /// The current epoch's keys: they encrypt what this device writes. Of two keys for the
-    /// newest epoch, every device picks the one that sorts first.
+    /// The current epoch's keys: they encrypt what this device writes.
     pub fn current_keys(&self) -> &EpochKeys {
+        &self.current().keys
+    }
+
+    /// The newest epoch's key from the latest key file on the route that no later one replaced.
+    /// Of two keys whose key files this device hasn't read (a welcome's, the keychain's after
+    /// state saved before keys had origins), the one that sorts first.
+    fn current(&self) -> &Held {
         let (_, newest) = self.keys.iter().next_back().expect("an engine has keys");
-        newest
-            .iter()
-            .min_by_key(|k| k.sync_key)
-            .expect("an epoch has keys")
+        let order = |h: &&Held| {
+            (
+                h.retired.is_none(),
+                h.cursor,
+                std::cmp::Reverse(h.keys.sync_key),
+            )
+        };
+        newest.iter().max_by_key(order).expect("an epoch has keys")
     }
 
     /// Every key this device has, for the shell to keep in the keychain after it changed.
     pub fn all_keys(&self) -> Vec<EpochKeys> {
-        self.keys.values().flatten().cloned().collect()
+        self.keys
+            .values()
+            .flatten()
+            .map(|h| h.keys.clone())
+            .collect()
     }
 
     /// This device's key pair, for the shell to keep in the keychain.
@@ -490,13 +559,18 @@ impl Engine {
     /// them. A device whose record doesn't say (one from before them, or one just admitted
     /// whose own record hasn't come yet) reads only plain ones.
     fn group_reads_compressed(&self) -> bool {
+        self.group_reads(COMPRESSED_FILE_VERSION)
+    }
+
+    /// Whether every device of the group says it reads `version` ([`READS_FILE_VERSION`]).
+    fn group_reads(&self, version: u8) -> bool {
         self.records
             .live()
             .filter(|r| r.kind == Kind::Device && !device_left(r))
             .all(|r| {
                 r.value(DEVICE_READS)
                     .and_then(Value::as_u64)
-                    .is_some_and(|v| v >= u64::from(COMPRESSED_FILE_VERSION))
+                    .is_some_and(|v| v >= u64::from(version))
             })
     }
 
@@ -699,10 +773,22 @@ impl Engine {
     }
 
     /// Whether a new epoch is due: a device of the current epoch has left or was removed, the
-    /// recovery key changed, or the current epoch has no record.
+    /// recovery key changed, or the current epoch has no record. The current key's own file
+    /// counts too: a key that a removed device wrote, or that went to one, is never written
+    /// with, whatever the epoch's record says, since anyone holding the key could write that.
     fn rotation_due(&self) -> bool {
         if self.has_left() || self.is_removed() {
             return false;
+        }
+        let gone = self.gone_devices();
+        let held = self.current();
+        if held
+            .writer
+            .iter()
+            .chain(held.recipients.iter().flatten())
+            .any(|k| gone.contains(k))
+        {
+            return true;
         }
         let current = self.current_keys().epoch;
         let epoch = epoch_record_id(current);
@@ -728,6 +814,15 @@ impl Engine {
                     .get(device)
                     .is_some_and(|r| r.is_deleted() || device_left(r))
         })
+    }
+
+    /// The public keys of the devices that left or were removed.
+    fn gone_devices(&self) -> Vec<Key> {
+        self.records
+            .records()
+            .filter(|r| r.kind == Kind::Device && (r.is_deleted() || device_left(r)))
+            .filter_map(|r| unb64(r.text(DEVICE_PUBLIC_KEY)?)?.try_into().ok())
+            .collect()
     }
 
     /// The devices a new epoch's key goes to: every device that hasn't left or been removed.
@@ -770,21 +865,28 @@ impl Engine {
     ) -> Received {
         self.cursor = self.cursor.max(entry.cursor);
         if keys::is_key_file(bytes) {
-            return self.received_keys(crypto, &entry.name, bytes);
+            return self.received_keys(crypto, entry, bytes);
         }
         let file = file::file_epoch(bytes).and_then(|epoch| {
             let keys = self.keys.get(&epoch).ok_or(FileError::Epoch(epoch))?;
             let mut last = FileError::Decrypt;
             for k in keys {
-                match open_file(crypto, k, bytes) {
-                    Ok(file) => return Ok((epoch, file)),
+                match open_file(crypto, &k.keys, bytes) {
+                    Ok(file) => return Ok((epoch, file, k.retired)),
                     Err(err) => last = err,
                 }
             }
             Err(last)
         });
         let (epoch, file) = match file {
-            Ok(file) => file,
+            Ok((_, _, Some(retired))) if entry.cursor >= retired => {
+                // Written under a key that a key file before it replaced: by a device removed
+                // since, or by one that hadn't read the new key yet (it writes a snapshot under
+                // the new key once it has).
+                self.files.insert(entry.name.clone(), Known::Refused);
+                return Received::Unreadable(FileError::Format("under a replaced key".into()));
+            }
+            Ok((epoch, file, _)) => (epoch, file),
             Err(err) => {
                 self.files.insert(entry.name.clone(), Known::Unreadable);
                 return Received::Unreadable(err);
@@ -822,25 +924,80 @@ impl Engine {
         }
     }
 
+    /// Holds `keys`, got without their key file (a welcome, a restore, the keychain).
     fn add_keys(&mut self, keys: EpochKeys) {
         let have = self.keys.entry(keys.epoch).or_default();
-        if !have.contains(&keys) {
-            have.push(keys);
+        if !have.iter().any(|h| h.keys == keys) {
+            have.push(Held::new(keys));
+        }
+    }
+
+    /// Takes the keys of a key file this device read or wrote at `cursor` on the route: it
+    /// replaces every key of an older epoch, and every key of its epoch from an earlier key
+    /// file, from `cursor` on. A key of its epoch from a later key file (this device's own,
+    /// uploaded meanwhile) stays only if this one allows it ([`Held::allows`]); otherwise it is
+    /// replaced from its own key file on, so nothing under it counts. When the key this device
+    /// wrote with is replaced while it uploaded after `cursor`, it writes a snapshot under the
+    /// new one, since the others refuse what it wrote under the old.
+    fn take_key_file(&mut self, file: KeyFile, cursor: u64) {
+        let before = self.current().clone();
+        let epoch = file.keys.epoch;
+        let mut taken = Held {
+            cursor: Some(cursor),
+            writer: file.writer,
+            recipients: file.recipients,
+            ..Held::new(file.keys)
+        };
+        let have = self.keys.entry(epoch).or_default();
+        if let Some(at) = have.iter().position(|h| h.keys == taken.keys) {
+            taken.retired = have.remove(at).retired;
+        }
+        for later in have.iter_mut() {
+            match later.cursor {
+                Some(c) if c > cursor && !taken.allows(later) => later.retire(c),
+                _ => {}
+            }
+        }
+        if let Some(c) = have
+            .iter()
+            .filter(|h| h.retired.is_none())
+            .filter_map(|h| h.cursor)
+            .filter(|&c| c > cursor)
+            .min()
+        {
+            taken.retire(c);
+        }
+        for held in self.keys.values_mut().flatten() {
+            let older = held.keys.epoch < epoch
+                || (held.keys.epoch == epoch && held.cursor.is_some_and(|c| c < cursor));
+            if older {
+                held.retire(cursor);
+            }
+        }
+        self.keys.entry(epoch).or_default().push(taken);
+        let replaced = self.current().keys != before.keys;
+        if replaced && self.last_upload > cursor {
+            self.snapshot_first = true;
         }
     }
 
     /// A key file counts only when it is authentic under a key of the epoch before it that this
     /// device holds (`keys` module): then it adds the epoch's keys, or, when none of its entries
-    /// is sealed to this device and the epoch is newer than its own, says it was removed. Any
-    /// other key file (forged, changed, or ahead of an epoch this device doesn't have) is left
-    /// alone as unreadable.
-    fn received_keys(&mut self, crypto: &dyn Crypto, name: &str, bytes: &[u8]) -> Received {
+    /// is sealed to this device and the epoch is newer than its own, says it was removed. A
+    /// second key file of an epoch counts only when the one before it allows it
+    /// ([`Held::allows`]), and a key file of version 2 only while the group's key files haven't
+    /// gone to version 3. Any other key file (forged, changed, ahead of an epoch this device
+    /// doesn't have, or from a device that was left out) is left alone as unreadable.
+    fn received_keys(&mut self, crypto: &dyn Crypto, entry: &FileEntry, bytes: &[u8]) -> Received {
+        let name = &entry.name;
         let unreadable = |engine: &mut Self, why: String| {
             engine.files.insert(name.to_string(), Known::Unreadable);
             Received::Unreadable(FileError::Format(format!("key file: {why}")))
         };
-        let epoch = match keys::key_file_epoch(bytes) {
-            Ok(epoch) => epoch,
+        let (epoch, version) = match keys::key_file_epoch(bytes)
+            .and_then(|epoch| keys::key_file_version(bytes).map(|version| (epoch, version)))
+        {
+            Ok(found) => found,
             Err(err) => return unreadable(self, format!("{err:?}")),
         };
         let authentic = epoch
@@ -849,19 +1006,59 @@ impl Engine {
             .is_some_and(|previous| {
                 previous
                     .iter()
-                    .any(|k| keys::key_file_authentic(crypto, k, bytes))
+                    .any(|k| keys::key_file_authentic(crypto, &k.keys, bytes))
             });
         if !authentic {
             return unreadable(self, "not authentic".into());
         }
-        self.files.insert(name.to_string(), Known::Keys { epoch });
-        match keys::open_key_file(crypto, &self.device_key, bytes) {
-            Ok(keys) => {
-                self.add_keys(keys);
+        // Once an epoch's key came in a key file of version 3, a removed device could still
+        // write one of version 2 for it, which says nothing of who wrote it.
+        let gone_to_v3 = self
+            .keys
+            .range(epoch - 1..)
+            .flat_map(|(_, held)| held)
+            .any(|h| h.recipients.is_some());
+        if version == keys::LEGACY_KEY_FILE_VERSION && gone_to_v3 {
+            return unreadable(self, "version 2 after version 3".into());
+        }
+        match keys::read_key_file(crypto, &self.device_key, bytes) {
+            Ok(file) => {
+                let candidate = Held {
+                    writer: file.writer,
+                    recipients: file.recipients.clone(),
+                    ..Held::new(file.keys.clone())
+                };
+                let before = self
+                    .keys
+                    .get(&epoch)
+                    .into_iter()
+                    .flatten()
+                    .filter(|h| h.cursor.is_some_and(|c| c < entry.cursor))
+                    .max_by_key(|h| h.cursor);
+                if before.is_some_and(|b| !b.allows(&candidate)) {
+                    return unreadable(self, "not from the epoch's devices".into());
+                }
+                self.files.insert(name.to_string(), Known::Keys { epoch });
+                self.take_key_file(file, entry.cursor);
                 Received::Read
             }
-            Err(_) if epoch > self.current_keys().epoch => Received::Removed,
-            Err(_) => Received::Read,
+            // A newer epoch than its own, or one whose only keys here came in later key files
+            // (its own, which isn't allowed after this one): removed.
+            Err(keys::KeyFileError::NotSealedToThisDevice)
+                if epoch > self.current_keys().epoch
+                    || self.keys.get(&epoch).is_some_and(|held| {
+                        held.iter()
+                            .all(|h| h.cursor.is_some_and(|c| c > entry.cursor))
+                    }) =>
+            {
+                self.files.insert(name.to_string(), Known::Keys { epoch });
+                Received::Removed
+            }
+            Err(keys::KeyFileError::NotSealedToThisDevice) => {
+                self.files.insert(name.to_string(), Known::Keys { epoch });
+                Received::Read
+            }
+            Err(err) => unreadable(self, format!("{err:?}")),
         }
     }
 
@@ -980,7 +1177,24 @@ impl Engine {
             .map(|(_, key)| *key)
             .chain(recovery_key)
             .collect();
-        let bytes = keys::key_file(crypto, self.current_keys(), &keys, &recipients);
+        // Version 3 once every device reads it: a device that doesn't would never learn the
+        // epoch's key.
+        let bytes = if self.group_reads(keys::KEY_FILE_VERSION) {
+            keys::key_file(
+                crypto,
+                self.current_keys(),
+                &keys,
+                &self.device_key,
+                &recipients,
+            )
+        } else {
+            keys::legacy_key_file(crypto, self.current_keys(), &keys, &recipients)
+        };
+        let file = keys::read_key_file(crypto, &self.device_key, &bytes).unwrap_or(KeyFile {
+            keys,
+            writer: None,
+            recipients: None,
+        });
         let record = epoch_record_id(epoch);
         let recovery = recovery.map_or(Value::Null, Value::from);
         self.edit(&record, Kind::Epoch, EPOCH_RECOVERY, recovery, now);
@@ -1001,7 +1215,7 @@ impl Engine {
             },
             known: Known::Keys { epoch },
             taken: RecordSet::new(),
-            new_keys: Some(keys),
+            new_keys: Some(file),
         })
     }
 
@@ -1054,11 +1268,12 @@ impl Engine {
             Known::Snapshot { .. } => self.snapshot_first = false,
             _ => {}
         }
-        if let Some(keys) = outgoing.new_keys {
-            self.add_keys(keys);
+        if let Some(file) = outgoing.new_keys {
+            self.take_key_file(file, cursor);
             // Everything is written again under the new key.
             self.snapshot_first = true;
         }
+        self.last_upload = self.last_upload.max(cursor);
         // A cursor right after the last one read means nothing came in between.
         if cursor == self.cursor + 1 {
             self.cursor = cursor;
@@ -1270,6 +1485,7 @@ impl Engine {
                         epoch: e,
                     } => *e < epoch && covered(covers, device, *seq),
                     Known::Keys { .. } => false,
+                    Known::Refused => true,
                     k => k.file_epoch().is_some_and(|e| e < epoch),
                 };
                 if old && !out.contains(name) {
@@ -1302,6 +1518,12 @@ impl Engine {
     /// empty): read it again from the start, and upload a snapshot of everything first.
     pub fn route_lost(&mut self) {
         self.upload_failed();
+        // The old route's cursors mean nothing on the new one: a replaced key stays replaced.
+        for held in self.keys.values_mut().flatten() {
+            held.cursor = None;
+            held.retired = held.retired.map(|_| 0);
+        }
+        self.last_upload = 0;
         self.cursor = 0;
         self.files.clear();
         self.sizes.clear();
@@ -1332,6 +1554,28 @@ impl Engine {
                 (name.clone(), nodes)
             })
             .collect();
+        // Where each key came from, without the key: by its epoch and its place among the
+        // epoch's keys in the order of their sync keys, which the keychain gives back.
+        let held: Vec<Value> = self
+            .keys
+            .iter()
+            .flat_map(|(epoch, held)| {
+                sorted_by_key(held)
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(index, h)| {
+                        let keys = |k: &Vec<Key>| k.iter().map(|k| b64(k)).collect::<Vec<_>>();
+                        json!({
+                            "epoch": epoch,
+                            "index": index,
+                            "cursor": h.cursor,
+                            "writer": h.writer.map(|w| b64(&w)),
+                            "recipients": h.recipients.as_ref().map(keys),
+                            "retired": h.retired,
+                        })
+                    })
+            })
+            .collect();
         json!({
             "version": 1,
             "device": self.device(),
@@ -1340,6 +1584,8 @@ impl Engine {
             "pending": records(&pending),
             "seq": self.seq,
             "cursor": self.cursor,
+            "last_upload": self.last_upload,
+            "keys": held,
             "files": files,
             "sizes": self.sizes,
             "merged": seqs_json(&self.merged),
@@ -1407,6 +1653,8 @@ impl Engine {
             outgoing: None,
             seq: v["seq"].as_u64().ok_or_else(|| bad("seq"))?,
             cursor: v["cursor"].as_u64().ok_or_else(|| bad("cursor"))?,
+            // Missing in state saved before the engine kept it.
+            last_upload: v["last_upload"].as_u64().unwrap_or(0),
             files,
             sizes,
             merged: parse_seqs(&v["merged"], "merged").map_err(|_| bad("merged"))?,
@@ -1416,8 +1664,64 @@ impl Engine {
             mirrors,
         };
         keys.into_iter().for_each(|k| engine.add_keys(k));
+        match v.get("keys") {
+            Some(held) => engine.load_origins(held).ok_or_else(|| bad("keys"))?,
+            None => {
+                // State saved before the engine kept where its keys came from: every key of an
+                // older epoch was replaced before what this device reads from now on.
+                let newest = engine.current_keys().epoch;
+                let cursor = engine.cursor;
+                for held in engine.keys.values_mut().flatten() {
+                    if held.keys.epoch < newest {
+                        held.retire(cursor);
+                    }
+                }
+            }
+        }
         Ok(engine)
     }
+
+    /// Puts back where each key came from ([`Engine::save`]). A key the keychain no longer
+    /// gives back is skipped.
+    fn load_origins(&mut self, saved: &Value) -> Option<()> {
+        let key = |v: &Value| -> Option<Key> { unb64(v.as_str()?)?.try_into().ok() };
+        for o in saved.as_array()? {
+            let epoch = u32::try_from(o["epoch"].as_u64()?).ok()?;
+            let index = usize::try_from(o["index"].as_u64()?).ok()?;
+            let recipients = match &o["recipients"] {
+                Value::Null => None,
+                list => Some(
+                    list.as_array()?
+                        .iter()
+                        .map(key)
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+            };
+            let writer = match &o["writer"] {
+                Value::Null => None,
+                w => Some(key(w)?),
+            };
+            let Some(held) = self.keys.get_mut(&epoch) else {
+                continue;
+            };
+            held.sort_by_key(|h| h.keys.sync_key);
+            let Some(h) = held.get_mut(index) else {
+                continue;
+            };
+            h.cursor = o["cursor"].as_u64();
+            h.retired = o["retired"].as_u64();
+            h.writer = writer;
+            h.recipients = recipients;
+        }
+        Some(())
+    }
+}
+
+/// An epoch's keys in the order of their sync keys: the order [`Engine::save`] numbers them in.
+fn sorted_by_key(held: &[Held]) -> Vec<&Held> {
+    let mut out: Vec<&Held> = held.iter().collect();
+    out.sort_by_key(|h| h.keys.sync_key);
+    out
 }
 
 /// How many change files `seqs` counts in all: how much a snapshot covers or a marker merged.
@@ -1449,6 +1753,7 @@ fn known_json(k: &Known) -> Value {
         } => json!({"type": "marker", "device": device, "merged": seqs_json(merged),
                     "time": time, "epoch": epoch}),
         Known::Keys { epoch } => json!({"type": "keys", "epoch": epoch}),
+        Known::Refused => json!({"type": "refused"}),
         Known::Unreadable => json!({"type": "unreadable"}),
     }
 }
@@ -1476,6 +1781,7 @@ fn parse_known(v: &Value) -> Option<Known> {
             epoch: epoch()?,
         },
         "keys" => Known::Keys { epoch: epoch()? },
+        "refused" => Known::Refused,
         "unreadable" => Known::Unreadable,
         _ => return None,
     })
@@ -1851,7 +2157,7 @@ mod tests {
         };
 
         let epoch2 = EpochKeys::generate(&c, 2);
-        let sealed = keys::key_file(&c, &group(&c), &epoch2, &[a_key.public]);
+        let sealed = keys::legacy_key_file(&c, &group(&c), &epoch2, &[a_key.public]);
         assert_eq!(a.received(&c, &entry(1), &sealed, T0), Received::Read);
         assert_eq!(a.current_keys().epoch, 2);
         assert_eq!(a.files().get("k1"), Some(&Known::Keys { epoch: 2 }));
@@ -1870,11 +2176,12 @@ mod tests {
         let other = DeviceKey::generate(&c);
         // Another key file of this epoch (two devices started it), not sealed to a: nothing.
         let other_two = EpochKeys::generate(&c, 2);
-        let same = keys::key_file(&c, &group(&c), &other_two, &[other.public]);
+        let same = keys::legacy_key_file(&c, &group(&c), &other_two, &[other.public]);
         assert_eq!(a.received(&c, &entry(3), &same, T0), Received::Read);
         assert_eq!(a.files().get("k3"), Some(&Known::Keys { epoch: 2 }));
         assert_eq!(a.current_keys().epoch, 2);
-        let newer = keys::key_file(&c, &epoch2, &EpochKeys::generate(&c, 3), &[other.public]);
+        let newer =
+            keys::legacy_key_file(&c, &epoch2, &EpochKeys::generate(&c, 3), &[other.public]);
         assert_eq!(a.received(&c, &entry(4), &newer, T0), Received::Removed);
         assert_eq!(a.files().get("k4"), Some(&Known::Keys { epoch: 3 }));
         assert!(matches!(
@@ -1885,7 +2192,8 @@ mod tests {
         assert_eq!(a.cursor(), 5);
         // No key file is ever written for a group's first epoch, or for epoch 0: none is
         // authentic, whatever key it was made with.
-        let first = keys::key_file(&c, &EpochKeys::generate(&c, 0), &group(&c), &[a_key.public]);
+        let first =
+            keys::legacy_key_file(&c, &EpochKeys::generate(&c, 0), &group(&c), &[a_key.public]);
         let mut zero = first.clone();
         zero[2..6].copy_from_slice(&0u32.to_be_bytes());
         for (n, bytes) in [(6, first), (7, zero)] {
@@ -2002,7 +2310,7 @@ mod tests {
         a.route_lost();
         a.edit("z", Kind::Setting, "value", json!(3), T0 + 2);
         let epoch2 = EpochKeys::generate(&c, 2);
-        let keys_file = keys::key_file(&c, &group(&c), &epoch2, &[key.public]);
+        let keys_file = keys::key_file(&c, &group(&c), &epoch2, &key, &[key.public]);
         a.received(
             &c,
             &FileEntry {
@@ -2025,8 +2333,9 @@ mod tests {
         );
 
         let saved = a.save();
-        let loaded = Engine::load(&saved, key.clone(), vec![group(&c)]).unwrap();
+        let loaded = Engine::load(&saved, key.clone(), a.all_keys()).unwrap();
         assert_eq!(loaded.save(), saved);
+        assert_eq!(loaded.keys, a.keys);
         assert_eq!(loaded.records(), a.records());
         assert_eq!(loaded.files(), a.files());
         assert_eq!(loaded.files().get("k"), Some(&Known::Keys { epoch: 2 }));
@@ -2089,6 +2398,22 @@ mod tests {
             (
                 r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "mirrors": {"m": [{}]}}"#,
                 "mirrors",
+            ),
+            (
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "keys": {}}"#,
+                "keys",
+            ),
+            (
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "keys": [{"epoch": 1, "index": 0, "writer": "!"}]}"#,
+                "keys",
+            ),
+            (
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "keys": [{"epoch": 1, "index": 0, "recipients": ["!"]}]}"#,
+                "keys",
+            ),
+            (
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "keys": [{"index": 0}]}"#,
+                "keys",
             ),
         ] {
             let err = Engine::load(bad, key.clone(), vec![group(&c)]).unwrap_err();
@@ -3029,7 +3354,7 @@ mod tests {
     fn forged_key_file(c: &FakeCrypto, epoch: u32, recipients: &[Key]) -> (EpochKeys, Vec<u8>) {
         let theirs = EpochKeys::generate(c, epoch);
         let guessed = EpochKeys::generate(c, epoch - 1);
-        let bytes = keys::key_file(c, &guessed, &theirs, recipients);
+        let bytes = keys::key_file(c, &guessed, &theirs, &DeviceKey::generate(c), recipients);
         (theirs, bytes)
     }
 
@@ -3085,6 +3410,415 @@ mod tests {
         a.edit("x", Kind::Setting, "value", json!(1), T0 + HOUR);
         settle(&c, &mut route, &mut [&mut a, &mut b], T0 + HOUR, 2);
         assert!(b.records().get("x").is_some());
+    }
+
+    /// Three devices that synced, and `lost` removed from the group on `a`, whose new epoch is
+    /// up. `lost` still holds epoch 1's key and its device key, and can still upload (a token
+    /// it let in before it was removed, or own storage).
+    fn removed_from_three(c: &FakeCrypto, route: &mut Route) -> (Engine, Engine, Engine) {
+        let (mut a, mut b, mut lost) = (
+            registered(c, "a", T0),
+            registered(c, "b", T0),
+            registered(c, "lost", T0),
+        );
+        settle(c, route, &mut [&mut a, &mut b, &mut lost], T0, 2);
+        a.remove("lost", T0 + HOUR);
+        assert_eq!(route.sync(c, &mut a, T0 + HOUR)[0], UploadKind::Keys);
+        (a, b, lost)
+    }
+
+    /// The change file `who` would write under `keys` with one record in it.
+    fn change_under(c: &FakeCrypto, keys: &EpochKeys, who: &str, id: &str, seq: u64) -> Vec<u8> {
+        let mut records = RecordSet::new();
+        records.set(
+            id,
+            Kind::Extension,
+            "id",
+            json!(id),
+            Stamp::new(T0 + 10 * HOUR, 0, who),
+        );
+        let file = SyncFile {
+            device: who.into(),
+            seq,
+            time: T0 + 10 * HOUR,
+            content: Content::Change,
+            records,
+        };
+        seal_file(c, keys, &file)
+    }
+
+    #[test]
+    fn a_removed_device_cannot_hand_the_group_a_key_of_its_own() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, lost) = removed_from_three(&c, &mut route);
+        assert_eq!(key_version_on(&route, 2), Some(keys::KEY_FILE_VERSION));
+        // Holding epoch 1's key, it can write a key file for epoch 2 that is authentic under
+        // it, with a key that sorts first, sealed to the devices that remain.
+        let theirs = EpochKeys::derive(&c, 2, [0; 32]);
+        let remaining = [a.device_key().public, b.device_key().public];
+        let forged = keys::key_file(&c, &group(&c), &theirs, lost.device_key(), &remaining);
+        assert!(keys::key_file_authentic(&c, &group(&c), &forged));
+        route.put("forged", forged);
+        // The version before says nothing of who wrote it.
+        let legacy = keys::legacy_key_file(&c, &group(&c), &theirs, &remaining);
+        route.put("legacy", legacy);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR, 2);
+        for e in [&a, &b] {
+            assert_eq!(e.files().get("forged"), Some(&Known::Unreadable));
+            assert_eq!(e.files().get("legacy"), Some(&Known::Unreadable));
+            assert!(!e.all_keys().contains(&theirs));
+            assert_ne!(e.current_keys(), &theirs);
+        }
+        assert_eq!(a.current_keys(), b.current_keys());
+        // What a and b write stays theirs.
+        a.edit("secret", Kind::Setting, "value", json!(1), T0 + 3 * HOUR);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 3 * HOUR, 1);
+        assert!(b.records().get("secret").is_some());
+        let readable_by_theirs = route
+            .files
+            .iter()
+            .filter(|(_, bytes)| !keys::is_key_file(bytes))
+            .any(|(_, bytes)| open_file(&c, &theirs, bytes).is_ok());
+        assert!(!readable_by_theirs);
+    }
+
+    /// The version of the key file of `epoch` on the route.
+    fn key_version_on(route: &Route, epoch: u32) -> Option<u8> {
+        route
+            .files
+            .iter()
+            .find(|(_, bytes)| keys::is_key_file(bytes) && keys::key_file_epoch(bytes) == Ok(epoch))
+            .and_then(|(_, bytes)| keys::key_file_version(bytes).ok())
+    }
+
+    #[test]
+    fn a_removed_device_cannot_write_records_under_the_epoch_it_had() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        route.sync(&c, &mut b, T0 + HOUR);
+        // After the new epoch's key file, a change file under epoch 1's key: an extension every
+        // device would install.
+        route.put(
+            "planted",
+            change_under(&c, &group(&c), "lost", "planted", 99),
+        );
+        let (entry, bytes) = route.files.last().unwrap().clone();
+        assert!(matches!(
+            b.received(&c, &entry, &bytes, T0 + 2 * HOUR),
+            Received::Unreadable(_)
+        ));
+        assert_eq!(b.files().get("planted"), Some(&Known::Refused));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR, 2);
+        for e in [&a, &b] {
+            assert!(e.records().get("planted").is_none());
+        }
+        // Refused files go with the older epoch's files.
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 4 * HOUR, 3);
+        assert!(!route.names().contains(&"planted"));
+    }
+
+    #[test]
+    fn a_file_under_the_old_key_from_before_the_key_file_is_still_read() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut c3) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut c3], T0, 2);
+        // b writes under epoch 1, then a removes c before reading it.
+        b.edit("early", Kind::Setting, "value", json!(1), T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        a.remove("c", T0 + HOUR);
+        let up = a.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(up.kind, UploadKind::Keys);
+        let at = route.put(&up.name, up.bytes);
+        a.uploaded(at);
+        route.sync(&c, &mut a, T0 + HOUR);
+        assert!(a.records().get("early").is_some());
+    }
+
+    #[test]
+    fn a_device_that_wrote_under_a_replaced_key_writes_it_again_under_the_new_one() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut c3) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut c3], T0, 2);
+        a.remove("c", T0 + HOUR);
+        route.sync(&c, &mut a, T0 + HOUR);
+        // b uploads under epoch 1 before it read the new key file, which came first.
+        b.edit("late", Kind::Setting, "value", json!(1), T0 + HOUR);
+        let up = b.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(up.kind, UploadKind::Change);
+        let late = up.name.clone();
+        let at = route.put(&up.name, up.bytes);
+        b.uploaded(at);
+        route.sync(&c, &mut a, T0 + HOUR + MIN);
+        assert_eq!(a.files().get(&late), Some(&Known::Refused));
+        assert!(a.records().get("late").is_none());
+        // Once b reads the key file it writes a snapshot under the new key, which brings it.
+        let kinds = route.sync(&c, &mut b, T0 + HOUR + 2 * MIN);
+        assert_eq!(epoch_of(&b), 2);
+        assert!(kinds.contains(&UploadKind::Snapshot));
+        route.sync(&c, &mut a, T0 + HOUR + 3 * MIN);
+        assert!(a.records().get("late").is_some());
+    }
+
+    #[test]
+    fn a_key_a_removed_device_wrote_first_is_never_written_with() {
+        // The device about to be removed starts the next epoch itself, before the removal
+        // reaches the route: sealed to everyone, its epoch's record leaving itself out.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut lost) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "lost", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut lost], T0, 2);
+        let theirs = EpochKeys::derive(&c, 2, [0; 32]);
+        let everyone = [
+            a.device_key().public,
+            b.device_key().public,
+            lost.device_key().public,
+        ];
+        let first = keys::key_file(&c, &group(&c), &theirs, lost.device_key(), &everyone);
+        route.put("first", first);
+        let mut members = RecordSet::new();
+        for device in ["a", "b"] {
+            members.set(
+                &epoch_record_id(2),
+                Kind::Epoch,
+                &member_field(device),
+                json!(true),
+                Stamp::new(T0 + HOUR, 0, "lost"),
+            );
+        }
+        let file = SyncFile {
+            device: "lost".into(),
+            seq: 50,
+            time: T0 + HOUR,
+            content: Content::Change,
+            records: members,
+        };
+        route.put("members", seal_file(&c, &theirs, &file));
+        a.remove("lost", T0 + HOUR);
+        let kinds = route.sync(&c, &mut a, T0 + HOUR);
+        // a reads the epoch the removed device started, and starts the next one at once.
+        assert_eq!(kinds[0], UploadKind::Keys);
+        assert_eq!(epoch_of(&a), 3);
+        route.sync(&c, &mut b, T0 + HOUR + MIN);
+        assert_eq!(b.current_keys(), a.current_keys());
+        // Nothing went up under the removed device's key.
+        let under_theirs = route
+            .files
+            .iter()
+            .filter(|(e, _)| e.name != "members")
+            .any(|(_, bytes)| open_file(&c, &theirs, bytes).is_ok());
+        assert!(!under_theirs);
+        // Nor does it get the next one: the key file it wrote first doesn't allow a later one
+        // from it for epoch 3, which it can't authenticate anyway.
+        assert!(!keys_for(&c, &route, lost.device_key())
+            .iter()
+            .any(|k| k.epoch == 3));
+    }
+
+    #[test]
+    fn a_second_key_file_of_an_epoch_counts_only_from_a_device_the_first_went_to() {
+        let c = FakeCrypto::default();
+        let (one, two, three, outsider) = (
+            DeviceKey::generate(&c),
+            DeviceKey::generate(&c),
+            DeviceKey::generate(&c),
+            DeviceKey::generate(&c),
+        );
+        let entry = |n: u64| FileEntry {
+            name: format!("k{n}"),
+            cursor: n,
+            size: 0,
+        };
+        let mut e = Engine::new("one", one.clone(), group(&c));
+        // The first key sorts before the later one: still, the later one is written with.
+        let first_keys = EpochKeys::derive(&c, 2, [0; 32]);
+        let first = keys::key_file(
+            &c,
+            &group(&c),
+            &first_keys,
+            &two,
+            &[one.public, two.public, three.public],
+        );
+        assert_eq!(e.received(&c, &entry(1), &first, T0), Received::Read);
+        assert_eq!(e.current_keys(), &first_keys);
+        // From a device it didn't go to: refused, even though it is authentic.
+        let from_outsider = keys::key_file(
+            &c,
+            &group(&c),
+            &EpochKeys::generate(&c, 2),
+            &outsider,
+            &[one.public, two.public],
+        );
+        assert!(matches!(
+            e.received(&c, &entry(2), &from_outsider, T0),
+            Received::Unreadable(_)
+        ));
+        // To someone it left out: refused.
+        let wider = keys::key_file(
+            &c,
+            &group(&c),
+            &EpochKeys::generate(&c, 2),
+            &three,
+            &[one.public, three.public, outsider.public],
+        );
+        assert!(matches!(
+            e.received(&c, &entry(3), &wider, T0),
+            Received::Unreadable(_)
+        ));
+        assert_eq!(e.current_keys(), &first_keys);
+        // From one of its devices, to some of them: the later one is written with.
+        let narrower_keys = EpochKeys::derive(&c, 2, [9; 32]);
+        let narrower = keys::key_file(
+            &c,
+            &group(&c),
+            &narrower_keys,
+            &three,
+            &[one.public, three.public],
+        );
+        assert_eq!(e.received(&c, &entry(4), &narrower, T0), Received::Read);
+        assert_eq!(e.current_keys(), &narrower_keys);
+        // Now the narrower one decides: two, left out, can't add one.
+        let from_two = keys::key_file(
+            &c,
+            &group(&c),
+            &EpochKeys::generate(&c, 2),
+            &two,
+            &[one.public],
+        );
+        assert!(matches!(
+            e.received(&c, &entry(5), &from_two, T0),
+            Received::Unreadable(_)
+        ));
+        // A later key file of the epoch not sealed to this device removes no one.
+        let not_ours = keys::key_file(
+            &c,
+            &group(&c),
+            &EpochKeys::generate(&c, 2),
+            &three,
+            &[three.public],
+        );
+        assert_eq!(e.received(&c, &entry(6), &not_ours, T0), Received::Read);
+        assert_eq!(e.current_keys(), &narrower_keys);
+        // Files under the first key from after the narrower key file are refused.
+        let late = change_under(&c, &first_keys, "two", "x", 1);
+        assert!(matches!(
+            e.received(&c, &entry(7), &late, T0),
+            Received::Unreadable(_)
+        ));
+        assert_eq!(e.files().get("k7"), Some(&Known::Refused));
+    }
+
+    #[test]
+    fn its_own_key_file_that_an_earlier_one_doesnt_allow_is_dropped() {
+        // a uploads a key file for epoch 2, then reads one that came before it which a isn't
+        // allowed to follow: a doesn't write with its own key, which the others refuse.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let earlier = EpochKeys::generate(&c, 2);
+        let only_b = keys::key_file(
+            &c,
+            &group(&c),
+            &earlier,
+            b.device_key(),
+            &[b.device_key().public],
+        );
+        route.put("only-b", only_b);
+        a.set_recovery(&DeviceKey::generate(&c).public, "hash-r", T0 + HOUR);
+        let up = a.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(up.kind, UploadKind::Keys);
+        let at = route.put(&up.name, up.bytes);
+        a.uploaded(at);
+        let (entry, bytes) = route.files[route.files.len() - 2].clone();
+        assert_eq!(entry.name, "only-b");
+        assert_eq!(a.received(&c, &entry, &bytes, T0 + HOUR), Received::Removed);
+    }
+
+    #[test]
+    fn a_group_with_a_device_that_reads_only_the_version_before_gets_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut old) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "old", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut old], T0, 2);
+        // What a device from before version 3 says in its record.
+        a.records.set(
+            "old",
+            Kind::Device,
+            DEVICE_READS,
+            json!(2),
+            Stamp::new(T0 + HOUR, 0, "old"),
+        );
+        a.remove("b", T0 + HOUR);
+        route.sync(&c, &mut a, T0 + HOUR);
+        assert_eq!(
+            key_version_on(&route, 2),
+            Some(keys::LEGACY_KEY_FILE_VERSION)
+        );
+        route.sync(&c, &mut old, T0 + HOUR + MIN);
+        assert_eq!(old.current_keys(), a.current_keys());
+    }
+
+    #[test]
+    fn state_saved_before_keys_had_origins_refuses_older_epochs_from_then_on() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        route.sync(&c, &mut b, T0 + HOUR);
+        let mut saved: Value = serde_json::from_str(&b.save()).unwrap();
+        saved.as_object_mut().unwrap().remove("keys");
+        let mut loaded =
+            Engine::load(&saved.to_string(), b.device_key().clone(), b.all_keys()).unwrap();
+        assert_eq!(loaded.current_keys(), b.current_keys());
+        route.put(
+            "planted",
+            change_under(&c, &group(&c), "lost", "planted", 99),
+        );
+        a.edit("new", Kind::Setting, "value", json!(1), T0 + 2 * HOUR);
+        route.sync(&c, &mut a, T0 + 2 * HOUR);
+        route.sync(&c, &mut loaded, T0 + 2 * HOUR);
+        assert!(loaded.records().get("planted").is_none());
+        assert!(loaded.records().get("new").is_some());
+    }
+
+    #[test]
+    fn a_replaced_key_stays_replaced_when_the_route_loses_its_files() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (_a, mut b, _lost) = removed_from_three(&c, &mut route);
+        route.sync(&c, &mut b, T0 + HOUR);
+        b.route_lost();
+        let planted = FileEntry {
+            name: "planted".into(),
+            cursor: 1,
+            size: 0,
+        };
+        let bytes = change_under(&c, &group(&c), "lost", "planted", 99);
+        assert!(matches!(
+            b.received(&c, &planted, &bytes, T0 + 2 * HOUR),
+            Received::Unreadable(_)
+        ));
+        assert!(b.records().get("planted").is_none());
+        assert_eq!(b.files().get("planted"), Some(&Known::Refused));
     }
 
     /// A new epoch on `a`: a device it let in is removed again.
