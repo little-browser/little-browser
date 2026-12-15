@@ -1,15 +1,15 @@
 # Google Safe Browsing access — request guide (desktop)
 
-> Status: **not yet requested**; we request once a build can be downloaded from
-> https://littlebrowser.app, the same week as the Widevine application. Sources checked 2026-11-17.
+> Status: **requested, waiting for Google**: an Update API quota of 500,000 requests a day,
+> through Google's Safe Browsing quota form. Sources checked 2026-11-17.
 > The desktop build runs Safe Browsing in **standard mode only**: a local hash-prefix database, with
 > full-hash lookups only when a prefix matches. Enhanced protection, extended reporting and
 > real-time lookups are hard-disabled (`chromium/patches/safe-browsing-standard-only.patch`,
 > `safe_browsing_mode = 1` in `desktop/args/common.gn`).
 > Threat lists need an **agreement with Google**. Until then the build has Safe Browsing wired up
 > but no lists, because Google answers keyless update requests with 400 "Permission denied".
-> This request is **separate from the Widevine licence, sent the same week, with each request
-> naming the other** so Google can connect them. Widevine guide: [widevine.md](widevine.md).
+> This request is separate from Widevine, which goes through castLabs rather than Google
+> ([widevine.md](widevine.md)).
 
 **Open-source note.** The API key is injected at build time from a local, git-ignored file
 (`google_api_key` GN arg, see `desktop/README.md`) and is **never committed**. Forks must get their
@@ -96,11 +96,10 @@ agreement, so treat "Firefox and Brave have an agreement" as *likely*, not confi
 
 ## 3. Checklist
 
-### A. Before requesting (shared with Widevine prerequisites)
+### A. Before requesting
 
 - [x] The repository is public and https://littlebrowser.app is live.
-- [ ] A release can be downloaded from https://littlebrowser.app (same gate as Widevine,
-      [widevine.md §3A](widevine.md)).
+- [x] A release can be downloaded from https://littlebrowser.app: the public beta.
 - [x] **Create a Google Cloud project** for Little Browser using the project's Google account, and
       enable the **Safe Browsing API**. The project ID stays out of the repo.
 - [x] **Create an API key** restricted to the Safe Browsing API, with no application restriction
@@ -117,18 +116,16 @@ agreement, so treat "Firefox and Brave have an agreement" as *likely*, not confi
       - Example: 10,000 users × 48 ≈ **480,000 update requests/day**, plus a small number of
         full-hash lookups. *Estimate only; confirm from logs of a test build.*
 
-### B. Request (same week as the Widevine application)
+### B. Request
 
-- [ ] In the Cloud console, open **Quotas** for the Safe Browsing API and **request a quota
-      increase**. Paste the justification in §4.1, and give the contact details from §4.1.
-- [ ] Add the **cross-reference paragraph** (§4.2) to the Widevine email (it is already in
-      [widevine.md §4.2](widevine.md), question 4).
-- [ ] Record the date and any request/case ID in your private notes.
+- [x] Request the quota on Google's Safe Browsing quota form (Cloud console → APIs & Services →
+      Safe Browsing API → Quotas & System Limits → "Requests per day" → Edit): API type
+      **Update API**, 500,000 requests a day, the justification in §4.1.
+- [x] Record the date and any request ID in your private notes.
 
 ### C. Follow up
 
-- [ ] **Week 4** with no answer: reply on the quota request thread if one exists. Also ask the
-      Widevine contact, once you have one, to point you to the Safe Browsing team.
+- [ ] **Week 4** with no answer: reply on the quota request thread if one exists.
 - [ ] If Google says the standard terms are enough for a free, non-revenue browser, get it **in
       writing** and record it here. If it says Web Risk is required instead, work out the cost first:
       Web Risk is a paid product.
@@ -149,7 +146,7 @@ agreement, so treat "Firefox and Brave have an agreement" as *likely*, not confi
 ### 4.1 Cloud console quota-increase justification
 
 > **Product:** Little Browser, an open-source (MPL-2.0), privacy-focused desktop web browser built
-> on Chromium (Windows, macOS, Linux). Site: https://littlebrowser.app · Source: [REPOSITORY URL]
+> on Chromium (Windows, macOS, Linux). Site: https://littlebrowser.app · Source: https://github.com/little-browser
 >
 > **Use:** the standard Chromium Safe Browsing client in **standard protection mode only**. It
 > keeps a local hash-prefix database updated with `threatListUpdates:fetch`, and calls
@@ -157,8 +154,8 @@ agreement, so treat "Firefox and Brave have an agreement" as *likely*, not confi
 > real-time lookups are disabled in our build. Each browser talks to Google directly; we run no
 > Safe Browsing server or proxy of our own.
 >
-> **Scale:** pre-release; under 10,000 users expected in the first year. Estimated
-> [N] update requests/day and [M] full-hash requests/day at that size.
+> **Scale:** public beta; under 10,000 users expected in the first year. Estimated
+> ~480,000 update requests/day and a few thousand full-hash requests/day at that size.
 >
 > **Distribution and key handling:** signed installers from our website. The API key is injected
 > at build time from a private file and never published in our repository. Forks must use their
@@ -169,19 +166,8 @@ agreement, so treat "Firefox and Brave have an agreement" as *likely*, not confi
 > We'll follow it either way. We show Google's required attribution ("Advisory provided by
 > Google"), qualified warning wording and the accuracy notice.
 >
-> **Related request:** we have also applied for a Widevine CDM licence for the same browser
-> (applied [DATE]).
->
 > **Contact:** Eugen Kozynin, Founder & Lead Developer, Little Browser ·
 > eugen.kozynin@littlebrowser.app · +61 417 343 746 · PO Box 2091, Parkdale VIC 3195, Australia.
-
-### 4.2 Cross-reference paragraph (inside the Widevine email)
-
-Already added to [widevine.md §4.2](widevine.md) as question 4:
-
-> 4. Separately, we've asked for Safe Browsing API access for the same browser (Google Cloud quota
->    request, [DATE]). We use standard protection only. If you can point us to the right team for a
->    Safe Browsing agreement for a browser, we'd be grateful.
 
 ---
 

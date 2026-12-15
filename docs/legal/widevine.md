@@ -1,14 +1,14 @@
-# Widevine CDM licence — application guide (desktop)
+# Widevine CDM licence — the castLabs route (desktop)
 
-> Status: **not yet applied**; we apply once a build can be downloaded from
-> https://littlebrowser.app. Sources checked 2026-11-17.
+> Status: **asked castLabs for terms**; Google's Widevine team answers requests for a
+> Chromium-based browser by referring them to castLabs, its 3PL partner (§2.1).
 > Widevine support is compiled into the desktop build (`enable_widevine = true` in
 > `desktop/args/common.gn`) and no CDM ships with it. The browser downloads the CDM from Google at
 > startup through Chromium's component updater, which fetches nothing else
 > (`desktop/patches/lb/update-checks.patch`), and keeps it up to date.
 > Until a licence exists, the build has no licensed or VMP-signed CDM host.
-> Route: **apply to Google directly, ask castLabs for a quote in parallel as a fallback, apply as
-> an individual, and apply only once a release is downloadable from littlebrowser.app.**
+> Route: **castLabs (3pl@castlabs.com) certifies and VMP-signs our builds**, as an individual
+> developer; cost is the deciding question (§7).
 >
 > Safe Browsing access is a separate, cross-referenced request: [safe-browsing.md](safe-browsing.md).
 >
@@ -59,6 +59,8 @@ gets. *(Widely reported; not stated on the official pages we read.)*
 - **Documentation is gated.** "Available documentation is contingent upon licensing Widevine." So
   the technical integration details (VMP tooling, robustness rules for browsers) arrive only after
   signing. [W1]
+- **Google refers Chromium-based browsers to castLabs.** Its answer to our request through the
+  widevine.com form: visit the 3PL page and reach out to castLabs for a Chromium-based browser. [W5]
 - **Widevine 3PL programme.** Google authorises third-party partners to help with implementation
   and approval. The partner list includes **castLabs** (3pl@castlabs.com), Irdeto and others. The
   page is written for device integration. [W5]
@@ -108,27 +110,26 @@ gets. *(Widely reported; not stated on the official pages we read.)*
   soon", without naming a route. [R7] [R8] *Helium is the closest comparable project; watch which
   route it took.*
 
-**Takeaway.** Applying directly is free but slow and uncertain for an individual's open-source
-browser. The paid 3PL route through castLabs exists and is endorsed by Google. That's why we apply to
-Google first and get a castLabs quote in parallel.
+**Takeaway.** For a Chromium-based browser, Google's route is a 3PL partner: castLabs audits the
+build and VMP-signs it, for a fee. Its terms decide whether and when desktop gets DRM.
 
 ---
 
 ## 3. Checklist
 
-### A. Before applying (prerequisites)
+### A. Prerequisites
 
 - [x] **Make the repository public** (GitHub), with README, MPL-2.0 licence, `SECURITY.md` and
       design docs.
-- [ ] **Publish a downloadable release** on https://littlebrowser.app (its `/downloads`
-      page, from `releases.json`). *Don't apply before this.*
+- [x] **Publish a downloadable release** on https://littlebrowser.app (its `/downloads`
+      page, from `releases.json`): the public beta.
 - [x] **Put a simple project page live at https://littlebrowser.app** describing Little Browser
       and linking to the repository. The application cites this URL, so it must load before you send.
 - [ ] **Check the sending mailbox**, eugen.kozynin@littlebrowser.app: it receives mail, and a test
       message to an outside address passes SPF, DKIM and DMARC.
-- [ ] **Have code signing in place, or planned with a date**: an Apple Developer ID
-      (notarisation) and a Windows Authenticode certificate. Google and castLabs will ask how
-      binaries are signed and distributed.
+- [x] **macOS code signing**: Developer ID, notarised.
+- [ ] **Windows code signing**: an Authenticode certificate. castLabs will ask how binaries are
+      signed and distributed.
 - [x] **Have the CDM delivery documented** (design.md §7.12): downloaded from Google at startup
       through the component updater, which fetches nothing else (`lb/update-checks.patch`);
       `desktop/args/common.gn` has `enable_widevine = true`, and
@@ -137,152 +138,63 @@ Google first and get a castLabs quote in parallel.
       demonstrate it if asked.
 - [ ] **Have a security-updates commitment** written down: we follow Chromium stable security
       releases within days (design.md §13). Google will care that the host stays patched.
-- [ ] **Re-check the official contact page** (§7 [W2], [W3]) in case the route has changed.
-- [ ] **Consider forming a company later.** Not required now (the plan is to apply as an individual), but
-      Metastream was asked for a legal entity. If Google asks, answer honestly and say whether you'd
-      incorporate to sign.
+- [ ] **Consider forming a company later.** Not required now (we ask as an individual), but
+      Metastream was asked for a legal entity. If castLabs or Google asks, answer honestly and say
+      whether you'd incorporate to sign.
 
-### B. Apply
+### B. Ask castLabs
 
-- [ ] Go to **www.widevine.com → Contact → General Questions**, and fill in the form with §4.1.
-      *(You submit it, not Claude.)*
-- [ ] Also email **widevine@google.com** with the §4.2 text (same content), so there's a written
-      record you control.
-- [ ] Save the auto-reply and any case number in your private store.
-- [ ] **Same week:** send the separate Safe Browsing request ([safe-browsing.md](safe-browsing.md)).
-      Each request mentions the other.
-- [ ] **Same week:** email castLabs (3pl@castlabs.com) asking for a no-commitment quote (§4.3).
+- [x] Ask Google's Widevine team (widevine.com form and widevine@google.com). It referred us to
+      castLabs.
+- [x] Email castLabs (3pl@castlabs.com) for terms (§4.1).
+- [ ] **Week 2 with no reply:** follow up on the same thread (§4.2).
+- [ ] Send the separate Safe Browsing request ([safe-browsing.md](safe-browsing.md)).
 
-### C. Follow up
+### C. Once castLabs answers
 
-- [ ] **Week 4:** polite follow-up on the same thread (§4.4).
-- [ ] **Week 8:** second follow-up. If you know anyone at a browser vendor that already has a
-      Widevine licence, ask them for an introduction. That's what unblocked Metastream's first reply.
-- [ ] **Week 12 with no substantive reply, or a refusal:** move to castLabs (or another 3PL partner).
-      Re-check how Helium solved it.
-
-### D. After Google agrees
-
-- [ ] Review the agreement. **Get legal advice before signing**: distribution terms, robustness
+- [ ] Weigh the terms: price (one-off or recurring), the audit's conditions, whether a Google
+      agreement is still needed, and whether their route covers fetching the CDM from Google's
+      component update service. If it isn't affordable, desktop ships without DRM (design.md §12).
+- [ ] Review any agreement. **Get legal advice before signing**: distribution terms, robustness
       obligations, termination, governing law, and anything about open source or forks.
 - [ ] Sign. Store the agreement privately (never in this repository).
-- [ ] Generate **dev and production key pairs plus CSRs** for VMP certificates, and send the CSRs.
-      Keep the private keys in a secrets store or HSM (§6).
-- [ ] Receive the certificates and the signing tooling and docs (gated behind the licence).
+- [ ] Add `*.pem`, `*.key`, `*.csr` and `*vmp*` to `.gitignore`, then generate **dev and
+      production key pairs plus CSRs** as castLabs asks, and send the CSRs. Keep the private keys in
+      a secrets store or HSM (§6).
+- [ ] Pass the audit; receive the certificates and the signing tooling and docs.
 - [ ] Add VMP signing to the release pipeline: **macOS: VMP before codesign; Windows: VMP after
       Authenticode; Linux: none.**
-- [ ] Confirm with Google how our builds fetch the CDM component (which update endpoint, and whether
-      our product ID or user-agent needs allow-listing). See open question Q3.
 - [ ] Run the streaming test matrix (design.md §7.12) with the dev certificate, then production.
 - [ ] Update this file's status line.
 
 ---
 
-## 4. Drafts (you send these yourself)
+## 4. Emails (you send these yourself)
 
-> Fill the `[…]` slots before sending. The project site is https://littlebrowser.app; the public
-> repository URL doesn't exist yet. Send only after checklist A is done.
+### 4.1 Request to castLabs (sent)
 
-### 4.1 widevine.com "General Questions" form answers
+**To:** 3pl@castlabs.com · **Subject:** Widevine VMP certification for a Chromium-based browser
+(referred by Google)
 
-| Field | Answer |
-|---|---|
-| First name | Eugen |
-| Last name | Kozynin |
-| Company | Little Browser (open-source project; individual developer, no company yet) |
-| Email | eugen.kozynin@littlebrowser.app |
-| Phone | +61 417 343 746 |
-| Summary | Widevine CDM licence request: Little Browser, a Chromium-based desktop browser (Windows, macOS, Linux) |
-| Description | *Paste the body of §4.2 from "I'm the founder…" to the list of questions.* |
-
-### 4.2 Email to widevine@google.com
-
-**Subject:** Widevine CDM licence request: Little Browser (Chromium-based desktop browser)
-
-> Hello Widevine team,
->
-> I'm the founder and lead developer of **Little Browser**, a minimal, privacy-focused web browser.
-> I'd like to request a Widevine licence agreement and VMP signing certificates so our users can
-> play protected media on desktop.
->
-> **About the product**
-> - **What it is:** a desktop web browser built on upstream Chromium, plus the ungoogled-chromium
->   patch set, plus our own UI. iOS (WKWebView) and Android versions use the operating system's DRM
->   and are not part of this request.
-> - **Platforms:** Windows (x64, arm64), macOS (arm64, x64), Linux (x64). *[adjust to the real
->   release matrix]*
-> - **Source:** open source under MPL-2.0: [REPOSITORY URL]. Project site: https://littlebrowser.app
-> - **Distribution:** signed and notarised installers from our own site, with signed updates;
->   on Linux, .deb and .rpm packages from our own repositories, and Flathub.
-> - **Stage and expected users:** pre-release. A public desktop beta is planned for [MONTH YEAR],
->   and I expect fewer than 10,000 users in the first year.
->
-> **How we would use Widevine**
-> - The CDM is **not bundled**. The browser fetches it at startup through Chromium's standard
->   component updater, the only component it fetches, and updates follow the normal component
->   path. Our update checks carry no usage pings or install ids.
-> - The Widevine CDM binary, our licence agreement, VMP certificates and signing keys will never be
->   published in our open-source repository. Signing happens only in our private release pipeline,
->   and the keys are kept in a secrets store. Third-party forks of our code would not be covered by
->   our certificates and would need their own agreement with you.
-> - We will VMP-sign our Windows and macOS release binaries according to your instructions, and we
->   will not modify the CDM or Chromium's CDM host-verification code.
-> - We follow Chromium stable security releases within days of upstream.
->
-> **Contact**
-> Eugen Kozynin, Founder & Lead Developer, Little Browser
-> eugen.kozynin@littlebrowser.app · +61 417 343 746
-> PO Box 2091, Parkdale VIC 3195, Australia
->
-> I'm currently an individual developer without a registered company. If the agreement requires a
-> legal entity, please let me know and I'll arrange one.
->
-> Could you also let me know:
-> 1. Which agreement applies to a Chromium-based desktop browser, and what information you need from
->    me to prepare it?
-> 2. The process and expected timeline for VMP certificates (development and production)?
-> 3. Whether our builds may download the CDM from Google's component update service, and whether
->    anything (e.g. a product identifier) needs registering for that?
->
-> 4. Separately, we've asked for Safe Browsing API access for the same browser (Google Cloud quota
->    request, [DATE]). We use standard protection only. If you can point us to the right team for a
->    Safe Browsing agreement for a browser, we'd be grateful.
->
-> Thank you for your time.
->
-> Kind regards,
-> Eugen Kozynin
-
-### 4.3 Email to castLabs (fallback quote)
-
-**To:** 3pl@castlabs.com · **Subject:** Quote request: VMP certification for a custom Chromium browser
-
-> Hello,
->
-> I'm building **Little Browser**, an open-source (MPL-2.0) desktop browser based on upstream
-> Chromium with the ungoogled-chromium patch set (not Electron), for Windows, macOS and Linux:
-> [REPOSITORY URL], https://littlebrowser.app. I've applied to Google for a Widevine licence directly. In parallel, I'd like to
-> understand your 3PL route as an alternative.
->
+> Google's Widevine team referred me to you for our Chromium-based browser. [Little Browser: what
+> it is, platforms, public beta, notarised macOS builds, the CDM through the component updater.]
 > Could you tell me:
-> 1. Whether you certify and VMP-sign custom Chromium browser builds (not ECS/Electron), and what the
->    compliance audit covers.
-> 2. Pricing: one-off vs recurring, and per release, per platform or per user. Also, is it workable
->    for a pre-revenue project expecting fewer than 10,000 users in its first year?
-> 3. Whether a separate agreement with Google is still needed on this route.
-> 4. How the CDM reaches users on this route (we plan Chromium's component updater, user opt-in
->    only), and how signing fits a release every ~4 weeks.
+> 1. Whether you certify and VMP-sign custom Chromium browser builds (not ECS/Electron), and what
+>    the compliance audit covers.
+> 2. Pricing: whether it's one-off or recurring, and whether it's charged per release, per platform
+>    or per user. I'm an individual developer funding this myself, with no revenue from the
+>    browser, so cost is a real constraint. Do you have pricing or terms that work for an
+>    open-source project at this scale (fewer than 10,000 users expected in the first year)?
+> 3. Whether I also need an agreement with Google on this route, and whether your route covers
+>    fetching the CDM from Google's component update service.
+> 4. How signing fits a release every ~4 weeks (macOS and Windows).
 > 5. Typical timeline from first contact to production signing.
->
-> Thanks,
-> Eugen Kozynin, Founder & Lead Developer, Little Browser
-> eugen.kozynin@littlebrowser.app · +61 417 343 746
 
-### 4.4 Follow-up (reply on the same thread)
+### 4.2 Follow-up (reply on the same thread)
 
-> Hello, I'm following up on my Widevine licence request for Little Browser (sent [DATE], case
-> [NUMBER if any]). Is there anything else you need from me, such as additional company, product or
-> security details? I'm happy to provide it. Kind regards, Eugen Kozynin
+> Hello, I'm following up on my request about VMP certification for Little Browser. Is there
+> anything else you need from me, such as product, release or security details? I'm happy to
+> provide it. Kind regards, Eugen Kozynin
 
 ---
 
@@ -290,12 +202,9 @@ Google first and get a castLabs quote in parallel.
 
 | Step | Expected | Basis |
 |---|---|---|
-| Form auto-reply | Same day | R3 |
-| First human reply | **Weeks to 3+ months**; an introduction from someone at a licensed vendor can speed it up | R1, R3, R4 |
-| Agreement drafted and signed | Weeks to months, plus your legal review | R2, R4 |
-| VMP certificates after CSRs | Weeks (reports say "months" end to end) | K2, R4 |
-| castLabs route | Not published. Their claim is "faster than ever" and "instant" signing after the audit | K1 |
-| Planning assumption | **3–6 months from sending to signed production builds.** Desktop v1 can ship without Widevine (design.md §12). | — |
+| castLabs' first reply | Not published | — |
+| Audit, then signing | Their claim is "faster than ever" and "instant" signing after the audit | K1 |
+| Planning assumption | **1–3 months from terms to signed production builds.** Desktop can ship without Widevine (design.md §12). | — |
 
 ---
 
@@ -316,12 +225,11 @@ Add `*.pem`, `*.key`, `*.csr` and `*vmp*` patterns to `.gitignore` before genera
 
 | # | Question | Who answers |
 |---|---|---|
-| Q1 | Will Google license an individual, or require a company? If a company, where to incorporate (Australia?) | Google, then you |
-| Q2 | Does Google's 2019 stance against "an open source solution like this" still apply? (Brave and Helium, both open source, suggest it may depend on the route or the applicant.) | Google |
-| Q3 | Will Google's component update service serve the CDM to a non-Chrome Chromium build like ours, and does our update client need any registration? (ungoogled-chromium's defaults affect this; see `desktop/patches/domsub-exclude.txt`.) | Google; desktop build session |
-| Q4 | castLabs pricing and whether their route still needs a Google agreement | castLabs |
-| Q5 | Robustness obligations for a software (L3) desktop browser: only visible after licensing | Google |
-| Q6 | Linux: VMP isn't needed, but do services still play on Linux for a non-Chrome browser? Test in the matrix. | Testing |
+| Q1 | castLabs' price, and whether it's affordable for an individual developer | castLabs, then you |
+| Q2 | Does their route still need an agreement with Google, and will Google sign one with an individual? | castLabs |
+| Q3 | Will Google's component update service serve the CDM to our build, and does anything need registering? (`desktop/patches/lb/update-checks.patch` lets only Widevine's check through.) | castLabs; testing |
+| Q4 | Robustness obligations for a software (L3) desktop browser, and what the audit checks | castLabs |
+| Q5 | Linux: VMP isn't needed, but do services still play on Linux for a non-Chrome browser? Test in the matrix. | Testing |
 
 ---
 
