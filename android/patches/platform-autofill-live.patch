@@ -4,8 +4,77 @@
 # again, as a tab restored at startup does. It is checked after the pref changes and after the tab
 # is shown (a hidden tab waits until then), as when the user comes back from Android's autofill
 # picker. Settings' "Autofill using another service" applies the same way, with no restart dialog.
-# The native half is platform-autofill-live-native.patch.
+# The compositor and the keyboard accessory follow the tab to its new contents and let go of the
+# old ones. The native half is platform-autofill-live-native.patch.
 
+diff --git a/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingComponentBridge.java b/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingComponentBridge.java
+index dbf91846..beb5cda9 100644
+--- a/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingComponentBridge.java
++++ b/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingComponentBridge.java
+@@ -80,6 +80,11 @@ class ManualFillingComponentBridge {
+     @CalledByNative
+     private void onItemsAvailable(AccessorySheetData accessorySheetData) {
+         assertOnUiThread();
++        // Little Browser: items come back from a background task, which can finish after the
++        // native side went with its WebContents. A tab that makes its contents again
++        // (android/patches/platform-autofill-live.patch) keeps the old contents' sheets, and their
++        // items would call back into the destroyed native side.
++        if (mNativeView == 0) return;
+         Provider<@Nullable AccessorySheetData> provider =
+                 getOrCreateProvider(accessorySheetData.getSheetType());
+         if (provider != null) provider.notifyObservers(accessorySheetData);
+diff --git a/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingStateCache.java b/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingStateCache.java
+index 59505671..ff09a08b 100644
+--- a/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingStateCache.java
++++ b/chrome/android/features/keyboard_accessory/internal/java/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingStateCache.java
+@@ -10,10 +10,13 @@ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.content_public.browser.WebContents;
+ 
+ import java.util.HashMap;
++import java.util.Iterator;
++import java.util.Map;
+ 
+ /**
+  * This class stores the state of the ManualFilling-components. It holds {@link ManualFillingState}s
+- * associated to {@link WebContents} until explicitly destroyed.
++ * associated to {@link WebContents} until explicitly destroyed, or (Little Browser) until a look-up
++ * finds their WebContents destroyed.
+  *
+  * <p>Example use: <code>
+  *    ManualFillingStateCache cache = new ManualFillingCache();
+@@ -48,6 +51,7 @@ class ManualFillingStateCache {
+      * @return A {@link ManualFillingState}. Never null.
+      */
+     ManualFillingState getStateFor(@Nullable WebContents webContents) {
++        destroyStatesOfDestroyedWebContents();
+         if (webContents == null || webContents.isDestroyed()) {
+             // If state is requested for destroyed or invalid WebContents, it returns a null object.
+             return new ManualFillingState(null);
+@@ -59,6 +63,24 @@ class ManualFillingStateCache {
+         return state;
+     }
+ 
++    /**
++     * Little Browser: lets go of the states of WebContents that are gone. A tab makes its contents
++     * again while it stays open when its autofill changes
++     * (android/patches/platform-autofill-live.patch), and only closing the tab lets go of its
++     * contents' state otherwise. Checked at each look-up, since the old contents go after the new
++     * ones are made; there is a state for each tab shown in the window (refreshTabs looks one up).
++     */
++    private void destroyStatesOfDestroyedWebContents() {
++        Iterator<Map.Entry<WebContents, ManualFillingState>> it =
++                mStatesForWebContents.entrySet().iterator();
++        while (it.hasNext()) {
++            Map.Entry<WebContents, ManualFillingState> entry = it.next();
++            if (!entry.getKey().isDestroyed()) continue;
++            entry.getValue().destroy();
++            it.remove();
++        }
++    }
++
+     /**
+      * Destroys all held states and removes the held references to the WebContents they belong to.
+      */
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
 index 31f8c30c..5b38a4c3 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
