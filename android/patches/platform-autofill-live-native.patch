@@ -1,0 +1,211 @@
+# Little Browser (Android): the profile's choice between Chromium's own autofill and Android's
+# autofill service ("Autofill using another service") follows its pref and Android's service
+# while the browser runs, not only at startup, by lb::UsesPlatformAutofill (//lb:engine): it starts
+# once the service can be used and stops when the setting is turned off. New contents get the
+# choice as it is when they are made, and a tab can ask whether its autofill client is still the
+# kind the profile uses (platform-autofill-live.patch is the Java half, which makes the tab's
+# contents again when it isn't). First run's password manager question sets the pref, and
+# Android's autofill picker the service, after the profile's first tab exists.
+
+diff --git a/chrome/browser/android/tab_android.cc b/chrome/browser/android/tab_android.cc
+index 5f19f605..46993fb5 100644
+--- a/chrome/browser/android/tab_android.cc
++++ b/chrome/browser/android/tab_android.cc
+@@ -48,6 +48,8 @@
+ #include "chrome/browser/ui/android/context_menu_helper.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+@@ -546,6 +548,22 @@ void TabAndroid::GetMemoryUsageBytes(
+           std::move(callback)));
+ }
+ 
++bool TabAndroid::AutofillClientIsCurrent() {
++  // A window another page opened (a sign-in popup) stays as it is: new contents
++  // would cut it off from its opener.
++  if (!web_contents() || web_contents()->HasOpener()) {
++    return true;
++  }
++  const autofill::ContentAutofillClient* client =
++      autofill::ContentAutofillClient::FromWebContents(web_contents());
++  if (!client) {
++    return true;
++  }
++  return client->UsesPlatformAutofill() ==
++         autofill::AutofillClientProviderFactory::GetForProfile(GetProfile())
++             .Refresh();
++}
++
+ void TabAndroid::InitializeAutofillIfNecessary() {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M161);
+   CHECK(autofill::AutofillProvider::FromWebContents(web_contents_.get()),
+diff --git a/chrome/browser/android/tab_android.h b/chrome/browser/android/tab_android.h
+index 6646ebc8..22cfc6ee 100644
+--- a/chrome/browser/android/tab_android.h
++++ b/chrome/browser/android/tab_android.h
+@@ -211,6 +211,12 @@ class TabAndroid : public tabs::TabInterface,
+       const base::android::JavaRef<jobject>& jweb_contents_delegate,
+       const base::android::JavaRef<jobject>& jcontext_menu_populator_factory);
+   void InitializeAutofillIfNecessary();
++  // Little Browser: whether this tab's autofill client is the kind its
++  // profile's AutofillClientProvider makes now. "Autofill using another
++  // service" and Android's autofill service change it while the browser runs,
++  // and a tab with the other kind needs new contents. A tab with no contents or
++  // no client has nothing to replace, and a window another page opened is kept.
++  bool AutofillClientIsCurrent();
+   void GetMemoryUsageBytes(base::OnceCallback<void(int64_t)> callback);
+   void OnAlertStateChanged(std::optional<tabs::TabAlert> alert_state);
+   void UpdateDelegates(
+diff --git a/chrome/browser/ui/autofill/BUILD.gn b/chrome/browser/ui/autofill/BUILD.gn
+index 745f3e01..11537cff 100644
+--- a/chrome/browser/ui/autofill/BUILD.gn
++++ b/chrome/browser/ui/autofill/BUILD.gn
+@@ -195,6 +195,7 @@ source_set("impl") {
+     "//components/infobars/content",
+     "//components/infobars/core",
+     "//components/language/core/browser",
++    "//lb:engine",  # Little Browser: lb::UsesPlatformAutofill
+     "//components/optimization_guide/content/browser",
+     "//components/password_manager/content/browser",
+     "//components/password_manager/content/browser:password_form_classification_util",
+diff --git a/chrome/browser/ui/autofill/autofill_client_provider.cc b/chrome/browser/ui/autofill/autofill_client_provider.cc
+index bc0114c1..0900c10e 100644
+--- a/chrome/browser/ui/autofill/autofill_client_provider.cc
++++ b/chrome/browser/ui/autofill/autofill_client_provider.cc
+@@ -5,8 +5,11 @@
+ #include "chrome/browser/ui/autofill/autofill_client_provider.h"
+ 
+ #include "base/check_deref.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "chrome/browser/ui/autofill/chrome_autofill_client.h"
++#include "lb/browser/password/platform_autofill.h"
+ #include "components/autofill/core/common/autofill_features.h"
+ #include "components/autofill/core/common/autofill_prefs.h"
+ #include "content/public/browser/web_contents.h"
+@@ -71,7 +74,12 @@ bool UsesVirtualViewStructureForAutofill(PrefService& prefs) {
+ 
+ AutofillClientProvider::AutofillClientProvider(PrefService* prefs)
+     : uses_platform_autofill_(
+-          UsesVirtualViewStructureForAutofill(CHECK_DEREF(prefs))) {
++          UsesVirtualViewStructureForAutofill(CHECK_DEREF(prefs)))
++#if BUILDFLAG(IS_ANDROID)
++      ,
++      prefs_(*prefs)
++#endif
++{
+ #if BUILDFLAG(IS_ANDROID)
+   RecordWhetherAndroidPrefResets(*prefs, uses_platform_autofill_);
+   // Ensure the pref is reset if platform autofill is restricted.
+@@ -85,14 +93,49 @@ AutofillClientProvider::AutofillClientProvider(PrefService* prefs)
+         base::android::AttachCurrentThread(), prefs, uses_platform_autofill_);
+   }
+   SetSharedPrefForSettingsContentProvider(uses_platform_autofill_);
++  // Little Browser: the choice follows the pref while the browser runs.
++  pref_change_registrar_.Init(prefs);
++  pref_change_registrar_.Add(
++      prefs::kAutofillUsingPlatformAutofill,
++      base::BindRepeating(base::IgnoreResult(&AutofillClientProvider::Refresh),
++                          base::Unretained(this)));
+ #endif  // BUILDFLAG(IS_ANDROID)
+ }
+ 
+ AutofillClientProvider::~AutofillClientProvider() = default;
+ 
++bool AutofillClientProvider::Refresh() {
++#if BUILDFLAG(IS_ANDROID)
++  const bool setting_on =
++      prefs_->GetBoolean(prefs::kAutofillUsingPlatformAutofill);
++  const bool uses_platform_autofill = lb::UsesPlatformAutofill(
++      {.available = GetAndroidAutofillAvailabilityStatus(*prefs_) ==
++                    AndroidAutofillAvailabilityStatus::kAvailable,
++       .setting_on = setting_on,
++       .in_use = uses_platform_autofill_});
++  if (uses_platform_autofill != uses_platform_autofill_) {
++    uses_platform_autofill_ = uses_platform_autofill;
++    if (uses_platform_autofill_) {
++      Java_AutofillClientProviderUtils_updatePackageUsedForAutofill(
++          base::android::AttachCurrentThread(), &*prefs_, true);
++    }
++    SetSharedPrefForSettingsContentProvider(uses_platform_autofill_);
++  }
++  // As at startup, the pref says what is used: pages' renderers and the tab's
++  // own autofill side follow it. Here it only comes on, for the service picked
++  // with it before, which a start turned it off for.
++  if (uses_platform_autofill_ && !setting_on) {
++    prefs_->SetBoolean(prefs::kAutofillUsingPlatformAutofill, true);
++  }
++#endif  // BUILDFLAG(IS_ANDROID)
++  return uses_platform_autofill_;
++}
++
+ void AutofillClientProvider::CreateClientForWebContents(
+     content::WebContents* web_contents) {
+-  if (uses_platform_autofill()) {
++  // Little Browser: new contents get the kind the profile uses now; Android's
++  // autofill service may have changed since the last check.
++  if (Refresh()) {
+ #if BUILDFLAG(IS_ANDROID)
+     android_autofill::AndroidAutofillClient::CreateForWebContents(web_contents);
+ #else
+diff --git a/chrome/browser/ui/autofill/autofill_client_provider.h b/chrome/browser/ui/autofill/autofill_client_provider.h
+index 2f002d15..7f0775c9 100644
+--- a/chrome/browser/ui/autofill/autofill_client_provider.h
++++ b/chrome/browser/ui/autofill/autofill_client_provider.h
+@@ -5,7 +5,10 @@
+ #ifndef CHROME_BROWSER_UI_AUTOFILL_AUTOFILL_CLIENT_PROVIDER_H_
+ #define CHROME_BROWSER_UI_AUTOFILL_AUTOFILL_CLIENT_PROVIDER_H_
+ 
++#include "base/memory/raw_ref.h"
++#include "build/build_config.h"
+ #include "components/keyed_service/core/keyed_service.h"
++#include "components/prefs/pref_change_registrar.h"
+ 
+ class PrefService;
+ 
+@@ -17,8 +20,9 @@ namespace autofill {
+ 
+ // This serves as a factory for Desktop and Android. It instantiates the correct
+ // `ContentAutofillClient` for each `WebContents` instance.
+-// The created client can depend on platform-specific prefs and features but is
+-// always of the same type across all WebContents instances.
++// The created client can depend on platform-specific prefs and features. Little
++// Browser: on Android the type can change while the browser runs (Refresh()),
++// and a tab with the other type makes its contents again.
+ class AutofillClientProvider : public KeyedService {
+  public:
+   explicit AutofillClientProvider(PrefService* prefs);
+@@ -33,13 +37,24 @@ class AutofillClientProvider : public KeyedService {
+   // given `web_contents`.
+   void CreateClientForWebContents(content::WebContents* web_contents);
+ 
+-  // The return value is constant once this provider has been created. The
+-  // method returns true iff platform autofill should be used instead of
+-  // built-in autofill.
++  // Returns true iff platform autofill should be used instead of built-in
++  // autofill. Little Browser: on Android it follows "Autofill using another
++  // service" while the browser runs, and Refresh() checks it again.
+   bool uses_platform_autofill() const { return uses_platform_autofill_; }
+ 
++  // Little Browser: checks again whether platform autofill is used, with
++  // lb::UsesPlatformAutofill: the pref, and Android's autofill service, which
++  // the user may have picked since. Returns uses_platform_autofill(). Tabs
++  // whose client is now the other kind make theirs again
++  // (TabAndroid::AutofillClientIsCurrent).
++  bool Refresh();
++
+  private:
+-  const bool uses_platform_autofill_;
++  bool uses_platform_autofill_;
++#if BUILDFLAG(IS_ANDROID)
++  const raw_ref<PrefService> prefs_;
++  PrefChangeRegistrar pref_change_registrar_;
++#endif
+ };
+ 
+ }  // namespace autofill

@@ -119,6 +119,9 @@ public final class PasswordManagerScreen {
             // A pick went to the store and its window didn't see it through.
             setPending(null);
             if (isInstalled(activity.getPackageManager(), pending)) {
+                // Set again: at startup, Chromium turns the setting off while Android's autofill
+                // service isn't one it can use, as before the picker.
+                prefs.setBoolean(PLATFORM_AUTOFILL_PREF, true);
                 openAutofillPicker(activity);
                 return null;
             }

@@ -12,6 +12,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -194,7 +195,10 @@ public class PasswordManagerScreenTest {
         // The browser is gone before it is back from the store; the app was installed meanwhile.
         install("b.app");
         askedBefore();
+        // Chromium turned the setting off at the new start, Android's service not being usable.
+        clearInvocations(mPrefs);
         assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        verify(mPrefs).setBoolean(PasswordManagerScreen.PLATFORM_AUTOFILL_PREF, true);
         assertEquals(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, nextStarted().getAction());
         // Only once.
         assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));

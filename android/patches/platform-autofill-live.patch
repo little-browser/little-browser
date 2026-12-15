@@ -1,0 +1,192 @@
+# Little Browser (Android): a change to "Autofill using another service", or to Android's autofill
+# service, applies at once, without a restart: the shown tab, if its autofill client is no longer
+# the kind its profile uses, makes its contents again from its own history and loads its page
+# again, as a tab restored at startup does. It is checked after the pref changes and after the tab
+# is shown (a hidden tab waits until then), as when the user comes back from Android's autofill
+# picker. Settings' "Autofill using another service" applies the same way, with no restart dialog.
+# The native half is platform-autofill-live-native.patch.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+index 31f8c30c..5b38a4c3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+@@ -244,6 +244,9 @@ class TabImpl implements Tab {
+     @Nullable AutofillProvider mAutofillProvider;
+     private @Nullable PrefChangeRegistrar mPrefChangeRegistrar;
+ 
++    /** Little Browser: an autofill check is waiting to run (postAutofillCheck). */
++    private boolean mAutofillCheckPosted;
++
+     private @Nullable CompositeSelectionActionMenuDelegate mSelectionActionMenuDelegate;
+ 
+     /**
+@@ -1506,6 +1509,9 @@ class TabImpl implements Tab {
+     public void show(@TabSelectionType int type) {
+         try (TraceEvent e = TraceEvent.scoped("Tab.show");
+                 ScopedServiceBindingBatch scope = ScopedServiceBindingBatch.scoped()) {
++            // Little Browser: Android's autofill service may have changed while the tab was away,
++            // as when the user comes back from Android's autofill picker.
++            postAutofillCheck();
+             if (!isHidden()) {
+                 handleShowWhenAlreadyVisible();
+                 return;
+@@ -2920,9 +2926,8 @@ class TabImpl implements Tab {
+      */
+     @VisibleForTesting
+     void initAutofillPrefObserver() {
+-        if (!ChromeFeatureList.sAndroidAutofillPrefObserver.isEnabled()) {
+-            return;
+-        }
++        // Little Browser: the pref is always observed, so that a change makes this tab's contents
++        // again (onAutofillPrefChanged); Chromium's own reaction to it stays behind its feature.
+         if (getWebContents() == null
+                 || mPrefChangeRegistrar != null
+                 || !mProfile.isNativeInitialized()) {
+@@ -2934,7 +2939,78 @@ class TabImpl implements Tab {
+         }
+         mPrefChangeRegistrar = new PrefChangeRegistrar(prefs);
+         mPrefChangeRegistrar.addObserver(
+-                AUTOFILL_PREF_USES_VIRTUAL_STRUCTURE, this::updateAutofillProviderState);
++                AUTOFILL_PREF_USES_VIRTUAL_STRUCTURE, this::onAutofillPrefChanged);
++    }
++
++    private void onAutofillPrefChanged() {
++        postAutofillCheck();
++        if (ChromeFeatureList.sAndroidAutofillPrefObserver.isEnabled()) {
++            updateAutofillProviderState();
++        }
++    }
++
++    /**
++     * Little Browser: checks the tab's autofill once the current task is done
++     * (renewContentsIfAutofillChanged), not inside the pref change or Tab.show(), which a native
++     * call on these very contents can be under.
++     */
++    private void postAutofillCheck() {
++        if (mAutofillCheckPosted) return;
++        mAutofillCheckPosted = true;
++        ThreadUtils.postOnUiThread(
++                () -> {
++                    mAutofillCheckPosted = false;
++                    renewContentsIfAutofillChanged();
++                });
++    }
++
++    /**
++     * Little Browser: makes the shown tab's contents again, from its own history, when their
++     * autofill client is no longer the kind the profile uses. "Autofill using another service"
++     * and Android's autofill service can change while the browser runs (first run's password
++     * manager question sets the one, Android's autofill picker the other), and a page with the
++     * other kind neither hands its forms to the password manager nor fills them itself. A hidden
++     * tab is checked when it is shown (Tab.show()).
++     *
++     * @return Whether the contents were made again.
++     */
++    @VisibleForTesting
++    boolean renewContentsIfAutofillChanged() {
++        // A PDF page would lose its unsaved annotations (it is never frozen for the same reason);
++        // it is checked again when shown after it navigates away.
++        if (isDestroyed() || isClosing() || isHidden() || isPdf() || mWebContents == null
++                || mNativeTabAndroid == 0) {
++            return false;
++        }
++        if (TabImplJni.get().autofillClientIsCurrent(mNativeTabAndroid)) return false;
++        WebContentsState state = TabStateExtractor.getWebContentsState(this);
++        if (state == null) return false;
++        renewContents(state);
++        return true;
++    }
++
++    /**
++     * Little Browser: replaces the shown tab's contents with new ones made from {@code state},
++     * and loads its page in them, as for a tab restored at startup. The tab lets go of the old
++     * contents first and its helpers move over to the new ones while the old still exist; the old
++     * go last. Destroyed while the tab held them, they would tell their observers that the
++     * renderer went away, and the helpers would clean up after them.
++     */
++    @VisibleForTesting
++    void renewContents(WebContentsState state) {
++        WebContents old = assumeNonNull(mWebContents);
++        // A load the old contents are in the middle of ends with them; the new ones load the page.
++        if (mIsLoading) onLoadStopped();
++        old.clearJavaWebContentsObservers();
++        destroyWebContents(/* deleteNativeWebContents= */ false);
++        mWebContentsState = state;
++        // The state holds the navigation the tab was waiting to load (TabStateExtractor).
++        mPendingLoadParams = null;
++        // Not through restoreIfNeeded() alone: a tab showing a native page (the new tab page)
++        // doesn't count as frozen, and would be left without contents.
++        unfreezeContents(/* noRenderer= */ false);
++        restoreIfNeeded();
++        old.destroy();
+     }
+ 
+     /**
+@@ -3700,6 +3776,8 @@ class TabImpl implements Tab {
+ 
+         void initializeAutofillIfNecessary(long nativeTabAndroid);
+ 
++        boolean autofillClientIsCurrent(long nativeTabAndroid);
++
+         void getMemoryUsageBytes(
+                 long nativeTabAndroid,
+                 @JniType("base::OnceCallback<void(int64_t)>") Callback<Long> callback);
+diff --git a/chrome/browser/autofill/android/java/src/org/chromium/chrome/browser/autofill/settings/options/AutofillOptionsMediator.java b/chrome/browser/autofill/android/java/src/org/chromium/chrome/browser/autofill/settings/options/AutofillOptionsMediator.java
+index d8480028..1b51125d 100644
+--- a/chrome/browser/autofill/android/java/src/org/chromium/chrome/browser/autofill/settings/options/AutofillOptionsMediator.java
++++ b/chrome/browser/autofill/android/java/src/org/chromium/chrome/browser/autofill/settings/options/AutofillOptionsMediator.java
+@@ -310,7 +310,11 @@ public class AutofillOptionsMediator implements ModalDialogProperties.Controller
+             return; // Ignore redundant event.
+         }
+         mModel.set(THIRD_PARTY_AUTOFILL_ENABLED, optIntoThirdPartyFilling);
+-        showRestartConfirmation();
++        // Little Browser: the change applies at once, without a restart: each tab makes its
++        // contents again (android/patches/platform-autofill-live.patch). The switch then shows
++        // what it allows now, as after the restart dialog.
++        applyThirdPartyChoice();
++        updateToggleStateFromPref();
+     }
+ 
+     private SpannableString getHintSummary() {
+@@ -343,17 +347,24 @@ public class AutofillOptionsMediator implements ModalDialogProperties.Controller
+ 
+     private void onConfirmWithRestart() {
+         mIsRestartConfirmationShown = false;
++        applyThirdPartyChoice();
++        ProfileManagerUtils.flushPersistentDataForAllProfiles();
++        mRestartRunnable.run();
++    }
++
++    private void applyThirdPartyChoice() {
++        // Little Browser: the package first, as the choice applies when the pref changes, and a
++        // stored package that is the current service still counts as choosing it.
++        AutofillClientProviderUtils.updatePackageUsedForAutofill(
++                prefs(), mModel.get(THIRD_PARTY_AUTOFILL_ENABLED));
+         prefs().setBoolean(
+                         Pref.AUTOFILL_USING_PLATFORM_AUTOFILL,
+                         mModel.get(THIRD_PARTY_AUTOFILL_ENABLED));
+-        AutofillClientProviderUtils.updatePackageUsedForAutofill(
+-                prefs(), mModel.get(THIRD_PARTY_AUTOFILL_ENABLED));
+         RecordHistogram.recordBooleanHistogram(
+                 HISTOGRAM_USE_THIRD_PARTY_FILLING, mModel.get(THIRD_PARTY_AUTOFILL_ENABLED));
+-        ProfileManagerUtils.flushPersistentDataForAllProfiles();
+-        mRestartRunnable.run();
+     }
+ 
++    @SuppressWarnings("UnusedMethod") // Little Browser: the toggle no longer asks for a restart.
+     private void showRestartConfirmation() {
+         ModalDialogManager dialogManager = mModalDialogManagerSupplier.get();
+         PropertyModel restartConfirmationModel = mRestartConfirmationDialogModelSupplier.get();
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
+@@ -2247,6 +2247,10 @@
+                 mCompositorView.onTabChanged();
+             }
+             updateViewStateListener(tab != null ? tab.getContentView() : null);
++        } else if (tab != null && tab.getContentView() != mContentView) {
++            // Little Browser: the same tab with new contents, which it made again for a change of
++            // autofill service (android/patches/platform-autofill-live.patch).
++            updateViewStateListener(tab.getContentView());
+         }
+ 
+         mTabVisible = tab;
