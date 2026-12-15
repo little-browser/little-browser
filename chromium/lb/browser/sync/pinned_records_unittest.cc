@@ -256,6 +256,21 @@ TEST(PinnedRecordsTest, TodayTabsWithoutAnIdOrWithAnEarlierTabsGetANewOne) {
                                Today("https://a.example/"), Today("https://copy.example/")}));
 }
 
+TEST(PinnedRecordsTest, ASyncedGroupNewHereComesCollapsed) {
+  EXPECT_TRUE(SyncedGroupCollapsed(std::nullopt, /*holds_shown_tab=*/false));
+}
+
+TEST(PinnedRecordsTest, ASyncedGroupKeepsHowItIsHere) {
+  EXPECT_TRUE(SyncedGroupCollapsed(true, /*holds_shown_tab=*/false));
+  EXPECT_FALSE(SyncedGroupCollapsed(false, /*holds_shown_tab=*/false));
+}
+
+TEST(PinnedRecordsTest, ASyncedGroupHoldingTheShownTabIsNeverCollapsed) {
+  // Not when it is new here, nor when it was collapsed here and the shown tab joined it.
+  EXPECT_FALSE(SyncedGroupCollapsed(std::nullopt, /*holds_shown_tab=*/true));
+  EXPECT_FALSE(SyncedGroupCollapsed(true, /*holds_shown_tab=*/true));
+}
+
 TEST(PinnedRecordsTest, ANewGroupHoldingTheActiveTabComesExpanded) {
   // The shown tab here went into a new group on another device, beside one more new group.
   SavedTab shown = Loose("https://a.example/");
@@ -302,7 +317,7 @@ TEST(PinnedRecordsTest, SyncedTodayTabsReplaceTheTodayTabsHereInTheirOrder) {
   EXPECT_TRUE(applied[2].group_collapsed);
   EXPECT_TRUE(applied[3].group_collapsed);
   EXPECT_FALSE(applied[3].active);
-  EXPECT_TRUE(applied[5].group_collapsed);  // a group new here comes collapsed
+  EXPECT_TRUE(applied[5].group_collapsed);   // a group new here comes collapsed
   EXPECT_FALSE(applied[1].group_collapsed);  // a tab in no group has no group to collapse
   EXPECT_EQ(applied[5].group_title, u"Shop");
   EXPECT_FALSE(applied[5].pinned);

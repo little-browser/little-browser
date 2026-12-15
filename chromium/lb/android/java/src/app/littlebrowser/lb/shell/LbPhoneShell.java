@@ -2530,6 +2530,9 @@ public class LbPhoneShell {
             }
             Map<String, List<Tab>> members = new LinkedHashMap<>();
             Map<String, SpaceStore.SavedTab> firstOf = new HashMap<>();
+            // How each group the sync changes was collapsed here, for Sync.syncedGroupCollapsed:
+            // null for one new here. Chromium expands a group as a tab joins it.
+            Map<Token, @Nullable Boolean> collapsedBefore = new HashMap<>();
             for (int k = 0; k < slots.size(); k++) {
                 SpaceStore.SavedTab record = wantedOf.get(k);
                 if (record.groupId.isEmpty()) continue;
@@ -2547,12 +2550,12 @@ public class LbPhoneShell {
                 }
                 if (joining.isEmpty()) continue;
                 if (here) {
+                    collapsedBefore.put(token, model.getTabGroupCollapsed(token));
                     model.mergeListOfTabsToExistingGroup(
                             joining, token, null, TabGroupMergeNotificationType.DONT_NOTIFY);
                 } else {
-                    // New here: collapsed as its record says, unless it holds the shown tab.
+                    collapsedBefore.put(token, null);
                     model.createTabGroupForTabGroupSync(joining, token);
-                    model.setTabGroupCollapsed(token, firstOf.get(entry.getKey()).groupCollapsed);
                 }
             }
             // In the synced order, after the pinned tabs, a group at a time: everything before
@@ -2593,11 +2596,20 @@ public class LbPhoneShell {
                                 record.pinnedTitle);
                 extra.lastUsedMs = Math.max(lastUsedMs(tab), record.lastUsedMs);
             }
+            // Whether a group the sync made or joined is collapsed goes by the tab Chromium shows now
+            // that the sync's closes have picked another.
+            Tab shown = shownTab();
             for (Map.Entry<String, SpaceStore.SavedTab> entry : firstOf.entrySet()) {
                 Token token = SpaceTabs.groupToken(entry.getKey());
                 if (token == null || !model.getAllTabGroupIds().contains(token)) continue;
                 model.setTabGroupTitle(token, entry.getValue().groupTitle);
                 model.setTabGroupColor(token, entry.getValue().groupColor);
+                if (collapsedBefore.containsKey(token)) {
+                    boolean holdsShown = shown != null && token.equals(shown.getTabGroupId());
+                    model.setTabGroupCollapsed(
+                            token,
+                            Sync.syncedGroupCollapsed(collapsedBefore.get(token), holdsShown));
+                }
             }
         } finally {
             mSwitching = false;

@@ -145,6 +145,14 @@ static ScopedJavaLocalRef<jintArray> JNI_Sync_MatchTodayTabs(
   return base::android::ToJavaIntArray(env, MatchTodayTabs(live, wanted));
 }
 
+static jboolean JNI_Sync_SyncedGroupCollapsed(JNIEnv* env,
+                                               jboolean known_here,
+                                               jboolean collapsed_here,
+                                               jboolean holds_shown_tab) {
+  return SyncedGroupCollapsed(known_here ? std::optional<bool>(collapsed_here) : std::nullopt,
+                              holds_shown_tab);
+}
+
 static void JNI_Sync_Observe(JNIEnv* env) {
   static base::NoDestructor<JavaSyncObserver> observer;
 }

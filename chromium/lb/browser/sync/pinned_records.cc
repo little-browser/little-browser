@@ -163,8 +163,7 @@ std::optional<bool> CollapsedHere(const std::vector<const SavedTab*>& live,
   return std::nullopt;
 }
 
-// Groups `new_here` come collapsed, as imported ones do, so tabs from another device don't fill
-// the sidebar; one that holds the active tab comes expanded, so the shown tab isn't hidden.
+// Groups `new_here` come as SyncedGroupCollapsed says for a group new here.
 void CollapseGroupsNewHere(std::vector<SavedTab>& tabs, const std::set<std::string>& new_here) {
   std::set<std::string> holding_active;
   for (const SavedTab& tab : tabs) {
@@ -174,7 +173,8 @@ void CollapseGroupsNewHere(std::vector<SavedTab>& tabs, const std::set<std::stri
   }
   for (SavedTab& tab : tabs) {
     if (new_here.contains(tab.group_id)) {
-      tab.group_collapsed = !holding_active.contains(tab.group_id);
+      tab.group_collapsed =
+          SyncedGroupCollapsed(std::nullopt, holding_active.contains(tab.group_id));
     }
   }
 }
@@ -377,6 +377,10 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
   }
   CollapseGroupsNewHere(result, new_here);
   return result;
+}
+
+bool SyncedGroupCollapsed(std::optional<bool> collapsed_here, bool holds_shown_tab) {
+  return !holds_shown_tab && collapsed_here.value_or(true);
 }
 
 base::Time LaterUse(base::Time own, base::Time synced) {

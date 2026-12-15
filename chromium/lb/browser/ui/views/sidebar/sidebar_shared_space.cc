@@ -1106,7 +1106,10 @@ void SidebarController::ShowSyncedTodayTabs() {
   // takes its tabs. A group keeps its id on every device, as long as no other window here has a
   // group with it; while one does, its tabs stay in none.
   TabGroupModel* groups = model->group_model();
-  std::set<tab_groups::TabGroupId> made_here;  // new here: they take their record's collapsed
+  // How each group the sync changes is collapsed, for SyncedGroupCollapsed: new here (none yet),
+  // or as it was here before a tab joined it, which Chromium expands as the tab comes.
+  std::set<tab_groups::TabGroupId> made_here;
+  std::map<tab_groups::TabGroupId, bool> collapsed_before;
   if (groups) {
     std::vector<int> leaving;
     for (size_t k = 0; k < slots.size(); ++k) {
@@ -1155,6 +1158,7 @@ void SidebarController::ShowSyncedTodayTabs() {
       }
       std::ranges::sort(joining);
       if (here) {
+        collapsed_before.emplace(group, groups->GetTabGroup(group)->visual_data()->is_collapsed());
         model->AddToExistingGroup(joining, group);
       } else {
         model->AddToGroupForRestore(joining, group);
@@ -1202,18 +1206,23 @@ void SidebarController::ShowSyncedTodayTabs() {
     pos += static_cast<int>(groups->GetTabGroup(*group)->ListTabs().length());
   }
 
-  // Names, ids, when another device last used a tab, and the groups' names and colours (whether
-  // a group is collapsed stays; a group new here comes as its record says, collapsed unless it
-  // holds the shown tab).
+  // Names, ids, when another device last used a tab, and the groups' names and colours. Whether a
+  // group is collapsed stays, but for a group new here or one a tab joined: SyncedGroupCollapsed,
+  // with the tab Chromium shows now that the sync's closes have picked another.
+  const tabs::TabInterface* shown = model->GetActiveTab();
   for (size_t k = 0; k < slots.size(); ++k) {
     TabCustom custom = wanted_of[k]->custom;
     custom.synced_use = wanted_of[k]->last_used;
     SetTabCustom(slots[k], std::move(custom));
     const std::optional<tab_groups::TabGroupId> group = slots[k]->GetGroup();
     if (group && groups && group_of(slots[k]) == wanted_of[k]->group_id) {
-      const bool collapsed = made_here.contains(*group)
-                                 ? wanted_of[k]->group_collapsed
-                                 : groups->GetTabGroup(*group)->visual_data()->is_collapsed();
+      const bool holds_shown = shown && shown->GetGroup() == *group;
+      const auto before = collapsed_before.find(*group);
+      const bool collapsed =
+          made_here.contains(*group) ? SyncedGroupCollapsed(std::nullopt, holds_shown)
+          : before != collapsed_before.end()
+              ? SyncedGroupCollapsed(before->second, holds_shown)
+              : groups->GetTabGroup(*group)->visual_data()->is_collapsed();
       // The uint32_t constructor maps an unknown colour (e.g. from a newer build) to grey.
       model->ChangeTabGroupVisuals(
           *group, tab_groups::TabGroupVisualData(wanted_of[k]->group_title,

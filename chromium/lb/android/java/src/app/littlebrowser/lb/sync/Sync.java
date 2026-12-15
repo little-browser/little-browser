@@ -547,6 +547,17 @@ public final class Sync {
         return SyncJni.get().matchTodayTabs(live, wanted);
     }
 
+    /**
+     * Whether a synced group shows collapsed: as it is on this device ({@code collapsedHere}), or,
+     * new here (null), collapsed; never while it holds the shown tab (lb::SyncedGroupCollapsed).
+     */
+    public static boolean syncedGroupCollapsed(
+            @Nullable Boolean collapsedHere, boolean holdsShownTab) {
+        return SyncJni.get()
+                .syncedGroupCollapsed(
+                        collapsedHere != null, Boolean.TRUE.equals(collapsedHere), holdsShownTab);
+    }
+
     @NativeMethods
     public interface Natives {
         void observe();
@@ -579,6 +590,9 @@ public final class Sync {
         int[] matchTodayTabs(
                 @JniType("std::vector<std::string>") String[] live,
                 @JniType("std::vector<std::string>") String[] wanted);
+
+        boolean syncedGroupCollapsed(
+                boolean knownHere, boolean collapsedHere, boolean holdsShownTab);
 
         int state();
 

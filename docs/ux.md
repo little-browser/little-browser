@@ -946,7 +946,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   tab that follows a link on one device takes the new link on another only where it is asleep
   there, and a link never closes or moves a tab. A tab new from another device comes asleep at
   its link, and a group new from another device comes collapsed, as an imported one does
-  (expanded if it holds the shown tab). Everything is end-to-end encrypted on the device before
+  (expanded if it holds the shown tab), and a collapsed group a synced tab joins stays collapsed
+  unless that tab is the one shown. Everything is end-to-end encrypted on the device before
   it leaves.
 - **Send to ‹device›**: on a computer, a tab's menu and the command bar offer "Send to ‹MacBook›"
   for each other device of the group; on Android, the page panel's *Send to device…* and a tab's

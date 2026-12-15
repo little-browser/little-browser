@@ -181,6 +181,15 @@ public class LbPhoneShellTest {
                         })
                 .when(sync)
                 .matchTodayTabs(any(), any());
+        // lb::SyncedGroupCollapsed: as it is here, or collapsed when new here; never while it
+        // holds the shown tab.
+        doAnswer(
+                        call ->
+                                !(boolean) call.getArgument(2)
+                                        && (!(boolean) call.getArgument(0)
+                                                || (boolean) call.getArgument(1)))
+                .when(sync)
+                .syncedGroupCollapsed(anyBoolean(), anyBoolean(), anyBoolean());
         // lb::SentTabSpace: the space sent from if here, else the shown one, else the first
         // profile's first space, else the first.
         doAnswer(
@@ -3528,7 +3537,69 @@ public class LbPhoneShellTest {
         assertFalse(w.tabs.contains(gone));
         // The group new here comes collapsed; one that was here keeps its own state.
         verify(w.model).setTabGroupCollapsed(g3, true);
-        verify(w.model, never()).setTabGroupCollapsed(eq(g1), anyBoolean());
+        verify(w.model).setTabGroupCollapsed(g1, false);
+    }
+
+    // A group collapsed here stays collapsed when a synced tab joins it, though Chromium expands
+    // a group as a tab joins it.
+    @Test
+    public void aCollapsedGroupStaysCollapsedWhenASyncedTabJoinsIt() {
+        useFakes();
+        Window w = new Window("Default");
+        Token g1 = new Token(1, 1);
+        Tab p = w.tab("https://p/", true);
+        Tab a = w.tab("https://a/", false);
+        w.groupOf.put(a, g1);
+        doReturn(true).when(w.model).getTabGroupCollapsed(g1);
+        w.restored(p, a).start();
+        w.shell.saveNow();
+        String aId = syncIdOf("a", "https://a/");
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        synced.clear();
+        synced.add(saved("https://p/", true));
+        synced.add(grouped("https://a/", g1, "Holiday", aId));
+        synced.add(grouped("https://new/", g1, "Holiday", "n1"));
+        w.shell.showSyncedTodayTabs();
+        assertEquals(List.of("https://p/", "https://a/", "https://new/"), w.urls());
+        verify(w.model).setTabGroupCollapsed(g1, true);
+        verify(w.model, never()).setTabGroupCollapsed(g1, false);
+    }
+
+    // When the sync closes the shown tab, Chromium shows its right neighbour; a new group that
+    // holds it comes expanded, so the tab shown isn't hidden, though the records (with the
+    // pinned tab first, for want of the closed one) have the group collapsed.
+    @Test
+    public void aNewGroupHoldingTheTabShownAfterTheSyncsClosesComesExpanded() {
+        useFakes();
+        Window w = new Window("Default");
+        Token g = new Token(4, 4);
+        Tab p = w.tab("https://p/", true);
+        Tab x = w.tab("https://x/", false);
+        w.restored(p, x).start();
+        w.select(1);
+        w.shell.saveNow();
+        // Chromium's next tab after a close: the one to the right, here the tab the sync added.
+        doAnswer(
+                        i -> {
+                            TabClosureParams params = i.getArgument(0);
+                            int at = w.tabs.indexOf(params.tabs.get(0));
+                            w.close(params.tabs);
+                            w.index = Math.min(at, w.tabs.size() - 1);
+                            return null;
+                        })
+                .when(w.remover)
+                .forceCloseTabs(any());
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        synced.clear();
+        synced.add(saved("https://p/", true));
+        SpaceStore.SavedTab m = grouped("https://m/", g, "Trip", "m1");
+        m.groupCollapsed = true;
+        synced.add(m);
+        w.shell.showSyncedTodayTabs();
+        assertEquals(List.of("https://p/", "https://m/"), w.urls());
+        assertEquals(1, w.index);
+        verify(w.model).setTabGroupCollapsed(g, false);
+        verify(w.model, never()).setTabGroupCollapsed(g, true);
     }
 
     // A tab keeps the later of its own last use and its record's (another device's), so

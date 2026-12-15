@@ -229,6 +229,11 @@ public class SyncTest {
         String[] wanted = {"t1", "t2"};
         Sync.matchTodayTabs(live, wanted);
         verify(mNatives).matchTodayTabs(live, wanted);
+        // A group new here has no state here; one known here passes its own.
+        Sync.syncedGroupCollapsed(null, false);
+        verify(mNatives).syncedGroupCollapsed(false, false, false);
+        Sync.syncedGroupCollapsed(true, true);
+        verify(mNatives).syncedGroupCollapsed(true, true, true);
     }
 
     @Test

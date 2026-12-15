@@ -6,6 +6,7 @@
 #define LB_BROWSER_SYNC_PINNED_RECORDS_H_
 
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,13 @@ std::vector<SavedTab> WithTodaySyncIds(std::vector<SavedTab> tabs);
 // active tab went, the first tab is. `tabs` unchanged when the target isn't a list of nodes.
 std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
                                           std::string_view target_nodes_json);
+
+// Whether a synced group shows collapsed in a window: as it is on this device (`collapsed_here`),
+// or, new here, collapsed, as imported groups come, so tabs from another device don't fill the
+// sidebar; but never while it holds the shown tab, which it would hide. Both WithSynced*Tabs and
+// the windows that apply the records (which know the tab Chromium shows after the sync's closes)
+// go by it.
+bool SyncedGroupCollapsed(std::optional<bool> collapsed_here, bool holds_shown_tab);
 
 // The later of a tab's own last use and the one its record has (TodayNodesJson's, to the hour):
 // what auto-archive goes by, so a tab another device uses isn't taken.

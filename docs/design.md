@@ -551,7 +551,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   second…), so no platform keeps an id of its own and two devices that pin the same link in a
   space have one tab (`core/lb-core/src/sync/pinned.rs`). What a pinned tab shows now, whether it
   sleeps, the active tab and whether a pinned group is collapsed stay on each device; a group new
-  to a device comes collapsed there, unless it holds the active tab.
+  to a device comes collapsed there, unless it holds the active tab, and one collapsed there stays
+  so as synced tabs join it (`SyncedGroupCollapsed`, applied by each window with the tab it shows
+  after the sync's closes).
 - **Profiles.** A profile's record id is the one its bookmarks and spaces name in their `profile`
   field; each device keeps its profiles' ids (on Chromium platforms in Local State,
   `lb.sync_profiles`). A device that joins a group, or starts one, first reads the group's files
