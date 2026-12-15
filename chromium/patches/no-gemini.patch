@@ -4,7 +4,7 @@
 # Glic's kill switch: every entry point asks GlicEnabling, which asks it first.
 --- a/chrome/common/chrome_features.cc
 +++ b/chrome/common/chrome_features.cc
-@@ -525,14 +525,8 @@
+@@ -538,14 +538,8 @@
  // IMPORTANT: this feature should never be expired! It is used as the main
  // kill-switch for Glic and can be used in the future to handle unsupported
  // Chrome versions.
