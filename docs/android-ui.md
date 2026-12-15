@@ -14,7 +14,10 @@ with the desktop, the shared tab and password-manager rules in lb-core, and lb-c
 Java (`TabRules`), with Robolectric tests, and the release version on Settings → About and
 `chrome://version`. `android-arm64` and `android-x64` (for Intel and AMD Chromebooks) build it
 and run those tests, and on a
-phone emulator the blocker blocks and hides ads and the Ads switch and setting work. The phone
+phone emulator the blocker blocks and hides ads, the Ads switch and setting work, and H.264/AAC
+video plays through Media Source Extensions and HLS. Protected media isn't checked yet: the SDK
+emulator has no Widevine, only ClearKey, so it needs a device or emulator image with Google Play.
+The phone
 shell, Peek, the little window, first run's search engine and password-manager questions,
 multi-profile, the tablet sidebar on Chromium's vertical tabs, bookmarks file import and the
 phone shell's and tablet sidebar's second passes (steps 3 to 9 below) are built as far as those
