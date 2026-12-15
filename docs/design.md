@@ -451,7 +451,7 @@ These sites need standard web media features, all present in Chromium/WebKit if 
 
 | Need | Desktop | Android | iOS |
 |---|---|---|---|
-| H.264 / AAC | Build with proprietary codecs; OS decoders on Mac/Win; on Linux ffmpeg's own decoders, in the browser (§13) | OS decoders | Native |
+| H.264 / AAC | Build with proprietary codecs: ffmpeg's own decoders, in the browser, for AAC and small H.264, and the OS's for larger and encrypted H.264 on Mac/Win (§13) | The same: ffmpeg's decoders, and Android's (MediaCodec) for larger and encrypted H.264 | Native |
 | VP9, AV1, Opus | Built in | Built in | Built in (AV1 depends on device hardware) |
 | HEVC (used by some BiliBili streams) | Hardware decoders via OS, where available | Hardware decoders | Native |
 | HLS / DASH (Media Source Extensions) | Built in | Built in | Built in (HLS native) |
@@ -1070,7 +1070,7 @@ Little Browser is open source. What that means in practice:
 | What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key, the Widevine licence and VMP certificate (forks need their own). The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
 | Closed parts we use | The Widevine CDM (downloaded from Google by the desktop builds); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
-| Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. macOS, Windows and Android decode them with the OS's decoders. Linux has none, so its builds ship ffmpeg's own H.264/AAC decoders, as other Chromium-based browsers on Linux do, and we carry that patent risk. |
+| Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. Every build turns on proprietary codecs with Chromium's Chrome branding, so it ships ffmpeg's own H.264 and AAC decoders, as other Chromium-based browsers do, and we carry that patent risk. They decode AAC and H.264 below 360p; the OS's decoders take larger and encrypted H.264, HEVC and xHE-AAC on macOS, Windows and Android. Linux has no OS decoders, so ffmpeg's decode the rest there too. |
 | Security | `SECURITY.md`: private reporting through GitHub's private vulnerability reporting; we follow Chromium security releases within days. |
 | Trust | Publish build arguments and an SBOM per release; reproducible builds as a goal. |
 | Governance | Core team decides for now; write a governance doc before accepting outside maintainers. |
