@@ -49,8 +49,58 @@
   });
 
   // The demos' players, by demo.js' DEMOS name: start() plays one now, stop() ends it. The
-  // switcher below picks which demo shows.
+  // switcher below picks which demo shows. demo.js holds their rules; without it (a page cached
+  // from before it) the mocks stay still.
   const players = {};
+  const L = window.LBDemo;
+
+  // What every demo does around its runs (demo.js' runs). run(id) plays one run, whose waits
+  // reject with L.STOPPED once a newer run, or a stop, has taken over; stopped() puts the mock
+  // back still. A play is now or after ms (later: a run waiting to start). The visitor takes over
+  // with a click or focus in the mock, but on a replay button: the demo stops, so it neither plays
+  // on under them nor hides what they reach for, and the click is caught before their tap acts.
+  // Its own replay buttons (the page has a demo per platform) bring the whole mock into view below
+  // the sticky header and play it. It plays once on its own when it comes into view, unless the
+  // visitor is in it already, and its entry in players starts or stops it.
+  const demoPlayer = (name, root, runs, run, stopped) => {
+    let later = 0;
+    const play = () => {
+      clearTimeout(later);
+      run(runs.start()).catch((e) => {
+        if (e !== L.STOPPED) throw e;
+      });
+    };
+    const playIn = (ms) => {
+      clearTimeout(later);
+      later = setTimeout(play, ms);
+    };
+    const stop = () => {
+      clearTimeout(later);
+      runs.stop();
+      stopped();
+    };
+    root.addEventListener('focusin', stop);
+    root.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); }, true);
+    for (const el of (root.closest('.demo') || document).querySelectorAll('[data-peek]')) {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        const nav = document.querySelector('.nav');
+        const by = L.scrollToShow(root.getBoundingClientRect(), nav ? nav.getBoundingClientRect().bottom : 0, innerHeight);
+        if (by === null) play();
+        else {
+          scrollBy({ top: by, behavior: 'smooth' });
+          playIn(450); // let the scroll land before the demo starts
+        }
+      });
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((x) => x.isIntersecting)) return;
+      io.disconnect();
+      if (!root.contains(document.activeElement)) playIn(700);
+    }, { threshold: 0.5 });
+    io.observe(root);
+    players[name] = { start: () => { io.disconnect(); play(); }, stop };
+  };
 
   // Product mock: spaces, each with its own colour, tabs and page, and the demo.
   const mock = document.querySelector('.mock');
@@ -85,7 +135,6 @@
     // then show the sidebar with its keys. A pointer does the clicks. The card and the dot are placed in the whole mock (the window), which the Peek
     // covers; the card grows from the link, wherever the text wrapped it. demo.js holds its rules.
     // Without it or one of these elements (a page cached from before them), the mock stays still.
-    const L = window.LBDemo;
     const link = mock.querySelector('[data-peek-link]');
     const card = mock.querySelector('.m-card');
     const main = mock.querySelector('.m-main');
@@ -108,15 +157,8 @@
         mock.style.setProperty('--peek-origin', `${x - card.offsetLeft}px ${y - card.offsetTop}px`);
       };
 
-      // A newer run (the replay button) or the visitor taking over stops the one playing: its
-      // next wait rejects with L.STOPPED. later: a run waiting to start.
       const runs = L.runs(setTimeout);
       const wait = runs.wait;
-      let later = 0;
-      const playIn = (ms) => {
-        clearTimeout(later);
-        later = setTimeout(() => play(), ms);
-      };
       // The sidebar's column has slid to its new width (or it can't: reduced motion, a page not
       // drawn), so the link is where it will stay.
       const slid = (id) => new Promise((done) => {
@@ -167,9 +209,7 @@
         mock.classList.remove('peek-open', 'peek-click', 'peek-shut', 'side-hidden', 'keys-on');
         pointer.classList.remove('on', 'press', 'shift');
       };
-      const play = async () => {
-        clearTimeout(later);
-        const id = runs.start();
+      const run = async (id) => {
         reset();
         // It starts in the first space, where the Peek's link is.
         setSpace(spaces[0]);
@@ -179,77 +219,42 @@
         point([m.width * 0.82, m.height * 0.86]);
         void pointer.offsetWidth;
         pointer.style.transition = '';
-        try {
-          // Replayed while the sidebar slides back: the link moves until the column has its width.
-          if (sliding()) await slid(id);
-          await wait(id, 50);
-          pointer.classList.add('on');
-          if (blank && L.tour) {
-            for (const i of L.tour(spaces.length)) {
-              point(at(spaces[i]));
-              await wait(id, 800);
-              await press(id);
-              setSpace(spaces[i]);
-              await wait(id, 900);
-            }
+        // Replayed while the sidebar slides back: the link moves until the column has its width.
+        if (sliding()) await slid(id);
+        await wait(id, 50);
+        pointer.classList.add('on');
+        if (blank && L.tour) {
+          for (const i of L.tour(spaces.length)) {
+            point(at(spaces[i]));
+            await wait(id, 800);
+            await press(id);
+            setSpace(spaces[i]);
+            await wait(id, 900);
           }
-          await peekAndClose(id);
-          await wait(id, 500);
-          point(at(toggle));
-          await wait(id, 900);
-          await press(id);
-          mock.classList.add('side-hidden');
-          await slid(id);
-          await peekAndClose(id);
-          await wait(id, 700);
-          pointer.classList.remove('on');
-          mock.classList.add('keys-on');
-          await wait(id, 800);
-          mock.classList.remove('side-hidden');
-          await wait(id, 1200);
-          mock.classList.remove('keys-on');
-          // The page back at its top, as it started.
-          page.scrollTo({ top: 0, behavior: 'smooth' });
-        } catch (e) {
-          // Stopped: a newer run, or the visitor, took over.
-          if (e !== L.STOPPED) throw e;
         }
+        await peekAndClose(id);
+        await wait(id, 500);
+        point(at(toggle));
+        await wait(id, 900);
+        await press(id);
+        mock.classList.add('side-hidden');
+        await slid(id);
+        await peekAndClose(id);
+        await wait(id, 700);
+        pointer.classList.remove('on');
+        mock.classList.add('keys-on');
+        await wait(id, 800);
+        mock.classList.remove('side-hidden');
+        await wait(id, 1200);
+        mock.classList.remove('keys-on');
+        // The page back at its top, as it started.
+        page.scrollTo({ top: 0, behavior: 'smooth' });
       };
-      // The visitor takes over the window, with a click in it or focus on a space button: the demo
-      // stops, so it neither plays on under them nor hides what they reach for.
-      const stop = () => {
-        clearTimeout(later);
-        runs.stop();
-        reset();
-      };
-      mock.addEventListener('focusin', stop);
-      mock.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); });
-      // Its own replay buttons: the page has a demo per platform.
-      for (const el of (mock.closest('.demo') || document).querySelectorAll('[data-peek]')) {
-        el.addEventListener('click', (e) => {
-          e.preventDefault();
-          // The whole window in view, below the sticky header.
-          const nav = document.querySelector('.nav');
-          const by = L.scrollToShow(mock.getBoundingClientRect(), nav ? nav.getBoundingClientRect().bottom : 0, innerHeight);
-          if (by === null) play();
-          else {
-            scrollBy({ top: by, behavior: 'smooth' });
-            playIn(450); // let the scroll land before the demo starts
-          }
-        });
-      }
       // A window resized while a Peek is open (a phone turned): the card stays over the page.
       if (window.ResizeObserver) {
         new ResizeObserver(() => { if (mock.matches('.peek-open, .peek-shut')) aim(); }).observe(main);
       }
-      // It plays once on its own when it comes into view, unless the visitor is in it already.
-      const io = new IntersectionObserver((entries) => {
-        if (!entries.some((x) => x.isIntersecting)) return;
-        io.disconnect();
-        if (!mock.contains(document.activeElement)) playIn(700);
-      }, { threshold: 0.5 });
-      io.observe(mock);
-      players.macos = { start: () => { io.disconnect(); play(); }, stop };
+      demoPlayer('macos', mock, runs, run, reset);
     }
   }
 
@@ -259,19 +264,19 @@
   // the first), to the open tab, a scroll that hides the bar, a long-press on the link and Preview
   // page, the Peek dragged away, and back up, the bar with it. A finger does the touches.
   const phone = document.querySelector('.phone');
-  const P = window.LBDemo;
-  if (phone && P && P.phoneTour) {
-    const q = (sel) => phone.querySelector(sel);
-    const screen = q('.p-screen');
-    const page = q('.p-page');
-    const blank = q('.p-blank');
-    const link = q('[data-peek-link]');
-    const finger = q('.p-touch');
-    const spaceBtn = q('.p-space');
-    const count = q('.p-count');
+  const q = (sel) => phone && phone.querySelector(sel);
+  const screen = q('.p-screen');
+  const page = q('.p-page');
+  const blank = q('.p-blank');
+  const link = q('[data-peek-link]');
+  const finger = q('.p-touch');
+  const spaceBtn = q('.p-space');
+  const count = q('.p-count');
+  const preview = q('.p-preview');
+  const peekHead = q('.p-peek-head');
+  if (L && L.phoneTour && screen && page && blank && link && finger && spaceBtn && count && preview && peekHead) {
     const spaces = [...phone.querySelectorAll('.p-spaces button')];
     const homePages = [...phone.querySelectorAll('.p-hpage')];
-    let shown = 0;
     for (const b of spaces) b.style.setProperty('--h', b.dataset.h);
     // A space's open tab (its .on card) shown, or a card picked on its page of home.
     const showTab = (card) => {
@@ -285,7 +290,6 @@
     };
     // Space i, its colour and icon on the bar, its page of home in view and its open tab behind.
     const setSpace = (i) => {
-      shown = i;
       const b = spaces[i];
       phone.style.setProperty('--ws-hue', b.dataset.h);
       phone.style.setProperty('--p-space', String(i));
@@ -306,9 +310,7 @@
     }, { passive: true });
 
     // The visitor's taps.
-    spaceBtn.addEventListener('click', () => {
-      phone.classList.toggle('spaces-open');
-    });
+    spaceBtn.addEventListener('click', () => phone.classList.toggle('spaces-open'));
     spaces.forEach((b, i) => b.addEventListener('click', () => { setSpace(i); closeSheets(); }));
     count.addEventListener('click', () => phone.classList.toggle('home'));
     for (const card of phone.querySelectorAll('.p-card')) {
@@ -319,17 +321,13 @@
     // The demo. An element's middle in the screen's coordinates: for a wrapped link, its longest line's.
     const at = (el, fx = 0.5, fy = 0.5) => {
       const s = screen.getBoundingClientRect();
-      const r = P.aimRect(el.getClientRects()) || el.getBoundingClientRect();
+      const r = L.aimRect(el.getClientRects()) || el.getBoundingClientRect();
       return [r.left + r.width * fx - s.left, r.top + r.height * fy - s.top];
     };
-    const runs = P.runs(setTimeout);
+    const runs = L.runs(setTimeout);
     const wait = runs.wait;
-    let later = 0;
-    const playIn = (ms) => {
-      clearTimeout(later);
-      later = setTimeout(() => play(), ms);
-    };
-    const point = ([x, y]) => { finger.style.transform = `translate(${x}px, ${y}px)`; };
+    // The finger's place is its translate, so that a press, which scales it, scales it in place.
+    const point = ([x, y]) => { finger.style.translate = `${x}px ${y}px`; };
     const tap = async (id) => {
       finger.classList.add('press');
       await wait(id, 160);
@@ -346,14 +344,27 @@
       await wait(id, 620);
       finger.classList.remove('press', 'drag');
     };
+    // A run puts the mock back as a run found it: no home, sheet or hidden bar, the finger gone.
+    // playing: a run has moved it since, so that a stop puts it back, but a visitor's own taps
+    // after a run has ended stay.
+    let playing = false;
     const reset = () => {
       phone.classList.remove('home', 'bar-hidden', ...SHEETS);
       finger.classList.remove('on', 'press', 'drag', 'hold');
     };
-    const play = async () => {
-      clearTimeout(later);
-      const id = runs.start();
+    const stopped = () => {
+      if (playing) reset();
+      playing = false;
+    };
+    const run = async (id) => {
+      playing = true;
       reset();
+      // A bar sliding back from hidden (now, or from a stop just before): the tab count is where it
+      // stays once it has.
+      const bar = q('.p-bar');
+      const barMoving = Boolean(bar && bar.getAnimations && bar.getAnimations().length);
+      // Each space's open tab as the page has it, whatever a visitor picked since.
+      for (const p of homePages) showTab(p.querySelector('.p-card'));
       setSpace(0);
       page.scrollTop = 0;
       lastTop = 0;
@@ -362,109 +373,80 @@
       point([s.width * 0.7, s.height * 0.78]);
       void finger.offsetWidth;
       finger.style.transition = '';
-      try {
-        await wait(id, 50);
-        finger.classList.add('on');
-        // Home, from the tab count.
-        point(at(count));
-        await wait(id, 850);
-        await tap(id);
-        phone.classList.add('home');
-        await wait(id, 900);
-        for (const step of P.phoneTour(spaces.length)) {
-          if (step.by === 'swipe') {
-            await drag(id, [s.width * 0.78, s.height * 0.42], [s.width * 0.22, s.height * 0.42], () => setSpace(step.to));
-          } else {
-            point(at(spaceBtn));
-            await wait(id, 800);
-            await tap(id);
-            phone.classList.add('spaces-open');
-            await wait(id, 700);
-            point(at(spaces[step.to], 0.3));
-            await wait(id, 750);
-            await tap(id);
-            setSpace(step.to);
-            closeSheets();
-          }
+      await wait(id, barMoving ? 320 : 50);
+      finger.classList.add('on');
+      // Home, from the tab count.
+      point(at(count));
+      await wait(id, 850);
+      await tap(id);
+      phone.classList.add('home');
+      await wait(id, 900);
+      for (const step of L.phoneTour(spaces.length)) {
+        if (step.by === 'swipe') {
+          await drag(id, [s.width * 0.78, s.height * 0.42], [s.width * 0.22, s.height * 0.42], () => setSpace(step.to));
+        } else {
+          point(at(spaceBtn));
           await wait(id, 800);
+          await tap(id);
+          phone.classList.add('spaces-open');
+          await wait(id, 700);
+          point(at(spaces[step.to], 0.3));
+          await wait(id, 750);
+          await tap(id);
+          setSpace(step.to);
+          closeSheets();
         }
-        // Its open tab, from its card.
-        point(at(homePages[0].querySelector('.p-card.on')));
-        await wait(id, 850);
-        await tap(id);
-        phone.classList.remove('home');
-        await wait(id, 900);
-        // Reading on: the page scrolls to the link and the bar hides.
-        const top = P.phoneScrollTop(link.getBoundingClientRect(), page.getBoundingClientRect(), page.scrollTop,
-          page.scrollHeight - page.clientHeight, 70, 90);
-        await drag(id, [s.width * 0.55, s.height * 0.72], [s.width * 0.55, s.height * 0.4],
-          () => page.scrollTo({ top, behavior: 'smooth' }));
-        await wait(id, 500);
-        // The link, held: its menu, and Preview page.
-        point(at(link));
-        await wait(id, 900);
-        finger.classList.add('press', 'hold');
-        await wait(id, 650);
-        finger.classList.remove('press', 'hold');
-        phone.classList.add('menu-open');
-        await wait(id, 900);
-        point(at(q('.p-preview'), 0.35));
         await wait(id, 800);
-        phone.classList.add('menu-pick');
-        await tap(id);
-        await wait(id, 120);
-        phone.classList.remove('menu-open', 'menu-pick');
-        phone.classList.add('peek-open');
-        await wait(id, 2200);
-        // The Peek dragged down by its header, and gone.
-        const head = at(q('.p-peek-head'));
-        await drag(id, head, [head[0], head[1] + s.height * 0.3], () => phone.classList.add('peek-drag'));
-        phone.classList.remove('peek-open', 'peek-drag');
-        await wait(id, 700);
-        // Back up: the bar comes back with it.
-        await drag(id, [s.width * 0.55, s.height * 0.35], [s.width * 0.55, s.height * 0.7],
-          () => page.scrollTo({ top: 0, behavior: 'smooth' }));
-        await wait(id, 400);
-        finger.classList.remove('on');
-      } catch (e) {
-        if (e !== P.STOPPED) throw e;
       }
+      // Its open tab, from its card.
+      point(at(homePages[0].querySelector('.p-card.on')));
+      await wait(id, 850);
+      await tap(id);
+      phone.classList.remove('home');
+      await wait(id, 900);
+      // Reading on: the page scrolls to the link and the bar hides.
+      const top = L.phoneScrollTop(link.getBoundingClientRect(), page.getBoundingClientRect(), page.scrollTop,
+        page.scrollHeight - page.clientHeight, 70, 90);
+      await drag(id, [s.width * 0.55, s.height * 0.72], [s.width * 0.55, s.height * 0.4],
+        () => page.scrollTo({ top, behavior: 'smooth' }));
+      await wait(id, 500);
+      // The link, held: its menu, and Preview page.
+      point(at(link));
+      await wait(id, 900);
+      finger.classList.add('press', 'hold');
+      await wait(id, 650);
+      finger.classList.remove('press', 'hold');
+      phone.classList.add('menu-open');
+      await wait(id, 900);
+      point(at(preview, 0.35));
+      await wait(id, 800);
+      phone.classList.add('menu-pick');
+      await tap(id);
+      await wait(id, 120);
+      phone.classList.remove('menu-open', 'menu-pick');
+      phone.classList.add('peek-open');
+      await wait(id, 2200);
+      // The Peek dragged down by its header, and gone.
+      const head = at(peekHead);
+      await drag(id, head, [head[0], head[1] + s.height * 0.3], () => phone.classList.add('peek-drag'));
+      phone.classList.remove('peek-open', 'peek-drag');
+      await wait(id, 700);
+      // Back up: the bar comes back with it.
+      await drag(id, [s.width * 0.55, s.height * 0.35], [s.width * 0.55, s.height * 0.7],
+        () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+      await wait(id, 400);
+      finger.classList.remove('on');
+      playing = false;
     };
-    // The visitor takes over with a tap or focus in the phone, as on the Mac's window.
-    const stop = () => {
-      clearTimeout(later);
-      runs.stop();
-      finger.classList.remove('on', 'press', 'drag', 'hold');
-    };
-    phone.addEventListener('focusin', stop);
-    phone.addEventListener('click', (e) => { if (!e.target.closest('[data-peek]')) stop(); });
-    for (const el of (phone.closest('.demo') || document).querySelectorAll('[data-peek]')) {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        const nav = document.querySelector('.nav');
-        const by = P.scrollToShow(phone.getBoundingClientRect(), nav ? nav.getBoundingClientRect().bottom : 0, innerHeight);
-        if (by === null) play();
-        else {
-          scrollBy({ top: by, behavior: 'smooth' });
-          playIn(450);
-        }
-      });
-    }
     setSpace(0);
-    const io = new IntersectionObserver((entries) => {
-      if (!entries.some((x) => x.isIntersecting)) return;
-      io.disconnect();
-      if (!phone.contains(document.activeElement)) playIn(700);
-    }, { threshold: 0.5 });
-    io.observe(phone);
-    players.android = { start: () => { io.disconnect(); play(); }, stop };
+    demoPlayer('android', phone, runs, run, stopped);
   }
 
   // The switcher: the visitor's platform's demo first (demo.js' demoFor), the others a tap away.
   // Without scripts, or a page cached from before it, the Mac's demo shows alone.
   const pick = document.querySelector('.demo-pick');
   const LD = window.LBDownloads;
-  if (pick && P && P.demoFor && LD && LD.osFrom) {
+  if (pick && L && L.demoFor && L.mobileFrom && LD && LD.osFrom) {
     const demos = [...document.querySelectorAll('.demo[data-demo]')];
     const buttons = [...pick.querySelectorAll('[data-demo-pick]')];
     const show = (name, start) => {
@@ -478,8 +460,7 @@
     };
     const uad = navigator.userAgentData;
     const os = LD.osFrom(navigator.userAgent, (uad && uad.platform) || navigator.platform, navigator.maxTouchPoints);
-    const mobile = uad && typeof uad.mobile === 'boolean' ? uad.mobile : /Mobile/.test(navigator.userAgent);
-    show(P.demoFor(os, mobile), false);
+    show(L.demoFor(os, L.mobileFrom(uad && uad.mobile, navigator.userAgent)), false);
     pick.hidden = false;
     for (const b of buttons) b.addEventListener('click', () => show(b.dataset.demoPick, true));
   }
@@ -528,7 +509,8 @@
     const detect = async () => {
       const ua = navigator.userAgent;
       const uad = navigator.userAgentData;
-      const os = D.osFrom(ua, (uad && uad.platform) || navigator.platform, navigator.maxTouchPoints);
+      // osFrom is newer than downloads.js itself: a copy cached from before it knows no OS.
+      const os = D.osFrom ? D.osFrom(ua, (uad && uad.platform) || navigator.platform, navigator.maxTouchPoints) : null;
       let hints = null;
       if (['macos', 'windows', 'linux', 'chromeos'].includes(os) && uad && uad.getHighEntropyValues) {
         try { hints = await uad.getHighEntropyValues(['architecture', 'bitness']); } catch {}

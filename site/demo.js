@@ -59,6 +59,11 @@
   // it, and a system without a build yet (iPhone, Windows, Linux, unknown) sees the Mac's.
   const demoFor = (os, mobile) => (os === 'android' && mobile ? 'android' : 'macos');
 
+  // Whether the device is a phone, not a tablet: userAgentData's mobile where the browser has it
+  // (Chromium), else "Mobile" in the user agent, which Android phones' browsers write and tablets'
+  // don't.
+  const mobileFrom = (uaMobile, ua) => (typeof uaMobile === 'boolean' ? uaMobile : /Mobile/.test(ua || ''));
+
   // The phone's tour of the spaces on home, one page per space: each step is the space it goes to,
   // and how: a swipe to the next page, or the spaces sheet to go back round to an earlier one.
   const phoneTour = (count, from = 0) => {
@@ -78,6 +83,6 @@
     return Math.max(0, Math.min(maxTop, want));
   };
 
-  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow, tour, DEMOS, demoFor, phoneTour,
+  Object.assign(exports, { STOPPED, runs, aimRect, revealTop, scrollToShow, tour, DEMOS, demoFor, mobileFrom, phoneTour,
     phoneScrollTop });
 })(typeof module === 'object' && module.exports ? module.exports : (window.LBDemo = {}));

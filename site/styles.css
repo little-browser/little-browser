@@ -416,7 +416,9 @@ section.alt { background: var(--bg-alt); }
   --p-prev: hsl(var(--ws-hue) 50% 86%), hsl(var(--ws-hue) 40% 76%);
   --p-rim: transparent;
   position: relative;
-  height: min(640px, 82vh);
+  /* Never shorter than room for the bar and a column of text (a phone turned on its side), as the
+     Mac window keeps its 400 px. */
+  height: clamp(480px, 82vh, 640px);
   aspect-ratio: 9 / 18.5;
   max-width: 100%;
   margin: 0 auto;
@@ -469,7 +471,7 @@ section.alt { background: var(--bg-alt); }
   box-shadow: inset 0 0 0 1px var(--m-line);
   display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; white-space: nowrap;
 }
-.p-addr { justify-content: flex-start; color: var(--m-dim); overflow: hidden; text-overflow: ellipsis; display: none; }
+.p-addr { display: none; color: var(--m-dim); line-height: 36px; overflow: hidden; text-overflow: ellipsis; }
 .p-url { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .p-lock { font-size: 10px; opacity: 0.6; }
 .p-chev, .p-up { color: var(--m-dim); }
@@ -478,7 +480,7 @@ section.alt { background: var(--bg-alt); }
 .p-plus, .p-up { flex: none; width: 34px; text-align: center; font-size: 19px; }
 .p-up { display: none; font-size: 15px; }
 .phone.home .p-dom, .phone.home .p-plus { display: none; }
-.phone.home .p-addr { display: flex; }
+.phone.home .p-addr { display: block; }
 .phone.home .p-up { display: block; }
 
 /* Home: over the page, above the bar; a page per space side by side, --p-space in view. */
@@ -540,16 +542,17 @@ section.alt { background: var(--bg-alt); }
 /* Dragged down: the sheet follows the finger, then goes. */
 .phone.peek-drag .p-peek { transform: translateY(30%); transition: transform 380ms var(--ease); }
 
-/* The demo's finger: a soft disc where it touches, which a ring grows round while it holds. */
+/* The demo's finger: a soft disc where it touches, which a ring grows round while it holds. site.js
+   places it with translate, so that scale, applied after it, shrinks it where it is. */
 .p-touch {
   position: absolute; left: 0; top: 0; z-index: 6; width: 34px; height: 34px; margin: -17px 0 0 -17px;
   border-radius: 50%; background: hsl(0 0% 50% / 0.35); border: 2px solid hsl(0 0% 100% / 0.8);
   box-shadow: 0 2px 8px hsl(0 0% 0% / 0.2); pointer-events: none;
-  opacity: 0; transition: transform 700ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease);
+  opacity: 0; transition: translate 700ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease);
 }
 .p-touch.on { opacity: 1; }
 .p-touch.press { scale: 0.8; }
-.p-touch.drag { transition: transform 600ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease); }
+.p-touch.drag { transition: translate 600ms var(--ease), opacity 220ms var(--ease), scale 140ms var(--ease); }
 .p-touch::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid var(--m-accent); opacity: 0; scale: 0.6; }
 .p-touch.hold::after { opacity: 1; scale: 1; transition: scale 600ms linear, opacity 120ms; }
 

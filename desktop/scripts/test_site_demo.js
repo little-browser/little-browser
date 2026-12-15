@@ -227,3 +227,17 @@ test('the phone never scrolls past the end of its page', () => {
   assert.equal(D.phoneScrollTop(rect(20, 200, 80, 16), page, 0, 40, 70, 90), 40);
   assert.equal(D.phoneScrollTop(rect(20, 900, 80, 16), page, 0, 300, 70, 90), 300);
 });
+
+test('a phone is told from a tablet by userAgentData where the browser has it', () => {
+  assert.equal(D.mobileFrom(true, 'Mozilla/5.0 (Linux; Android 15; K)'), true);
+  assert.equal(D.mobileFrom(false, 'Mozilla/5.0 (Linux; Android 15; K) Mobile Safari/537.36'), false);
+});
+
+test('without userAgentData, an Android phone says Mobile in its user agent and a tablet does not', () => {
+  const ua = (s) => `Mozilla/5.0 (Linux; Android 15; ${s}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0`;
+  assert.equal(D.mobileFrom(undefined, `${ua('Pixel 9')} Mobile Safari/537.36`), true);
+  assert.equal(D.mobileFrom(undefined, `${ua('SM-X710')} Safari/537.36`), false);
+  assert.equal(D.mobileFrom(undefined, 'Mozilla/5.0 (Android 15; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0'), true);
+  assert.equal(D.mobileFrom(undefined, 'Mozilla/5.0 (Android 15; Tablet; rv:140.0) Gecko/140.0 Firefox/140.0'), false);
+  assert.equal(D.mobileFrom(undefined, undefined), false);
+});
