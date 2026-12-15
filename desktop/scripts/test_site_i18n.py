@@ -189,6 +189,12 @@ class Check(Env):
         (si.I18N / 'fr.json').write_text(json.dumps(d))
         self.assertIn('tags or links differ', self.run_check()[1])
 
+    def test_a_dropped_attribute_without_a_value_fails(self):
+        d = json.loads((si.I18N / 'fr.json').read_text())
+        d['strings']['Pick one, or <button data-peek>replay it</button>.'] = 'Choisissez, ou <button>rejouez</button>.'
+        (si.I18N / 'fr.json').write_text(json.dumps(d))
+        self.assertIn('tags or links differ', self.run_check()[1])
+
     def test_unused_and_script_problems_fail(self):
         d = json.loads((si.I18N / 'fr.json').read_text())
         d['strings']['Gone'] = 'Parti'

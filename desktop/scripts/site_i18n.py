@@ -362,7 +362,8 @@ def skeleton(s):
         if m.group(1):
             c[('/', m.group(2).lower())] += 1
             continue
-        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(3)))
+        # Attributes with a value and without one (data-peek, which site.js finds the button by).
+        attrs = dict(re.findall(r'([\w-]+)(?:="([^"]*)")?', m.group(3)))
         for a in ATTRS:
             attrs.pop(a, None)
         c[(m.group(2).lower(), tuple(sorted(attrs.items())))] += 1
