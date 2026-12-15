@@ -22,7 +22,7 @@
 #
 # sccache keeps its cache in S3 (SCCACHE_BUCKET, SCCACHE_REGION, SCCACHE_S3_KEY_PREFIX, set by the
 # CI job), with the host's instance role: merge-request builds write sccache/mr/, protected-ref
-# builds sccache/release/ (docs/design.md §14).
+# builds sccache/release/ (docs/design.md §13).
 set -euo pipefail
 
 extra=()

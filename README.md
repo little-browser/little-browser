@@ -24,13 +24,12 @@ Peek link previews and a command bar, and it imports your Arc spaces and tabs. S
 - [Screen layout & interaction](docs/ux.md) — the UX specification
 - [Desktop UI](docs/desktop-ui.md) — how the sidebar is built on Chromium's Views
 - [Android UI](docs/android-ui.md) — the Android shell, what it shares with desktop and what is left
-- [Widevine](docs/legal/widevine.md) and [Safe Browsing](docs/legal/safe-browsing.md) — the Google licences and access we need
 
 ## Repository layout
 
 | Path | What |
 |---|---|
-| `docs/` | Design, UX and legal documents |
+| `docs/` | Design and UX documents |
 | `chromium/` | Shared by every Chromium platform: our source tree (`lb/`), linked into Chromium as `src/lb`, the engine patches they all apply and the Chromium version pins |
 | `desktop/` | Desktop Chromium fork: build args, the desktop patch series, branding, scripts |
 | `core/` | `lb-core`, the shared Rust library (data model, the rules every platform shares, import readers, sync transport trait) |

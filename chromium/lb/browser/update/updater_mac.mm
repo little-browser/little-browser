@@ -423,7 +423,7 @@ void AddCheckForUpdatesMenuItem() {
 // Sparkle's user driver delegate (SPUStandardUserDriverDelegate) and its version displayer
 // (SUVersionDisplay): the update prompt shows the installed release as the About page does,
 // <Chromium version>-<revision> (lb::ReleaseVersion()). Sparkle would otherwise show
-// CFBundleShortVersionString, which is the Chromium version alone (docs/design.md §14).
+// CFBundleShortVersionString, which is the Chromium version alone (docs/design.md §13).
 @interface LBUserDriverDelegate : NSObject
 @end
 

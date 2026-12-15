@@ -180,15 +180,8 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    few seconds after startup (`easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`;
    `docs/desktop-ui.md`).
 
-   Limitations:
-   - **No list data yet.** Google answers that request with `400` / "Permission denied" until an
-     agreement with Google is in place (alongside the Widevine licence), so Safe Browsing is wired
-     up but has no threat lists. The key will be passed at build time (`google_api_key` GN arg from
-     a local, git-ignored file) and never committed.
-   - **Standard-mode pings beyond hash prefixes are not audited.** Settings' own text says standard
-     mode sends "URLs and bits of page content" for suspicious pages (client-side phishing
-     detection), and Chrome also checks risky downloads with Google. With a key in place, audit
-     these, disable what goes beyond hash-prefix lookups, and fix the Settings text.
+   It has no threat lists: Google answers that request with `400` / "Permission denied", as the
+   build has no API key (`google_api_key` GN arg).
 2. **Widevine.** The CDM arrives through Chromium's component updater from Google
    (`enable_widevine = true` in `args/common.gn`): downloaded at startup, then checked for updates
    every few hours. ungoogled's domain substitution breaks those URLs, so the updater paths are
@@ -221,9 +214,6 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    `ExtensionUpdateCheckTest` runs an update check against a local server: it fails if a check
    carries a ping, an install id or hardware fields, or if a check that isn't an extension's
    goes out. `fetch.sh` stops if a line of `patches/domsub-exclude.txt` matches no file.
-
-`patches/domsub-exclude.txt` is broader than strictly needed (it also keeps endpoints that other
-patches switch off). Narrow it once a network audit shows which hosts the built browser contacts.
 
 ## Branding
 

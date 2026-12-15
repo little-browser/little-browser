@@ -10,7 +10,7 @@
 #
 #   desktop/scripts/pack-macos-build.sh <arch> <tarball>
 #
-# CI's x64 build packs its app this way, and the Apple silicon Mac signs it (docs/design.md §14).
+# CI's x64 build packs its app this way, and the Apple silicon Mac signs it (docs/design.md §13).
 set -euo pipefail
 
 DESKTOP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

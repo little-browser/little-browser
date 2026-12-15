@@ -17,7 +17,7 @@
 # --input <tarball> packages a build made on another Mac instead: the tarball pack-macos-build.sh
 # made there, with the app, its args.gn and the entitlements of the tree it was built in. It is
 # unpacked into desktop/build/package-input-<arch>, which is emptied first. CI signs every
-# architecture's build on the Apple silicon Mac this way (docs/design.md §14).
+# architecture's build on the Apple silicon Mac this way (docs/design.md §13).
 #
 # --release reads the signing material from AWS Secrets Manager (little-browser/signing/
 # apple-developer-id and apple-notarization), which only the release builder can read. While the

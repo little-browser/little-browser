@@ -18,7 +18,7 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 | `chromium/` | Shared by every Chromium platform: `lb/`, our own C++ code, linked into the Chromium tree as `src/lb`; `patches/`, the engine patches they all apply; `VERSIONS`, the Chromium version pins |
 | `core/` | `lb-core`, the shared Rust library (data model, sync, import readers; later the blocker) |
 | `server/sync-store/` | The sync store (Rust): Little Browser's servers for sync, and the standalone store anyone can run |
-| `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android), `legal/` |
+| `docs/` | `design.md` (architecture, privacy, sync, release pipeline), `ux.md` (UX spec), `desktop-ui.md` (sidebar internals), `android-ui.md` (Android shell, what it shares, macOS → Android) |
 | `branding/`, `site/`, `site-i18n/` | Logo masters and icon export; the static website and its translations (`site/AGENTS.md`) |
 | `android/` | Android build of the Chromium fork: GN args, privacy patches, fetch/build scripts (Linux x64 hosts) |
 | `ios/` | Placeholder |

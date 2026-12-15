@@ -230,7 +230,7 @@ Safari Web Inspector.
 | Telemetry | **None** | No UMA/UKM, no field trials from Google. Crash reporting is opt-in. |
 | Google services | Removed | Sign-in, sync, Lens, Gemini in Chrome (no Gemini button, menu items or requests), on-device AI models, Google-hosted suggestions, promos. Help (the Help menu, its shortcut, Settings' "Get help", Android's Help & feedback) opens our site's guide, littlebrowser.app/features, not Google's Chrome help. |
 | Search | **No default — choice screen on first run** | Offer privacy-respecting engines first (e.g. DuckDuckGo, Brave Search, Startpage), plus the mainstream ones. Search **suggestions off by default** (each keystroke would go to the provider). |
-| Safe Browsing | **Standard mode on** | Local database of hash prefixes; only a short hash prefix is sent to Google on a match, never the URL. "Enhanced" (real-time) mode removed. The threat lists need an agreement with Google; until it is in place the database stays empty ([legal/safe-browsing.md](legal/safe-browsing.md)). |
+| Safe Browsing | **Standard mode on** | Local database of hash prefixes; only a short hash prefix is sent to Google on a match, never the URL. "Enhanced" (real-time) mode removed. Google doesn't serve the threat lists to the build, which has no API key, so the database is empty. |
 | Site isolation | **On** | Costs memory but is our main defence against Spectre-class attacks. Not negotiable. |
 | Extensions | Chrome Web Store, **MV3 only**, updated without pings | Install from the store's pages and update automatically from it, as in Chrome. An update check sends, per extension: its id and version, whether it is enabled (and why not), how it was installed, its install date and store cohort, and hashes of update files the browser already has; and once per check: the browser version, OS and its version, architecture, language and whether the computer is in a managed domain. No hardware details, no active-user or roll-call pings, no install ids, no install/update/uninstall events. Extensions not from the store that name no update server are checked against the store too, as in Chrome. The store page gets no referrer chain (the pages that led to it); as in Chrome, it can see which extensions are installed and turn them on or off (`chrome.management`), and extensions can't see or block its requests. Chrome removed the last Manifest V2 switches in mid-2026. Keeping MV2 alive means patching code upstream has deleted, every release. Our native blocker makes it unnecessary; uBlock Origin Lite (MV3) still works for those who want it. |
 | Incognito | Extensions off by default, all third-party storage blocked, wiped on close | |
@@ -451,37 +451,29 @@ These sites need standard web media features, all present in Chromium/WebKit if 
 
 | Need | Desktop | Android | iOS |
 |---|---|---|---|
-| H.264 / AAC | Build with proprietary codecs: ffmpeg's own decoders, in the browser, for AAC and small H.264, and the OS's for larger and encrypted H.264 on Mac/Win (§13) | The same: ffmpeg's decoders, and Android's (MediaCodec) for larger and encrypted H.264 | Native |
+| H.264 / AAC | Build with proprietary codecs: ffmpeg's own decoders, in the browser, for AAC and small H.264, and the OS's for larger and encrypted H.264 on Mac/Win (§12) | The same: ffmpeg's decoders, and Android's (MediaCodec) for larger and encrypted H.264 | Native |
 | VP9, AV1, Opus | Built in | Built in | Built in (AV1 depends on device hardware) |
 | HEVC (used by some BiliBili streams) | Hardware decoders via OS, where available | Hardware decoders | Native |
 | HLS / DASH (Media Source Extensions) | Built in | Built in | Built in (HLS native) |
-| DRM — Netflix, Disney+, Spotify, paid YouTube content | **Widevine**: licensed and signed; the CDM is downloaded from Google at startup and kept up to date, and used without asking when a site needs it | Widevine via the OS | FairPlay via WebKit, works out of the box |
+| DRM — Netflix, Disney+, Spotify, paid YouTube content | **Widevine**: the CDM is downloaded from Google at startup and kept up to date, and used without asking when a site needs it; the build has no VMP signature | Widevine via the OS | FairPlay via WebKit, works out of the box |
 
 **DRM details.** Paid streaming sites send encrypted media; the browser decrypts it through the
 EME web standard using a closed-source Content Decryption Module (CDM). Streaming services only accept
-Widevine (Google), FairPlay (Apple) or PlayReady (Microsoft). For desktop we need: (1) a Widevine
-licence agreement with Google (small browsers report long waits); (2) a
-Widevine-approved ("VMP") signature on our Windows/macOS binaries, without which most services refuse
-to play or drop quality; (3) the CDM download, served by Google through Chromium's component
-updater: the one component it fetches, at startup, and checks for updates every few hours. Playing
-contacts no one but the site: the CDM runs locally, and the site's own licence server gives the keys.
-Chromium's Protected content setting (Site settings) turns playback off. Expect third-party
-desktop browsers to be capped at roughly 720p–1080p by services; 4K usually needs hardware DRM.
-On Linux the CDM exists for x64 only: Google publishes none for Linux arm64, so there sites that
-need DRM can't play. The Linux CDM has no
-VMP, so Linux needs no signature, and services cap it lower still.
-Mobile needs none of this. Application process, checklist and drafts: [legal/widevine.md](legal/widevine.md).
-
-Plus:
-- Make sure the content blocker doesn't break players (sites fight ad blockers; filter lists need
-  fast updates — ship list updates independently of browser releases).
-- A **compatibility test matrix** (the sites above + Netflix/Spotify with Widevine enabled) runs before each
-  release: playback, seeking, quality switch, fullscreen, PiP, live streams.
+Widevine (Google), FairPlay (Apple) or PlayReady (Microsoft). On desktop the CDM is served by Google
+through Chromium's component updater: the one component it fetches, at startup, and checks for
+updates every few hours. Playing contacts no one but the site: the CDM runs locally, and the site's
+own licence server gives the keys. Chromium's Protected content setting (Site settings) turns
+playback off. The macOS build carries no Widevine-approved ("VMP") signature, without which most
+services refuse to play or drop quality; with one, services still cap third-party desktop
+browsers at roughly 720p–1080p, as 4K usually needs hardware DRM. On Linux the CDM exists for x64
+only: Google publishes none for Linux arm64, so there sites that need DRM can't play. The Linux
+CDM has no VMP, so Linux needs no signature, and services cap it lower still. Android and iOS use
+the OS's DRM (MediaDrm, and FairPlay through WebKit).
 
 ### 7.13 Update check and prompt
 The desktop browser checks for a new version and asks the user to update. On macOS that is
 Sparkle (`chromium/lb/browser/update/`), which `package-macos.sh` adds to a release: it reads the
-update feed (§9, §14) every four hours while the browser runs. When a newer version is out it shows
+update feed (§9, §13) every four hours while the browser runs. When a newer version is out it shows
 its small update window once the user is in the browser: right away if the browser was just opened
 or the computer was idle, otherwise the next time the user comes back to the browser, so it never
 takes the keyboard mid-typing. The window, and the download's progress after it, stays above the
@@ -496,7 +488,7 @@ Updates…** right after About Little Browser, and the About page has a button o
 to the version: the user's own check, which shows Sparkle's progress, then "You're up to date" or
 the update window, also for a version put off with Later. Development builds have no updater, and
 neither shows.
-A copy installed with Homebrew (§14) updates itself the same way: its cask says so
+A copy installed with Homebrew (§13) updates itself the same way: its cask says so
 (`auto_updates`), so `brew upgrade` leaves it to the browser. Windows will get our own updater.
 Linux updates come from our apt and dnf repos or from Flathub, so there the prompt points to the
 package manager or Flatpak instead of updating itself; no Linux package updates itself. Android and iOS
@@ -998,7 +990,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 
 | Purpose | What it is | Sees |
 |---|---|---|
-| Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent, and Linux's signed apt and dnf repos; Linux's Flatpak is on Flathub, built from our released files). Homebrew installs download the same files, from a cask in our tap on GitHub (§14), which GitHub serves to `brew` | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§14) |
+| Updates and downloads (desktop) | Static files on `downloads.littlebrowser.app` (S3 + CloudFront): the releases, `releases.json`, and on macOS one Sparkle feed per architecture, `updates/macos-arm64.xml` and `updates/macos-x64.xml`, with signed update files under `updates/` (later: Windows' equivalent, and Linux's signed apt and dnf repos; Linux's Flatpak is on Flathub, built from our released files). Homebrew installs download the same files, from a cask in our tap on GitHub (§13), which GitHub serves to `brew` | IP, version and platform. Its log keeps only each request's time, method, file, status and bytes sent (no IP address or user agent), for a week, to count downloads (§13) |
 | Mobile distribution | App Store, Google Play; Android's APK and our F-Droid repository (static files on `downloads.littlebrowser.app/fdroid/repo`) | — (store's own data); the downloads host's log, as above |
 | Filter-list updates | Every 4 days, straight from the lists' maintainers: `easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`; an hour later after a failed download | IP, version (the user agent); no cookies |
 | Widevine DRM component (desktop) | Chromium's component updater, `update.googleapis.com`: the CDM's download, then an update check at startup and every few hours, with no pings, install id or hardware fields; no other component is fetched | IP, the CDM's version, browser version, OS, language |
@@ -1009,15 +1001,12 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 
 ---
 
-## 10. Engineering reality (cost)
+## 10. Build cost
 
 - A Chromium source tree is ~15 GB plus 10–25 GB of output; a clean build took ~2.5 h on a 14-core
-  M4 Pro. We need dedicated builders with build caching, plus macOS and Windows signing, from day
-  one — see §14.
-- Every 4 weeks a new Chromium major: rebase, fix patches, run the test matrix, release. Security
-  point releases in days. This is **permanent** work: plan for 1–2 engineers on it, always.
-
----
+  M4 Pro, so CI builds on dedicated builders with a compiler cache (§13).
+- A new Chromium major comes every 4 weeks, with security point releases in between: each is a
+  bump that rebases our patches, then a release (§13).
 
 ---
 
@@ -1042,46 +1031,31 @@ platform supported at the time (AGENTS.md).
 
 ---
 
-## 12. Main risks
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Rebase burden grows with every feature | Releases slip, security fixes late | Minimal patch policy (section 1), separate source tree, upstream features first (e.g. vertical tabs) |
-| Sites break due to blocking | Users leave | Per-site toggle, fast list updates, compatibility matrix |
-| Widevine licence slow or refused | Netflix/Spotify don't work on desktop | Apply early; desktop can ship without it if needed |
-| Sync UX too hard without accounts | Low adoption of sync | Pairing by one short code, clear recovery story, guided own-cloud-storage setup |
-| Multi-profile on Android | Chromium's Android Java mostly assumes one profile | Each window's profile provider gives its own profile, and the window in front is the last used profile, so what asks for "the" profile follows it, as on the desktop (android-ui.md, Multi-profile) |
-| Sync store outage or data loss | Sync through our servers pauses | Devices keep full copies and upload a fresh snapshot; own storage is the other route |
-| iOS feature parity limits | Different behaviour across platforms | Document differences, same concepts not identical behaviour |
-
----
-
-## 13. Open-source release
+## 12. Open-source release
 
 Little Browser is open source. What that means in practice:
 
 | Topic | Plan |
 |---|---|
 | Licence | Our code: **MPL-2.0**. Chromium: BSD-3 (its third-party notices are generated into `about:credits`). Each file carries the MPL header. |
-| Repository | Hosted on **GitLab**, which runs CI and releases. A **read-only mirror on GitHub** (`github.com/little-browser/little-browser`) carries the protected branches (`main`) and release tags; feature, fix and `bump/*` branches stay on GitLab. GitHub pull requests are off, because the next push would overwrite a merge there; GitHub Issues are on for bug reports. The **Homebrew tap**, `github.com/little-browser/homebrew-tap` (MPL-2.0), holds only the cask the release pipeline writes (§14), with its issues and pull requests off: reports go to the main repository. |
+| Repository | Hosted on **GitLab**, which runs CI and releases. A **read-only mirror on GitHub** (`github.com/little-browser/little-browser`) carries the protected branches (`main`) and release tags; feature, fix and `bump/*` branches stay on GitLab. GitHub pull requests are off, because the next push would overwrite a merge there; GitHub Issues are on for bug reports. The **Homebrew tap**, `github.com/little-browser/homebrew-tap` (MPL-2.0), holds only the cask the release pipeline writes (§13), with its issues and pull requests off: reports go to the main repository. |
 | Name and IDs | **Little Browser**; site **littlebrowser.app**. App IDs use its reverse: macOS `app.littlebrowser.LittleBrowser`, Android `app.littlebrowser.browser`; iOS takes the same `app.littlebrowser.` prefix. An app ID can't change after release without breaking updates and store listings. Logo and usage rules: `branding/`. |
 | Contributions | **DCO** sign-off (`git commit -s`) rather than a CLA — lighter for contributors; see `CONTRIBUTING.md`. |
 | Trademark | MPL grants no rights to the name or logo. Forks must rebrand (Firefox model). |
-| What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key, the Widevine licence and VMP certificate (forks need their own). The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
+| What stays private | Code-signing keys (Android's app signing and upload keys among them), update-feed signing keys, the F-Droid repository key, the Homebrew tap's deploy key, app-store accounts and Google Play's service account key. The certificates' SHA-256 fingerprints are public: `android/signing/`, where `signing-keys.sh` writes each as it makes the key. |
 | Closed parts we use | The Widevine CDM (downloaded from Google by the desktop builds); OS media decoders. Nothing closed is in our repo. |
 | Filter lists | Not bundled; downloaded at runtime from their maintainers — keeps their licences (GPL / CC BY-SA) separate from ours. |
 | Codecs | H.264/AAC are a **patent** question, separate from open-source licensing. Every build turns on proprietary codecs with Chromium's Chrome branding, so it ships ffmpeg's own H.264 and AAC decoders, as other Chromium-based browsers do, and we carry that patent risk. They decode AAC and H.264 below 360p; the OS's decoders take larger and encrypted H.264, HEVC and xHE-AAC on macOS, Windows and Android. Linux has no OS decoders, so ffmpeg's decode the rest there too. |
 | Security | `SECURITY.md`: private reporting through GitHub's private vulnerability reporting; we follow Chromium security releases within days. |
-| Trust | Publish build arguments and an SBOM per release; reproducible builds as a goal. |
-| Governance | Core team decides for now; write a governance doc before accepting outside maintainers. |
+| Governance | The core team decides. |
 
-## 14. Build and release pipeline
+## 13. Build and release pipeline
 
 | Job | Runs on | When |
 |---|---|---|
 | Fast checks: Rust core, script lint, `patch-check` and `android-patch-check`, release bot | `lb-linux`: small AWS Linux spot | Every push and merge request |
 | Sync store: checks (with DynamoDB Local and an S3-compatible server as services), the Lambda build, deploy and an end-to-end test | `lb-linux`; deploys on `lb-linux-protected` | Checks when `server/sync-store/` changes; `main` deploys the dev store, tests it, and once that passes deploys the prod store; a `sync-store-v*` tag deploys the prod store directly |
-| Chromium build, macOS arm64 and x64 | Macs of our own, one per architecture, each building natively: `lb-macos-arm64` (Apple silicon) and `lb-macos-x64` (Intel), shell runners with a local compiler cache. The Apple silicon Mac signs both architectures' builds (§14, step 5), through a GitLab ID token (`LB_MACOS_SIGNING_ROLE_ARN`). Or, with `LB_MACOS_HOST` `ec2`, arm64 on an EC2 Mac host (mac2-m2pro) allocated per release by the `macos-arm64-host` job | **Release tags only**: hours per version bump; the x64 build is started by hand, as an Intel Mac's cold build takes over 15 hours |
+| Chromium build, macOS arm64 and x64 | Macs of our own, one per architecture, each building natively: `lb-macos-arm64` (Apple silicon) and `lb-macos-x64` (Intel), shell runners with a local compiler cache. The Apple silicon Mac signs both architectures' builds (§13, step 5), through a GitLab ID token (`LB_MACOS_SIGNING_ROLE_ARN`). Or, with `LB_MACOS_HOST` `ec2`, arm64 on an EC2 Mac host (mac2-m2pro) allocated per release by the `macos-arm64-host` job | **Release tags only**: hours per version bump; the x64 build is started by hand, as an Intel Mac's cold build takes over 15 hours |
 | Chromium build, Linux x64 and arm64 / Windows | 64 vCPU AWS **spot** instances (300–400 GB disk), one job per host. Linux builds both architectures on the x64 runners, because Chromium's clang and Rust exist for x64 hosts only: arm64 is cross-compiled against Chromium's arm64 sysroot, as Google builds Chrome for arm64 Linux. Its unit tests run natively on a Graviton runner (`lb-linux-arm64-build`, the `linux-arm64-tests` job), from the build job's test binaries. `lb-linux-build` / `lb-windows-build` for merge requests, `lb-linux-release` / `lb-windows-release` for protected refs | Linux (`linux-x64`, `linux-arm64`, `linux-arm64-tests`): every merge request that touches the browser, otherwise manual; release tags join with the Linux packages. Windows: once its recipe exists |
 | Chromium build, Android arm64 and x64 (`android-arm64`, `android-x64`: x64 for Intel and AMD Chromebooks) | `lb-linux-build`, through the `.linux-chromium` CI template the Linux desktop builds use as well: a fresh `ubuntu:26.04` per job, prepared by `desktop/scripts/linux-build-host.sh` (fetch tools, sccache) | `android-arm64`: every merge request that touches the browser, otherwise manual. `android-x64`: manual. On release tags, both, on `lb-linux-release` (`sccache/release/`) |
 | Compiler cache | **sccache** via GN `cc_wrapper`, with Clang modules off (sccache caches no compile that uses them), and on Linux built with our patches (`chromium/sccache`, `chromium/scripts/build-sccache.sh`; stock sccache caches none of Chromium's compiles, which pass AllocToken's mode through `-Xclang`), keyed by file content, so it survives `fetch.sh` recreating the tree. S3 bucket for the spot instances, with separate `sccache/mr/` and `sccache/release/` prefixes and roles (a job's container uses its host's role), and a read-only user for builds on our own Linux machines (`android/README.md`); on our own Macs, their own disk (on the EC2 Mac only when it keeps a persistent data volume). Same checkout path on every runner so keys match | Always |
@@ -1123,8 +1097,8 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    scripts take no other (`release_revision` in `chromium/scripts/lib.sh`), the `release-tag`
    check fails a `v*` tag of another form, and `auto-tag` stops rather than tag past `-10`.
 4. **Build.** On the tag, builders run `desktop/scripts/fetch.sh` + `build.sh` from scratch, with
-   the compiler cache; keys (Safe Browsing, Widevine signing) are injected from protected
-   CI/CD variables, never committed. `LB_RELEASE=<version>` (the tag without its `v`) gives the
+   the compiler cache; signing keys are injected from protected CI/CD variables, never
+   committed. `LB_RELEASE=<version>` (the tag without its `v`) gives the
    build its revision (GN `lb_release_revision`), so the About page and `chrome://version` show
    the release, `157.0.8103.78-3`, on macOS and Android alike (`lb::ReleaseVersion()`), and so
    does the macOS update prompt for the installed version; the user agent and everything else sent

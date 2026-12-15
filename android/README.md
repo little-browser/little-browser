@@ -256,7 +256,7 @@ exactly: no fuzz.
 
 ## Release
 
-A release tag (`v<Chromium version>-<revision>`, docs/design.md §14) runs, for each CPU:
+A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for each CPU:
 
 1. `android-<cpu>`: `build.sh` with `LB_RELEASE`, which puts the revision into the
    version code (GN's `lb_android_version_code`, `release-version-code.patch`), `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;

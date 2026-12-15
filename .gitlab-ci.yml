@@ -1,6 +1,6 @@
 # Little Browser CI/CD: GitLab hosting and CI, on the project's own AWS account, with macOS builds
 # on Macs of our own.
-# Release pipeline: docs/design.md §14.
+# Release pipeline: docs/design.md §13.
 #
 # Runners: this project's own, in the Little Browser AWS account, managed by the
 # infrastructure repository. Shared and group runners are disabled for this project.

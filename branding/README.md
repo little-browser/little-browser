@@ -112,5 +112,5 @@ The desktop sidebar tints itself with HSV (space hue, 0.55, 0.85), not with the 
   dark. Don't retype it in a font, stretch it, or add effects. "Little Bro" is a nickname for
   copy, not a logo.
 - **In the app.** The Start page and tab icon may tint the tile with the current space hue so it sits calmly in the sidebar. The installed app icon stays Little Blue.
-- **Forks.** The code is MPL-2.0, but the licence grants no rights to the name or logo (§13
+- **Forks.** The code is MPL-2.0, but the licence grants no rights to the name or logo (§12
   of docs/design.md). Forks must use their own name and icon.

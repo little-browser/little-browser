@@ -11,7 +11,7 @@
 namespace lb {
 
 // The release people install, as its tag names it: "<Chromium version>-<revision>", such as
-// "157.0.8103.78-3" (docs/design.md §14). A revision of 0 or less means a build that isn't a
+// "157.0.8103.78-3" (docs/design.md §13). A revision of 0 or less means a build that isn't a
 // release, which is the Chromium version alone.
 std::string FormatReleaseVersion(std::string_view chromium_version, int revision);
 

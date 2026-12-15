@@ -14,7 +14,7 @@ is_debug = false
 symbol_level = 0
 blink_symbol_level = 0
 
-# The app ID (docs/design.md §13). Chromium's default is org.chromium.chrome.
+# The app ID (docs/design.md §12). Chromium's default is org.chromium.chrome.
 chrome_public_manifest_package = "app.littlebrowser.browser"
 
 # No Google API keys, so no Google services. These are Chromium's defaults, spelled out.
