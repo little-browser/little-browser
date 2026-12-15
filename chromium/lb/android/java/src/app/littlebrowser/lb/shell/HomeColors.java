@@ -5,10 +5,10 @@
 package app.littlebrowser.lb.shell;
 
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Color;
 
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.ui.util.ColorUtils;
 
 /**
  * Home's colours (docs/ux.md §10, Home): its rows' and cards' surface, a card's preview frame,
@@ -64,9 +64,7 @@ final class HomeColors {
     /** The colours for {@code context}'s theme, or incognito's in {@code incognito}. */
     static HomeColors of(Context context, boolean incognito) {
         if (incognito) return INCOGNITO;
-        int night = context.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK;
-        return night == Configuration.UI_MODE_NIGHT_YES ? NIGHT : LIGHT;
+        return ColorUtils.inNightMode(context) ? NIGHT : LIGHT;
     }
 
     /** The text's colour at {@code alpha} (0–0xff). */
