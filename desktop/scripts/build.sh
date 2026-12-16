@@ -26,6 +26,8 @@
 # LB_RELEASE=<version> (CI, on a release tag: 157.0.8103.78-3 for v157.0.8103.78-3) builds that
 # release: the About page and chrome://version show its version, revision included. It stops on a
 # tree that isn't on that release's Chromium version.
+# A release also needs LB_GOOGLE_API_KEY, the Safe Browsing key (a CI variable), which it builds in
+# as google_api_key; other builds have none.
 set -euo pipefail
 
 DESKTOP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,6 +73,7 @@ if [ "$DEV" = 1 ]; then
 fi
 
 write_gn_args "$SRC/$OUT_REL" "$ARCH" "${ARG_FILES[@]}"
+add_google_api_key "$SRC/$OUT_REL"   # a release only: Safe Browsing's threat lists
 cd "$SRC"
 platform_prebuild "$OUT_REL"   # in this shell: what it exports (macOS: SDKROOT, Linux: PATH) reaches the build
 # shellcheck disable=SC2086  # PLATFORM_TARGETS and LB_EXTRA_TARGETS are lists

@@ -180,8 +180,11 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    few seconds after startup (`easylist.to`, `ublockorigin.github.io`, `pgl.yoyo.org`;
    `docs/desktop-ui.md`).
 
-   It has no threat lists: Google answers that request with `400` / "Permission denied", as the
-   build has no API key (`google_api_key` GN arg).
+   The threat lists need an API key. A release build (`LB_RELEASE`) takes it from the CI
+   variable `LB_GOOGLE_API_KEY` as `google_api_key` (`add_google_api_key` in
+   `chromium/scripts/lib.sh`) and fails without it; the key's Google Cloud project enables the
+   Safe Browsing API only. Dev and merge-request builds have no key, so Google answers their
+   request with `400` / "Permission denied" and their database stays empty.
 2. **Widevine.** The CDM arrives through Chromium's component updater from Google
    (`enable_widevine = true` in `args/common.gn`): downloaded at startup, then checked for updates
    every few hours. ungoogled's domain substitution breaks those URLs, so the updater paths are

@@ -33,7 +33,7 @@ LIB = os.path.join(SCRIPTS, "lib.sh")
 # never reach a test's output.
 LIB_ENV = ("CI", "LB_RELEASE", "CHROMIUM_VERSION", "LB_CC_WRAPPER", "LB_NINJA_FLAGS", "LB_IMDS_URL",
            "SCCACHE_BUCKET", "SCCACHE_IDLE_TIMEOUT", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-           "AWS_SESSION_TOKEN")
+           "AWS_SESSION_TOKEN", "LB_GOOGLE_API_KEY")
 
 
 def bash(script, env=None, check=True):
@@ -858,6 +858,47 @@ class RunNinjaTest(unittest.TestCase):
                 self.assertNotIn("reached", result.stdout)
 
 
+class AddGoogleApiKeyTest(unittest.TestCase):
+    RELEASE = {"LB_RELEASE": "157.0.8103.78-3"}
+
+    def setUp(self):
+        self.out = tempfile.mkdtemp(prefix="lb-out-")
+        write(os.path.join(self.out, "args.gn"),
+              'google_api_key = ""\nis_official_build = true\ntarget_cpu = "arm64"\n')
+
+    def args(self):
+        with open(os.path.join(self.out, "args.gn")) as f:
+            return f.read()
+
+    def test_a_release_gets_the_key_in_place_of_the_empty_one(self):
+        bash(f"add_google_api_key {self.out}",
+             env={**self.RELEASE, "LB_GOOGLE_API_KEY": "AIzaTest_key-123"})
+        self.assertEqual(self.args(), 'is_official_build = true\ntarget_cpu = "arm64"\n'
+                                      'google_api_key = "AIzaTest_key-123"\n')
+
+    def test_other_builds_stay_keyless(self):
+        for env in ({"LB_GOOGLE_API_KEY": "AIzaTest"}, {"LB_RELEASE": "", "LB_GOOGLE_API_KEY": "AIzaTest"}):
+            bash(f"add_google_api_key {self.out}", env=env)
+            self.assertIn('google_api_key = ""\n', self.args())
+            self.assertNotIn("AIzaTest", self.args())
+
+    def test_a_release_without_the_key_fails(self):
+        for key in ({}, {"LB_GOOGLE_API_KEY": ""}):
+            result = bash(f"add_google_api_key {self.out}", env={**self.RELEASE, **key}, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("needs LB_GOOGLE_API_KEY", result.stderr)
+            self.assertIn('google_api_key = ""\n', self.args())
+
+    # A key is pasted into GN as a string: a quote or newline in it would change other args.
+    def test_a_key_that_isnt_one_fails(self):
+        for key in ('AIza"\nis_debug = true', "AIza key", "AIza$x"):
+            result = bash(f"add_google_api_key {self.out}",
+                          env={**self.RELEASE, "LB_GOOGLE_API_KEY": key}, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("isn't an API key", result.stderr)
+            self.assertNotIn("is_debug", self.args())
+
+
 class GnBuildTest(unittest.TestCase):
     def setUp(self):
         self.src = tempfile.mkdtemp(prefix="lb-src-")
@@ -876,6 +917,14 @@ class GnBuildTest(unittest.TestCase):
         self.assertIn('  target_cpu = "arm64"', out)
         self.assertEqual(self.calls(), ["gn gen out/A --fail-on-unused-args",
                                         "ninja -C out/A chrome lb_unittests"])
+
+    # The log shows that a key is set, never the key itself.
+    def test_the_key_is_not_printed(self):
+        write(os.path.join(self.src, "out", "A", "args.gn"),
+              'target_cpu = "arm64"\ngoogle_api_key = "AIzaSecret"\n')
+        out = bash(f"gn_build {self.src} out/A tools/gn tools/ninja chrome").stdout
+        self.assertNotIn("AIzaSecret", out)
+        self.assertIn("  google_api_key = (set)", out)
 
     def test_ninja_flags(self):
         bash(f"gn_build {self.src} out/A tools/gn tools/ninja chrome",

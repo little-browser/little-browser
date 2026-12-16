@@ -414,6 +414,24 @@ run_ninja() {
     { print; fflush() }'
 }
 
+# add_google_api_key <out dir>: on a release build (LB_RELEASE), sets google_api_key in
+# <out dir>/args.gn to LB_GOOGLE_API_KEY (a CI variable), replacing the empty one ungoogled's
+# flags.gn sets. The key lets Safe Browsing download its threat lists (desktop/README.md); the
+# Google Cloud project behind it enables the Safe Browsing API only. A release without the key
+# fails rather than ship with an empty database; other builds are left keyless. gn_build doesn't
+# print the key.
+add_google_api_key() {
+  local out="$1"
+  [ -n "${LB_RELEASE:-}" ] || return 0
+  [ -n "${LB_GOOGLE_API_KEY:-}" ] ||
+    die "a release build needs LB_GOOGLE_API_KEY (the Safe Browsing key, a CI variable)"
+  [[ "$LB_GOOGLE_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]] ||
+    die "LB_GOOGLE_API_KEY isn't an API key: only letters, digits, - and _"
+  { grep -v '^google_api_key = ' "$out/args.gn" || true; } > "$out/args.gn.new"
+  echo "google_api_key = \"$LB_GOOGLE_API_KEY\"" >> "$out/args.gn.new"
+  mv "$out/args.gn.new" "$out/args.gn"
+}
+
 # gn_build <src> <out dir, relative to src> <gn> <ninja> <target>...: gn gen (every arg must be
 # one the tree knows), then ninja, with LB_NINJA_FLAGS (e.g. "-k 0" to collect every error in
 # one pass). <gn> and <ninja> are commands, relative to <src> or on PATH. With sccache, its stats
@@ -421,7 +439,8 @@ run_ninja() {
 gn_build() {
   local src="$1" out_rel="$2" gn="$3" ninja="$4" status=0
   shift 4
-  echo "args.gn ($out_rel):"; sed 's/^/  /' "$src/$out_rel/args.gn"
+  echo "args.gn ($out_rel):"
+  sed -e 's/^google_api_key = "..*"$/google_api_key = (set)/' -e 's/^/  /' "$src/$out_rel/args.gn"
   # Chained with &&: errexit is off inside a command followed by ||.
   # shellcheck disable=SC2086
   (
