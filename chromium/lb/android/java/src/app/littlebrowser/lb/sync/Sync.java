@@ -286,6 +286,11 @@ public final class Sync {
         SyncJni.get().checkNow();
     }
 
+    /** A window came to the front: checks the store, unless a check ended moments ago. */
+    public static void cameToFront() {
+        SyncJni.get().cameToFront();
+    }
+
     public static void cancelJoin() {
         SyncJni.get().cancelJoin();
     }
@@ -634,6 +639,8 @@ public final class Sync {
         void cancelJoin();
 
         void checkNow();
+
+        void cameToFront();
 
         boolean asksAboutOwnData();
 

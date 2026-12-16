@@ -98,8 +98,11 @@ class SyncService {
 
   // Starts a new group on the sync store for this device (Settings → Sync → Turn on sync).
   void TurnOn(const std::string& device_name);
-  // Checks now (opening, coming to the front).
+  // Checks now (opening, Settings → Sync).
   void CheckNow();
+  // A window of the browser came to the front: checks now, unless one runs or ended moments ago
+  // (lb-core's schedule::check_on_front).
+  void CameToFront();
   // Turns sync off on this device (docs/ux.md section 15): it keeps everything, marks itself as
   // left, takes its token off the store (on the group's last device that deletes the group) and
   // forgets the group. On a removed device it only forgets the group.

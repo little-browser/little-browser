@@ -50,6 +50,8 @@ little-window.patch                 # links from other apps open in a little win
 peek-open-as-tab-native.patch       # the tab doesn't type the page again, which Peek's sheet typed (native half of the next)
 peek-open-as-tab.patch              # Peek's open as tab keeps the page: the sheet hands its WebContents to the tab
 peek-sheet-span.patch               # tablets: Peek's sheet laid out over the page area, as the desktop's
+peek-follows-tab-deps.patch         # the Peek sheet's build: PeekTabFollower, and our Java for TabRules (native half of the next)
+peek-follows-tab.patch              # Peek stays with its tab: hidden while another tab is shown, back as it was with it
 link-menu-phone.patch               # tablets: holding a link gives the phone's link menu
 vertical-tabs-on.patch              # tablets: Chromium's vertical tabs are on (native half of the next)
 vertical-tabs-sidebar.patch         # tablets: vertical tabs by default, laid out as the desktop's sidebar at its widths
@@ -82,6 +84,7 @@ settings-no-google.patch            # Settings has no Google services or Passwor
 no-home-modules.patch               # the new tab page has no home modules (tips, Safety Hub, price tracking, ...)
 no-ntp-customization-promo.patch    # no "customize your homepage" sheet, bubble or card
 no-startup-notification-prompt.patch  # notifications are asked for in context only, not at startup
+contextual-notification-permission.patch  # notifications asked for in context: the first incognito tab (its notification closes them all), the first download
 #
 # What people see:
 welcome-terms-url.patch             # the address of our terms of use (native half of the next)
@@ -96,3 +99,4 @@ no-new-windows.patch                # no New window, Open in new window or incog
 no-ntp-shortcuts.patch              # no shortcuts (most visited tiles) on the new tab page
 no-group-strip.patch                # phones: no group strip over the bar; home shows the groups
 no-background-tab-toast.patch       # a tab opened behind the page gets our notice, not Chromium's toast too
+url-bar-blank-no-warning.patch      # a blank address (home over a page) has no spoken security warning

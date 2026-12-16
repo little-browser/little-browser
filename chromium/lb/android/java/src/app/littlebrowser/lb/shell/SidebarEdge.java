@@ -242,6 +242,15 @@ public final class SidebarEdge {
     }
 
     /**
+     * A tab picked in the sidebar of {@code activity}'s window: picking it says which page to see,
+     * so a slid-in sidebar slides out from over it, as nothing else on a touch screen tells it the
+     * user is done with it (docs/ux.md §10, Tablets). A shown or hidden sidebar stays as it is.
+     */
+    public static void tabPicked(@Nullable Activity activity) {
+        if (activity != null) slideOut(activity);
+    }
+
+    /**
      * Whether the change from {@code was} to {@code state} is the first hide, whose notice hasn't
      * been shown ({@code noticeShown}): shown, then hidden.
      */

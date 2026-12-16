@@ -607,6 +607,18 @@ class SyncService::Impl {
     CheckNow();
   }
 
+  // Wall-clock time, so the time asleep counts; a clock set back counts as long ago.
+  void CameToFront() {
+    const uint64_t now = NowMs();
+    const int64_t since_last =
+        last_check_ended_ms_ == 0 || now < last_check_ended_ms_
+            ? -1
+            : static_cast<int64_t>(now - last_check_ended_ms_);
+    if (core::sync_check_on_front(checks_.checking(), since_last)) {
+      CheckNow();
+    }
+  }
+
   void CheckNow() {
     if (owner_->state_ != SyncState::kOn) {
       return;
@@ -909,6 +921,7 @@ class SyncService::Impl {
       return;
     }
     owner_->last_check_ = checks_.last();
+    last_check_ended_ms_ = NowMs();
     VLOG(1) << "lb sync: checked, " << (changed ? "records changed" : "nothing new")
             << ", next in " << next;
     if (then == SyncChecks::Next::kLeave) {
@@ -1376,6 +1389,9 @@ class SyncService::Impl {
   int group_ = 0;
   // When this device last let a new one in (Unix ms), 0 if not since it started: see Welcome().
   uint64_t added_at_ms_ = 0;
+  // When the last check ended (Unix ms), 0 if none has since the browser opened: see
+  // CameToFront().
+  uint64_t last_check_ended_ms_ = 0;
   // A recovery phrase being made, and whether it waits for a check to put the group on the store.
   base::OnceCallback<void(std::vector<std::string>)> phrase_done_;
   bool phrase_after_check_ = false;
@@ -1486,6 +1502,10 @@ const char* SyncPlatformName() {
 
 void SyncService::CheckNow() {
   impl().CheckNow();
+}
+
+void SyncService::CameToFront() {
+  impl().CameToFront();
 }
 
 void SyncService::TurnOff() {

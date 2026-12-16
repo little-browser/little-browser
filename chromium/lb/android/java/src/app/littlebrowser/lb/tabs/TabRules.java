@@ -136,6 +136,26 @@ public final class TabRules {
         return TabRulesJni.get().chooseTabToShow(asleep, lastFocused, inCollapsedGroup);
     }
 
+    @IntDef({PeekTabAction.NONE, PeekTabAction.HIDE, PeekTabAction.SHOW, PeekTabAction.CLOSE})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PeekTabAction {
+        int NONE = 0;
+        int HIDE = 1;
+        int SHOW = 2;
+        int CLOSE = 3;
+    }
+
+    /**
+     * What a change of the shown tab does to a Peek, which belongs to the tab it was opened over:
+     * showing another tab hides it, showing its tab again brings it back as it was, and it goes
+     * with its tab. {@code tabInWindow}: its tab is still one of the window's; {@code tabShown}:
+     * it is the tab shown; {@code peekShown}: the Peek is showing.
+     */
+    public static @PeekTabAction int peekTabAction(
+            boolean tabInWindow, boolean tabShown, boolean peekShown) {
+        return TabRulesJni.get().peekTabAction(tabInWindow, tabShown, peekShown);
+    }
+
     /** {@link #pageInput}'s bits. */
     public static final int ASKS_BEFORE_LEAVING = 1;
 
@@ -172,5 +192,7 @@ public final class TabRules {
         int chooseTabToShow(boolean[] asleep, long[] lastFocused, boolean[] inCollapsedGroup);
 
         int pageInput(WebContents contents);
+
+        int peekTabAction(boolean tabInWindow, boolean tabShown, boolean peekShown);
     }
 }

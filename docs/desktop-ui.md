@@ -326,7 +326,9 @@ empty until they go back (tabs on top). The buttons start after the window butto
 entering and leaving it), the macOS title bar is as high as the row of buttons, not
 the whole toolbar, so the window buttons sit centred on it (`BrowserView::GetFrameElementInfo`),
 and a press on the row that isn't on a button drags the window (`lb::IsSidebarToolbarCaption`,
-asked by the strip's hit test). The sidebar opens at, and narrows to, 312 px
+asked by the strip's hit test); so does a press in the margin above the page, right across the
+window (`lb::IsAboveContentsCard`, asked by `BrowserView::NonClientHitTest`,
+`window-drag-above-page-ui.patch`). The sidebar opens at, and narrows to, 312 px
 (`sidebar-max-width.patch`), just room for the row. Chromium's profile button is hidden in every
 window (`lb::PlaceToolbar`): spaces are in the ⋮ menu's Spaces submenu, profiles in Settings, and Cmd+Shift+M
 (`IDC_SHOW_AVATAR_MENU`) opens the ⋮ menu (`lb::HandleCommand`). The tabbed layout leaves the toolbar out of the
@@ -467,7 +469,7 @@ sidebar switches space, once per gesture and without wrap-around.
   bounds and hides the current one.
 - **After every switch** the controller saves the window's space and calls
   `ResetFromCurrentBrowsers()`; without it Chromium's session file keeps listing detached tabs.
-- **Private windows** get one unsaved "Private" space.
+- **Private windows** get one unsaved "Private" space, and open the command bar for a new tab the first time they come to the front (`OpensWithNewTabBar`); a new-tab pick on a blank first tab opens in it (`NewTabOpensInShownTab`, in every window).
 
 ## Saving and restoring tabs
 
@@ -768,8 +770,11 @@ as tab" animates the card to the page area, then adds the same `WebContents` to 
 the page it came from and records the visit in history (a page isn't recorded while in a Peek);
 "Open in split view" animates it to the right half (`PeekSplitBounds`), adds it the same way and
 pairs it with that page (`AddToNewSplit`, as Chromium's "Open link in split view" does), when
-`CanOpenPeekInSplitView` allows. A `TabStripModelObserver` lets the Peek go when the window shows
-another tab. The window stays the user's: the backdrop (`PeekView`) moves the browser window on a drag,
+`CanOpenPeekInSplitView` allows. The Peek keeps the tab it opened over; a `TabStripModelObserver`
+hides its widget when the window shows another tab, shows it again over that tab, and closes it
+when the tab leaves the window (`PeekTabActionFor`, lb-core's `peek_tab_action`, which Android's
+Peek follows too); a hidden Peek takes no commands (`ClosePeek`,
+`HandlePeekCommand`), and a Shift+click on another tab replaces it. The window stays the user's: the backdrop (`PeekView`) moves the browser window on a drag,
 or resizes it from the edges a drag starts near (`PeekWindowGrabAt`, `PeekDraggedWindowBounds`,
 never below the window's minimum size), showing the resize pointers there. A drag starts past the
 drag threshold, moving or resizing alike (`PeekBackdropDragStarts`), and follows the pointer's

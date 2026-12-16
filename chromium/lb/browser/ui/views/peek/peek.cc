@@ -907,6 +907,8 @@ class Peek : public content::WebContentsDelegate,
   const views::Widget* browser_widget() const { return browser_widget_; }
   const gfx::Rect& page() const { return page_; }
   bool animating() const { return animation_.is_animating(); }
+  // Showing, not hidden while the window shows another tab than its own (PeekTabActionFor).
+  bool shown() const { return !hidden_ && !closing_; }
 
   // Opens the Peek with `contents`, growing from the mouse pointer.
   void Open(std::unique_ptr<content::WebContents> contents) {
@@ -950,6 +952,9 @@ class Peek : public content::WebContentsDelegate,
 
     SetContents(std::move(contents));
     tabs::TabInterface* tab = browser_->GetTabStripModel()->GetActiveTab();
+    if (tab) {
+      tab_ = tab->GetHandle();
+    }
     view_->SetCanSplit(CanOpenPeekInSplitView(WindowKindOf(browser_), tab && tab->IsSplit()));
 
     // Grow from the pointer (where the link was clicked), in the widget's coordinates.
@@ -1112,7 +1117,8 @@ class Peek : public content::WebContentsDelegate,
         params.disposition, params.is_renderer_initiated, params.user_gesture,
         WindowKindOf(browser_),
         params.triggering_event_info == blink::mojom::TriggeringEventInfo::kFromUntrustedEvent};
-    if (PeekBlocksPopup(open, SiteAllowsPopups(source))) {
+    if (PeekBlocksPopup(open, SiteAllowsPopups(source)) ||
+        (hidden_ && !HiddenPeekAllows(ActionForLinkInPeek(open)))) {
       return nullptr;
     }
     switch (ActionForLinkInPeek(open)) {
@@ -1167,6 +1173,12 @@ class Peek : public content::WebContentsDelegate,
               content_settings::PageSpecificContentSettings::GetForFrame(
                   source->GetPrimaryMainFrame())) {
         settings->OnContentBlocked(ContentSettingsType::POPUPS);
+      }
+      return nullptr;
+    }
+    if (hidden_ && !HiddenPeekAllows(ActionForLinkInPeek(open))) {
+      if (was_blocked) {
+        *was_blocked = true;
       }
       return nullptr;
     }
@@ -1313,12 +1325,64 @@ class Peek : public content::WebContentsDelegate,
   void OnViewBoundsChanged(views::View* observed_view) override { Relayout(); }
   void OnViewIsDeleting(views::View* observed_view) override { Close(); }
 
-  // TabStripModelObserver:
+  // TabStripModelObserver: the Peek belongs to the tab it opened over (PeekTabActionFor).
   void OnTabStripModelChanged(TabStripModel* tab_strip_model,
                               const TabStripModelChange& change,
                               const TabStripSelectionChange& selection) override {
-    if (selection.active_tab_changed()) {
-      Close();
+    tabs::TabInterface* tab = tab_.Get();
+    const bool in_window =
+        tab && tab_strip_model->GetIndexOfTab(tab) != TabStripModel::kNoTab;
+    switch (PeekTabActionFor(in_window, in_window && tab_strip_model->GetActiveTab() == tab,
+                             !hidden_)) {
+      case PeekTabAction::kHide:
+        Hide();
+        return;
+      case PeekTabAction::kShow:
+        ShowAgain();
+        return;
+      case PeekTabAction::kClose:
+        Close();
+        return;
+      case PeekTabAction::kNone:
+        return;
+    }
+  }
+
+  // Its tab is out of sight: the Peek waits, as it is, until the tab shows again.
+  void Hide() {
+    if (closing_ || hidden_) {
+      return;
+    }
+    if (expanding_) {
+      Close();  // its page was already on its way into a tab
+      return;
+    }
+    hidden_ = true;
+    if (animation_.is_animating()) {
+      animation_.End();  // opening: it comes back open
+    }
+    if (widget_) {
+      widget_->Hide();
+    }
+  }
+
+  // Its tab shows again: so does the Peek, where the window now lays it out. It takes the
+  // keyboard only in the window in front: a tab shown in a window behind (a tab closed by its page,
+  // another device or another window of the space) doesn't bring the window forward.
+  void ShowAgain() {
+    if (closing_ || !hidden_ || !widget_) {
+      return;
+    }
+    hidden_ = false;
+    Relayout();
+    if (!browser_ || !browser_->GetWindow()->IsActive()) {
+      widget_->ShowInactive();
+      return;
+    }
+    widget_->Show();
+    widget_->Activate();
+    if (view_) {
+      view_->web_view()->RequestFocus();
     }
   }
 
@@ -1434,7 +1498,7 @@ class Peek : public content::WebContentsDelegate,
   // The Peek opened a tab or window: if the window came to the front over the Peek (a tab opened
   // behind it), the Peek keeps the keyboard; a window of its own keeps it instead.
   void KeepKeyFocus() {
-    if (!closing_ && widget_ && browser_ && browser_->GetWindow()->IsActive()) {
+    if (!closing_ && !hidden_ && widget_ && browser_ && browser_->GetWindow()->IsActive()) {
       widget_->Activate();
     }
   }
@@ -1606,6 +1670,9 @@ class Peek : public content::WebContentsDelegate,
   bool split_ = false;
   bool close_requested_ = false;
   bool closing_ = false;
+  // The tab it opened over, and whether it is hidden while the window shows another.
+  tabs::TabHandle tab_;
+  bool hidden_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver> browser_widget_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> page_view_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> strip_observation_{this};
@@ -1613,13 +1680,22 @@ class Peek : public content::WebContentsDelegate,
   base::WeakPtrFactory<Peek> weak_factory_{this};
 };
 
+// The window's Peek if it is showing: one hidden behind another tab takes no commands or keys.
+Peek* ShownPeekFor(const BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return peek && peek->shown() ? peek : nullptr;
+}
+
 // Opens `contents` in `browser`'s Peek, or shows it in the open one.
 content::WebContents* ShowInPeek(BrowserWindowInterface* browser,
                                  std::unique_ptr<content::WebContents> contents) {
   content::WebContents* shown = contents.get();
-  if (Peek* open = PeekFor(browser)) {
+  if (Peek* open = ShownPeekFor(browser)) {
     open->SetContents(std::move(contents));
     return shown;
+  }
+  if (Peek* hidden = PeekFor(browser)) {
+    hidden->Close();  // one per window: a Peek opened over this tab replaces another tab's
   }
   auto peek = std::make_unique<Peek>(browser);
   Peek* raw = peek.get();
@@ -1792,7 +1868,7 @@ size_t BackgroundTabNoticeCountForTesting() {
 
 bool IsPeekOpen(const views::Widget* browser_widget) {
   for (const auto& [browser, peek] : Peeks()) {
-    if (browser_widget && peek->browser_widget() == browser_widget) {
+    if (browser_widget && peek->browser_widget() == browser_widget && peek->shown()) {
       return true;
     }
   }
@@ -1800,7 +1876,7 @@ bool IsPeekOpen(const views::Widget* browser_widget) {
 }
 
 bool ClosePeek(BrowserWindowInterface* browser) {
-  Peek* peek = PeekFor(browser);
+  Peek* peek = ShownPeekFor(browser);
   if (!peek) {
     return false;
   }
@@ -1809,8 +1885,13 @@ bool ClosePeek(BrowserWindowInterface* browser) {
 }
 
 bool HandlePeekCommand(BrowserWindowInterface* browser, int command_id) {
-  Peek* peek = PeekFor(browser);
+  Peek* peek = ShownPeekFor(browser);
   return peek && peek->HandleCommand(command_id);
+}
+
+bool IsPeekShownForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = ShownPeekFor(browser);
+  return peek && peek->widget() && peek->widget()->IsVisible();
 }
 
 content::WebContents* GetPeekContentsForTesting(BrowserWindowInterface* browser) {

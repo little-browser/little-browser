@@ -60,14 +60,28 @@ enum class PeekLinkAction {
 PeekLinkAction ActionForLinkInPeek(const LinkOpen& open);
 
 // Whether a link from the Peek's page that the window handles first turns the Peek's page into a
-// tab: when it opens a tab in front in this window, which would otherwise close the Peek and
-// destroy the page that opened it (`window.opener`). The page then stays, as a tab next to it.
+// tab: when it opens a tab in front in this window, which would otherwise hide the Peek behind
+// that tab, leaving the page that opened it (`window.opener`) out of sight. The page then stays,
+// as a tab next to it.
 bool PromotesPeekBeforeOpening(WindowOpenDisposition disposition, WindowKind window);
 
 // Where "Open as tab" puts the page: the window under the Peek if it has tabs, otherwise the
 // profile's window with tabs (as a little window's "Open in <space>" does).
 enum class OpenAsTabTarget { kThisWindow, kSpaceWindow };
 OpenAsTabTarget TargetForOpenAsTab(WindowKind window);
+
+// What a change in the window's tabs does to its Peek, which belongs to the tab it was opened
+// over: showing another tab hides it, showing its tab again brings it back as it was, and it goes
+// with its tab (closed, or moved to another window or space).
+enum class PeekTabAction {
+  kNone,
+  kHide,
+  kShow,
+  kClose,
+};
+// `tab_in_window`: the Peek's tab is still one of the window's; `tab_shown`: it is the tab the
+// window shows; `peek_shown`: the Peek is showing.
+PeekTabAction PeekTabActionFor(bool tab_in_window, bool tab_shown, bool peek_shown);
 
 // Whether the Peek offers "Open in split view" (its page as a tab beside the one under it): only
 // in a window with tabs, and only if the page under it isn't in a split view already.
@@ -224,6 +238,11 @@ PeekSiteLabel PeekSiteLabelFor(const GURL& url, security_state::SecurityLevel le
 // (`site_allows_popups`, its content setting). Chromium's own blocker only blocks in tabs (its
 // PopupBlockerTabHelper is a tab's, from TabFeatures), and a page in a Peek isn't one yet.
 bool PeekBlocksPopup(const LinkOpen& open, bool site_allows_popups);
+
+// Whether a Peek hidden while another tab shows (docs/ux.md §7) lets its page do `action`: only
+// navigate itself. Nobody sees the page asking, so it opens no tab or window (a promote would put
+// its page beside the tab shown now) and doesn't replace or show the Peek.
+bool HiddenPeekAllows(PeekLinkAction action);
 
 }  // namespace lb
 

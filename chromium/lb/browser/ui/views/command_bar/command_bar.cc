@@ -7,6 +7,7 @@
 #include "lb/browser/adblock/ad_blocker.h"
 #include "lb/browser/adblock/site_ads.h"
 #include "lb/browser/command_bar/command_matching.h"
+#include "lb/browser/command_bar/new_tab_rules.h"
 #include "lb/browser/spaces/archive_rules.h"
 #include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/spaces/space_keys.h"
@@ -63,6 +64,7 @@
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
@@ -106,13 +108,24 @@ struct Item {
   base::RepeatingClosure run;
 };
 
-// Opens `url` in a new tab, in the current one (open-here and edit-address modes) or in a new
-// little window. Free function so result actions don't depend on the command bar, which closes
-// before they run.
+// Whether a new-tab pick opens in the window's shown tab, a blank new tab (NewTabOpensInShownTab).
+// Its visible address counts a first page still loading, which isn't blank.
+bool OpensInShownTab(BrowserWindowInterface* browser) {
+  tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
+  content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  return contents && NewTabOpensInShownTab({contents->GetVisibleURL(),
+                                            contents->GetController().CanGoBack(),
+                                            tab->IsPinned()});
+}
+
+// Opens `url` in a new tab, in the current one (open-here and edit-address modes, and a new tab
+// from a blank one) or in a new little window. Free function so result actions don't depend on
+// the command bar, which closes before they run.
 void OpenUrlIn(BrowserWindowInterface* browser, CommandBarMode mode, const GURL& url) {
   if (mode == CommandBarMode::kLittleWindow) {
     OpenUrlInLittleWindow(browser->GetProfile(), url);
-  } else if (mode == CommandBarMode::kOpenHere || mode == CommandBarMode::kEditAddress) {
+  } else if (mode == CommandBarMode::kOpenHere || mode == CommandBarMode::kEditAddress ||
+             (mode == CommandBarMode::kNewTab && OpensInShownTab(browser))) {
     NavigateParams params(browser, url, ui::PAGE_TRANSITION_TYPED);
     params.disposition = WindowOpenDisposition::kCurrentTab;
     Navigate(&params);

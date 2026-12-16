@@ -61,6 +61,13 @@ mod ffi {
         AlreadySleeping,
     }
 
+    enum PeekTabAction {
+        None,
+        Hide,
+        Show,
+        Close,
+    }
+
     struct TabToShowCandidate {
         asleep: bool,
         last_focused: i64,
@@ -185,6 +192,8 @@ mod ffi {
         fn decide_pinned_close(state: &PinnedCloseState) -> PinnedCloseOutcome;
         /// The index in `others`, or -1 when it is empty.
         fn choose_tab_to_show(others: &[TabToShowCandidate]) -> i64;
+        fn peek_tab_action(tab_in_window: bool, tab_shown: bool, peek_shown: bool)
+            -> PeekTabAction;
         /// `selected` -1: none.
         fn tab_restore_order(tab_count: usize, selected: i64) -> Vec<usize>;
 
@@ -283,6 +292,15 @@ fn decide_pinned_close(state: &ffi::PinnedCloseState) -> ffi::PinnedCloseOutcome
         tabs::PinnedCloseOutcome::Sleep => ffi::PinnedCloseOutcome::Sleep,
         tabs::PinnedCloseOutcome::Hide => ffi::PinnedCloseOutcome::Hide,
         tabs::PinnedCloseOutcome::AlreadySleeping => ffi::PinnedCloseOutcome::AlreadySleeping,
+    }
+}
+
+fn peek_tab_action(tab_in_window: bool, tab_shown: bool, peek_shown: bool) -> ffi::PeekTabAction {
+    match tabs::peek_tab_action(tab_in_window, tab_shown, peek_shown) {
+        tabs::PeekTabAction::None => ffi::PeekTabAction::None,
+        tabs::PeekTabAction::Hide => ffi::PeekTabAction::Hide,
+        tabs::PeekTabAction::Show => ffi::PeekTabAction::Show,
+        tabs::PeekTabAction::Close => ffi::PeekTabAction::Close,
     }
 }
 

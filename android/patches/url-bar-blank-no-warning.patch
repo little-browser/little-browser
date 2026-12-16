@@ -1,0 +1,19 @@
+# Little Browser (Android): the address's spoken security warning ("Connection is not secure") is
+# about the shown page, so a blank address has none. Home over a page blanks the address
+# (docs/ux.md §10) and hides the page's status icon (app.littlebrowser.lb.shell.Home
+# .addressStatusShows); without this a screen reader still read the page's warning there, on the
+# incognito page too.
+
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
+@@ -1097,7 +1097,9 @@
+     @Override
+     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+         super.onInitializeAccessibilityNodeInfo(info);
+-        if (!TextUtils.isEmpty(mAccessibilityWarning)) {
++        // Little Browser: the warning is about the shown page, so a blank address (home over a
++        // page, or its incognito page) has none.
++        if (!TextUtils.isEmpty(mAccessibilityWarning) && !TextUtils.isEmpty(getText())) {
+             CharSequence text = info.getText();
+             if (text != null) {
+                 info.setText(

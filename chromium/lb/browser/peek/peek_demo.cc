@@ -1036,20 +1036,37 @@ class PeekDemo {
     PeekB(&PeekDemo::SwitchTab);
   }
 
-  // 11. Beside a split view no second split is offered; showing another tab closes the Peek.
+  // 11. Beside a split view no second split is offered; showing another tab hides the Peek, and
+  // showing its tab again brings the same Peek back.
   void SwitchTab() {
     Check("no_split_when_split",
           !IsPeekControlShownForTesting(browser_.get(), PeekControl::kOpenInSplitView));
+    before_switch_ = peek()->GetWeakPtr();
     model()->ActivateTabAt(model()->GetIndexOfWebContents(moved_.get()));
-    WaitFor("a tab switch to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForLeave);
+    WaitFor("a tab switch to hide Peek", Is(&PeekDemo::PeekHidden), &PeekDemo::SwitchBack);
+  }
+  bool PeekHidden() { return peek() && !IsPeekShownForTesting(browser_.get()); }
+  void SwitchBack() {
+    Check("tab_switch_hides", before_switch_ && peek() == before_switch_.get() &&
+                                  model()->count() == tabs_ &&
+                                  !ClosePeek(browser_.get()));  // Cmd+W isn't the hidden Peek's
+    model()->ActivateTabAt(model()->GetIndexOfWebContents(page_.get()));
+    WaitFor("its tab to show Peek again", Is(&PeekDemo::PeekShownAgain),
+            &PeekDemo::CloseShownAgain);
+  }
+  bool PeekShownAgain() {
+    return before_switch_ && peek() == before_switch_.get() &&
+           IsPeekShownForTesting(browser_.get());
+  }
+  void CloseShownAgain() {
+    Check("tab_back_shows", PeekShowsB() && model()->count() == tabs_);
+    ClosePeek(browser_.get());
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForLeave);
   }
 
   // 12. A page that asks before it is left asks before the Peek goes: "Stay" would keep it,
   // "Leave" lets it go.
-  void PeekForLeave() {
-    Check("tab_switch_closes", model()->count() == tabs_);
-    PeekB(&PeekDemo::LoadD);
-  }
+  void PeekForLeave() { PeekB(&PeekDemo::LoadD); }
   void LoadD() {
     peek()->GetController().LoadURL(url_d_, content::Referrer(), ui::PAGE_TRANSITION_LINK,
                                     std::string());
@@ -1306,6 +1323,8 @@ class PeekDemo {
   int windows_ = 0;
   base::WeakPtr<content::WebContents> replaced_;
   base::WeakPtr<content::WebContents> moved_;
+  // The Peek's page when step 11 switched tabs, to see the same Peek come back.
+  base::WeakPtr<content::WebContents> before_switch_;
   base::WeakPtr<content::WebContents> opener_;
   base::FilePath dir_;
   GURL url_a_, url_b_, url_c_, url_d_, url_e_;

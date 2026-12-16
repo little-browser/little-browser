@@ -88,7 +88,7 @@ asks:
 |---|---|
 | `no-home-modules` | The new tab page's home modules: Chrome tips and the setup list, "continue with this tab", Safety Hub notices, price tracking, the promo to share tabs with Android's search |
 | `no-ntp-customization-promo` | The "Now you can customize your homepage" sheet, its help bubble and its promo card; customising stays in the menu |
-| `no-startup-notification-prompt` | The notification permission prompt at startup; a site or feature that needs notifications still asks when it does |
+| `no-startup-notification-prompt` | The notification permission prompt at startup; a site or feature that needs notifications still asks when it does: `contextual-notification-permission` turns those requests on (the first incognito tab, whose notification closes them all and shows once notifications are allowed; the first download), which Google turns on by field trial |
 
 ## Branding
 

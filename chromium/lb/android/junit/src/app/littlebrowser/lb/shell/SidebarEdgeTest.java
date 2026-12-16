@@ -355,6 +355,25 @@ public class SidebarEdgeTest {
         assertEquals(List.of(false), mSlides);
     }
 
+    // Picking a tab in the slid-in sidebar says which page to see: the sidebar slides out from
+    // over it. A shown or hidden sidebar stays as it is, and a window without one is left alone.
+    @Test
+    public void aTabPickedSlidesTheSlidInSidebarOut() {
+        SidebarEdge edge = attach();
+        SidebarEdge.tabPicked(mActivity);
+        assertTrue(mSlides.isEmpty());
+        edge.setState(SidebarEdge.HIDDEN);
+        SidebarEdge.tabPicked(mActivity);
+        assertTrue(mSlides.isEmpty());
+        edge.setState(SidebarEdge.SLID_IN);
+        SidebarEdge.tabPicked(mActivity);
+        assertEquals(List.of(false), mSlides);
+        SidebarEdge.tabPicked(null);
+        edge.destroy();
+        SidebarEdge.tabPicked(mActivity);
+        assertEquals(List.of(false), mSlides);
+    }
+
     // Dragging the shown sidebar's width colours the width grip in the space's colour; it goes
     // back to faint once the width rests.
     @Test

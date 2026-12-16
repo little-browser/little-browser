@@ -1,6 +1,13 @@
 # Little Browser (Android): on a phone, home stands in for the new tab page and covers it, so
 # the bar keeps its address there, home's input (docs/ux.md §10), where Chromium would hide it
-# for the page's own search box (app.littlebrowser.lb.shell.LbPhoneShell.replacesNewTabPage).
+# for the page's own search box (app.littlebrowser.lb.shell.LbPhoneShell.replacesNewTabPage). A tab
+# restored at start can show its new tab page before the shell is up; once it is, the toolbar looks
+# again (ToolbarManager.lbShellReady), so the bar doesn't stay laid out for that page's search box.
+# The address binder sets Chromium's hint again whenever its model changes; it asks the shell's
+# first (app.littlebrowser.lb.toolbar.AddressHint), so home's "Search or address" stays.
+# Nor does the focused address shift by the status icon's width as it would to grow out of that
+# search box (app.littlebrowser.lb.toolbar.NewTabFocusOffset): left there, it stayed under the space
+# button once home's search closed.
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
@@ -23,3 +30,98 @@
              return isInSingleUrlBarMode() && !mNewTabPageCoordinator.urlFocusAnimationsDisabled();
          }
  
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1404,6 +1404,9 @@
+                             mActivity.findViewById(R.id.home_button),
+                             mTabContentManagerSupplier,
+                             lbRecreated);
++            // Little Browser: a new tab page shown before the shell was up made the toolbar take
++            // its address for the page's search box; it looks again now (home-bar-address.patch).
++            if (mToolbarManager != null) mToolbarManager.lbShellReady();
+         }
+         // Little Browser: the phone's page panel carries out Chromium's menu items, as its menu
+         // does (docs/ux.md §10).
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -3777,6 +3777,15 @@
+         checkIfNtpLoaded();
+     }
+ 
++    /**
++     * Little Browser: the phone shell is up. Whether the bar keeps its address on a new tab page
++     * depends on it (NewTabPage.isLocationBarShownInNtp), so the toolbar looks again at the tab it
++     * shows, laid out for the page's own search box if that tab came first.
++     */
++    public void lbShellReady() {
++        onTabOrModelChanged();
++    }
++
+     private void maybeShowBottomToolbarIph() {
+         if (!ToolbarPositionController.isToolbarPositionCustomizationEnabled(
+                         mActivity, mIsCustomTab)
+33:    public static void bind(PropertyModel model, UrlBar view, PropertyKey propertyKey) {
+146:    private static void updateHighlightColor(UrlBar view, boolean useIncognitoColors) {
+166:    private static void updateCursorAndSelectHandleColor(UrlBar view, boolean useIncognitoColors) {
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java
+@@ -64,7 +64,7 @@
+         } else if (propertyKey == UrlBarProperties.HAS_URL_SUGGESTIONS) {
+             view.setHandwritingBoundsExtendBelow(model.get(UrlBarProperties.HAS_URL_SUGGESTIONS));
+         } else if (propertyKey == UrlBarProperties.HINT_TEXT) {
+-            view.setHint(getHintForModelState(model));
++            view.setHint(lbHint(view, model));
+         } else if (propertyKey == UrlBarProperties.HINT_TEXT_COLOR) {
+             view.setHintTextColor(model.get(UrlBarProperties.HINT_TEXT_COLOR));
+         } else if (propertyKey == UrlBarProperties.INCOGNITO_COLORS_ENABLED) {
+@@ -84,7 +84,7 @@
+         } else if (propertyKey == UrlBarProperties.SELECT_ALL_ON_FOCUS) {
+             view.setSelectAllOnFocus(model.get(UrlBarProperties.SELECT_ALL_ON_FOCUS));
+         } else if (propertyKey == UrlBarProperties.SHOW_HINT_TEXT) {
+-            view.setHint(getHintForModelState(model));
++            view.setHint(lbHint(view, model));
+         } else if (propertyKey == UrlBarProperties.TEXT_CHANGE_LISTENER) {
+             view.setTextChangeListener(model.get(UrlBarProperties.TEXT_CHANGE_LISTENER));
+         } else if (propertyKey == UrlBarProperties.TEXT_COLOR) {
+@@ -135,7 +135,7 @@
+             view.setPaddingRelative(
+                     view.getPaddingStart(), verticalPadding, view.getPaddingEnd(), verticalPadding);
+             view.setUseSmallTextHeight(useSmallText);
+-            view.setHint(getHintForModelState(model));
++            view.setHint(lbHint(view, model));
+             ConstraintLayout.LayoutParams layoutParams =
+                     (ConstraintLayout.LayoutParams) view.getLayoutParams();
+             layoutParams.width =
+@@ -181,6 +181,11 @@
+         textSelectHandleRight.mutate().setTint(color);
+     }
+ 
++    // Little Browser: the phone shell's hint where it gives one, else Chromium's (AddressHint).
++    private static @Nullable CharSequence lbHint(UrlBar view, PropertyModel model) {
++        return app.littlebrowser.lb.toolbar.AddressHint.shown(view, getHintForModelState(model));
++    }
++
+     private static @Nullable CharSequence getHintForModelState(PropertyModel model) {
+         // Android TextViews set a desired size based on the max of the hint text size and the
+         // "regular" size. In small text mode, where we don't intend to show the hint, we set it to
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -3700,10 +3700,15 @@
+         }
+ 
+         // On non-NTP pages, there will always be an icon when unfocused.
+-        if (!getToolbarDataProvider().getNewTabPageDelegate().isCurrentlyVisible()) return 0;
+-
+         // This offset is only required when the focus animation is running.
+-        if (!hasFocus) return 0;
++        // Little Browser: and only where the bar stands in for the page's search box; on a phone
++        // home covers the page and the bar is the plain bar (home-bar-address.patch).
++        if (!app.littlebrowser.lb.toolbar.NewTabFocusOffset.applies(
++                hasFocus,
++                getToolbarDataProvider().getNewTabPageDelegate().isCurrentlyVisible(),
++                isLocationBarShownInNtp())) {
++            return 0;
++        }
+ 
+         // We're on the NTP with the fakebox showing.
+         // The value returned changes based on if the layout is LTR OR RTL.

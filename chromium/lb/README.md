@@ -21,6 +21,8 @@ lb/android/                         the Android shell (docs/android-ui.md): its 
                                     side of each class in */*_android.cc, built into //lb:browser
   adblock/SiteAds                   the site-info Ads switch over the shared ad blocker
   tabs/TabRules                     lb-core's pinned-close and tab-to-show rules
+  tabs/PeekTabFollower              a link Peek's sheet stays with its tab (lb-core's rule), in
+                                    :peek_java, which Chromium's sheet depends on
 lb/browser/importer/                import from other browsers (docs/desktop-ui.md "Import")
   import_choices.*                  what each source offers, labels, the summary line (unit tested)
   chromium_profile_reader.*         reads a Chrome-family profile (copies of its files) through
@@ -112,6 +114,8 @@ lb/browser/spaces/archive_rules.*   auto-archive's choices on Chromium's types: 
                                     window lists, which tabs are in use (unit tested)
 lb/browser/spaces/swipe_tracker.*   two-finger swipe → one space switch per gesture
 lb/browser/command_bar/command_matching.*  command bar scoring and "is this an address?"
+lb/browser/command_bar/new_tab_rules.*  desktop: where a Cmd+T pick opens, and when a window opens
+                                    with the command bar up (unit tested)
 lb/browser/tabs/pinned_close.*      what closing a tab does: close, sleep or only hide (lb-core's
                                     tabs.rs, over Chromium's types; unit tested)
 lb/browser/tabs/tab_to_show.*       which tab to show when the shown pinned tab goes to sleep (lb-core)
@@ -227,7 +231,7 @@ lb/browser/ui/
                                        --lb-sidebar-demo=archive (below)
   views/sidebar/sidebar_shared_space.cc  windows sharing a space: their tabs kept alike, a page moving
                                        to the window that shows it (SidebarController)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll, =sidebar-sections
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll, =sidebar-sections, =incognito-window
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -348,7 +352,7 @@ at the minimum;
 `=sidebar-toolbar` checks the toolbar is at the top of the sidebar with the address under its
 buttons, nothing is above the page and the card is inset on top, a click on the address opens the
 command bar on the page's address, the window's buttons hide with the sidebar and show when it
-slides in, a popup anchored in the slid-in sidebar keeps it out (and doesn't once closed, or once
+slides in, a press in the margin above the page drags the window while one on the page, or on an infobar laid out in that margin, doesn't, a popup anchored in the slid-in sidebar keeps it out (and doesn't once closed, or once
 the sidebar is shown) while a tab's hover card doesn't, the toggle in the toolbar's row doesn't
 fade as the sidebar hides, the row's inset for the window buttons stays the same while a space
 switch slides the sidebar, Cmd+F's find bar opens at the page's top right, and tabs
@@ -362,6 +366,8 @@ logs its script as not checked);
 `=sidebar-scroll` adds two pinned tabs and forty more: one scroll view around the tab strip must
 overflow while neither list scrolls on its own, the wheel over a tab must scroll the whole sidebar,
 and showing the last tab, then the first pinned one, must bring each into sight;
+`=incognito-window` opens a private window (⌘⇧N), whose command bar must be up for a new tab, and
+picks example.com there, which must open in the window's first tab, leaving one tab;
 `=sidebar-sections` adds a tab: with no pinned tabs and with that tab pinned, "Pinned", the divider
 and "Tabs" must each be drawn, the headings with their words, in the order Pinned, pinned tabs,
 divider, Tabs, today's tabs;

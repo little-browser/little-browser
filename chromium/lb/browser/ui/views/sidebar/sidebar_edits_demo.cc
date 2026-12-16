@@ -51,6 +51,7 @@
 #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
 #include "chrome/browser/ui/views/frame/top_container_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+#include "chrome/browser/ui/views/infobars/infobar_container_view.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
@@ -129,6 +130,7 @@ constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
 constexpr char kPinnedSplitSnapshotSwitch[] = "lb-ui-snapshot-pinned-split";
 constexpr char kScrollMode[] = "sidebar-scroll";
 constexpr char kSectionsMode[] = "sidebar-sections";
+constexpr char kIncognitoMode[] = "incognito-window";
 constexpr char kMoveToSpaceMode[] = "move-to-space";
 constexpr char kSharedSpaceMode[] = "shared-space";
 constexpr char kSharedQuitMode[] = "shared-space-quit";
@@ -1440,6 +1442,34 @@ void ToolbarPlaced() {
                    (gap.IsEmpty() || frame->NonClientHitTest(gap.CenterPoint()) == HTCAPTION) &&
                    frame->NonClientHitTest(reload.CenterPoint()) == HTCLIENT,
                "row_drags_window");
+    // So does the margin above the page, right across the window; the page is the page's.
+    const gfx::Rect card = view->multi_contents_view()->ConvertRectToWidget(
+        view->multi_contents_view()->GetLocalBounds());
+    run.detail += " card=" + card.ToString();
+    run.Expect(card.y() > 0 &&
+                   frame->NonClientHitTest(gfx::Point(card.CenterPoint().x(), card.y() - 2)) ==
+                       HTCAPTION &&
+                   frame->NonClientHitTest(gfx::Point(card.right() + 2, card.y() / 2)) ==
+                       HTCAPTION &&
+                   frame->NonClientHitTest(card.CenterPoint()) == HTCLIENT,
+               "margin_above_page_drags_window");
+    // An infobar laid out in that margin takes its own presses (its buttons, its ✕); the margin
+    // beside it still drags. The container is placed there by hand: a real infobar needs
+    // Chromium's allowlist.
+    if (views::View* infobars = view->infobar_container(); infobars && card.y() > 4) {
+      const bool was_visible = infobars->GetVisible();
+      const gfx::Rect was_bounds = infobars->bounds();
+      const gfx::Rect in_margin(card.x(), 0, card.width() / 2, card.y());
+      infobars->SetVisible(true);
+      infobars->SetBoundsRect(views::View::ConvertRectToTarget(
+          view->GetWidget()->GetRootView(), infobars->parent(), in_margin));
+      run.Expect(frame->NonClientHitTest(in_margin.CenterPoint()) == HTCLIENT &&
+                     frame->NonClientHitTest(gfx::Point(in_margin.right() + 8, card.y() - 2)) ==
+                         HTCAPTION,
+                 "infobar_above_page_takes_its_presses");
+      infobars->SetBoundsRect(was_bounds);
+      infobars->SetVisible(was_visible);
+    }
     // The toolbar is as tall as it asks to be, its address row in it: laid out with its margins
     // when it moved in, not left at its height from before.
     LocationBarView* address = toolbar->location_bar_view();
@@ -3155,6 +3185,49 @@ void RunSidebarSectionsDemo(BrowserWindowInterface* browser) {
   PostDemoTask(base::BindOnce(&SectionsWithNoPinnedTabs), base::Seconds(1));
 }
 
+// --lb-sidebar-demo=incognito-window: ⌘⇧N opens a private window with the command bar up for a
+// new tab, and the page picked opens in its first tab, so no blank "New Tab" stays beside it.
+SidebarController* PrivateWindow() {
+  for (SidebarController* controller : SidebarController::All()) {
+    if (controller->IsPrivate()) {
+      return controller;
+    }
+  }
+  return nullptr;
+}
+
+void IncognitoPicked() {
+  SidebarController* window = PrivateWindow();
+  TabStripModel* model = window ? window->browser()->GetTabStripModel() : nullptr;
+  content::WebContents* page =
+      model && model->count() == 1 ? model->GetWebContentsAt(0) : nullptr;
+  const bool one_tab = page && page->GetVisibleURL().host() == "example.com";
+  ReportDemo(kIncognitoMode, one_tab,
+             std::string("pick_opens_in_first_tab=") + (one_tab ? "1" : "0") +
+                 " tabs=" + base::NumberToString(model ? model->count() : -1));
+}
+
+void IncognitoOpened() {
+  SidebarController* window = PrivateWindow();
+  const bool bar_up = window && CommandBarTextForTesting().has_value();
+  if (!bar_up) {
+    ReportDemo(kIncognitoMode, false,
+               window ? "bar_opens=0" : "no private window opened");
+    return;
+  }
+  if (!RunFirstCommandBarResultForTesting(u"example.com")) {
+    ReportDemo(kIncognitoMode, false, "bar_opens=1 no result for example.com");
+    return;
+  }
+  PostDemoTask(base::BindOnce(&IncognitoPicked), base::Seconds(2));
+}
+
+void RunIncognitoWindowDemo(BrowserWindowInterface* browser) {
+  FailDemoAfter(kIncognitoMode, base::Seconds(30));
+  chrome::ExecuteCommand(browser, IDC_NEW_INCOGNITO_WINDOW);
+  PostDemoTask(base::BindOnce(&IncognitoOpened), base::Seconds(3));
+}
+
 }  // namespace
 
 bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string& mode) {
@@ -3212,6 +3285,10 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kSectionsMode) {
     RunSidebarSectionsDemo(browser);
+    return true;
+  }
+  if (mode == kIncognitoMode) {
+    RunIncognitoWindowDemo(browser);
     return true;
   }
   return false;
