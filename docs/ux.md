@@ -988,8 +988,10 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   in order, and keep them somewhere safe. If you lose all your devices, they get back what you
   synced on a new one. Anyone who has them can read it, so don't share them or keep them on this
   computer." ("phone" on a phone) and *I wrote them down*. Settings → Sync has a *Recovery phrase*
-  section: without one, "Without a recovery phrase, losing all your devices means losing what you
-  synced." and *Make a recovery phrase*; with one, "You have a recovery phrase…", *Make a new
+  section, a card: without one, a warning sign, *No recovery phrase yet* and "Without one, losing
+  all your devices means losing what you synced. Making one takes a minute: you write down 24
+  words.", with *Make a recovery phrase*; with one, a tick, *You have a recovery phrase*, "If you
+  lose all your devices, it gets back what you synced on a new one.", *Make a new
   phrase* ("Make a new recovery phrase? The one you have stops working.") and *Remove the phrase*
   ("Remove the recovery phrase? It stops working, and losing all your devices would mean losing
   what you synced."). The phrase belongs to the group, so any of its devices shows whether there
@@ -999,8 +1001,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   shown and aren't kept. When the servers can't be reached, no phrase is made, and it says so.
 - **Restoring**: with sync off, Settings → Sync asks "Lost all your devices?" and *Use a recovery
   phrase* takes the 24 words ("The first four letters of each word are enough."), with *Restore*:
-  "Restoring…" (with *Cancel*), then the devices, this one among them, and everything the group
-  synced. Restoring never replaces this device's data: what it has stays and goes up with the
+  "Restoring…" (with *Cancel*), then the Sync page, its status card following the first sync as
+  it brings everything the group synced, and the devices, this one among them. Restoring never replaces this device's data: what it has stays and goes up with the
   group's. Words that aren't a phrase, a phrase that opens nothing (replaced by a newer one, or
   removed) and servers that can't be reached each get a sentence saying so.
 - **Adding a device**: *Add a device* shows one code at once, on every platform: 8 digits ("1234
@@ -1016,9 +1018,25 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   read. On a computer they are tabs along the top of the page: *Sync* (shown first), *Devices*
   and *What syncs*; the tab chosen stays chosen while the page is open. On a phone the page is
   *Sync*, with a row for *Devices* and one for *What syncs* that each open a page of their own.
-  *Sync* has the route; when this device last synced ("Last synced 5 minutes ago", "Last synced
-  just now", "Not synced yet"); the recovery phrase (*Recovery phrase* below); then *Turn off
-  sync on this device* and *Join another group* at the bottom. *Devices* has the devices (name and
+  *Sync* starts with a status card: an icon, a headline and a line under it. Between checks it
+  says *Up to date* with a tick and when this device last synced ("Last synced 5 minutes ago",
+  "Last synced just now"), or what's wrong with a warning sign (*Can't reach Little Browser's
+  servers*, *Out of room on Little Browser's servers*, with what happens to changes meanwhile).
+  Sync just turned on, joined or restored, with no check yet, says *Syncing…* and "Not synced
+  yet" with a moving bar. While a check runs it says *Syncing…* with a spinner, a bar and what the check is doing, step
+  by step, so a long sync never looks stuck: "Checking for changes", "Getting changes from your
+  other devices · 12 of 40" (the bar filling as the files are read), "Sending this device's
+  changes" ("phone" on a phone), "Finishing" (the bar moving where there is no count). The first sync after joining,
+  restoring or turning sync on adds "You can keep browsing; it carries on in the background."
+  Under it all, with a lock, the route: "End-to-end encrypted, through Little Browser's
+  servers". Then the recovery phrase's card (*Recovery phrase* below), and at the bottom, under
+  a line and quieter than the rest, *Turn off sync on this device* ("Everything stays on this
+  device; it stops syncing.") and *Join another group* ("Leave the devices this one syncs with,
+  then join others with their code."), each with what it does under it; on a phone under a
+  *This device* heading, with icons and the phone's words ("Everything stays on this phone; it
+  stops syncing.", "Leave the devices this phone syncs with, then join others"). Things to press look pressable: buttons are filled or
+  tinted, rows that open or do something carry an icon, and text that only informs is set
+  apart in the cards. *Devices* has the devices (name and
   "(this device)", then the platform and when each last synced on one line, "macOS · Last synced
   5 minutes ago", on every platform, and in plain words a device away for 90 days or one whose
   clock is wrong), each on one row with its buttons on the right, and *Add a
@@ -1052,7 +1070,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   other device and type the code it shows, and *Join with another device* asks for it ("On a
   device that syncs, open Settings → Sync and choose Add a device. Type the 8-digit code it
   shows."), with *Join* and *Cancel*. *Join* says "Joining… On your other device, choose Add to let
-  this one in." (with *Cancel*) until the other device answers *Add*, then shows the devices. A
+  this one in." (with *Cancel*) until the other device answers *Add*, then shows the Sync page,
+  its status card following the first sync as it brings the group's data. A
   code that ran out or was used, or that the other device said no to, a code that didn't work
   ("That code didn't work…", also for something typed that isn't a code), servers that can't be
   reached, or a phone that already syncs each get a sentence saying so and what to do.
@@ -1060,7 +1079,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   syncing on another device?" and *Join with another device* asks for the code: "On the device
   that syncs, open Settings → Sync and choose Add a device. Type the code it shows:", with a field
   for the 8 digits, *Join* and *Cancel*. *Join* says "Joining… On your other device, choose Add
-  to let this one in." until that device answers *Add*, then shows the devices. A wrong code says
+  to let this one in." until that device answers *Add*, then shows the Sync page, its status card
+  following the first sync. A wrong code says
   "That code didn't work…", and so does something typed that isn't a code; a code that ran out, or that the other device said no to, says "The
   code stopped working before this device was added…"; servers that can't be reached get a
   sentence saying so. A computer joining a group of phones types the 8 digits a phone shows.

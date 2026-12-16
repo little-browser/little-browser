@@ -97,6 +97,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     private final SettableMonotonicObservableSupplier<String> mPageTitle =
             ObservableSuppliers.createMonotonic();
     private final Runnable mChanged = this::changed;
+    private final Runnable mProgress = this::progressed;
     /** Between onStart and onStop. */
     private boolean mStarted;
     /** Add a device is under way from this page: its code or "Add ‹device›?" shows. */
@@ -140,6 +141,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         super.onStart();
         mStarted = true;
         Sync.addObserver(mChanged);
+        Sync.addProgressObserver(mProgress);
         // Opening it is a moment to look: the list then has the devices that joined since.
         Sync.checkNow();
         changed();
@@ -149,6 +151,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     public void onStop() {
         mStarted = false;
         Sync.removeObserver(mChanged);
+        Sync.removeProgressObserver(mProgress);
         super.onStop();
     }
 
@@ -162,6 +165,12 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         Activity activity = getActivity();
         if (activity == null || !activity.isChangingConfigurations()) leftPage();
         super.onDestroy();
+    }
+
+    /** A step of a running check: the status card says how far it has got, nothing else. */
+    private void progressed() {
+        SyncCards.StatusPreference card = findPreference("status");
+        if (card != null) card.update(Sync.status(), Sync.lastSynced());
     }
 
     /** Sync changed, or the page shows: the rows, then a made phrase's words to show. */
@@ -242,21 +251,6 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                 return R.string.lb_sync_data_history;
             default:
                 return R.string.lb_sync_data_settings;
-        }
-    }
-
-    /**
-     * What the page says under sync's route for how the last check ended ({@link
-     * Sync#lastCheck}): the route, or why it didn't go through.
-     */
-    static int routeMessage(int lastCheck) {
-        switch (lastCheck) {
-            case Sync.CHECK_UNREACHABLE:
-                return R.string.lb_sync_unreachable;
-            case Sync.CHECK_FULL:
-                return R.string.lb_sync_full;
-            default:
-                return R.string.lb_sync_route;
         }
     }
 
@@ -606,22 +600,30 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
 
     private void showOn(PreferenceScreen screen, Context context) {
         screen.addPreference(
-                note(
-                        "route",
-                        context.getString(routeMessage(Sync.lastCheck()))));
-        screen.addPreference(
-                note(
-                        "last_synced",
-                        lastSyncedText(context, Sync.lastSynced(), System.currentTimeMillis())));
-        screen.addPreference(
-                sectionRow(context, SECTION_DEVICES, R.string.lb_sync_devices_summary));
-        screen.addPreference(sectionRow(context, SECTION_DATA, R.string.lb_sync_what_summary));
+                new SyncCards.StatusPreference(context, Sync.status(), Sync.lastSynced()));
+        Preference devices =
+                sectionRow(context, SECTION_DEVICES, R.string.lb_sync_devices_summary);
+        devices.setIcon(R.drawable.lb_desktop);
+        screen.addPreference(devices);
+        Preference data = sectionRow(context, SECTION_DATA, R.string.lb_sync_what_summary);
+        data.setIcon(R.drawable.lb_sync_what);
+        screen.addPreference(data);
         PreferenceCategory phrase = new PreferenceCategory(context);
         phrase.setKey("phrase");
         phrase.setTitle(R.string.lb_sync_phrase);
         screen.addPreference(phrase);
         Sync.hasRecoveryPhrase(has -> showPhrase(phrase, has));
-        Preference off = row("turn_off", context.getString(R.string.lb_sync_turn_off), null);
+        // The ways out, rare and apart: under their own heading, each saying what it does.
+        PreferenceCategory thisDevice = new PreferenceCategory(context);
+        thisDevice.setKey("this_device");
+        thisDevice.setTitle(R.string.lb_sync_this_device_heading);
+        screen.addPreference(thisDevice);
+        Preference off =
+                row(
+                        "turn_off",
+                        context.getString(R.string.lb_sync_turn_off),
+                        context.getString(R.string.lb_sync_turn_off_summary));
+        off.setIcon(R.drawable.lb_power);
         off.setOnPreferenceClickListener(
                 p -> {
                     ModalDialogManager dialogs = dialogs();
@@ -635,12 +637,13 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                             Sync::turnOff);
                     return true;
                 });
-        screen.addPreference(off);
+        thisDevice.addPreference(off);
         Preference other =
                 row(
                         "join_other",
                         context.getString(R.string.lb_sync_join_other),
                         context.getString(R.string.lb_sync_join_other_summary));
+        other.setIcon(R.drawable.lb_swap);
         other.setOnPreferenceClickListener(
                 p -> {
                     ModalDialogManager dialogs = dialogs();
@@ -655,7 +658,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                             Sync::turnOff);
                     return true;
                 });
-        screen.addPreference(other);
+        thisDevice.addPreference(other);
     }
 
     /** A row that opens a section's sub-page. */
@@ -745,18 +748,31 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
             notifyPreferencesUpdated();
             return;
         }
-        category.addPreference(
-                note(
+        // What the group has, with a tick or a warning sign, then the buttons.
+        Preference state =
+                row(
                         "phrase_state",
+                        context.getString(
+                                has
+                                        ? R.string.lb_sync_phrase_set_headline
+                                        : R.string.lb_sync_phrase_none_headline),
                         context.getString(
                                 has
                                         ? R.string.lb_sync_phrase_set
                                         : mOfferPhrase
                                                 ? R.string.lb_sync_phrase_offer
-                                                : R.string.lb_sync_phrase_none)));
+                                                : R.string.lb_sync_phrase_none));
+        state.setSelectable(false);
+        state.setIcon(has ? R.drawable.lb_check_circle : R.drawable.lb_warning);
+        category.addPreference(state);
         ModalDialogManager dialogs = dialogs();
         if (has) {
-            Preference renew = row("phrase_new", context.getString(R.string.lb_sync_phrase_new), null);
+            Preference renew =
+                    new SyncCards.ButtonPreference(
+                            context,
+                            "phrase_new",
+                            context.getString(R.string.lb_sync_phrase_new),
+                            true);
             renew.setOnPreferenceClickListener(
                     p -> {
                         if (dialogs == null) return true;
@@ -774,7 +790,11 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                     });
             category.addPreference(renew);
             Preference remove =
-                    row("phrase_remove", context.getString(R.string.lb_sync_phrase_remove), null);
+                    new SyncCards.ButtonPreference(
+                            context,
+                            "phrase_remove",
+                            context.getString(R.string.lb_sync_phrase_remove),
+                            false);
             remove.setOnPreferenceClickListener(
                     p -> {
                         if (dialogs == null) return true;
@@ -793,7 +813,11 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
             category.addPreference(remove);
         } else {
             Preference make =
-                    row("phrase_make", context.getString(R.string.lb_sync_phrase_make), null);
+                    new SyncCards.ButtonPreference(
+                            context,
+                            "phrase_make",
+                            context.getString(R.string.lb_sync_phrase_make),
+                            true);
             make.setOnPreferenceClickListener(
                     p -> {
                         makePhrase();

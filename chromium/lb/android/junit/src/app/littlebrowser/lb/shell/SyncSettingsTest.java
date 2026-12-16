@@ -108,6 +108,8 @@ public class SyncSettingsTest {
         doAnswer(call -> "Android · " + call.getArgument(1))
                 .when(mSync)
                 .deviceStatusLine(anyString(), anyString());
+        // Up to date, until a test says otherwise.
+        status(Sync.LOOK_UP_TO_DATE, Sync.LINE_LAST_SYNCED, Sync.BAR_NONE, false, 0, 0);
         Sync.resetObserversForTesting();
         SyncSettings.resetJoinForTesting();
         // Joining's end reaches the pages through Sync's observers; this one counts it.
@@ -198,12 +200,71 @@ public class SyncSettingsTest {
                 wrong);
     }
 
+    /** What the shared service says the status card shows. */
+    private void status(int look, int line, int percent, boolean first, int done, int total) {
+        doReturn(new int[] {look, line, percent, first ? 1 : 0, done, total})
+                .when(mSync)
+                .status();
+    }
+
+    /** How many times the page called {@code method} of the native side. */
+    private long calls(String method) {
+        return mockingDetails(mSync).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals(method))
+                .count();
+    }
+
     @Test
-    public void theRouteNoteSaysWhyTheLastCheckDidntGoThrough() {
-        assertEquals(R.string.lb_sync_route, SyncSettings.routeMessage(Sync.CHECK_OK));
+    public void aStepOfACheckRedrawsTheCardAloneAndLeavingStopsIt() {
+        doReturn(Sync.ON).when(mSync).state();
+        doReturn(System.currentTimeMillis()).when(mSync).lastSynced();
+        SyncSettings page = new SyncSettings();
+        host(page);
+        SyncCards.StatusPreference before = page.findPreference("status");
+        assertEquals(Sync.LOOK_UP_TO_DATE, before.status().look);
+        // The page asked for the phrase once as it was built; a step of a check doesn't build it.
+        long built = calls("hasRecoveryPhrase");
+
+        status(Sync.LOOK_SYNCING, Sync.LINE_RECEIVING, 30, true, 12, 40);
+        Sync.notifyProgressForTesting();
+        SyncCards.StatusPreference after = page.findPreference("status");
+        assertTrue(after == before);
+        assertEquals(Sync.LINE_RECEIVING, after.status().line);
+        assertEquals(12, after.status().done);
+        assertTrue(after.status().first);
+        assertTrue(
+                after.text(),
+                after.text().contains("Getting changes from your other devices · 12 of 40"));
+        assertEquals(built, calls("hasRecoveryPhrase"));
+
+        // Off the screen, it hears of nothing.
+        mHost.stop();
+        status(Sync.LOOK_UP_TO_DATE, Sync.LINE_LAST_SYNCED, Sync.BAR_NONE, false, 0, 0);
+        Sync.notifyProgressForTesting();
+        assertEquals(Sync.LINE_RECEIVING, after.status().line);
+    }
+
+    @Test
+    public void theWaysOutAreApartUnderThisDeviceAndEachSaysWhatItDoes() {
+        doReturn(Sync.ON).when(mSync).state();
+        SyncSettings page = new SyncSettings();
+        new SettingsPageHost(page);
+        androidx.preference.PreferenceCategory thisDevice = page.findPreference("this_device");
         assertEquals(
-                R.string.lb_sync_unreachable, SyncSettings.routeMessage(Sync.CHECK_UNREACHABLE));
-        assertEquals(R.string.lb_sync_full, SyncSettings.routeMessage(Sync.CHECK_FULL));
+                mContext.getString(R.string.lb_sync_this_device_heading), thisDevice.getTitle());
+        assertEquals(2, thisDevice.getPreferenceCount());
+        assertEquals("turn_off", thisDevice.getPreference(0).getKey());
+        assertEquals(
+                mContext.getString(R.string.lb_sync_turn_off_summary),
+                thisDevice.getPreference(0).getSummary());
+        assertTrue(thisDevice.getPreference(0).getIcon() != null);
+        assertEquals("join_other", thisDevice.getPreference(1).getKey());
+        assertTrue(thisDevice.getPreference(1).getIcon() != null);
+        // The rows that open a page have icons too; the status card comes first.
+        assertTrue(
+                page.findPreference("section_" + SyncSettings.SECTION_DEVICES).getIcon() != null);
+        assertTrue(page.findPreference("section_" + SyncSettings.SECTION_DATA).getIcon() != null);
+        assertEquals("status", page.getPreferenceScreen().getPreference(0).getKey());
     }
 
     @Test
@@ -531,9 +592,15 @@ public class SyncSettingsTest {
         assertEquals(
                 mContext.getString(R.string.lb_sync_phrase_none),
                 page.findPreference("phrase_state").getSummary());
-        assertTrue(page.findPreference("phrase_make") != null);
+        assertEquals(
+                mContext.getString(R.string.lb_sync_phrase_none_headline),
+                page.findPreference("phrase_state").getTitle());
+        assertTrue(page.findPreference("phrase_state").getIcon() != null);
+        // A button, filled: the thing to do here.
+        SyncCards.ButtonPreference make = page.findPreference("phrase_make");
+        assertTrue(make.filled());
         assertTrue(page.findPreference("phrase_remove") == null);
-        page.findPreference("phrase_make").performClick();
+        make.press();
         verify(mSync).makeRecoveryPhrase(any());
     }
 
@@ -558,8 +625,14 @@ public class SyncSettingsTest {
         assertEquals(
                 mContext.getString(R.string.lb_sync_phrase_set),
                 page.findPreference("phrase_state").getSummary());
-        assertTrue(page.findPreference("phrase_new") != null);
-        assertTrue(page.findPreference("phrase_remove") != null);
+        assertEquals(
+                mContext.getString(R.string.lb_sync_phrase_set_headline),
+                page.findPreference("phrase_state").getTitle());
+        SyncCards.ButtonPreference renew = page.findPreference("phrase_new");
+        SyncCards.ButtonPreference remove = page.findPreference("phrase_remove");
+        // Making a new one is the button; removing it, the lesser one, is text.
+        assertTrue(renew.filled());
+        assertFalse(remove.filled());
         assertTrue(page.findPreference("phrase_make") == null);
     }
 
@@ -600,7 +673,8 @@ public class SyncSettingsTest {
         doReturn(System.currentTimeMillis()).when(mSync).lastSynced();
         SyncSettings main = new SyncSettings();
         new SettingsPageHost(main);
-        assertEquals("Last synced just now", main.findPreference("last_synced").getSummary());
+        SyncCards.StatusPreference card = main.findPreference("status");
+        assertTrue(card.text(), card.text().equals("Up to date\nLast synced just now"));
         // The page itself is sync, with the phrase, and a row for each section; not the switches
         // or the devices.
         assertEquals(

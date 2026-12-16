@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/containers/flat_set.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/i18n/time_formatting.h"
@@ -31,6 +32,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "components/bookmarks/browser/bookmark_model.h"
+#include "components/vector_icons/vector_icons.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/sync/device_name.h"
 #include "lb/browser/sync/device_platform.h"
@@ -43,6 +45,8 @@
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/base/l10n/time_format.h"
+#include "ui/base/models/image_model.h"
+#include "ui/color/color_id.h"
 #include "ui/base/ui_base_types.h"
 #include "ui/base/mojom/ui_base_types.mojom-shared.h"
 #include "ui/gfx/geometry/insets.h"
@@ -53,7 +57,14 @@
 #include "ui/views/controls/button/radio_button.h"
 #include "ui/views/controls/tabbed_pane/tabbed_pane.h"
 #include "ui/views/controls/tabbed_pane/tabbed_pane_listener.h"
+#include "ui/views/background.h"
+#include "ui/views/border.h"
+#include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/link.h"
+#include "ui/views/controls/progress_bar.h"
+#include "ui/views/controls/separator.h"
+#include "ui/views/controls/throbber.h"
 #include "ui/views/controls/textarea/textarea.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout.h"
@@ -75,7 +86,18 @@ constexpr char16_t kServers[] = u"Little Browser's servers";
 constexpr char16_t kServersDetail[] = u"End-to-end encrypted: we can't read it. Nothing to set up.";
 constexpr char16_t kTurnOn[] = u"Turn on sync";
 constexpr char16_t kLoading[] = u"Loading…";
-constexpr char16_t kRoute[] = u"Syncing through Little Browser's servers, end-to-end encrypted.";
+constexpr char16_t kRoute[] = u"End-to-end encrypted, through Little Browser's servers";
+// The status card (lb-core's sync::status).
+constexpr char16_t kUpToDate[] = u"Up to date";
+constexpr char16_t kSyncing[] = u"Syncing…";
+constexpr char16_t kUnreachableHeadline[] = u"Can't reach Little Browser's servers";
+constexpr char16_t kFullHeadline[] = u"Out of room on Little Browser's servers";
+constexpr char16_t kConnecting[] = u"Checking for changes";
+constexpr char16_t kReceiving[] = u"Getting changes from your other devices";
+constexpr char16_t kSending[] = u"Sending this device's changes";
+constexpr char16_t kFinishing[] = u"Finishing";
+constexpr char16_t kOf[] = u" of ";
+constexpr char16_t kFirstSync[] = u"You can keep browsing; it carries on in the background.";
 constexpr char16_t kUnreachable[] =
     u"Little Browser's servers can't be reached right now. Your data stays on this device and "
     u"syncs once they can be reached again.";
@@ -164,11 +186,16 @@ constexpr char16_t kRemoved[] =
     u"This device was removed from sync. It keeps what it synced and gets nothing new.";
 constexpr char16_t kDone[] = u"Done";
 constexpr char16_t kPhraseHeading[] = u"Recovery phrase";
+constexpr char16_t kPhraseNoneHeadline[] = u"No recovery phrase yet";
 constexpr char16_t kPhraseNone[] =
-    u"Without a recovery phrase, losing all your devices means losing what you synced.";
+    u"Without one, losing all your devices means losing what you synced. Making one takes a "
+    u"minute: you write down 24 words.";
+constexpr char16_t kPhraseSetHeadline[] = u"You have a recovery phrase";
 constexpr char16_t kPhraseSet[] =
-    u"You have a recovery phrase. If you lose all your devices, it gets back what you synced on a "
-    u"new one.";
+    u"If you lose all your devices, it gets back what you synced on a new one.";
+constexpr char16_t kTurnOffDetail[] = u"Everything stays on this device; it stops syncing.";
+constexpr char16_t kJoinOtherDetail[] =
+    u"Leave the devices this one syncs with, then join others with their code.";
 constexpr char16_t kPhraseMake[] = u"Make a recovery phrase";
 constexpr char16_t kPhraseNew[] = u"Make a new phrase";
 constexpr char16_t kPhraseRemove[] = u"Remove the phrase";
@@ -209,6 +236,9 @@ constexpr std::array<const char16_t*, 7> kDataNames = {
 static_assert(kDataNames.size() == kSyncData.size());
 
 constexpr int kWidth = 440;
+// The Sync tab's cards: their corners, and their icons.
+constexpr int kCardRadius = 10;
+constexpr int kCardIconSize = 20;
 // The phrase's words, in columns of 8.
 constexpr size_t kPhraseColumn = 8;
 
@@ -232,6 +262,7 @@ class SyncDialog : public BrowserModalDialog,
         views::BoxLayout::Orientation::kVertical, gfx::Insets(), 8));
     body_ = SetContentsView(std::move(body));
     SyncService::Get().AddObserver(this);
+    observing_ = true;
     // Opening it is a moment to look: its list then has the devices that joined since the last
     // check.
     SyncService::Get().CheckNow();
@@ -239,7 +270,7 @@ class SyncDialog : public BrowserModalDialog,
   }
 
   ~SyncDialog() override {
-    SyncService::Get().RemoveObserver(this);
+    StopObserving();
     if (adding_) {
       SyncService::Get().CancelAddingDevice();
     }
@@ -413,6 +444,11 @@ class SyncDialog : public BrowserModalDialog,
     return false;
   }
 
+  // Which lines the status card drew (the sync-turn-on demo).
+  const base::flat_set<SyncStatusCard::Line>& LinesDrawnForDemo() const {
+    return lines_drawn_for_demo_;
+  }
+
   // Presses "Turn on sync" (the sync-turn-on demo).
   void TurnOnForDemo() { TurnOn(); }
   // The sync-turn-on demo: renames device `id` through the Rename field and Save.
@@ -518,7 +554,22 @@ class SyncDialog : public BrowserModalDialog,
   }
 
  private:
+  // BrowserModalDialog: its views are gone with the widget, so nothing draws into them until it is
+  // deleted.
+  void OnClosed() override { StopObserving(); }
+
+  void StopObserving() {
+    if (observing_) {
+      SyncService::Get().RemoveObserver(this);
+      observing_ = false;
+    }
+    weak_.InvalidateWeakPtrs();
+  }
+
   // SyncObserver:
+  // A step of a check: the status card says how far it has got.
+  void OnSyncProgress() override { DrawStatus(); }
+
   void OnSyncStateChanged() override {
     const SyncState state = SyncService::Get().state();
     switch (OnSyncDialogChange(DialogState(),
@@ -820,45 +871,215 @@ class SyncDialog : public BrowserModalDialog,
     Relayout();
   }
 
+  // The Sync tab: the status card (what sync is doing, with its progress while a check runs),
+  // the recovery phrase's card, then, apart under a line, the two ways out.
   void ShowSyncTab(bool has_phrase) {
     // Right after Turn on sync, the tab starts with the recovery phrase, offered: closing the
     // dialog then still leaves sync on and the page seen.
     const bool offer = offer_phrase_ && !has_phrase;
     if (offer) {
-      AddText(kPhraseOffer);
-      AddButton(kPhraseMake,
-                base::BindRepeating(&SyncDialog::PressMakePhrase, base::Unretained(this)));
+      AddPhraseCard(has_phrase, /*offer=*/true);
     }
-    AddText(kRoute)->SetProperty(views::kMarginsKey,
-                                 gfx::Insets::TLBR(offer ? 10 : 0, 0, 0, 0));
-    AddText(LastSyncedText());
-    switch (SyncService::Get().last_check()) {
-      case SyncCheckNote::kUnreachable:
-        AddText(kUnreachable);
-        break;
-      case SyncCheckNote::kFull:
-        AddText(kFull);
-        break;
-      case SyncCheckNote::kNone:
-        break;
-    }
-    // While the top of the tab offers one, the section would only say it again.
+    AddStatusCard();
     if (!offer) {
-      AddText(kPhraseHeading)->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(6, 0, 0, 0));
-      AddText(has_phrase ? kPhraseSet : kPhraseNone);
-      if (has_phrase) {
-        AddButton(kPhraseNew, base::BindRepeating(&SyncDialog::AskPhraseChange,
-                                                  base::Unretained(this), false));
-        AddButton(kPhraseRemove, base::BindRepeating(&SyncDialog::AskPhraseChange,
-                                                     base::Unretained(this), true));
-      } else {
-        AddButton(kPhraseMake, base::BindRepeating(&SyncDialog::PressMakePhrase,
-                                                   base::Unretained(this)));
+      AddSectionHeading(kPhraseHeading);
+      AddPhraseCard(has_phrase, /*offer=*/false);
+    }
+    Into()->AddChildView(std::make_unique<views::Separator>())
+        ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(4, 0, 4, 0));
+    AddWayOut(kTurnOff, kTurnOffDetail, base::BindRepeating([] { SyncService::Get().TurnOff(); }));
+    AddWayOut(kJoinOther, kJoinOtherDetail,
+              base::BindRepeating(&SyncDialog::AskJoinOther, base::Unretained(this)));
+  }
+
+  // A card: a rounded, outlined box with `icon` (or room for one) on the left of a column, which
+  // it answers.
+  views::View* AddCard(std::unique_ptr<views::View> icon) {
+    auto* card = Into()->AddChildView(std::make_unique<views::View>());
+    auto* layout = card->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 14), 12));
+    layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStart);
+    card->SetBorder(views::CreateRoundedRectBorder(1, kCardRadius, ui::kColorSysNeutralOutline));
+    card->SetBackground(
+        views::CreateRoundedRectBackground(ui::kColorSysSurfaceContainerLowest, kCardRadius, 1));
+    card->AddChildView(std::move(icon));
+    auto* column = card->AddChildView(std::make_unique<views::View>());
+    column->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 4));
+    layout->SetFlexForView(column, 1);
+    return column;
+  }
+
+  static std::unique_ptr<views::ImageView> CardIcon(const gfx::VectorIcon& icon,
+                                                    ui::ColorId color) {
+    return std::make_unique<views::ImageView>(
+        ui::ImageModel::FromVectorIcon(icon, color, kCardIconSize));
+  }
+
+  static views::Label* AddLine(views::View* into, const std::u16string& text, int style) {
+    auto* label = into->AddChildView(
+        std::make_unique<views::Label>(text, views::style::CONTEXT_LABEL, style));
+    label->SetMultiLine(true);
+    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    return label;
+  }
+
+  void AddSectionHeading(const std::u16string& text) {
+    AddLine(Into(), text, views::style::STYLE_BODY_4_MEDIUM)
+        ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(4, 2, 0, 0));
+  }
+
+  // The status card: its icon (a tick, a spinner or a warning sign), headline, bar and line, set
+  // by DrawStatus as each check goes, without drawing the page again.
+  void AddStatusCard() {
+    auto icon = std::make_unique<views::View>();
+    icon->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal));
+    icon->SetPreferredSize(gfx::Size(kCardIconSize, kCardIconSize));
+    status_throbber_ = icon->AddChildView(std::make_unique<views::Throbber>(kCardIconSize));
+    status_image_ = icon->AddChildView(std::make_unique<views::ImageView>());
+    views::View* column = AddCard(std::move(icon));
+    status_headline_ = AddLine(column, std::u16string(), views::style::STYLE_BODY_3_MEDIUM);
+    status_bar_ = column->AddChildView(std::make_unique<views::ProgressBar>());
+    status_bar_->SetPreferredHeight(4);
+    status_bar_->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(4, 0, 2, 0));
+    status_line_ = AddLine(column, std::u16string(), views::style::STYLE_SECONDARY);
+    status_first_ = AddLine(column, kFirstSync, views::style::STYLE_SECONDARY);
+    auto* route = column->AddChildView(std::make_unique<views::View>());
+    route->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(2, 0, 0, 0), 6));
+    route->AddChildView(std::make_unique<views::ImageView>(ui::ImageModel::FromVectorIcon(
+        vector_icons::kLockIcon, ui::kColorSysOnSurfaceSubtle, 14)));
+    AddLine(route, kRoute, views::style::STYLE_SECONDARY);
+    DrawStatus();
+  }
+
+  // The status card as sync's status is now (SyncService::status).
+  void DrawStatus() {
+    if (!status_headline_) {
+      return;
+    }
+    const SyncStatusCard card = SyncService::Get().status();
+    using Look = SyncStatusCard::Look;
+    using Line = SyncStatusCard::Line;
+    const bool syncing = card.look == Look::kSyncing;
+    status_throbber_->SetVisible(syncing);
+    if (syncing) {
+      status_throbber_->Start();
+    } else {
+      status_throbber_->Stop();
+    }
+    status_image_->SetVisible(!syncing);
+    if (card.look == Look::kProblem) {
+      status_image_->SetImage(ui::ImageModel::FromVectorIcon(
+          vector_icons::kWarningIcon, ui::kColorAlertMediumSeverityIcon, kCardIconSize));
+    } else {
+      status_image_->SetImage(ui::ImageModel::FromVectorIcon(
+          vector_icons::kCheckCircleFilledIcon, ui::kColorSysPrimary, kCardIconSize));
+    }
+    switch (card.line) {
+      case Line::kUnreachable:
+        status_headline_->SetText(kUnreachableHeadline);
+        break;
+      case Line::kFull:
+        status_headline_->SetText(kFullHeadline);
+        break;
+      default:
+        status_headline_->SetText(syncing ? kSyncing : kUpToDate);
+        break;
+    }
+    const bool bar = card.percent != SyncStatusCard::kNoBar;
+    status_bar_->SetVisible(bar);
+    // Outside 0–1, the bar moves (views::ProgressBar); a hidden one stays still.
+    status_bar_->SetValue(!bar ? 0 : card.percent >= 0 ? card.percent / 100.0 : -1);
+    std::u16string line;
+    switch (card.line) {
+      case Line::kLastSynced:
+      case Line::kNotSyncedYet:
+        line = LastSyncedText();
+        break;
+      case Line::kConnecting:
+        line = kConnecting;
+        break;
+      case Line::kReceiving:
+        line = card.total ? base::StrCat({kReceiving, u" · ", base::NumberToString16(card.done),
+                                          kOf, base::NumberToString16(card.total)})
+                          : std::u16string(kReceiving);
+        break;
+      case Line::kSending:
+        line = kSending;
+        break;
+      case Line::kFinishing:
+        line = kFinishing;
+        break;
+      case Line::kUnreachable:
+        line = base::StrCat({kUnreachable, u" ", LastSyncedText(), u"."});
+        break;
+      case Line::kFull:
+        line = base::StrCat({kFull, u" ", LastSyncedText(), u"."});
+        break;
+    }
+    status_line_->SetText(line);
+    status_first_->SetVisible(card.first);
+    lines_drawn_for_demo_.insert(card.line);
+    // The card grows or shrinks with its lines; the dialog follows only when its size changes.
+    if (views::Widget* widget = GetWidget()) {
+      const gfx::Size size = widget->non_client_view()->GetPreferredSize();
+      if (size != widget->GetWindowBoundsInScreen().size()) {
+        widget->SetSize(size);
       }
     }
-    AddButton(kTurnOff, base::BindRepeating([] { SyncService::Get().TurnOff(); }))
-        ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(10, 0, 0, 0));
-    AddButton(kJoinOther, base::BindRepeating(&SyncDialog::AskJoinOther, base::Unretained(this)));
+  }
+
+  // The recovery phrase's card: a warning sign while the group has none, with Make a recovery
+  // phrase (and, right after Turn on sync, why it is worth making now); a tick once it has one,
+  // with Make a new phrase and Remove the phrase.
+  void AddPhraseCard(bool has_phrase, bool offer) {
+    views::View* column =
+        AddCard(has_phrase ? CardIcon(vector_icons::kCheckCircleFilledIcon, ui::kColorSysPrimary)
+                           : CardIcon(vector_icons::kWarningIcon,
+                                      ui::kColorAlertMediumSeverityIcon));
+    AddLine(column, has_phrase ? kPhraseSetHeadline : kPhraseNoneHeadline,
+            views::style::STYLE_BODY_3_MEDIUM);
+    AddLine(column, offer ? kPhraseOffer : has_phrase ? kPhraseSet : kPhraseNone,
+            views::style::STYLE_SECONDARY);
+    auto* buttons = column->AddChildView(std::make_unique<views::View>());
+    buttons->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(6, 0, 0, 0), 8));
+    const auto button = [buttons](const std::u16string& text,
+                                  views::Button::PressedCallback press, ui::ButtonStyle style) {
+      buttons->AddChildView(std::make_unique<views::MdTextButton>(std::move(press), text))
+          ->SetStyle(style);
+    };
+    if (has_phrase) {
+      button(kPhraseNew,
+             base::BindRepeating(&SyncDialog::AskPhraseChange, base::Unretained(this), false),
+             ui::ButtonStyle::kTonal);
+      button(kPhraseRemove,
+             base::BindRepeating(&SyncDialog::AskPhraseChange, base::Unretained(this), true),
+             ui::ButtonStyle::kText);
+    } else {
+      button(kPhraseMake,
+             base::BindRepeating(&SyncDialog::PressMakePhrase, base::Unretained(this)),
+             ui::ButtonStyle::kTonal);
+    }
+  }
+
+  // One of the rare ways out at the bottom of the Sync tab: a link, with what it does under it.
+  void AddWayOut(const std::u16string& text,
+                 const std::u16string& detail,
+                 base::RepeatingClosure press) {
+    auto* column = Into()->AddChildView(std::make_unique<views::View>());
+    column->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets::TLBR(2, 2, 2, 0), 2));
+    // The link on a row of its own, as wide as its text: only the words turn sync off or leave.
+    auto* row = column->AddChildView(std::make_unique<views::View>());
+    row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal));
+    auto* link = row->AddChildView(std::make_unique<views::Link>(text));
+    link->SetCallback(std::move(press));
+    link->SetForceUnderline(false);
+    AddLine(column, detail, views::style::STYLE_SECONDARY);
   }
 
   // A device on one row: its name and when it last synced (and what's wrong, if anything) on the
@@ -1179,6 +1400,12 @@ class SyncDialog : public BrowserModalDialog,
     copied_ = nullptr;
     phrase_field_ = nullptr;
     data_boxes_ = {};
+    status_headline_ = nullptr;
+    status_line_ = nullptr;
+    status_first_ = nullptr;
+    status_bar_ = nullptr;
+    status_throbber_ = nullptr;
+    status_image_ = nullptr;
     into_ = nullptr;
     own_way_out_ = false;
     showing_result_ = false;
@@ -1300,6 +1527,17 @@ class SyncDialog : public BrowserModalDialog,
   base::OnceCallback<void(SyncJoinResult)> join_ended_for_demo_;
   // Sync was just turned on here: offer a recovery phrase once it is on.
   bool offer_phrase_ = false;
+  // The status card's parts, while the Sync tab shows (DrawStatus).
+  raw_ptr<views::Label> status_headline_ = nullptr;
+  raw_ptr<views::Label> status_line_ = nullptr;
+  raw_ptr<views::Label> status_first_ = nullptr;
+  raw_ptr<views::ProgressBar> status_bar_ = nullptr;
+  raw_ptr<views::Throbber> status_throbber_ = nullptr;
+  raw_ptr<views::ImageView> status_image_ = nullptr;
+  // Which lines the card has drawn (the sync-turn-on demo's check of its progress).
+  base::flat_set<SyncStatusCard::Line> lines_drawn_for_demo_;
+  // Whether it is a SyncService observer (until it closes).
+  bool observing_ = false;
   base::WeakPtrFactory<SyncDialog> weak_{this};
 };
 
@@ -1546,6 +1784,11 @@ class DialogDemo : public SyncObserver {
     checks.Check(text.find(kAddDevice) != std::u16string::npos, "add_a_device");
     checks.Check(text.find(kJoinOther) != std::u16string::npos, "join_another_group");
     checks.Check(text.find(kPhraseOffer) < text.find(kRoute), "offer_first");
+    // The status card showed the first check's progress as it went, then how it ended.
+    checks.Check(g_open_dialog && g_open_dialog->LinesDrawnForDemo().contains(
+                                      SyncStatusCard::Line::kSending),
+                 "progress_shown");
+    checks.Check(text.find(kUpToDate) != std::u16string::npos, "up_to_date");
     // The offer is taken or left as it is: there's nothing to press to decline it.
     checks.Check(text.find(u"Not now") == std::u16string::npos, "no_not_now");
     // The device is named after this computer, as its user named it, until renamed.

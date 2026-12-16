@@ -577,6 +577,40 @@ TEST(CoreBridgeTest, SyncComingToTheFrontChecksUnlessOneJustEnded) {
   EXPECT_FALSE(core::sync_check_on_front(true, -1));
 }
 
+// The status card as lb-core's rule draws it, through the bridge: each stage, the bar's fill and
+// the notes about the last check.
+TEST(CoreBridgeTest, SyncStatusFollowsTheCheck) {
+  core::SyncStatus s = core::sync_status(core::SyncStage::Idle, 0, 0, true, true, false, false);
+  EXPECT_EQ(s.look, core::SyncLook::UpToDate);
+  EXPECT_EQ(s.line, core::SyncLine::LastSynced);
+  EXPECT_EQ(s.percent, -1);
+  EXPECT_FALSE(s.first);
+  s = core::sync_status(core::SyncStage::Connecting, 0, 0, true, true, false, false);
+  EXPECT_EQ(s.look, core::SyncLook::Syncing);
+  EXPECT_EQ(s.line, core::SyncLine::Connecting);
+  s = core::sync_status(core::SyncStage::Receiving, 12, 40, true, true, false, false);
+  EXPECT_EQ(s.line, core::SyncLine::Receiving);
+  EXPECT_EQ(s.percent, 30);
+  EXPECT_EQ(s.done, 12u);
+  EXPECT_EQ(s.total, 40u);
+  s = core::sync_status(core::SyncStage::Sending, 0, 0, true, true, false, false);
+  EXPECT_EQ(s.line, core::SyncLine::Sending);
+  EXPECT_EQ(s.percent, -2);
+  s = core::sync_status(core::SyncStage::Finishing, 0, 0, true, true, false, false);
+  EXPECT_EQ(s.line, core::SyncLine::Finishing);
+  // Between checks, what went wrong with the last.
+  s = core::sync_status(core::SyncStage::Idle, 0, 0, true, true, true, false);
+  EXPECT_EQ(s.look, core::SyncLook::Problem);
+  EXPECT_EQ(s.line, core::SyncLine::Unreachable);
+  s = core::sync_status(core::SyncStage::Idle, 0, 0, true, true, false, true);
+  EXPECT_EQ(s.line, core::SyncLine::Full);
+  // Never synced: the first check is on its way, with the first sync's note.
+  s = core::sync_status(core::SyncStage::Idle, 0, 0, false, false, false, false);
+  EXPECT_EQ(s.look, core::SyncLook::Syncing);
+  EXPECT_EQ(s.line, core::SyncLine::NotSyncedYet);
+  EXPECT_TRUE(s.first);
+}
+
 TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   constexpr uint64_t kNow = 1'800'000'000'000;
   rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
@@ -588,6 +622,8 @@ TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   ASSERT_EQ(step.kind, core::SyncStepKind::Send);
   EXPECT_EQ(std::string(step.request.method), "GET");
   EXPECT_EQ(std::string(step.request.path), "v1/challenge?for=group");
+  // The step says how far the check has got, for the status card.
+  EXPECT_EQ(step.stage, core::SyncStage::Connecting);
   // No answer: the store can't be reached, so try again in 15 seconds.
   step = session->next_step(true, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
   EXPECT_EQ(step.kind, core::SyncStepKind::Done);

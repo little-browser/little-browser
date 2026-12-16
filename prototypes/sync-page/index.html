@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sync page sketch</title>
+<style>
+  :root { --accent:#465b94; --accent-soft:#dde3f6; --ink:#1c1b1f; --ink2:#5d5e66; --line:#d9dae2;
+          --warn:#8a5a00; --warn-soft:#fbefd5; --ok:#1e6b3a; --ok-soft:#dcefe2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink);
+         background:#eceef3; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; } .lead { color:var(--ink2); margin:0 0 18px; max-width:900px; }
+  .states { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:22px; }
+  .states button { border:1px solid var(--line); background:#fff; border-radius:16px; padding:6px 12px;
+                   font:inherit; cursor:pointer; }
+  .states button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .stage { display:flex; gap:40px; align-items:flex-start; flex-wrap:wrap; }
+  .caption { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink2); margin:0 0 8px; }
+
+  /* macOS dialog */
+  .mac { width:440px; background:#fbf9fe; border-radius:14px; box-shadow:0 10px 40px #0003; padding:20px 22px; }
+  .mac .title { display:flex; justify-content:space-between; font-size:19px; margin-bottom:12px; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  .tabs div { flex:1; text-align:center; padding:6px 0 8px; color:var(--ink2); font-weight:500; }
+  .tabs div.on { color:var(--accent); border-bottom:3px solid var(--accent); }
+  .card { border:1px solid var(--line); border-radius:10px; background:#fff; padding:12px 14px; margin-bottom:14px; }
+  .status { display:flex; gap:12px; align-items:flex-start; }
+  .icon { width:28px; height:28px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:15px; }
+  .icon.ok { background:var(--ok-soft); color:var(--ok); }
+  .icon.busy { background:var(--accent-soft); color:var(--accent); }
+  .icon.busy::after { content:""; width:14px; height:14px; border:2px solid var(--accent); border-right-color:transparent;
+                      border-radius:50%; animation:spin .9s linear infinite; }
+  .icon.warn { background:var(--warn-soft); color:var(--warn); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .headline { font-weight:600; }
+  .detail { color:var(--ink2); font-size:13px; }
+  .bar { height:4px; border-radius:2px; background:var(--accent-soft); margin:8px 0 4px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--accent); border-radius:2px; }
+  .bar.indet i { width:35%; animation:slide 1.3s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
+  .section { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--ink2); margin:4px 0 6px; }
+  .btn { display:inline-block; border-radius:16px; padding:6px 14px; font-weight:500; margin-top:8px; }
+  .btn.filled { background:var(--accent); color:#fff; }
+  .btn.tonal { background:var(--accent-soft); color:var(--accent); }
+  .link { color:var(--accent); font-weight:500; padding:4px 0; display:block; }
+  .link small { display:block; color:var(--ink2); font-weight:400; font-size:12.5px; }
+  .foot { display:flex; justify-content:flex-end; margin-top:6px; }
+  hr { border:0; border-top:1px solid var(--line); margin:12px 0; }
+  .hint { color:var(--ink2); font-size:13px; margin:0 0 6px; }
+
+  /* Android phone */
+  .phone { width:360px; background:#eef0f6; border-radius:28px; box-shadow:0 10px 40px #0003; padding:18px 14px 28px; }
+  .phone .bartitle { display:flex; gap:14px; align-items:center; font-size:21px; margin:6px 6px 14px; }
+  .group { background:#fbfbfe; border-radius:18px; overflow:hidden; margin-bottom:14px; }
+  .row { display:flex; gap:14px; align-items:center; padding:14px 16px; border-top:2px solid #eef0f6; }
+  .row:first-child { border-top:0; }
+  .row .g { width:24px; text-align:center; color:var(--ink2); font-size:18px; flex:none; }
+  .row .t { flex:1; } .row .t b { font-weight:500; display:block; font-size:15.5px; }
+  .row .t span { color:var(--ink2); font-size:13.5px; }
+  .row.action .t b { color:var(--accent); }
+  .row .chev { color:var(--ink2); }
+  .phone .section { margin:18px 18px 8px; text-transform:none; letter-spacing:0; font-size:14px; color:var(--accent); }
+  .phone .card { border:0; border-radius:18px; margin-bottom:14px; padding:16px; }
+  .phone .btn { margin-top:12px; }
+  .note { font-size:13px; color:var(--ink2); max-width:860px; margin-top:26px; }
+  .note li { margin-bottom:4px; }
+</style>
+</head>
+<body>
+<h1>Settings → Sync: progress and a clearer page</h1>
+<p class="lead">A throw-away sketch. Pick a state; both platforms show it. A status card at the top says
+how sync stands; actions look pressable and the ways out sit apart at the bottom.</p>
+<div class="states" id="states"></div>
+<div class="stage">
+  <div><p class="caption">macOS dialog · Sync tab</p><div class="mac" id="mac"></div></div>
+  <div><p class="caption">Android phone · Settings → Sync</p><div class="phone" id="phone"></div></div>
+</div>
+<ul class="note">
+  <li><b>Progress comes from lb-core:</b> a check's driver knows its stage. Receiving counts the files listed (“12 of 40”);
+    sending is one file at a time, so it shows no count, only a moving bar.</li>
+  <li><b>First sync</b> (after joining, restoring or turning on) says what is happening and that browsing can go on: on a phone
+    it shows the moment the other device says Add.</li>
+  <li><b>Recovery phrase</b> is its own card, with a warning icon while there is none, and its button tonal so it reads as a button.</li>
+  <li><b>Turn off / Join another group</b> are plain links with one line each under a divider: they are rare, so they don't compete.</li>
+</ul>
+<script>
+const S = {
+  idle:    { label:'Up to date', icon:'ok', head:'Up to date', detail:'Last synced just now', bar:null },
+  syncing: { label:'Syncing (receiving)', icon:'busy', head:'Syncing…', detail:'Getting changes from your other devices · 12 of 40', bar:30 },
+  sending: { label:'Syncing (sending)', icon:'busy', head:'Syncing…', detail:'Sending this device’s changes', bar:'indet' },
+  first:   { label:'First sync after joining', icon:'busy', head:'Getting what your devices synced…', detail:'7 of 63 · You can keep browsing; it carries on in the background.', bar:11 },
+  offline: { label:'Servers unreachable', icon:'warn', head:'Can’t reach Little Browser’s servers', detail:'Changes stay on this device and sync once they can be reached. Last synced 2 hours ago.', bar:null },
+};
+const phrase = { has:false };
+let cur = 'syncing';
+function bar(b) { return b == null ? '' : b === 'indet' ? '<div class="bar indet"><i></i></div>' : `<div class="bar"><i style="width:${b}%"></i></div>`; }
+function status(s) {
+  return `<div class="card"><div class="status"><div class="icon ${s.icon}">${s.icon==='ok'?'✓':s.icon==='warn'?'!':''}</div>
+    <div style="flex:1"><div class="headline">${s.head}</div>${bar(s.bar)}<div class="detail">${s.detail}</div>
+    <div class="detail" style="margin-top:4px">🔒 End-to-end encrypted, through Little Browser’s servers</div></div></div></div>`;
+}
+function phraseCard(btnClass) {
+  return phrase.has
+    ? `<div class="card"><div class="status"><div class="icon ok">✓</div><div><div class="headline">You have a recovery phrase</div>
+       <div class="detail">If you lose all your devices, it gets back what you synced on a new one.</div>
+       <span class="btn ${btnClass}">Make a new phrase</span> &nbsp;<span class="link" style="display:inline">Remove the phrase</span></div></div></div>`
+    : `<div class="card"><div class="status"><div class="icon warn">!</div><div><div class="headline">No recovery phrase yet</div>
+       <div class="detail">Without one, losing all your devices means losing what you synced. It takes a minute: you write down 24 words.</div>
+       <span class="btn ${btnClass}">Make a recovery phrase</span></div></div></div>`;
+}
+function draw() {
+  const s = S[cur];
+  document.getElementById('states').innerHTML = Object.entries(S).map(([k,v]) =>
+    `<button class="${k===cur?'on':''}" onclick="cur='${k}';draw()">${v.label}</button>`).join('') +
+    `<button onclick="phrase.has=!phrase.has;draw()">${phrase.has?'Has a phrase':'No phrase'} ⇄</button>`;
+  document.getElementById('mac').innerHTML = `
+    <div class="title"><span>Sync</span><span>✕</span></div>
+    <div class="tabs"><div class="on">Sync</div><div>Devices · 3</div><div>What syncs</div></div>
+    ${status(s)}
+    <div class="section">Recovery phrase</div>${phraseCard('tonal')}
+    <hr>
+    <span class="link">Turn off sync on this device<small>Everything stays here; it stops syncing.</small></span>
+    <span class="link">Join another group<small>Leave these devices and join others with their code.</small></span>
+    <div class="foot"><span class="btn filled">Done</span></div>`;
+  document.getElementById('phone').innerHTML = `
+    <div class="bartitle"><span>←</span><span>Sync</span></div>
+    ${status(s)}
+    <div class="group">
+      <div class="row"><div class="g">▭</div><div class="t"><b>Devices</b><span>3 devices · name, remove or add one</span></div><div class="chev">›</div></div>
+      <div class="row"><div class="g">☰</div><div class="t"><b>What syncs</b><span>Bookmarks, spaces, tabs, settings and more</span></div><div class="chev">›</div></div>
+    </div>
+    <div class="section">Recovery phrase</div>${phraseCard('tonal')}
+    <div class="section">This device</div>
+    <div class="group">
+      <div class="row action"><div class="g">⏻</div><div class="t"><b>Turn off sync on this device</b><span>Everything stays on this phone</span></div></div>
+      <div class="row action"><div class="g">⇄</div><div class="t"><b>Join another group</b><span>Leave these devices, then join others</span></div></div>
+    </div>`;
+}
+draw();
+</script>
+</body>
+</html>

@@ -52,6 +52,32 @@ pub enum Step {
     Removed,
 }
 
+/// What a check is doing, for Settings → Sync to show while it runs (docs/ux.md §15, "When it
+/// syncs"): a first sync can take a while, and a page that says nothing looks stuck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Stage {
+    /// No check is running.
+    #[default]
+    Idle,
+    /// Reaching the store and asking what is new (making the group, `head`, the list).
+    Connecting,
+    /// Reading the files other devices wrote: [`Progress::done`] of [`Progress::total`].
+    Receiving,
+    /// Sending this device's changes. Files go up one at a time, made as they go, so there is
+    /// no count.
+    Sending,
+    /// Deleting files no device needs any more, and the last steps of the check.
+    Finishing,
+}
+
+/// How far a check has got: its [`Stage`], and while receiving, the files read of those listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Progress {
+    pub stage: Stage,
+    pub done: u32,
+    pub total: u32,
+}
+
 /// What the last request was for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Waiting {
@@ -81,6 +107,8 @@ pub struct Driver {
     read: bool,
     waiting: Waiting,
     to_fetch: VecDeque<FileEntry>,
+    /// How many files this check listed to read, for [`Driver::progress`].
+    listed: u32,
     /// The listed files whose contents came with the list, by name: read without a download.
     bodies: BTreeMap<String, Vec<u8>>,
     to_delete: VecDeque<String>,
@@ -111,6 +139,7 @@ impl Driver {
             read: false,
             waiting: Waiting::Nothing,
             to_fetch: VecDeque::new(),
+            listed: 0,
             bodies: BTreeMap::new(),
             to_delete: VecDeque::new(),
             via_address: false,
@@ -191,10 +220,46 @@ impl Driver {
         std::mem::take(&mut self.changed)
     }
 
+    /// What the check is doing now, between two steps: the request about to go out (or the last
+    /// one, once it is done) says which [`Stage`]. A file being downloaded counts as not read yet.
+    pub fn progress(&self) -> Progress {
+        let stage = if !self.running {
+            Stage::Idle
+        } else {
+            match self.waiting {
+                Waiting::Nothing
+                | Waiting::Challenge
+                | Waiting::Create
+                | Waiting::Head
+                | Waiting::List => Stage::Connecting,
+                Waiting::File(_) | Waiting::Fetch(_) => Stage::Receiving,
+                Waiting::Put(_)
+                | Waiting::Address(_)
+                | Waiting::Upload(..)
+                | Waiting::Commit(_) => Stage::Sending,
+                Waiting::Delete(_) | Waiting::Keep => Stage::Finishing,
+            }
+        };
+        if stage != Stage::Receiving {
+            return Progress {
+                stage,
+                ..Progress::default()
+            };
+        }
+        let left = u32::try_from(self.to_fetch.len()).unwrap_or(u32::MAX);
+        Progress {
+            stage,
+            // The file downloading now is one of those not read yet.
+            done: self.listed.saturating_sub(left).saturating_sub(1),
+            total: self.listed,
+        }
+    }
+
     /// Starts a check. A check already running starts over.
     pub fn start(&mut self) {
         self.waiting = Waiting::Nothing;
         self.to_fetch.clear();
+        self.listed = 0;
         self.bodies.clear();
         self.to_delete.clear();
         self.uploaded = false;
@@ -294,6 +359,9 @@ impl Driver {
                 // Which to fetch is decided as each is reached, in cursor order: skipping a
                 // known file moves the cursor past it, so never before the files ahead of it
                 // were read.
+                self.listed = self
+                    .listed
+                    .saturating_add(u32::try_from(list.files.len()).unwrap_or(u32::MAX));
                 self.to_fetch.extend(list.files);
                 self.bodies.extend(list.bodies);
                 if list.more {
@@ -1375,6 +1443,143 @@ mod tests {
         let key = b.engine().device_key().clone();
         let mut loaded = Driver::load(&b.save(), key, b.engine().all_keys(), [2; 32]).unwrap();
         assert_eq!(check(&c, &mut store, &mut loaded, T0 + 5), Step::Removed);
+    }
+
+    /// Runs one whole check, noting the progress after each step.
+    fn check_noting(
+        c: &FakeCrypto,
+        store: &mut FakeStore,
+        d: &mut Driver,
+        now: u64,
+    ) -> Vec<Progress> {
+        d.start();
+        let mut seen = vec![d.progress()];
+        let mut answer = None;
+        for _ in 0..500 {
+            let step = d.next(c, answer.take(), now);
+            seen.push(d.progress());
+            match step {
+                Step::Send(request) => answer = Some(store.answer(&request)),
+                _ => return seen,
+            }
+        }
+        panic!("a check that doesn't end");
+    }
+
+    fn stages(seen: &[Progress]) -> Vec<Stage> {
+        let mut stages: Vec<Stage> = seen.iter().map(|p| p.stage).collect();
+        stages.dedup();
+        stages
+    }
+
+    #[test]
+    fn a_check_reports_its_progress_as_it_goes() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        assert_eq!(b.progress(), Progress::default());
+        for i in 0..3 {
+            edit(&mut a, &format!("k{i}"), i, T0 + 1);
+            check(&c, &mut store, &mut a, T0 + 1);
+        }
+        let seen = check_noting(&c, &mut store, &mut b, T0 + 2);
+        assert_eq!(
+            stages(&seen),
+            [
+                Stage::Connecting,
+                Stage::Receiving,
+                Stage::Sending,
+                Stage::Idle
+            ]
+        );
+        // The group's files: the first device's register, snapshot and three changes, each
+        // counted as read once its download is over.
+        let receiving: Vec<(u32, u32)> = seen
+            .iter()
+            .filter(|p| p.stage == Stage::Receiving)
+            .map(|p| (p.done, p.total))
+            .collect();
+        let total = receiving[0].1;
+        assert!(total >= 3);
+        assert_eq!(
+            receiving,
+            (0..total).map(|done| (done, total)).collect::<Vec<_>>()
+        );
+        // Outside a check: idle, with no count.
+        assert_eq!(b.progress(), Progress::default());
+
+        // Nothing new and nothing to send: only connecting.
+        check(&c, &mut store, &mut a, T0 + 3);
+        check(&c, &mut store, &mut b, T0 + 3);
+        let seen = check_noting(&c, &mut store, &mut a, T0 + 3);
+        assert_eq!(stages(&seen), [Stage::Connecting, Stage::Idle]);
+    }
+
+    #[test]
+    fn files_that_come_with_the_list_count_as_read_at_once() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            bodies: true,
+            ..FakeStore::default()
+        };
+        let (mut a, mut b) = pair(&c, &mut store);
+        for i in 0..3 {
+            edit(&mut a, &format!("k{i}"), i, T0 + 1);
+            check(&c, &mut store, &mut a, T0 + 1);
+        }
+        let seen = check_noting(&c, &mut store, &mut b, T0 + 2);
+        // Nothing to download: no step receives.
+        assert!(!seen.iter().any(|p| p.stage == Stage::Receiving));
+        assert_eq!(value(&b, "k2"), Some(json!(2)));
+    }
+
+    #[test]
+    fn a_check_that_fails_or_starts_over_counts_again() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        for i in 0..2 {
+            edit(&mut a, &format!("k{i}"), i, T0 + 1);
+            check(&c, &mut store, &mut a, T0 + 1);
+        }
+        b.start();
+        let mut answer = None;
+        loop {
+            match b.next(&c, answer.take(), T0 + 2) {
+                Step::Send(request) => answer = Some(store.answer(&request)),
+                step => panic!("ended before receiving: {step:?}"),
+            }
+            if b.progress().stage == Stage::Receiving {
+                break;
+            }
+        }
+        let total = b.progress().total;
+        // No answer: the check ends, idle.
+        assert!(matches!(b.next(&c, None, T0 + 2), Step::Done(_)));
+        assert_eq!(b.progress(), Progress::default());
+        // The next check lists the same files again, not on top of the last count.
+        let seen = check_noting(&c, &mut store, &mut b, T0 + 3);
+        let first = seen.iter().find(|p| p.stage == Stage::Receiving).unwrap();
+        assert_eq!((first.done, first.total), (0, total));
+    }
+
+    #[test]
+    fn making_the_group_and_tidying_report_their_stages() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = device(&c, "a", 1, false);
+        let seen = check_noting(&c, &mut store, &mut a, T0);
+        assert_eq!(
+            stages(&seen),
+            [Stage::Connecting, Stage::Sending, Stage::Idle]
+        );
+        // Deleting a file no device needs any more: finishing.
+        let mut d = a.clone();
+        d.start();
+        d.waiting = Waiting::Delete("old".to_string());
+        assert_eq!(d.progress().stage, Stage::Finishing);
+        d.waiting = Waiting::Keep;
+        assert_eq!(d.progress().stage, Stage::Finishing);
     }
 
     #[test]

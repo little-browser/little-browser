@@ -569,9 +569,10 @@ restoring ends without joining; `=sync-data` turns sync on
 if it is off, clicks the Open tabs and groups switch once the dialog shows it and logs whether it
 turned off and the other kinds stayed on ("lb demo sync-data: PASS: …"); `=sync-turn-on`, in a
 user data directory with sync off, presses Turn on sync and logs whether the Sync page then
-shows, with the recovery phrase offered at its top, no "Not now", this device named after the
-Mac's Computer Name and its row saying its platform ("macOS · …") ("lb demo sync-turn-on: PASS
-…"), then names
+shows, with the recovery phrase offered at its top, no "Not now", the status card having shown
+a step of the first check ("Sending this device's changes") and then *Up to date*, this device
+named after the Mac's Computer Name and its row saying its platform ("macOS · …") ("lb demo
+sync-turn-on: PASS …"), then names
 this device through Rename from the What syncs tab and logs whether the list and the page
 have the name, the tab stays chosen, Rename's question had no Done under its Save and Cancel and Save was the
 prominent one, right of Cancel on one row, as Join another group's Leave and join is

@@ -46,6 +46,39 @@ class SyncObserver : public base::CheckedObserver {
   virtual void OnSyncStateChanged() {}
   // Records came from other devices: the models update from them.
   virtual void OnSyncRecordsChanged() {}
+  // A running check got further (SyncService::status): Settings → Sync's status card updates.
+  virtual void OnSyncProgress() {}
+};
+
+// Settings → Sync's status card (docs/ux.md section 15; lb-core's sync::status): its look, the
+// line under the headline, and its bar. Android's Sync.java has the same numbers.
+struct SyncStatusCard {
+  enum class Look {
+    kUpToDate = 0,  // "Up to date", with a tick
+    kSyncing = 1,   // "Syncing…", with a spinner
+    kProblem = 2,   // what's wrong, with a warning sign
+  };
+  enum class Line {
+    kLastSynced = 0,    // "Last synced 5 minutes ago"
+    kNotSyncedYet = 1,  // the first check is on its way
+    kConnecting = 2,    // "Checking for changes"
+    kReceiving = 3,     // "Getting changes from your other devices · `done` of `total`"
+    kSending = 4,       // "Sending this device's changes"
+    kFinishing = 5,     // "Finishing"
+    kUnreachable = 6,   // the servers can't be reached
+    kFull = 7,          // no room left on the servers
+  };
+  static constexpr int kNoBar = -1;
+  static constexpr int kMovingBar = -2;
+
+  Look look = Look::kUpToDate;
+  Line line = Line::kLastSynced;
+  // The bar's fill in percent, or kNoBar, or kMovingBar.
+  int percent = kNoBar;
+  // The first sync since joining, restoring or turning on: browsing can go on meanwhile.
+  bool first = false;
+  uint32_t done = 0;
+  uint32_t total = 0;
 };
 
 struct SyncDeviceInfo {
@@ -95,6 +128,9 @@ class SyncService {
   // How the group's last check ended: through, without reaching the store, or with no room
   // there for this device's changes, which wait here.
   SyncCheckNote last_check() const { return last_check_; }
+  // What Settings → Sync's status card shows now: the running check's progress, or how the last
+  // one ended. Observers hear of each step through OnSyncProgress.
+  SyncStatusCard status() const;
 
   // Starts a new group on the sync store for this device (Settings → Sync → Turn on sync).
   void TurnOn(const std::string& device_name);
@@ -252,6 +288,10 @@ class SyncService {
   bool has_read_ = false;
   bool profiles_matched_ = false;
   SyncCheckNote last_check_ = SyncCheckNote::kNone;
+  // How far the running check has got (lb-core's driver::Progress); idle between checks.
+  uint8_t stage_ = 0;
+  uint32_t stage_done_ = 0;
+  uint32_t stage_total_ = 0;
   bool started_ = false;
   // SetReplaceOnJoin's answer, until the next join starts.
   JoinReplace replace_on_join_;

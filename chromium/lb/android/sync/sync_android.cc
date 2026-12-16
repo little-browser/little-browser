@@ -50,6 +50,7 @@ class JavaSyncObserver : public SyncObserver {
 
   void OnSyncStateChanged() override { Java_Sync_onChanged(jni_zero::AttachCurrentThread()); }
   void OnSyncRecordsChanged() override { Java_Sync_onChanged(jni_zero::AttachCurrentThread()); }
+  void OnSyncProgress() override { Java_Sync_onProgress(jni_zero::AttachCurrentThread()); }
 };
 
 // Pinned tab sync's shell: the Java shell's windows.
@@ -161,15 +162,6 @@ static jint JNI_Sync_State(JNIEnv* env) {
   return static_cast<jint>(SyncService::Get().state());
 }
 
-static_assert(static_cast<int>(SyncCheckNote::kNone) == 0 &&
-                  static_cast<int>(SyncCheckNote::kUnreachable) == 1 &&
-                  static_cast<int>(SyncCheckNote::kFull) == 2,
-              "Sync.java's CHECK_ values");
-
-static jint JNI_Sync_LastCheck(JNIEnv* env) {
-  return static_cast<jint>(SyncService::Get().last_check());
-}
-
 static jboolean JNI_Sync_Syncs(JNIEnv* env, jint data) {
   const std::optional<SyncData> kind = SyncDataFromValue(data);
   return kind && SyncService::Get().Syncs(*kind);
@@ -179,6 +171,23 @@ static void JNI_Sync_SetSyncs(JNIEnv* env, jint data, jboolean on) {
   if (const std::optional<SyncData> kind = SyncDataFromValue(data)) {
     SyncService::Get().SetSyncs(*kind, on);
   }
+}
+
+// Settings → Sync's status card, as Sync.java reads it: look, line, the bar's percent (or
+// Sync.BAR_NONE, Sync.BAR_MOVING), first, done, total.
+static_assert(static_cast<int>(SyncStatusCard::Look::kProblem) == 2 &&
+                  static_cast<int>(SyncStatusCard::Line::kFull) == 7 &&
+                  SyncStatusCard::kNoBar == -1 && SyncStatusCard::kMovingBar == -2,
+              "Sync.java's LOOK_, LINE_ and BAR_ numbers");
+static ScopedJavaLocalRef<jintArray> JNI_Sync_Status(JNIEnv* env) {
+  const SyncStatusCard card = SyncService::Get().status();
+  const std::vector<int> status = {static_cast<int>(card.look),
+                                   static_cast<int>(card.line),
+                                   card.percent,
+                                   card.first ? 1 : 0,
+                                   static_cast<int>(card.done),
+                                   static_cast<int>(card.total)};
+  return base::android::ToJavaIntArray(env, status);
 }
 
 static jlong JNI_Sync_LastSynced(JNIEnv* env) {

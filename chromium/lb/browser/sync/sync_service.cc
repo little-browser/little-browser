@@ -859,6 +859,7 @@ class SyncService::Impl {
     if (state != SyncState::kOn) {
       owner_->has_read_ = false;
       owner_->profiles_matched_ = false;
+      owner_->stage_ = 0;
       FinishPhrase({});
       pending_phrase_.Clear();
     }
@@ -884,6 +885,7 @@ class SyncService::Impl {
     }
     switch (step.kind) {
       case core::SyncStepKind::Send:
+        SetProgress(static_cast<uint8_t>(step.stage), step.done, step.total);
         Send(check, step.request);
         return;
       case core::SyncStepKind::Removed:
@@ -920,6 +922,8 @@ class SyncService::Impl {
     if (then == SyncChecks::Next::kDropped) {
       return;
     }
+    // Over: the state change below draws the card again, idle.
+    owner_->stage_ = 0;
     owner_->last_check_ = checks_.last();
     last_check_ended_ms_ = NowMs();
     VLOG(1) << "lb sync: checked, " << (changed ? "records changed" : "nothing new")
@@ -1043,7 +1047,22 @@ class SyncService::Impl {
   bool ResetChecks() {
     const bool turning_off = checks_.Reset();
     owner_->last_check_ = checks_.last();
+    owner_->stage_ = 0;
     return turning_off;
+  }
+
+  // The running check reached `stage` (lb-core's SyncStage), `done` of `total` while receiving.
+  void SetProgress(uint8_t stage, uint32_t done, uint32_t total) {
+    if (owner_->stage_ == stage && owner_->stage_done_ == done &&
+        owner_->stage_total_ == total) {
+      return;
+    }
+    owner_->stage_ = stage;
+    owner_->stage_done_ = done;
+    owner_->stage_total_ = total;
+    for (SyncObserver& o : observers_) {
+      o.OnSyncProgress();
+    }
   }
 
   void Forget() {
@@ -1483,6 +1502,45 @@ void SyncService::SetSyncs(SyncData data, bool on) {
 base::Time SyncService::last_synced() const {
   return LastSynced(*g_browser_process->local_state());
 }
+
+SyncStatusCard SyncService::status() const {
+  const core::SyncStatus s = core::sync_status(
+      static_cast<core::SyncStage>(stage_), stage_done_, stage_total_, has_read_,
+      !last_synced().is_null(), last_check_ == SyncCheckNote::kUnreachable,
+      last_check_ == SyncCheckNote::kFull);
+  SyncStatusCard card;
+  card.look = static_cast<SyncStatusCard::Look>(static_cast<uint8_t>(s.look));
+  card.line = static_cast<SyncStatusCard::Line>(static_cast<uint8_t>(s.line));
+  card.percent = s.percent;
+  card.first = s.first;
+  card.done = s.done;
+  card.total = s.total;
+  return card;
+}
+
+// The bridge's enums and SyncStatusCard's have the same numbers.
+static_assert(static_cast<int>(core::SyncLook::UpToDate) ==
+                  static_cast<int>(SyncStatusCard::Look::kUpToDate) &&
+              static_cast<int>(core::SyncLook::Syncing) ==
+                  static_cast<int>(SyncStatusCard::Look::kSyncing) &&
+              static_cast<int>(core::SyncLook::Problem) ==
+                  static_cast<int>(SyncStatusCard::Look::kProblem));
+static_assert(static_cast<int>(core::SyncLine::LastSynced) ==
+                  static_cast<int>(SyncStatusCard::Line::kLastSynced) &&
+              static_cast<int>(core::SyncLine::NotSyncedYet) ==
+                  static_cast<int>(SyncStatusCard::Line::kNotSyncedYet) &&
+              static_cast<int>(core::SyncLine::Connecting) ==
+                  static_cast<int>(SyncStatusCard::Line::kConnecting) &&
+              static_cast<int>(core::SyncLine::Receiving) ==
+                  static_cast<int>(SyncStatusCard::Line::kReceiving) &&
+              static_cast<int>(core::SyncLine::Sending) ==
+                  static_cast<int>(SyncStatusCard::Line::kSending) &&
+              static_cast<int>(core::SyncLine::Finishing) ==
+                  static_cast<int>(SyncStatusCard::Line::kFinishing) &&
+              static_cast<int>(core::SyncLine::Unreachable) ==
+                  static_cast<int>(SyncStatusCard::Line::kUnreachable) &&
+              static_cast<int>(core::SyncLine::Full) ==
+                  static_cast<int>(SyncStatusCard::Line::kFull));
 
 void SyncService::TurnOn(const std::string& device_name) {
   impl().TurnOn(device_name, SyncPlatformName());

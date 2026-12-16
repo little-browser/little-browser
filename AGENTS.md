@@ -22,7 +22,7 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 | `branding/`, `site/`, `site-i18n/` | Logo masters and icon export; the static website and its translations (`site/AGENTS.md`) |
 | `android/` | Android build of the Chromium fork: GN args, privacy patches, fetch/build scripts (Linux x64 hosts) |
 | `ios/` | Placeholder |
-| `prototypes/` | Throw-away HTML sketches for trying UX before it is specified and built (`android-phone/`: the phone shell; `android-tablet/`: the tablet sidebar); never shipped or tested |
+| `prototypes/` | Throw-away HTML sketches for trying UX before it is specified and built (`android-phone/`: the phone shell; `android-tablet/`: the tablet sidebar; `sync-page/`: Settings → Sync); never shipped or tested |
 
 ## Before you change things
 

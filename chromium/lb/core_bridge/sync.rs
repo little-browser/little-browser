@@ -14,7 +14,7 @@ use bssl_crypto::digest::Sha256;
 use bssl_crypto::hkdf::{HkdfSha256, Salt};
 use bssl_crypto::x25519;
 use lb_core::sync::crypto::{self, Crypto, Key, Pake};
-use lb_core::sync::driver::{self, Driver, Step};
+use lb_core::sync::driver::{self, Driver, Progress, Stage, Step};
 use lb_core::sync::engine::Engine;
 use lb_core::sync::join::{JoinFailure, JoinStep, Joining, POLL_MS};
 use lb_core::sync::keys::{DeviceKey, EpochKeys};
@@ -31,6 +31,7 @@ use lb_core::sync::schedule::{self, Activity, Outcome};
 use lb_core::sync::sent;
 use lb_core::sync::settings;
 use lb_core::sync::spaces;
+use lb_core::sync::status;
 use lb_core::sync::store::{self, Group, Method, Response};
 use lb_core::sync::typed::{OfferStep, Offering};
 use serde_json::Value;
@@ -153,6 +154,49 @@ mod ffi {
         unreachable: bool,
         /// The check reached the store, which had no room for this device's changes.
         full: bool,
+        /// How far the check has got (driver::Progress): Idle once it is over.
+        stage: SyncStage,
+        done: u32,
+        total: u32,
+    }
+
+    /// What a check is doing (driver::Stage).
+    enum SyncStage {
+        Idle,
+        Connecting,
+        Receiving,
+        Sending,
+        Finishing,
+    }
+
+    /// The status card's look (status::Look).
+    enum SyncLook {
+        UpToDate,
+        Syncing,
+        Problem,
+    }
+
+    /// The line under its headline (status::Line).
+    enum SyncLine {
+        LastSynced,
+        NotSyncedYet,
+        Connecting,
+        Receiving,
+        Sending,
+        Finishing,
+        Unreachable,
+        Full,
+    }
+
+    /// Settings → Sync's status card (status::Status). `percent`: the bar's fill, -1 for no
+    /// bar, -2 for a bar that moves.
+    struct SyncStatus {
+        look: SyncLook,
+        line: SyncLine,
+        percent: i32,
+        first: bool,
+        done: u32,
+        total: u32,
     }
 
     enum SyncJoinKind {
@@ -353,6 +397,18 @@ mod ffi {
         /// (-1: none has since the browser opened), unless one runs (`checking`;
         /// schedule::check_on_front).
         fn sync_check_on_front(checking: bool, since_last_ms: i64) -> bool;
+        /// The status card for a check at `stage` (`done` of `total` while receiving), on a device
+        /// that has read the group (`has_read`), has synced (`synced`), and whose last check
+        /// didn't reach the store (`unreachable`) or found no room (`full`) (status::status).
+        fn sync_status(
+            stage: SyncStage,
+            done: u32,
+            total: u32,
+            has_read: bool,
+            synced: bool,
+            unreachable: bool,
+            full: bool,
+        ) -> SyncStatus;
         /// For each synced pinned tab's link (`wanted`), the index of the device's pinned tab it is
         /// among `live` (their links), or -1 for one to add (pinned::matching).
         fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64>;
@@ -605,6 +661,67 @@ fn sync_pinned_tabs(nodes_json: &str) -> String {
 
 fn sync_check_on_front(checking: bool, since_last_ms: i64) -> bool {
     schedule::check_on_front(checking, u64::try_from(since_last_ms).ok())
+}
+
+fn stage_of(stage: Stage) -> ffi::SyncStage {
+    match stage {
+        Stage::Idle => ffi::SyncStage::Idle,
+        Stage::Connecting => ffi::SyncStage::Connecting,
+        Stage::Receiving => ffi::SyncStage::Receiving,
+        Stage::Sending => ffi::SyncStage::Sending,
+        Stage::Finishing => ffi::SyncStage::Finishing,
+    }
+}
+
+fn sync_status(
+    stage: ffi::SyncStage,
+    done: u32,
+    total: u32,
+    has_read: bool,
+    synced: bool,
+    unreachable: bool,
+    full: bool,
+) -> ffi::SyncStatus {
+    let stage = match stage {
+        ffi::SyncStage::Connecting => Stage::Connecting,
+        ffi::SyncStage::Receiving => Stage::Receiving,
+        ffi::SyncStage::Sending => Stage::Sending,
+        ffi::SyncStage::Finishing => Stage::Finishing,
+        _ => Stage::Idle,
+    };
+    let note = if unreachable {
+        status::Note::Unreachable
+    } else if full {
+        status::Note::Full
+    } else {
+        status::Note::Through
+    };
+    let s = status::status(Progress { stage, done, total }, has_read, synced, note);
+    ffi::SyncStatus {
+        look: match s.look {
+            status::Look::UpToDate => ffi::SyncLook::UpToDate,
+            status::Look::Syncing => ffi::SyncLook::Syncing,
+            status::Look::Problem => ffi::SyncLook::Problem,
+        },
+        line: match s.line {
+            status::Line::LastSynced => ffi::SyncLine::LastSynced,
+            status::Line::NotSyncedYet => ffi::SyncLine::NotSyncedYet,
+            status::Line::Connecting => ffi::SyncLine::Connecting,
+            status::Line::Receiving => ffi::SyncLine::Receiving,
+            status::Line::Sending => ffi::SyncLine::Sending,
+            status::Line::Finishing => ffi::SyncLine::Finishing,
+            status::Line::Unreachable => ffi::SyncLine::Unreachable,
+            status::Line::Full => ffi::SyncLine::Full,
+        },
+        percent: match s.bar {
+            status::Bar::None => -1,
+            status::Bar::Moving => -2,
+            status::Bar::Filled(p) => i32::from(p),
+        },
+        first: s.first,
+        done: s.done,
+        total: s.total,
+    }
 }
 
 fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64> {
@@ -1035,6 +1152,9 @@ impl SyncSession {
             next_check_ms: schedule::next_check(activity, outcome, misses),
             unreachable: outcome == Outcome::Unreachable,
             full: outcome == Outcome::Full,
+            stage: ffi::SyncStage::Idle,
+            done: 0,
+            total: 0,
         };
         let Some(d) = &mut self.driver else {
             return done(Outcome::Unreachable, self.activity);
@@ -1063,6 +1183,9 @@ impl SyncSession {
                 next_check_ms: 0,
                 unreachable: false,
                 full: false,
+                stage: stage_of(d.progress().stage),
+                done: d.progress().done,
+                total: d.progress().total,
             },
             Step::Done(outcome) => {
                 let step = done(outcome, self.activity);

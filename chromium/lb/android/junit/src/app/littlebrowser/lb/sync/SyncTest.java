@@ -159,6 +159,21 @@ public class SyncTest {
     }
 
     @Test
+    public void progressObserversHearEachStepApartFromChanges() {
+        Sync.addProgressObserver(mFirst);
+        Sync.addObserver(mSecond);
+        Sync.onProgress();
+        // A step of a check isn't a change: the page isn't built again for it.
+        assertEquals(List.of("first"), mCalls);
+        Sync.onChanged();
+        assertEquals(List.of("first", "second"), mCalls);
+        Sync.removeProgressObserver(mFirst);
+        Sync.onProgress();
+        assertEquals(List.of("first", "second"), mCalls);
+        verify(mNatives, times(1)).observe();
+    }
+
+    @Test
     public void observersHearWhatTheShellSays() {
         Sync.addObserver(mFirst);
         Sync.notifyObservers();
@@ -198,8 +213,16 @@ public class SyncTest {
         verify(mNatives).devices(devices);
         Sync.state();
         verify(mNatives).state();
-        Sync.lastCheck();
-        verify(mNatives).lastCheck();
+        doReturn(new int[] {Sync.LOOK_SYNCING, Sync.LINE_RECEIVING, 30, 1, 12, 40})
+                .when(mNatives)
+                .status();
+        Sync.Status status = Sync.status();
+        assertEquals(Sync.LOOK_SYNCING, status.look);
+        assertEquals(Sync.LINE_RECEIVING, status.line);
+        assertEquals(30, status.percent);
+        assertTrue(status.first);
+        assertEquals(12, status.done);
+        assertEquals(40, status.total);
         Sync.restore("words", "Pixel", done);
         verify(mNatives).restore("words", "Pixel", done);
         Callback<Boolean> has = h -> {};

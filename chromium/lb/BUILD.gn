@@ -97,6 +97,7 @@ rust_static_library("lb_core") {
     "//lb_core/src/sync/sent.rs",
     "//lb_core/src/sync/settings.rs",
     "//lb_core/src/sync/spaces.rs",
+    "//lb_core/src/sync/status.rs",
     "//lb_core/src/sync/store.rs",
     "//lb_core/src/sync/today.rs",
     "//lb_core/src/sync/tree.rs",

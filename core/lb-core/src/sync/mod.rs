@@ -12,8 +12,9 @@
 //! Encryption (§8.5): [`crypto`] is the platform's primitives, [`keys`] the sync and device keys
 //! and the epoch's key file, [`file`] the encrypted file a device uploads. Over a route (§8.4):
 //! [`engine`] is one device's side of it, [`schedule`] when it checks again, [`store`] the
-//! client of Little Browser's sync store (§8.8), and [`driver`] a whole check of it, request by
-//! request. [`pairing`] adds a device to a group (§8.6) by a code [`typed`] on the new device,
+//! client of Little Browser's sync store (§8.8), [`driver`] a whole check of it, request by
+//! request, and [`status`] what Settings → Sync says of it. [`pairing`] adds a device to a
+//! group (§8.6) by a code [`typed`] on the new device,
 //! [`join`] is the new device's side of it through the sync store, and [`recovery`] is the
 //! recovery phrase (§8.7).
 
@@ -41,6 +42,7 @@ pub mod schedule;
 pub mod sent;
 pub mod settings;
 pub mod spaces;
+pub mod status;
 pub mod store;
 pub mod today;
 pub mod tree;

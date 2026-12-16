@@ -96,8 +96,8 @@ bool LoadableSyncState(std::string_view state);
 enum class TurnOnStep { kRefuse, kStart, kForgetFirst };
 TurnOnStep TurnOnFrom(SyncState state);
 
-// How a check of the group ended, for what each platform's Sync page says under the route.
-// Android's Sync.java has the same numbers.
+// How a check of the group ended, for the status card on each platform's Sync page
+// (SyncService::status).
 enum class SyncCheckNote {
   // It went through.
   kNone = 0,

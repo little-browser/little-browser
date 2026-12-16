@@ -33,15 +33,47 @@ public final class Sync {
     public static final int REMOVED = 3;
 
     /**
-     * How the group's last check ended, as the service's {@code SyncCheckNote}: it went through.
+     * Settings → Sync's status card (lb-core's sync::status, through the shared
+     * SyncStatusCard): its look, ...
      */
-    public static final int CHECK_OK = 0;
+    public static final int LOOK_UP_TO_DATE = 0;
+    public static final int LOOK_SYNCING = 1;
+    public static final int LOOK_PROBLEM = 2;
 
-    /** It didn't reach the sync store. */
-    public static final int CHECK_UNREACHABLE = 1;
+    /** ... the line under its headline, ... */
+    public static final int LINE_LAST_SYNCED = 0;
+    public static final int LINE_NOT_SYNCED_YET = 1;
+    public static final int LINE_CONNECTING = 2;
+    public static final int LINE_RECEIVING = 3;
+    public static final int LINE_SENDING = 4;
+    public static final int LINE_FINISHING = 5;
+    public static final int LINE_UNREACHABLE = 6;
+    public static final int LINE_FULL = 7;
 
-    /** It reached the store, which had no room for this device's changes: they wait here. */
-    public static final int CHECK_FULL = 2;
+    /** ... and its bar: a fill in percent, or none, or one that moves. */
+    public static final int BAR_NONE = -1;
+    public static final int BAR_MOVING = -2;
+
+    /** What the status card shows (see the LOOK_, LINE_ and BAR_ numbers). */
+    public static final class Status {
+        public final int look;
+        public final int line;
+        public final int percent;
+        /** The first sync since joining, restoring or turning on: browsing can go on. */
+        public final boolean first;
+        /** While receiving: the files read, of how many. */
+        public final int done;
+        public final int total;
+
+        public Status(int look, int line, int percent, boolean first, int done, int total) {
+            this.look = look;
+            this.line = line;
+            this.percent = percent;
+            this.first = first;
+            this.done = done;
+            this.total = total;
+        }
+    }
 
     /**
      * How joining a group, or adding a device, ended, as the service's {@code SyncJoinResult}.
@@ -113,17 +145,13 @@ public final class Sync {
     }
 
     private static final ObserverList<Runnable> sObservers = new ObserverList<>();
+    private static final ObserverList<Runnable> sProgressObservers = new ObserverList<>();
     private static boolean sObserving;
 
     private Sync() {}
 
     public static int state() {
         return SyncJni.get().state();
-    }
-
-    /** How the group's last check ended, one of the CHECK_ values. */
-    public static int lastCheck() {
-        return SyncJni.get().lastCheck();
     }
 
     /**
@@ -150,6 +178,38 @@ public final class Sync {
     /** Turns syncing {@code data} on or off on this device. */
     public static void setSyncs(int data, boolean on) {
         SyncJni.get().setSyncs(data, on);
+    }
+
+    /** What the status card shows now: the running check's progress, or how the last ended. */
+    public static Status status() {
+        int[] s = SyncJni.get().status();
+        return new Status(s[0], s[1], s[2], s[3] != 0, s[4], s[5]);
+    }
+
+    /**
+     * Calls {@code progress} at each step of a running check, for the status card: the page
+     * itself isn't drawn again.
+     */
+    public static void addProgressObserver(Runnable progress) {
+        if (!sObserving) {
+            sObserving = true;
+            SyncJni.get().observe();
+        }
+        sProgressObservers.addObserver(progress);
+    }
+
+    public static void removeProgressObserver(Runnable progress) {
+        sProgressObservers.removeObserver(progress);
+    }
+
+    @CalledByNative
+    static void onProgress() {
+        for (Runnable progress : sProgressObservers) progress.run();
+    }
+
+    /** A step of a check, as the native side tells of one. */
+    public static void notifyProgressForTesting() {
+        onProgress();
     }
 
     /** When this device last synced, in milliseconds since the epoch; -1 before it did. */
@@ -186,6 +246,7 @@ public final class Sync {
     /** Forgets the observers, and that the native side was asked to observe. */
     public static void resetObserversForTesting() {
         sObservers.clear();
+        sProgressObservers.clear();
         sObserving = false;
     }
 
@@ -601,7 +662,7 @@ public final class Sync {
 
         int state();
 
-        int lastCheck();
+        int[] status();
 
         boolean syncs(int data);
 
