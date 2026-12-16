@@ -105,6 +105,20 @@ TEST(PeekRulesTest, OpenAsTabGoesToThisWindowOnlyIfItHasTabs) {
   EXPECT_EQ(TargetForOpenAsTab(WindowKind::kLittle), OpenAsTabTarget::kSpaceWindow);
 }
 
+// The Peek belongs to its tab: another tab hides it, its tab brings it back, and it goes with it.
+TEST(PeekRulesTest, ThePeekFollowsItsTab) {
+  EXPECT_EQ(PeekTabActionFor(true, false, true), PeekTabAction::kHide);
+  EXPECT_EQ(PeekTabActionFor(true, true, false), PeekTabAction::kShow);
+  EXPECT_EQ(PeekTabActionFor(true, true, true), PeekTabAction::kNone);
+  EXPECT_EQ(PeekTabActionFor(true, false, false), PeekTabAction::kNone);
+  // Its tab closed, or moved to another window or space: shown or not, it goes.
+  for (bool tab_shown : {false, true}) {
+    for (bool peek_shown : {false, true}) {
+      EXPECT_EQ(PeekTabActionFor(false, tab_shown, peek_shown), PeekTabAction::kClose);
+    }
+  }
+}
+
 TEST(PeekRulesTest, SplitViewOnlyBesideAPageNotSplitAlready) {
   EXPECT_TRUE(CanOpenPeekInSplitView(WindowKind::kNormal, false));
   EXPECT_FALSE(CanOpenPeekInSplitView(WindowKind::kNormal, true));
@@ -527,6 +541,13 @@ TEST(PeekRulesTest, OnlyAHiddenSidebarHasAnEdge) {
   EXPECT_EQ(PeekSidebarEdgeFor(true, false, 4, 600), PeekSidebarEdge::kNone);
   // Tabs on top: no sidebar, even if the strip was left collapsed.
   EXPECT_EQ(PeekSidebarEdgeFor(false, true, 4, 600), PeekSidebarEdge::kNone);
+}
+
+// A hidden Peek's page only navigates itself: it opens nothing and doesn't show itself.
+TEST(PeekRulesTest, AHiddenPeeksPageOnlyNavigatesItself) {
+  EXPECT_TRUE(HiddenPeekAllows(PeekLinkAction::kLoadInPeek));
+  EXPECT_FALSE(HiddenPeekAllows(PeekLinkAction::kReplacePeek));
+  EXPECT_FALSE(HiddenPeekAllows(PeekLinkAction::kOpenInWindow));
 }
 
 }  // namespace

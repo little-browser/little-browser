@@ -441,6 +441,8 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // A page shown here while it was in use in another window comes over once this window is used
   // (PullPage).
   base::CallbackListSubscription became_active_;
+  // A private window has opened the command bar for its first tab (or found it needn't).
+  bool asked_for_first_tab_ = false;
   // Active space of this window (each window has its own; new windows start on the profile's
   // last active space).
   std::string active_id_;

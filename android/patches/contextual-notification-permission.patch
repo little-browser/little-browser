@@ -1,0 +1,98 @@
+# Little Browser (Android): notification permission is asked in context, where a feature needs it:
+# the first incognito tab, whose notification (Chromium's) closes every incognito tab from the
+# notification shade, and the first download. Google turns these requests on by field trial, which
+# this build has none of; the startup prompt stays off (no-startup-notification-prompt.patch).
+# Chromium shows the incognito notification before it asks, when Android still drops it: it is
+# shown again once the app is back with notifications allowed.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java
+index 467046eb..f9312561 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java
+@@ -38,11 +38,13 @@ public class ContextualNotificationPermissionRequesterImpl
+ 
+     @Override
+     public void requestPermissionIfNeeded() {
++        // Little Browser: on by default (Google turns it on by field trial): the first incognito
++        // tab, whose notification closes them all, and the first download ask in context.
+         boolean isContextualPermissionRequestEnabled =
+                 ChromeFeatureList.getFieldTrialParamByFeatureAsBoolean(
+                         ChromeFeatureList.NOTIFICATION_PERMISSION_VARIANT,
+                         FIELD_TRIAL_ENABLE_CONTEXTUAL_PERMISSION_REQUESTS,
+-                        false);
++                        true);
+         if (!isContextualPermissionRequestEnabled) return;
+         NotificationPermissionController permissionController =
+                 getNotificationPermissionController();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationPresenceController.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationPresenceController.java
+index 47e8eda..b7c1149 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationPresenceController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationPresenceController.java
+@@ -4,7 +4,13 @@
+ 
+ package org.chromium.chrome.browser.incognito;
+ 
++import androidx.core.app.NotificationManagerCompat;
++
++import org.chromium.base.ApplicationState;
++import org.chromium.base.ApplicationStatus;
++import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.tabmodel.IncognitoTabHostUtils;
+ import org.chromium.chrome.browser.tabmodel.IncognitoTabModelObserver;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+@@ -28,11 +34,19 @@ public class IncognitoNotificationPresenceController implements IncognitoTabMode
+                 new IncognitoNotificationPresenceController());
+     }
+ 
++    // Little Browser: waits for the app to come back with notifications allowed, while incognito
++    // tabs are open and the notification couldn't be shown.
++    private ApplicationStatus.@Nullable ApplicationStateListener mShowOnceAllowed;
++
+     IncognitoNotificationPresenceController() {}
+ 
+     @Override
+     public void wasFirstTabCreated() {
+         IncognitoNotificationManager.showIncognitoNotification();
++        // Little Browser: Android drops a notification while notifications aren't allowed, as
++        // they aren't until the question below is first answered: show it once the app is back
++        // from that question (or from Android's settings) with them allowed.
++        if (!notificationsAllowed()) showOnceAllowed();
+         ContextualNotificationPermissionRequester requester =
+                 ContextualNotificationPermissionRequester.getInstance();
+         if (requester != null) requester.requestPermissionIfNeeded();
+@@ -41,7 +55,33 @@ public class IncognitoNotificationPresenceController implements IncognitoTabMode
+     @Override
+     public void didBecomeEmpty() {
+         if (!IncognitoTabHostUtils.doIncognitoTabsExist()) {
++            stopWaitingToShow();
+             IncognitoNotificationManager.dismissIncognitoNotification();
+         }
+     }
++
++    private static boolean notificationsAllowed() {
++        return NotificationManagerCompat.from(ContextUtils.getApplicationContext())
++                .areNotificationsEnabled();
++    }
++
++    private void showOnceAllowed() {
++        if (mShowOnceAllowed != null) return;
++        mShowOnceAllowed =
++                state -> {
++                    if (state != ApplicationState.HAS_RUNNING_ACTIVITIES) return;
++                    if (!notificationsAllowed()) return;
++                    stopWaitingToShow();
++                    if (IncognitoTabHostUtils.doIncognitoTabsExist()) {
++                        IncognitoNotificationManager.showIncognitoNotification();
++                    }
++                };
++        ApplicationStatus.registerApplicationStateListener(mShowOnceAllowed);
++    }
++
++    private void stopWaitingToShow() {
++        if (mShowOnceAllowed == null) return;
++        ApplicationStatus.unregisterApplicationStateListener(mShowOnceAllowed);
++        mShowOnceAllowed = null;
++    }
+ }

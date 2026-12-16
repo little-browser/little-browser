@@ -285,6 +285,10 @@ static void JNI_Sync_CheckNow(JNIEnv* env) {
   SyncService::Get().CheckNow();
 }
 
+static void JNI_Sync_CameToFront(JNIEnv* env) {
+  SyncService::Get().CameToFront();
+}
+
 static jboolean JNI_Sync_AsksAboutOwnData(JNIEnv* env) {
   return SyncService::Get().AsksAboutOwnData();
 }

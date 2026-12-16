@@ -146,4 +146,17 @@ public class TabRulesTest {
         assertEquals(3, TabRules.pageInput(contents));
         verify(mNatives).pageInput(contents);
     }
+
+    // A Peek's tab change: each argument reaches its own native argument, in order, and the
+    // native side's answer comes back.
+    @Test
+    public void peekTabActionPassesItsArgumentsInOrder() {
+        doReturn(TabRules.PeekTabAction.HIDE).when(mNatives).peekTabAction(true, false, true);
+        assertEquals(TabRules.PeekTabAction.HIDE, TabRules.peekTabAction(true, false, true));
+        verify(mNatives).peekTabAction(true, false, true);
+        doReturn(TabRules.PeekTabAction.SHOW).when(mNatives).peekTabAction(true, true, false);
+        assertEquals(TabRules.PeekTabAction.SHOW, TabRules.peekTabAction(true, true, false));
+        doReturn(TabRules.PeekTabAction.CLOSE).when(mNatives).peekTabAction(false, true, true);
+        assertEquals(TabRules.PeekTabAction.CLOSE, TabRules.peekTabAction(false, true, true));
+    }
 }

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Tab rules every shell shares (docs/ux.md §2, §6): what closing a pinned tab does, which tab to
-//! show when the shown one goes to sleep, the order session restore adds a window's tabs in, and
-//! tab names and pinned links. Links are URL specs that the shell has already parsed: an empty
+//! show when the shown one goes to sleep, the order session restore adds a window's tabs in, tab
+//! names and pinned links, and what a change of tab does to a Peek. Links are URL specs that the shell has already parsed: an empty
 //! string is no link (or an invalid one).
 
 /// A tab as seen when something asks to close it.
@@ -368,9 +368,48 @@ pub fn tab_menu_targets(
     }
 }
 
+/// What a change in a window's tabs does to its Peek, which belongs to the tab it was opened over
+/// (docs/ux.md, Peek): showing another tab hides it, showing its tab again brings it back as it
+/// was, and it goes with its tab (closed, or moved to another window or space).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeekTabAction {
+    None,
+    Hide,
+    Show,
+    Close,
+}
+
+/// `tab_in_window`: the Peek's tab is still one of the window's; `tab_shown`: it is the tab the
+/// window shows; `peek_shown`: the Peek is showing.
+pub fn peek_tab_action(tab_in_window: bool, tab_shown: bool, peek_shown: bool) -> PeekTabAction {
+    if !tab_in_window {
+        PeekTabAction::Close
+    } else if tab_shown == peek_shown {
+        PeekTabAction::None
+    } else if tab_shown {
+        PeekTabAction::Show
+    } else {
+        PeekTabAction::Hide
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The Peek follows its tab: hidden while another is shown, back with it, gone with it.
+    #[test]
+    fn the_peek_follows_its_tab() {
+        use PeekTabAction::*;
+        assert_eq!(peek_tab_action(true, true, true), None);
+        assert_eq!(peek_tab_action(true, false, false), None);
+        assert_eq!(peek_tab_action(true, false, true), Hide);
+        assert_eq!(peek_tab_action(true, true, false), Show);
+        for (tab_shown, peek_shown) in [(true, true), (true, false), (false, true), (false, false)]
+        {
+            assert_eq!(peek_tab_action(false, tab_shown, peek_shown), Close);
+        }
+    }
 
     fn close(f: impl FnOnce(&mut PinnedCloseState)) -> PinnedCloseOutcome {
         let mut state = PinnedCloseState::default();

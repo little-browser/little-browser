@@ -2,7 +2,10 @@
 # peek-open-as-tab.patch). The sheet's ThinWebView already told the performance manager the page is
 # a tab, and that can be said only once (PageNodeImpl::SetType CHECKs it), so the tab's features
 # say it only for a page that has no type yet. The ThinWebView also had the page's permission
-# request manager refuse every request, which the tab's features undo: a tab asks.
+# request manager refuse every request, which the tab's features undo: a tab asks. With Android's
+# autofill service in use, the page has its autofill drivers already, and the keyboard suppressor
+# can start only before there are any (its constructor CHECKs it), so the tab starts it only for a
+# page with none.
 
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
@@ -42,3 +45,35 @@
        pm_registry->SetPageType(web_contents,
                                 performance_manager::PageType::kTab);
      }
+--- a/chrome/browser/android/tab_android.cc
++++ b/chrome/browser/android/tab_android.cc
+@@ -61,6 +61,7 @@
+ #include "components/android_autofill/browser/autofill_provider.h"
+ #include "components/autofill/content/browser/content_autofill_client.h"
+ #include "components/autofill/content/browser/content_autofill_driver.h"
++#include "components/autofill/content/browser/content_autofill_driver_factory.h"
+ #include "components/infobars/content/content_infobar_manager.h"
+ #include "components/no_state_prefetch/browser/no_state_prefetch_manager.h"
+ #include "components/performance_manager/public/resource_attribution/page_context.h"
+@@ -568,11 +569,18 @@
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M161);
+   CHECK(autofill::AutofillProvider::FromWebContents(web_contents_.get()),
+         base::NotFatalUntil::M161);
+-  if (autofill::ContentAutofillClient::FromWebContents(web_contents_.get())) {
++  if (autofill::ContentAutofillClient* client =
++          autofill::ContentAutofillClient::FromWebContents(
++              web_contents_.get())) {
+     // We need to initialize the keyboard suppressor before creating any
+     // AutofillManagers and after the autofill client is available.
+-    autofill::AutofillProvider::FromWebContents(web_contents_.get())
+-        ->MaybeInitKeyboardSuppressor();
++    // Little Browser: a page Peek's sheet hands to the tab has its drivers
++    // already, and the suppressor can start only before there are any (its
++    // constructor CHECKs it), so that page goes without it.
++    if (client->GetAutofillDriverFactory().GetExistingDrivers().empty()) {
++      autofill::AutofillProvider::FromWebContents(web_contents_.get())
++          ->MaybeInitKeyboardSuppressor();
++    }
+     return;
+   }
+   android_autofill::AndroidAutofillClient::CreateForWebContents(

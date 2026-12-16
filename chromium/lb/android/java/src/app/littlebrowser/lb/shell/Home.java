@@ -39,12 +39,19 @@ final class Home {
 
     /**
      * Whether typing in the address searches for a new tab, made only once something is picked:
-     * after ＋ ({@code searchOn}), or from home over a page of the regular tabs, whose address is
-     * blank and does what ＋ does.
+     * after ＋ ({@code searchOn}), or from home over a page, the regular tabs' or the incognito
+     * tabs', whose address is blank and does what its ＋ does.
      */
-    static boolean typingIsForNewTab(
-            boolean searchOn, boolean homeShown, boolean homeForNewTab, boolean homeIncognito) {
-        return searchOn || (homeShown && !homeForNewTab && !homeIncognito);
+    static boolean typingIsForNewTab(boolean searchOn, boolean homeShown, boolean homeForNewTab) {
+        return searchOn || (homeShown && !homeForNewTab);
+    }
+
+    /**
+     * Whether typing for a new tab first opens one, as ＋ does, and is typed there: with no tab
+     * shown to search from (the incognito tabs' page with none open).
+     */
+    static boolean typingOpensTabFirst(boolean forNewTab, boolean tabShown) {
+        return forNewTab && !tabShown;
     }
 
     /**
@@ -75,6 +82,25 @@ final class Home {
     }
 
     /**
+     * Whether Chromium's status icon at the address's start shows: the shown page's security, or
+     * the search engine while the address is typed in. Home's blank address belongs to no page, so
+     * it has none while home is up and nobody types (the incognito page, over a regular tab, would
+     * show that tab's).
+     */
+    static boolean addressStatusShows(boolean typing, boolean homeShown) {
+        return typing || !homeShown;
+    }
+
+    /**
+     * Whether the address home blanked shows again when home goes: over the same tab, or another
+     * showing the same page (Chromium doesn't set an address it already set, so nothing else would
+     * fill it). Another page, such as a new incognito tab's, has its own.
+     */
+    static boolean restoresAddress(int blankedTab, String blankedUrl, int shownTab, String shownUrl) {
+        return blankedTab == shownTab || (!blankedUrl.isEmpty() && blankedUrl.equals(shownUrl));
+    }
+
+    /**
      * Whether home draws a tab faded: a sleeping pinned tab, which a close took back to its link.
      * Any other tab not loaded since a restart looks as it did; it loads when shown.
      */
@@ -93,13 +119,23 @@ final class Home {
     /**
      * Whether a shown home stays when the shown tab changes (another tab, or the incognito tabs):
      * as the new shown tab's own home ({@code showsForShown}, {@link #showsFor} for it); or when
-     * the shown tab was closed ({@code shownTabClosed}, by home's ✕ or its menu's Close) and the
-     * next one took its place among the tabs home lists ({@code sameTabs}): closing tabs keeps the
-     * user on home. Closing the last incognito tab shows a regular one, and home goes.
+     * the shown tab now is among the tabs home lists ({@code sameTabs}) because the shown one was
+     * closed ({@code shownTabClosed}, by home's ✕ or its menu's Close) and the next took its place,
+     * or because the window switched to the tabs home shows ({@code modelSwitched}: opening the
+     * incognito tabs' page shows Chromium's incognito tabs under it). Closing the last incognito
+     * tab shows a regular one, and home goes.
      */
     static boolean staysWhenShownTabChanges(
-            boolean showsForShown, boolean shownTabClosed, boolean sameTabs) {
-        return showsForShown || (shownTabClosed && sameTabs);
+            boolean showsForShown, boolean shownTabClosed, boolean sameTabs, boolean modelSwitched) {
+        return showsForShown || (sameTabs && (shownTabClosed || modelSwitched));
+    }
+
+    /**
+     * Whether home going away also leaves the incognito tabs: their page was shown with none of
+     * them open, so there is no incognito page to show under it.
+     */
+    static boolean leavesIncognito(boolean incognitoSelected, int incognitoTabs) {
+        return incognitoSelected && incognitoTabs == 0;
     }
 
     /**

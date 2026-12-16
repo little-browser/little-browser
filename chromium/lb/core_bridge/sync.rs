@@ -349,6 +349,10 @@ mod ffi {
         fn sync_pinned_nodes(space: &str, tabs_json: &str) -> String;
         /// The pinned tabs the mirror's target for one space describes, in tabs_to_json's format.
         fn sync_pinned_tabs(nodes_json: &str) -> String;
+        /// Whether coming to the front checks now, `since_last_ms` after the last check ended
+        /// (-1: none has since the browser opened), unless one runs (`checking`;
+        /// schedule::check_on_front).
+        fn sync_check_on_front(checking: bool, since_last_ms: i64) -> bool;
         /// For each synced pinned tab's link (`wanted`), the index of the device's pinned tab it is
         /// among `live` (their links), or -1 for one to add (pinned::matching).
         fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64>;
@@ -574,6 +578,9 @@ pub struct SyncSession {
     driver: Option<Driver>,
     error: String,
     activity: Activity,
+    /// Checks in a row that couldn't reach the route: each waits longer before the next
+    /// (lb-core's `schedule::UNREACHABLE_RETRY_MILLIS`).
+    misses: u32,
     /// This device joining a group, until it is in it.
     joining: Option<Joining>,
     /// The group's route once joined.
@@ -594,6 +601,10 @@ fn sync_pinned_nodes(space: &str, tabs_json: &str) -> String {
 fn sync_pinned_tabs(nodes_json: &str) -> String {
     let nodes = mirror::nodes_from_json(nodes_json).unwrap_or_default();
     pinned::tabs_to_json(&pinned::from_nodes(&nodes))
+}
+
+fn sync_check_on_front(checking: bool, since_last_ms: i64) -> bool {
+    schedule::check_on_front(checking, u64::try_from(since_last_ms).ok())
 }
 
 fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64> {
@@ -791,6 +802,7 @@ fn sync_start_group(device: &str, name: &str, platform: &str, now_ms: u64) -> Bo
         driver: Some(Driver::new(engine, group, false)),
         error: String::new(),
         activity: Activity::InUse,
+        misses: 0,
         joining: None,
         joined_route: String::new(),
         offering: None,
@@ -809,6 +821,7 @@ fn sync_load(saved: &str, secrets: &SyncSecrets) -> Box<SyncSession> {
             driver: None,
             error: error.to_string(),
             activity: Activity::InUse,
+            misses: 0,
                 joining: None,
             joined_route: String::new(),
             offering: None,
@@ -834,6 +847,7 @@ fn sync_load(saved: &str, secrets: &SyncSecrets) -> Box<SyncSession> {
             driver: Some(driver),
             error: String::new(),
             activity: Activity::InUse,
+            misses: 0,
                 joining: None,
             joined_route: String::new(),
             offering: None,
@@ -861,6 +875,7 @@ fn sync_join_typed(
         driver: None,
         error,
         activity: Activity::InUse,
+        misses: 0,
         joining,
         joined_route: String::new(),
         offering: None,
@@ -884,6 +899,7 @@ fn sync_restore(
         driver: None,
         error,
         activity: Activity::InUse,
+        misses: 0,
         joining: None,
         joined_route: String::new(),
         offering: None,
@@ -1007,6 +1023,7 @@ impl SyncSession {
         // added_at_ms 0: this device hasn't let a new one in since it started.
         self.activity =
             schedule::activity(in_use, (added_at_ms != 0).then_some(added_at_ms), now_ms);
+        let misses = self.misses;
         let done = |outcome: Outcome, activity: Activity| SyncStep {
             kind: SyncStepKind::Done,
             request: SyncRequest {
@@ -1015,7 +1032,7 @@ impl SyncSession {
                 headers: vec![],
                 body: vec![],
             },
-            next_check_ms: schedule::next_check(activity, outcome),
+            next_check_ms: schedule::next_check(activity, outcome, misses),
             unreachable: outcome == Outcome::Unreachable,
             full: outcome == Outcome::Full,
         };
@@ -1047,7 +1064,15 @@ impl SyncSession {
                 unreachable: false,
                 full: false,
             },
-            Step::Done(outcome) => done(outcome, self.activity),
+            Step::Done(outcome) => {
+                let step = done(outcome, self.activity);
+                self.misses = if outcome == Outcome::Unreachable {
+                    misses.saturating_add(1)
+                } else {
+                    0
+                };
+                step
+            }
             Step::Removed => SyncStep {
                 kind: SyncStepKind::Removed,
                 ..done(Outcome::Checked, self.activity)

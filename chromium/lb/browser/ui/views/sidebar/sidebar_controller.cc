@@ -91,6 +91,7 @@
 #include "lb/browser/adblock/ad_blocker_demo.h"
 #include "lb/browser/adblock/element_hiding_demo.h"
 #include "lb/browser/command_bar/command_matching.h"
+#include "lb/browser/command_bar/new_tab_rules.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/extensions/extension_icons.h"
 #include "lb/browser/extensions/extensions_demo.h"
@@ -104,6 +105,7 @@
 #include "lb/browser/spaces/spaces_menu.h"
 #include "lb/browser/sync/extension_sync.h"
 #include "lb/browser/sync/sync_demo.h"
+#include "lb/browser/sync/sync_service.h"
 #include "lb/browser/tabs/tab_names.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/tabs/pinned_tab_sleep.h"
@@ -604,10 +606,37 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
   // Private windows have no spaces to save, but New Tab Group placeholders work there too.
   browser_->GetTabStripModel()->AddObserver(this);
   if (is_private_) {
+    // A private window (⌘⇧N) opens on one blank tab: the first time it comes to the front, it
+    // opens the command bar for a new tab, as ⌘T does, and the page picked opens in that tab.
+    became_active_ = browser_->RegisterDidBecomeActive(base::BindRepeating(
+        [](SidebarController* self, BrowserWindowInterface* browser) {
+          // Coming to the front checks sync, as any window's does (docs/design.md §8.8).
+          SyncService::Get().CameToFront();
+          if (std::exchange(self->asked_for_first_tab_, true)) {
+            return;
+          }
+          TabStripModel* model = browser->GetTabStripModel();
+          tabs::TabInterface* first = model->count() ? model->GetTabAtIndex(0) : nullptr;
+          if (!first || !OpensWithNewTabBar(/*is_private=*/true, model->count(),
+                                            first->GetContents()->GetVisibleURL())) {
+            return;
+          }
+          base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+              FROM_HERE, base::BindOnce(
+                             [](base::WeakPtr<SidebarController> self) {
+                               if (self) {
+                                 self->ShowCommandBar(CommandBarMode::kNewTab);
+                               }
+                             },
+                             self->weak_factory_.GetWeakPtr()));
+        },
+        base::Unretained(this)));
     return;
   }
   became_active_ = browser_->RegisterDidBecomeActive(base::BindRepeating(
       [](SidebarController* self, BrowserWindowInterface* browser) {
+        // Coming to the front checks sync for what other devices sent (docs/design.md §8.8).
+        SyncService::Get().CameToFront();
         if (tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab()) {
           base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
               FROM_HERE, base::BindOnce(&SidebarController::PullPage,

@@ -9,6 +9,7 @@
 #include "chrome/app/chrome_command_ids.h"
 #include "components/url_formatter/elide_url.h"
 #include "components/url_formatter/url_formatter.h"
+#include "lb/core_bridge/tabs.rs.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -66,6 +67,21 @@ bool PromotesPeekBeforeOpening(WindowOpenDisposition disposition, WindowKind win
 OpenAsTabTarget TargetForOpenAsTab(WindowKind window) {
   return window == WindowKind::kNormal ? OpenAsTabTarget::kThisWindow
                                        : OpenAsTabTarget::kSpaceWindow;
+}
+
+// The rule is lb-core's (lb_core::tabs::peek_tab_action), which Android's Peek follows too.
+PeekTabAction PeekTabActionFor(bool tab_in_window, bool tab_shown, bool peek_shown) {
+  switch (core::peek_tab_action(tab_in_window, tab_shown, peek_shown)) {
+    case core::PeekTabAction::None:
+      return PeekTabAction::kNone;
+    case core::PeekTabAction::Hide:
+      return PeekTabAction::kHide;
+    case core::PeekTabAction::Show:
+      return PeekTabAction::kShow;
+    case core::PeekTabAction::Close:
+      return PeekTabAction::kClose;
+  }
+  return PeekTabAction::kNone;
 }
 
 bool CanOpenPeekInSplitView(WindowKind window, bool page_in_split_view) {
@@ -286,6 +302,10 @@ bool PeekBackdropDragStarts(const PeekWindowGrab& grab, bool exceeded_drag_thres
 bool PeekBackdropReleaseCloses(const PeekBackdropRelease& release) {
   return release.left_button && !release.on_card && !release.worked_window &&
          !release.exceeded_drag_threshold;
+}
+
+bool HiddenPeekAllows(PeekLinkAction action) {
+  return action == PeekLinkAction::kLoadInPeek;
 }
 
 bool PeekBlocksPopup(const LinkOpen& open, bool site_allows_popups) {

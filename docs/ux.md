@@ -55,7 +55,7 @@ page's domain alone (`gitlab.com`, without "www." or the path), then the zoom an
 and every extension's icon at its end. Chromium pins a new extension's icon, and those installed
 before are pinned once; one the user unpins stays off. There is no Install icon: the ⋮ menu still
 installs a site as an app. Its menu's "Always show full URLs" shows the whole address instead.
-Nothing is above the page: it is inset 8 px on every side. A click on the address, or ⌘L, opens
+Nothing is above the page: it is inset 8 px on every side, and a press in the margin above it drags the window, as the title row does. A click on the address, or ⌘L, opens
 the command bar with the full address selected (section 4); the icon left of it opens the site's
 info.
 Find (Cmd+F) opens at the page's top right. In fullscreen the toolbar stays in the sidebar and the
@@ -146,7 +146,7 @@ The centre of the browser. A floating palette in the middle of the window.
 
 | Shortcut | Opens as |
 |---|---|
-| Cmd+T | New tab: empty input |
+| Cmd+T | New tab: empty input. On a blank new tab with nothing to go back to (a new window's first tab), the page picked opens in that tab, so no empty "New Tab" stays in the list |
 | Cmd+L | Edit current URL: full URL, selected |
 
 - Results, in one list, ranked by fuzzy match: **open tabs**, pinned ones included (switch,
@@ -476,8 +476,10 @@ groups, Teal makes cyan); the group menu changes it.
   therefore doesn't resize the window while the sidebar is hidden.
 - Only one Peek per window. Shift+click inside it replaces its page. Other links in it that open a
   new tab or window open in the window, as from any tab (the popup blocker included); one that
-  opens a tab in front first makes the Peek's page a tab, so the page that opened it stays. Showing
-  another tab lets the Peek go.
+  opens a tab in front first makes the Peek's page a tab, so the page that opened it stays. The
+  Peek belongs to the tab it opened over: showing another tab hides it, coming back to that tab
+  shows it again as it was, and it closes with that tab (closed, or moved to another window or
+  space). A Peek opened over another tab replaces it.
 - While a Peek is open, the page commands act on it: reload, stop, back, forward, zoom, Copy
   URL and print (its print preview opens over the Peek); find, view source, DevTools, the address
   (⌘L) and the like do nothing until it is a tab. The window's own commands (new tab, switch tab, ...) work as usual.
@@ -521,6 +523,8 @@ groups, Teal makes cyan); the group menu changes it.
   incognito colours: no space tint.
 - Its sidebar has one space, 🕶️ **Private**, and nothing to change about it: no other spaces, no
   New space in the ＋ menu, no space menu. Nothing in it is saved.
+- It opens with the command bar up for a new tab, as Cmd+T does, and the page picked opens in its
+  first tab.
 
 ## 10. Mobile (phones)
 
@@ -600,7 +604,8 @@ incognito is tabs, never a window.
 **Home** — the space's tabs, above the bar, whose address is its input: a new tab shows it in
 place of Chromium's new tab page (no search box, no shortcuts), and doesn't list that new tab
 itself. Over a page (the tab count) home marks no tab as the shown one and
-the address is blank, saying "Search or address": tapping it does what ＋ does. Typing in the address searches as above, with the keyboard up, the address saying where a new tab
+the address is blank, saying "Search or address", with none of the page's security icon or
+warning: tapping it does what ＋ does. Typing in the address searches as above, with the keyboard up, the address saying where a new tab
 opens ("New tab in ‹space›", "New incognito tab") and **Cancel** at its end (it leaves the search,
 as Back does): home steps aside while the search is up, and comes back when it is left that way;
 what the search opens shows another tab, which takes home away. A sheet (the spaces sheet, a
@@ -630,7 +635,12 @@ the bar's ＋ does — only tab actions here; new spaces come from the spaces sh
 while no bar is laid out to dock to, as home then takes the whole screen.
 **Incognito tabs** are reached from the spaces sheet: a page of their own (dark tint, its title
 with "Close all" and its own rows / cards switch, ＋ for a new incognito tab; with none, its title over 🕶, "Nothing
-you open here is saved." and **＋ New incognito tab**).
+you open here is saved." and **＋ New incognito tab**). While it shows, the bar is the incognito tabs': the tab
+count counts them, the space button shows 🕶, and the address is blank, typing in it searching for
+a new incognito tab; Back over it shows the incognito tab shown last, or the space's tabs when none
+is open. While incognito tabs are open, a notification offers to close them all from the
+notification shade (the first incognito tab asks for notification permission if the app hasn't it,
+and the notification shows once it is allowed).
 Previews are kept in memory only.
 
 **Pages** — Back is the system's back gesture. Switching space closes the shown space's tabs and
@@ -689,7 +699,9 @@ faint grip, mid-height just inside that edge, shows where to drag, and takes the
 while it is dragged. **Hidden** (the toggle), nothing of it stays on screen but a grip in the
 page's left margin, mid-height, in the space's colour: a swipe from the middle of the window's left
 edge, or a tap on the grip, slides the sidebar in *over* the page, at its full width, and a tap on
-the page slides it out. Nothing else on that edge slides it in, a pointer resting there neither.
+the page slides it out, as does a tap on a tab, whose page it shows: a touch screen has no pointer
+leaving the sidebar to say so. A tab's ×, a group's header, holding a row or dragging one leaves it
+in. Nothing else on that edge slides it in, a pointer resting there neither.
 The first time the sidebar is hidden, the grip nudges and a notice says "Swipe from the left edge
 to show the sidebar"; later the grip only nudges. Slid in, the toggle's icon is the desktop's for
 a sidebar that isn't shown (› then lines, where shown it is lines then ‹), and a tap on it keeps
@@ -1074,8 +1086,9 @@ the basics). How it works and why our servers can't read it: [design.md](design.
 - **A removed device** says "This device was removed from sync", keeps its data and can turn
   sync on again as a new device.
 - **When it syncs**: every 2 minutes while the browser is in use, every 30 minutes when idle, soon
-  after a change, and on opening Settings → Sync. After adding a device, the new one shows in the
-  list within seconds.
+  after a change, on coming to the front, and on opening Settings → Sync. When the servers can't
+  be reached it tries again after 15 seconds, a minute and 5 minutes, then every 30 minutes. After
+  adding a device, the new one shows in the list within seconds.
 
 ---
 

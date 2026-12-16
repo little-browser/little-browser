@@ -927,12 +927,14 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   and a failure asks again at the next check. A
   download is checked against the size the list gave. A request times out after 2 minutes without
   progress, or after an hour in all, so a large snapshot on a slow link still finishes.
-- **When devices check.** On opening and coming to the front, on opening Settings → Sync, right
-  after uploading, then every 2 minutes while the browser is in use and every 30 minutes while it
-  is idle or in the background. For a minute after letting a new device in, a device checks every
-  5 seconds, so the new one shows in its list as soon as it has synced. Phones check when opened
-  and brought forward. A check is one `head` request; the
-  file list is only fetched when the cursor moved.
+- **When devices check.** On opening, on coming to the front (a window of the browser taking
+  focus, desktop or phone, unless a check ended in the last 30 seconds), on opening Settings →
+  Sync, right after uploading, then every 2 minutes while the browser is in use and every 30
+  minutes while it is idle or in the background. A check that can't reach the store is tried
+  again after 15 seconds, then a minute, then 5 minutes, then every 30 minutes; one that reaches
+  it starts that count again. For a minute after letting a new device in, a device checks every
+  5 seconds, so the new one shows in its list as soon as it has synced. A check is one `head`
+  request; the file list is only fetched when the cursor moved.
 - **Limits.** 200 MB stored per group; uploads per hour and downloaded bytes per day (1 GB) per
   group; requests per IP address, counted by the firewall in memory and never stored (a device
   sends a few every 5 minutes; creating groups and pairing slots also costs a proof of work, and
@@ -944,7 +946,7 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   the group, and so does a year in which no device connects (30 days on the dev store).
 - **Spending cap.** Little Browser's store has a monthly cost ceiling. If it is reached, or
   requests jump far above normal, the store stops answering until we have looked and restarted
-  it. Devices then say our servers can't be reached, check every 30 minutes, and keep their data;
+  it. Devices then say our servers can't be reached, try a few times and then every 30 minutes, and keep their data;
   nothing is lost. A group that reaches its limit (200 MB) has its uploads refused with
   `group_full`, as is a file larger than a whole group: the device deletes what can go and, when
   that made room, tries once more; otherwise it says the group's data has run out of room, keeps

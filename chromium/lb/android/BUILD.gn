@@ -41,6 +41,8 @@ android_library("java") {
     "java/src/app/littlebrowser/lb/search/SearchSuggestions.java",
     "java/src/app/littlebrowser/lb/search/TabSuggestions.java",
     "java/src/app/littlebrowser/lb/settings/NoGoogleSettings.java",
+    "java/src/app/littlebrowser/lb/toolbar/AddressHint.java",
+    "java/src/app/littlebrowser/lb/toolbar/NewTabFocusOffset.java",
     "java/src/app/littlebrowser/lb/toolbar/ToolbarFold.java",
   ]
   deps = [
@@ -53,6 +55,19 @@ android_library("java") {
     "//third_party/androidx:androidx_annotation_annotation_java",
     "//third_party/androidx:androidx_preference_preference_java",
     "//third_party/jni_zero:jni_zero_java",
+  ]
+}
+
+# The Peek following its tab, for Chromium's link-preview sheet
+# (android/patches/peek-follows-tab-deps.patch): a target of its own, since it needs Chromium's
+# tabs, which depend on :java (through site settings).
+android_library("peek_java") {
+  sources = [ "java/src/app/littlebrowser/lb/tabs/PeekTabFollower.java" ]
+  deps = [
+    ":java",
+    "//build/android:build_java",
+    "//chrome/browser/tab:java",
+    "//ui/android:ui_java",
   ]
 }
 
@@ -264,16 +279,22 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/tabs/LoadProgressTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PinnedGroupsTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabNamesTest.java",
+    "junit/src/app/littlebrowser/lb/tabs/PeekTabFollowerTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabRulesTest.java",
+    "junit/src/app/littlebrowser/lb/toolbar/AddressHintTest.java",
+    "junit/src/app/littlebrowser/lb/toolbar/NewTabFocusOffsetTest.java",
     "junit/src/app/littlebrowser/lb/toolbar/ToolbarFoldTest.java",
     "junit/src/org/chromium/chrome/browser/autofill/settings/options/PlatformAutofillLiveSettingsTest.java",
+    "junit/src/org/chromium/chrome/browser/incognito/IncognitoNotificationTest.java",
     "junit/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingComponentBridgeRenewTest.java",
     "junit/src/org/chromium/chrome/browser/keyboard_accessory/ManualFillingStateCacheRenewTest.java",
+    "junit/src/org/chromium/chrome/browser/omnibox/UrlBarBlankWarningTest.java",
     "junit/src/org/chromium/chrome/browser/omnibox/suggestions/LbTabRowsProcessorTest.java",
     "junit/src/org/chromium/chrome/browser/tab/PlatformAutofillLiveTest.java",
   ]
   deps = [
     ":java",
+    ":peek_java",
     ":shell_java",
     ":shell_java_resources",
     "//base:base_java",
@@ -300,6 +321,7 @@ robolectric_binary("lb_junit_tests") {
     "//chrome/browser/tab:java",
     "//chrome/browser/tab_ui/android:java",
     "//chrome/browser/tabmodel:java",
+    "//chrome/browser/ui/android/ephemeraltab:java",
     "//chrome/browser/ui/android/omnibox:java",
     "//chrome/browser/ui/android/favicon:java",
     "//chrome/browser/ui/android/toolbar:core_java",

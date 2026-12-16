@@ -1,0 +1,45 @@
+# Little Browser: with the toolbar in the sidebar nothing is above the page but the window's
+# margin; a press there drags the window, as the sidebar's title row does (docs/ux.md §2).
+# The rule is lb::IsAboveContentsCard (lb/browser/ui/views/frame/contents_card.h).
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -235,6 +235,7 @@
+ #include "chrome/browser/ui/views/toolbar/reload_control.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_glic_button_interface.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "lb/browser/ui/views/frame/contents_card.h"
+ #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
+ #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
+ #include "chrome/browser/ui/views/translate/translate_bubble_view.h"
+@@ -4879,6 +4880,31 @@
+     }
+   }
+ 
++  // Little Browser: with the toolbar in the sidebar, nothing is above the page
++  // but the window's margin, which is its title bar too: a press there drags
++  // the window (docs/ux.md §2). HTNOWHERE lets the frame hit-test the window
++  // buttons before falling back to HTCAPTION.
++  // An infobar or the bookmarks bar laid out there takes its own presses.
++  if (multi_contents_view_ && multi_contents_view_->GetVisible() &&
++      lb::IsToolbarInSidebar(toolbar_)) {
++    std::vector<gfx::Rect> bars;
++    for (views::View* bar :
++         {static_cast<views::View*>(infobar_container_.get()),
++          static_cast<views::View*>(bookmark_bar_view_.get())}) {
++      if (bar && bar->GetVisible()) {
++        bars.push_back(views::View::ConvertRectToTarget(bar, parent(),
++                                                        bar->GetLocalBounds()));
++      }
++    }
++    if (lb::IsAboveContentsCard(
++            views::View::ConvertRectToTarget(
++                multi_contents_view_, parent(),
++                multi_contents_view_->GetLocalBounds()),
++            point, bars)) {
++      return HTNOWHERE;
++    }
++  }
++
+   // For apps with window-controls-overlay or unframed display mode, see if
+   // we're in an app defined draggable region so we can return `HTCAPTION`.
+   web_app::AppBrowserController* controller =

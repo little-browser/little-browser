@@ -223,9 +223,10 @@ final class AllTabsView {
         } else if (wasForNewTab != forNewTab) {
             listenToBack();
         }
-        // Over a page of the regular tabs the address is blank: tapping it does what ＋ does. Told
-        // once home is shown: the shell lays the bar's buttons out for it then.
-        mShell.setAddressBlank(!mForNewTab && !mIncognito);
+        // Over a page, the regular tabs' or the incognito tabs', the address is blank: tapping it
+        // does what that page's ＋ does. Told once home is shown: the shell lays the bar's buttons
+        // out for it then.
+        mShell.setAddressBlank(!mForNewTab);
         // Home stands in for Chromium's new tab page, which shows nothing even while home steps
         // aside for the search.
         mShell.setNewTabPageHidden(mForNewTab);
@@ -267,7 +268,7 @@ final class AllTabsView {
     void blankAddressLater() {
         mRoot.post(
                 () -> {
-                    if (mShown && !mTyping) mShell.setAddressBlank(!mForNewTab && !mIncognito);
+                    if (mShown && !mTyping) mShell.setAddressBlank(!mForNewTab);
                 });
     }
 
@@ -347,6 +348,9 @@ final class AllTabsView {
             parent.removeView(mRoot);
         }
         mShell.onAllTabsDismissed();
+        // Leaving the incognito tabs showed a new tab's home in its place: the bar and the new
+        // tab page are that home's now.
+        if (mShell.hasHome()) return;
         mShell.setAddressBlank(false);
         mShell.setNewTabPageHidden(false);
         mShell.showOnBar(null);

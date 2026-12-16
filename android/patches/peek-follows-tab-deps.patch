@@ -1,0 +1,14 @@
+# Little Browser (Android): the link-preview sheet's build gets our Java, whose PeekTabFollower and
+# TabRules decide what a change of tab does to a Peek (the Java half is peek-follows-tab.patch).
+
+diff --git a/chrome/browser/ui/android/ephemeraltab/BUILD.gn b/chrome/browser/ui/android/ephemeraltab/BUILD.gn
+--- a/chrome/browser/ui/android/ephemeraltab/BUILD.gn
++++ b/chrome/browser/ui/android/ephemeraltab/BUILD.gn
+@@ -46,6 +46,7 @@ android_library("java") {
+     "//components/thin_webview/internal:internal_java",
+     "//components/url_formatter/android:url_formatter_java",
+     "//content/public/android:content_java",
++    "//lb/android:peek_java",  # Little Browser: the Peek follows its tab (PeekTabFollower)
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_appcompat_appcompat_resources_java",
+     "//third_party/androidx:androidx_core_core_java",

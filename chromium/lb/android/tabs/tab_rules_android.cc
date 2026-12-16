@@ -83,6 +83,24 @@ static int32_t JNI_TabRules_ChooseTabToShow(JNIEnv* env,
       rust::Slice<const core::TabToShowCandidate>(others.data(), others.size())));
 }
 
+static int32_t JNI_TabRules_PeekTabAction(JNIEnv* env,
+                                          bool tab_in_window,
+                                          bool tab_shown,
+                                          bool peek_shown) {
+  // TabRules.PeekTabAction's values, by name: the bridge's enum may be reordered.
+  switch (core::peek_tab_action(tab_in_window, tab_shown, peek_shown)) {
+    case core::PeekTabAction::None:
+      return 0;
+    case core::PeekTabAction::Hide:
+      return 1;
+    case core::PeekTabAction::Show:
+      return 2;
+    case core::PeekTabAction::Close:
+      return 3;
+  }
+  return 0;
+}
+
 // Whether the page may hold unsaved input, read as the desktop's pinned close does
 // (lb/browser/ui/tabs/pinned_tab_sleep.cc): TabRules.ASKS_BEFORE_LEAVING | HAD_USER_EDITS.
 static int32_t JNI_TabRules_PageInput(JNIEnv* env, const JavaRef<jobject>& java_contents) {

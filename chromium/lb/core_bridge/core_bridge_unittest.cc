@@ -530,6 +530,53 @@ TEST(CoreBridgeTest, SyncSessionSaysWhenTheGroupIsFull) {
   EXPECT_EQ(step.next_check_ms, 30u * 60 * 1000);
 }
 
+// Each check in a row that can't reach the store waits longer before the next: 15 seconds, a
+// minute, 5 minutes, then 30 minutes; one that goes through starts the count again.
+TEST(CoreBridgeTest, SyncSessionWaitsLongerAfterEachUnreachableCheck) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  auto unreachable_check = [&] {
+    session->start_check();
+    core::SyncStep step =
+        session->next_step(false, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+    EXPECT_EQ(step.kind, core::SyncStepKind::Send);
+    step = session->next_step(false, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+    EXPECT_EQ(step.kind, core::SyncStepKind::Done);
+    EXPECT_TRUE(step.unreachable);
+    return step.next_check_ms;
+  };
+  EXPECT_EQ(unreachable_check(), 15u * 1000);
+  EXPECT_EQ(unreachable_check(), 60u * 1000);
+  EXPECT_EQ(unreachable_check(), 5u * 60 * 1000);
+  EXPECT_EQ(unreachable_check(), 30u * 60 * 1000);
+  EXPECT_EQ(unreachable_check(), 30u * 60 * 1000);
+
+  // The store answers, if only to ask for a wait: the next failure is tried again soon.
+  session->start_check();
+  core::SyncStep step =
+      session->next_step(false, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
+  ASSERT_EQ(step.kind, core::SyncStepKind::Send);
+  rust::Vec<core::SyncHeader> wait;
+  wait.push_back(core::SyncHeader{rust::String("Retry-After"), rust::String("600")});
+  const std::string limited = R"({"error":"rate_limited"})";
+  step = session->next_step(
+      true, 429, wait,
+      rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t*>(limited.data()), limited.size()),
+      kNow, true, 0);
+  ASSERT_EQ(step.kind, core::SyncStepKind::Done);
+  EXPECT_FALSE(step.unreachable);
+  EXPECT_EQ(step.next_check_ms, 10u * 60 * 1000);
+  EXPECT_EQ(unreachable_check(), 15u * 1000);
+}
+
+TEST(CoreBridgeTest, SyncComingToTheFrontChecksUnlessOneJustEnded) {
+  EXPECT_TRUE(core::sync_check_on_front(false, -1));
+  EXPECT_FALSE(core::sync_check_on_front(false, 0));
+  EXPECT_FALSE(core::sync_check_on_front(false, 29'999));
+  EXPECT_TRUE(core::sync_check_on_front(false, 30'000));
+  EXPECT_FALSE(core::sync_check_on_front(true, -1));
+}
+
 TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   constexpr uint64_t kNow = 1'800'000'000'000;
   rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
@@ -541,10 +588,10 @@ TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   ASSERT_EQ(step.kind, core::SyncStepKind::Send);
   EXPECT_EQ(std::string(step.request.method), "GET");
   EXPECT_EQ(std::string(step.request.path), "v1/challenge?for=group");
-  // No answer: the store can't be reached, so check again in 30 minutes.
+  // No answer: the store can't be reached, so try again in 15 seconds.
   step = session->next_step(true, 0, rust::Vec<core::SyncHeader>(), {}, kNow, true, 0);
   EXPECT_EQ(step.kind, core::SyncStepKind::Done);
-  EXPECT_EQ(step.next_check_ms, 30u * 60 * 1000);
+  EXPECT_EQ(step.next_check_ms, 15u * 1000);
   EXPECT_TRUE(step.unreachable);
   EXPECT_FALSE(step.full);
 

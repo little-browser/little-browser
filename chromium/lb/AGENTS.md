@@ -113,7 +113,8 @@ build is in `../../desktop/AGENTS.md`.
   swipe tracker and the space keys in `browser/spaces/`, the rest of `browser/tabs/` (with the
   window buttons' title row), `browser/password/`, `browser/peek/`, `browser/little_window/`,
   `browser/lifetime/` (the quit warning and its `lb.warn_before_quitting` pref, in Local State),
-  the Sync dialog's rules (`browser/sync/sync_dialog_rules.*`) and the rules and readers of
+  the Sync dialog's rules (`browser/sync/sync_dialog_rules.*`), the command bar's new-tab rules
+  (`browser/command_bar/new_tab_rules.*`) and the rules and readers of
   `browser/importer/`), on top of `:engine` and `:prefs`. Rules every platform needs are lb-core's; the C++ files keep the
   saved forms and Chromium's types around them and call lb-core for the rules, as `:engine`'s
   filter lists do. The sidebar's views target depends on it through

@@ -4,8 +4,20 @@
 # shown, also in a window too narrow to show it, and a tap beside it slides it out
 # (app.littlebrowser.lb.shell.SidebarEdge, whose rule gives the rail's state). The edge is there
 # only while the rail can show. Slid in or shown, the rail is laid out alike, pinned tabs with
-# their titles; dragging its edge never hides it.
+# their titles; dragging its edge never hides it. A tab picked in the slid-in sidebar slides it out.
 
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabListCoordinator.java
+@@ -325,6 +325,9 @@ public class VerticalTabListCoordinator
+         @Override
+         public void onTabSelecting(int tabId) {
+             TabModelUtils.selectTabById(mTabModelSelector, tabId, TabSelectionType.FROM_USER);
++            // Little Browser: a tab picked in the slid-in sidebar shows its page, and the sidebar
++            // slides away from it (docs/ux.md §10, Tablets).
++            app.littlebrowser.lb.shell.SidebarEdge.tabPicked(mWindowAndroid.getActivity().get());
+         }
+ 
+         @Override
 --- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailCollapseController.java
 +++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/vertical_tabs/VerticalTabRailCollapseController.java
 @@ -69,8 +69,8 @@ class VerticalTabRailCollapseController implements WindowAndroid.ActivityStateOb

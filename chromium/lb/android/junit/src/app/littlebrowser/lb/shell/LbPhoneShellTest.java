@@ -29,6 +29,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.TextView;
 
 import org.junit.After;
@@ -45,6 +46,8 @@ import org.robolectric.Robolectric;
 import org.chromium.base.Callback;
 import org.chromium.base.Token;
 import org.chromium.base.TokenJni;
+import org.chromium.base.supplier.ObservableSuppliers;
+import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
@@ -1325,6 +1328,44 @@ public class LbPhoneShellTest {
 
         @Nullable Tab shown() {
             return index >= 0 && index < tabs.size() ? tabs.get(index) : null;
+        }
+
+        /**
+         * Switches between the regular tabs and {@code incognitoTabs} as Chromium's selector does,
+         * before start: the current model's supplier tells of the switch, then the new model
+         * selects its shown tab again (TabModelUtils.setIndex, FROM_USER), its observers told.
+         */
+        Window switchesModels(Tab... incognitoTabs) {
+            List<Tab> secret = new ArrayList<>(List.of(incognitoTabs));
+            boolean[] incognitoSelected = {false};
+            SettableMonotonicObservableSupplier<TabModel> models =
+                    ObservableSuppliers.createMonotonic();
+            models.set(model);
+            doReturn(models).when(selector).getCurrentTabModelSupplier();
+            doAnswer(i -> incognitoSelected[0]).when(selector).isIncognitoSelected();
+            doAnswer(i -> secret.size()).when(incognito).getCount();
+            doAnswer(i -> secret.isEmpty() ? -1 : 0).when(incognito).index();
+            doAnswer(i -> incognitoSelected[0] ? (secret.isEmpty() ? null : secret.get(0)) : shown())
+                    .when(selector)
+                    .getCurrentTab();
+            doAnswer(
+                            i -> {
+                                boolean toIncognito = i.getArgument(0);
+                                if (toIncognito == incognitoSelected[0]) return null;
+                                incognitoSelected[0] = toIncognito;
+                                models.set(toIncognito ? incognito : model);
+                                Tab again = selector.getCurrentTab();
+                                if (again == null) return null;
+                                for (TabModelObserver o :
+                                        new ArrayList<>(
+                                                toIncognito ? incognitoObservers : observers)) {
+                                    o.didSelectTab(again, TabSelectionType.FROM_USER, again.getId());
+                                }
+                                return null;
+                            })
+                    .when(selector)
+                    .selectModel(anyBoolean());
+            return this;
         }
 
         void add(Tab tab) {
@@ -2676,6 +2717,166 @@ public class LbPhoneShellTest {
         assertEquals("a2", address.getText().toString());
     }
 
+    // Home over a page, then another tab of the same page picked: Chromium doesn't set the address
+    // it already has, and home puts it back when it goes.
+    @Test
+    public void anotherTabOfTheSamePageGetsItsAddressBack() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a/", false);
+        Tab a2 = w.tab("https://a/", false);
+        w.restored(a1, a2);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        address.setText("a");
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        assertEquals("", address.getText().toString());
+        w.select(1);
+        assertFalse(home.isShown());
+        assertEquals("a", address.getText().toString());
+    }
+
+    // Home's incognito page, opened over a regular page, blanks that page's address; the first
+    // incognito tab, opened from it, shows its own blank address when home goes, never the
+    // regular page's.
+    @Test
+    public void aNewIncognitoTabNeverShowsTheRegularPagesAddress() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        address.setText("a1");
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(home.isIncognito());
+        assertEquals("", address.getText().toString());
+        // The first incognito tab: Chromium shows it, its new tab page's address empty.
+        Tab secret = w.tab("chrome-native://newtab/", false);
+        doReturn(secret).when(w.selector).getCurrentTab();
+        doReturn(true).when(w.selector).isIncognitoSelected();
+        home.dismiss();
+        assertEquals("", address.getText().toString());
+    }
+
+    // Home's incognito page, opened over a regular page, has a blank address and no status icon:
+    // the regular page's "not secure" icon isn't the incognito tabs'. It comes back with the page
+    // when home goes.
+    @Test
+    public void homeHidesTheShownPagesSecurityIcon() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("http://a1/", false);
+        w.restored(a1);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        View status = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(status);
+        bar.addView(address);
+        address.setText("a1");
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        w.shell.setAddressStatusForTesting(status);
+        mWindows.add(w);
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(home.isIncognito());
+        assertEquals(View.GONE, status.getVisibility());
+        home.dismiss();
+        assertEquals(View.VISIBLE, status.getVisibility());
+    }
+
+    // Home's hint outlasts Chromium setting its own again (its binder does whenever its model
+    // changes, such as when the search engine loads after a restored tab): the binder asks
+    // AddressHint first. Once home goes, the address has Chromium's hint back.
+    @Test
+    public void homesHintOutlastsChromiumsOwn() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("http://a1/", false);
+        w.restored(a1);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        address.setHint("Search Google or type URL");
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        String homeHint = w.activity.getString(R.string.lb_home_address_hint);
+        assertEquals(homeHint, address.getHint().toString());
+        assertEquals(
+                homeHint,
+                app.littlebrowser.lb.toolbar.AddressHint.shown(address, "Search Google or type URL")
+                        .toString());
+        home.dismiss();
+        assertEquals("Search Google or type URL", address.getHint().toString());
+        assertEquals(
+                "Search Google or type URL",
+                app.littlebrowser.lb.toolbar.AddressHint.shown(address, "Search Google or type URL")
+                        .toString());
+    }
+
+    // Home gives the status view back as Chromium has it: a secure page's, which Chromium keeps
+    // gone on a phone, stays gone; one Chromium shows while home is up is hidden again, and shows
+    // once home goes.
+    @Test
+    public void homeGivesTheStatusIconBackAsChromiumHasIt() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1);
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        View status = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(status);
+        bar.addView(address);
+        status.setVisibility(View.GONE);
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        w.shell.setAddressStatusForTesting(status);
+        mWindows.add(w);
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertEquals(View.GONE, status.getVisibility());
+        home.dismiss();
+        assertEquals(View.GONE, status.getVisibility());
+        // Chromium shows it (the page is no longer secure) while home is up: hidden again.
+        w.shell.openIncognitoTabs();
+        home = w.shell.homeForTesting();
+        status.setVisibility(View.VISIBLE);
+        status.layout(0, 0, 40, 40);
+        assertEquals(View.GONE, status.getVisibility());
+        home.dismiss();
+        assertEquals(View.VISIBLE, status.getVisibility());
+    }
+
     // Closing an incognito tab from home's incognito page, opened over a regular tab: Chromium
     // selects the regular tab again, and home stays on the incognito page.
     @Test
@@ -2694,6 +2895,101 @@ public class LbPhoneShellTest {
         // A tap on the regular tab shows it, though it was shown already: home goes.
         w.select(0);
         assertFalse(home.isShown());
+    }
+
+    // The incognito tabs' page with incognito tabs open: Chromium, switching to them, selects
+    // their shown tab again, and the page stays over it.
+    @Test
+    public void theIncognitoRowKeepsTheirPageWithIncognitoTabsOpen() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab secret = w.tab("https://secret/", false);
+        w.restored(a1).switchesModels(secret).start();
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertNotNull(home);
+        assertTrue(home.isShown());
+        assertTrue(home.isIncognito());
+        assertTrue(w.selector.isIncognitoSelected());
+        // A tap on the incognito tab shown under it shows it: home goes.
+        for (TabModelObserver o : new ArrayList<>(w.incognitoObservers)) {
+            o.didSelectTab(secret, TabSelectionType.FROM_USER, secret.getId());
+        }
+        assertFalse(home.isShown());
+    }
+
+    // The incognito tabs' page with none open: leaving it shows the space's tabs again, and a tap
+    // on its address opens an incognito tab to type in, as its ＋ does.
+    @Test
+    public void theEmptyIncognitoPageLeavesForTheSpacesTabsAndOpensATabToType() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1).switchesModels();
+        TabCreator secretCreator = mock(TabCreator.class);
+        doReturn(secretCreator).when(w.incognito).getTabCreator();
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        assertTrue(w.selector.isIncognitoSelected());
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                w.activity.getWindow().getDecorView().getViewTreeObserver(),
+                "dispatchOnGlobalFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, null),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, address));
+        verify(secretCreator).createNewTab(any(), eq(TabLaunchType.FROM_CHROME_UI), any());
+        home.dismiss();
+        assertFalse(w.selector.isIncognitoSelected());
+    }
+
+    // The empty incognito tabs' page opened over a new tab's home: leaving it shows that tab's home
+    // again, Chromium's new tab page still hidden under it (the old home's going doesn't undo it).
+    @Test
+    public void leavingTheEmptyIncognitoPageForANewTabKeepsItsHome() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab blank = w.tab("chrome-native://newtab/", false);
+        org.chromium.chrome.browser.ui.native_page.NativePage page =
+                mock(org.chromium.chrome.browser.ui.native_page.NativePage.class);
+        View pageView = new View(w.activity);
+        doReturn(pageView).when(page).getView();
+        doReturn(page).when(blank).getNativePage();
+        w.restored(blank).switchesModels().start();
+        w.shell.openIncognitoTabs();
+        AllTabsView incognitoPage = w.shell.homeForTesting();
+        assertTrue(incognitoPage.isIncognito());
+        incognitoPage.dismiss();
+        AllTabsView home = w.shell.homeForTesting();
+        assertNotNull(home);
+        assertTrue(home.isShown());
+        assertTrue(home.isForNewTab());
+        assertEquals(View.INVISIBLE, pageView.getVisibility());
+    }
+
+    // A space picked from the incognito tabs' page, the shown one included: Chromium switches back
+    // to the regular tabs, and home shows the space's page over them.
+    @Test
+    public void aSpaceFromTheIncognitoPageShowsItsPage() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab secret = w.tab("https://secret/", false);
+        w.restored(a1).switchesModels(secret).start();
+        w.shell.openIncognitoTabs();
+        AllTabsView home = w.shell.homeForTesting();
+        w.shell.showSpace(w.shell.currentSpaceId());
+        assertFalse(w.selector.isIncognitoSelected());
+        assertTrue(home.isShown());
+        assertFalse(home.isIncognito());
     }
 
     /** Every text shown in {@code view} and its children. */
@@ -2851,6 +3147,27 @@ public class LbPhoneShellTest {
                 "dispatchOnWindowFocusChange",
                 org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
         assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(late.activity));
+    }
+
+    // A window coming to the front asks sync to check the store (sync decides whether a check
+    // ended too recently, lb-core's sync::schedule::check_on_front); losing focus asks nothing.
+    @Test
+    public void aWindowComingToTheFrontAsksSyncToCheck() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        org.mockito.Mockito.clearInvocations(mSync);
+        ViewTreeObserver observer = w.activity.getWindow().getDecorView().getViewTreeObserver();
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                observer,
+                "dispatchOnWindowFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        verify(mSync, never()).cameToFront();
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                observer,
+                "dispatchOnWindowFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        verify(mSync).cameToFront();
     }
 
     // Another profile's space no window shows: its profile's window shows it and comes up.

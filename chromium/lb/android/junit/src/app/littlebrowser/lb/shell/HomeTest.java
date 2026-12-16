@@ -45,16 +45,15 @@ public class HomeTest {
         assertFalse(Home.showsFor(false, false, true));
     }
 
-    // After ＋, or in the blank address of home over a page, typing searches for a new tab;
-    // a new tab's own home and incognito's page don't (the shown tab is already new, or not
-    // of their kind).
+    // After ＋, or in the blank address of home over a page, the regular tabs' or the incognito
+    // tabs', typing searches for a new tab; a new tab's own home doesn't (the shown tab is
+    // already new).
     @Test
     public void typingIsForANewTabAfterPlusOrFromHomeOverAPage() {
-        assertTrue(Home.typingIsForNewTab(/* searchOn= */ true, false, false, false));
-        assertTrue(Home.typingIsForNewTab(false, /* homeShown= */ true, false, false));
-        assertFalse(Home.typingIsForNewTab(false, true, /* homeForNewTab= */ true, false));
-        assertFalse(Home.typingIsForNewTab(false, true, false, /* homeIncognito= */ true));
-        assertFalse(Home.typingIsForNewTab(false, false, false, false));
+        assertTrue(Home.typingIsForNewTab(/* searchOn= */ true, false, false));
+        assertTrue(Home.typingIsForNewTab(false, /* homeShown= */ true, false));
+        assertFalse(Home.typingIsForNewTab(false, true, /* homeForNewTab= */ true));
+        assertFalse(Home.typingIsForNewTab(false, false, false));
     }
 
     // The address's ＋ shows over a page on a phone, but not while typing, with home up (its
@@ -74,6 +73,34 @@ public class HomeTest {
         assertFalse(Home.cancelShows(true, false));
         // A tablet's address folds into the sidebar's rows, with Chromium's own controls.
         assertFalse(Home.cancelShows(false, true));
+    }
+
+    @Test
+    public void theAddressStatusIconHidesWhileHomeIsUpAndNobodyTypes() {
+        assertTrue(Home.addressStatusShows(/* typing= */ false, /* homeShown= */ false));
+        assertFalse(Home.addressStatusShows(false, true));
+        // Typing from home: the status shows the search engine.
+        assertTrue(Home.addressStatusShows(true, true));
+        assertTrue(Home.addressStatusShows(true, false));
+    }
+
+    @Test
+    public void typingWithNoTabShownOpensOneFirst() {
+        assertTrue(Home.typingOpensTabFirst(/* forNewTab= */ true, /* tabShown= */ false));
+        assertFalse(Home.typingOpensTabFirst(true, true));
+        // Typing in a shown page's own address: no new tab.
+        assertFalse(Home.typingOpensTabFirst(false, false));
+        assertFalse(Home.typingOpensTabFirst(false, true));
+    }
+
+    @Test
+    public void theBlankedAddressComesBackForTheSamePage() {
+        assertTrue(Home.restoresAddress(1, "https://a/", 1, "https://a/"));
+        // Another tab showing the same page: Chromium won't set the address again.
+        assertTrue(Home.restoresAddress(1, "https://a/", 2, "https://a/"));
+        // Another page, such as a new incognito tab's: its own address.
+        assertFalse(Home.restoresAddress(1, "https://a/", 2, "chrome-native://newtab/"));
+        assertFalse(Home.restoresAddress(1, "", 2, ""));
     }
 
     @Test
@@ -122,14 +149,37 @@ public class HomeTest {
                 Home.staysWhenShownTabChanges(
                         /* showsForShown= */ true,
                         /* shownTabClosed= */ false,
-                        /* sameTabs= */ true));
-        assertFalse(Home.staysWhenShownTabChanges(false, false, true));
+                        /* sameTabs= */ true,
+                        /* modelSwitched= */ false));
+        assertFalse(Home.staysWhenShownTabChanges(false, false, true, false));
         // The shown tab closed, and Chromium showed the next one: home stays.
-        assertTrue(Home.staysWhenShownTabChanges(false, true, true));
-        assertTrue(Home.staysWhenShownTabChanges(true, true, true));
+        assertTrue(Home.staysWhenShownTabChanges(false, true, true, false));
+        assertTrue(Home.staysWhenShownTabChanges(true, true, true, false));
         // The last incognito tab closed, and a regular one is shown: home goes.
-        assertFalse(Home.staysWhenShownTabChanges(false, true, /* sameTabs= */ false));
-        assertTrue(Home.staysWhenShownTabChanges(true, true, false));
+        assertFalse(Home.staysWhenShownTabChanges(false, true, /* sameTabs= */ false, true));
+        assertTrue(Home.staysWhenShownTabChanges(true, true, false, false));
+    }
+
+    // Opening the incognito tabs' page switches the window to Chromium's incognito tabs, which
+    // home then lists: it stays. Switching to tabs home doesn't list takes it away.
+    @Test
+    public void switchingToTheTabsHomeShowsKeepsIt() {
+        assertTrue(
+                Home.staysWhenShownTabChanges(
+                        /* showsForShown= */ false,
+                        /* shownTabClosed= */ false,
+                        /* sameTabs= */ true,
+                        /* modelSwitched= */ true));
+        assertFalse(Home.staysWhenShownTabChanges(false, false, /* sameTabs= */ false, true));
+    }
+
+    // Home leaving the incognito tabs' page with none open shows the space's tabs again; with
+    // some open, the shown incognito tab stays under it.
+    @Test
+    public void leavingAnEmptyIncognitoPageGoesBackToTheRegularTabs() {
+        assertTrue(Home.leavesIncognito(/* incognitoSelected= */ true, /* incognitoTabs= */ 0));
+        assertFalse(Home.leavesIncognito(true, 2));
+        assertFalse(Home.leavesIncognito(false, 0));
     }
 
     @Test

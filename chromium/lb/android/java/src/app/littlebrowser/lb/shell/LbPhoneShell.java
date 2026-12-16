@@ -59,6 +59,7 @@ import app.littlebrowser.lb.sync.Sync;
 import app.littlebrowser.lb.tabs.PinnedGroups;
 import app.littlebrowser.lb.tabs.TabNames;
 import app.littlebrowser.lb.tabs.TabRules;
+import app.littlebrowser.lb.toolbar.AddressHint;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -197,9 +198,13 @@ public class LbPhoneShell {
                     Home.typingIsForNewTab(
                             NewTabSearch.isOn(mActivity),
                             home != null && home.isShown(),
-                            home != null && home.isForNewTab(),
-                            home != null && home.isIncognito());
-            if (forNewTab) {
+                            home != null && home.isForNewTab());
+            if (Home.typingOpensTabFirst(forNewTab, mSelector.getCurrentTab() != null)) {
+                // The incognito tabs' page with none open: no tab to search from, so a new one,
+                // as its ＋ makes, and the address is typed in there.
+                openNewTab(mSelector.isIncognitoSelected());
+                mActivity.getWindow().getDecorView().post(this::focusAddress);
+            } else if (forNewTab) {
                 NewTabSearch.start(mActivity);
                 ((android.widget.EditText) newFocus).setText("");
             }
@@ -519,7 +524,7 @@ public class LbPhoneShell {
     // The incognito tabs shown, or the regular ones again: home follows.
     private final Callback<TabModel> mModelSelected =
             model -> {
-                updateHome(true);
+                updateHome(/* shownTabChanged= */ true, /* modelSwitched= */ true);
                 updateSpaceButton();
                 watchShownTab();
             };
@@ -625,10 +630,12 @@ public class LbPhoneShell {
 
     /**
      * This window came to the front: it is its profile's window to open again, and the one
-     * Recents lists (the other profiles' windows are hidden there).
+     * Recents lists (the other profiles' windows are hidden there); sync checks the store, for
+     * what other devices sent meanwhile (docs/design.md §8.8).
      */
     private void onInFront() {
         if (mHandingOver) return;
+        Sync.cameToFront();
         if (sWindowIds != null) {
             ProfileWindows.remember(
                     ContextUtils.getAppSharedPreferences(),
@@ -724,6 +731,7 @@ public class LbPhoneShell {
             mShownTab = null;
         }
         if (mAllTabs != null) mAllTabs.dismiss();
+        hideAddressStatus(false);
         if (mSearchEngineScreen != null) mSearchEngineScreen.abandon();
         if (mAutoArchiveScreen != null) mAutoArchiveScreen.abandon();
         if (mArchivedTabs != null) mArchivedTabs.dismiss();
@@ -1253,11 +1261,12 @@ public class LbPhoneShell {
      * (no model or space changes then to tell it).
      */
     void showSpace(String id) {
-        mSelector.selectModel(/* incognito= */ false);
+        // The space's page first, so home already lists the tabs the switch shows.
         AllTabsView home = mAllTabs;
         if (home != null && home.isShown() && home.isIncognito()) {
             home.show(/* forNewTab= */ false, /* incognito= */ false);
         }
+        selectModelUnderHome(/* incognito= */ false);
         switchTo(id);
     }
 
@@ -2833,16 +2842,43 @@ public class LbPhoneShell {
     }
 
     /**
-     * The spaces sheet's Incognito tabs row: their page of home, which with none says nothing is
-     * saved and offers a new incognito tab.
+     * The incognito tabs' page (the spaces sheet's 🕶): home shows them, over Chromium's incognito
+     * tabs, so the bar's tab count, address and space button are theirs, not the space's. With
+     * none open, it says nothing is saved and offers a new incognito tab.
      */
     void openIncognitoTabs() {
         if (mAllTabs == null) mAllTabs = newHome();
         mAllTabs.show(/* forNewTab= */ false, /* incognito= */ true);
+        selectModelUnderHome(/* incognito= */ true);
+    }
+
+    /**
+     * Selects Chromium's incognito or regular tabs for home's page of them: Chromium tells of the
+     * switch and then selects that model's shown tab again, and neither takes home away.
+     */
+    private void selectModelUnderHome(boolean incognito) {
+        boolean before = mHomeSwitchingModels;
+        mHomeSwitchingModels = true;
+        try {
+            mSelector.selectModel(incognito);
+        } finally {
+            mHomeSwitchingModels = before;
+        }
     }
 
     void onAllTabsDismissed() {
         mAllTabs = null;
+        // The incognito tabs' page went with none open: the space's tabs show again.
+        if (Home.leavesIncognito(
+                mSelector.isIncognitoSelected(),
+                mSelector.getModel(/* incognito= */ true).getCount())) {
+            mSelector.selectModel(/* incognito= */ false);
+        }
+    }
+
+    /** Whether home is up: a new one may show as the last goes (leaving the incognito tabs). */
+    boolean hasHome() {
+        return mAllTabs != null;
     }
 
     @Nullable AllTabsView homeForTesting() {
@@ -2867,6 +2903,10 @@ public class LbPhoneShell {
      * its place (Home.staysWhenShownTabChanges).
      */
     private void updateHome(boolean shownTabChanged) {
+        updateHome(shownTabChanged, /* modelSwitched= */ false);
+    }
+
+    private void updateHome(boolean shownTabChanged, boolean modelSwitched) {
         if (!mRestored) return;
         boolean forShown =
                 Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage());
@@ -2879,7 +2919,8 @@ public class LbPhoneShell {
                 && Home.staysWhenShownTabChanges(
                         forShown,
                         mShownTabClosing,
-                        mAllTabs.isIncognito() == mSelector.isIncognitoSelected())) {
+                        mAllTabs.isIncognito() == mSelector.isIncognitoSelected(),
+                        modelSwitched || mHomeSwitchingModels)) {
             // The shown tab was closed: home stays, now over the page shown in its place, whose
             // address Chromium puts in the bar.
             if (mAllTabs.isForNewTab()) mAllTabs.show(/* forNewTab= */ false);
@@ -3240,8 +3281,71 @@ public class LbPhoneShell {
     private @Nullable View mPanelButton;
     private @Nullable View mMenuButton;
     private @Nullable CharSequence mAddressBeforeHome;
+    // Chromium's status view at the address's start (the page's security icon), once found.
+    private @Nullable View mAddressStatus;
+    // The tab whose address mAddressBeforeHome is, and its page.
+    private int mAddressBeforeHomeTab = Tab.INVALID_TAB_ID;
+    private String mAddressBeforeHomeUrl = "";
     private float mAddressDownX;
     private float mAddressDownY;
+
+    /**
+     * Chromium's status view beside the address (location_bar_status), or null before the bar is
+     * laid out.
+     */
+    private @Nullable View addressStatus() {
+        if (mAddressStatus == null) {
+            android.widget.EditText address = address();
+            int id = chromiumId("location_bar_status");
+            if (address != null && id != 0 && address.getParent() instanceof View parent) {
+                mAddressStatus = parent.findViewById(id);
+            }
+        }
+        return mAddressStatus;
+    }
+
+    /**
+     * Hides Chromium's status view while home has the address, and gives it back as Chromium has
+     * it (its binder keeps it gone for a secure page on a phone, and shows it for others): home only
+     * ever hides it, and if Chromium shows it meanwhile, it is hidden again and shows once home
+     * goes.
+     */
+    private void hideAddressStatus(boolean hide) {
+        View status = addressStatus();
+        if (status == null) return;
+        if (hide) {
+            if (!mAddressStatusHidden) {
+                mAddressStatusHidden = true;
+                mAddressStatusVisibility = status.getVisibility();
+                status.addOnLayoutChangeListener(mKeepAddressStatusHidden);
+            }
+            keepAddressStatusHidden();
+        } else if (mAddressStatusHidden) {
+            mAddressStatusHidden = false;
+            status.removeOnLayoutChangeListener(mKeepAddressStatusHidden);
+            status.setVisibility(mAddressStatusVisibility);
+        }
+    }
+
+    // Chromium showed the status view while home hides it: noted for when home goes, hidden again.
+    private void keepAddressStatusHidden() {
+        View status = mAddressStatus;
+        if (!mAddressStatusHidden || status == null || status.getVisibility() == View.GONE) return;
+        mAddressStatusVisibility = status.getVisibility();
+        status.setVisibility(View.GONE);
+    }
+
+    private final View.OnLayoutChangeListener mKeepAddressStatusHidden =
+            (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                    keepAddressStatusHidden();
+    // Whether home hides the status view, and Chromium's visibility for it meanwhile.
+    private boolean mAddressStatusHidden;
+    private int mAddressStatusVisibility = View.VISIBLE;
+
+    /** Tests have no Chromium ids: they give the status view their bar has. */
+    void setAddressStatusForTesting(View status) {
+        mAddressStatus = status;
+    }
 
     /** The bar's address field, or null before the bar is laid out. */
     private android.widget.@Nullable EditText address() {
@@ -3282,6 +3386,7 @@ public class LbPhoneShell {
         setShown(mCancel, Home.cancelShows(true, typing));
         setShown(mPanelButton, Home.panelButtonShows(true, typing, homeShown, newTabPage));
         setShown(mMenuButton, false);
+        hideAddressStatus(!Home.addressStatusShows(typing, homeShown));
         android.widget.EditText address = address();
         if (address != null) updateAddressHint(address, typing, homeShown);
         if (address != null) {
@@ -3316,6 +3421,9 @@ public class LbPhoneShell {
                         mSelector.isIncognitoSelected(),
                         spaceName,
                         homeShown);
+        // Chromium's binder sets its own hint again whenever its model changes; it asks
+        // AddressHint first, so the shell's stays (home-bar-address.patch).
+        AddressHint.set(address, hint);
         if (hint != null) {
             if (mChromiumHint == null) mChromiumHint = address.getHint();
             address.setHint(hint);
@@ -3575,18 +3683,28 @@ public class LbPhoneShell {
 
     /**
      * Home over a page leaves the address blank (tapping it does what ＋ does); it shows the page's
-     * again when home goes, unless something has set it since.
+     * again when home goes, unless something has set it since or another page is shown then (a new
+     * incognito tab opened from home's incognito page has its own, blank address).
      */
     void setAddressBlank(boolean blank) {
         android.widget.EditText address = address();
         if (address == null || address.hasFocus()) return;
         if (blank) {
-            if (address.length() > 0) mAddressBeforeHome = address.getText().toString();
+            if (address.length() > 0) {
+                mAddressBeforeHome = address.getText().toString();
+                mAddressBeforeHomeTab = shownTabId();
+                mAddressBeforeHomeUrl = shownUrl();
+            }
             address.setText("");
         } else {
             CharSequence before = mAddressBeforeHome;
             mAddressBeforeHome = null;
-            if (before != null && address.length() == 0) address.setText(before);
+            if (before != null
+                    && address.length() == 0
+                    && Home.restoresAddress(
+                            mAddressBeforeHomeTab, mAddressBeforeHomeUrl, shownTabId(), shownUrl())) {
+                address.setText(before);
+            }
         }
         updateBarButtons(/* typing= */ false);
     }
@@ -3604,6 +3722,12 @@ public class LbPhoneShell {
     private boolean isShownNewTabPage() {
         Tab tab = mSelector.getCurrentTab();
         return tab != null && Home.isNewTabPage(tab.getUrl().getSpec());
+    }
+
+    /** The shown tab's page, or "". */
+    private String shownUrl() {
+        Tab tab = mSelector.getCurrentTab();
+        return tab == null ? "" : tab.getUrl().getSpec();
     }
 
     /** The shown tab's id, or Tab.INVALID_TAB_ID. */
@@ -3853,6 +3977,9 @@ public class LbPhoneShell {
 
     /** Whether the shown tab is closing (noteClosing). */
     private boolean mShownTabClosing;
+
+    // Home is selecting Chromium's incognito or regular tabs for its page (selectModelUnderHome).
+    private boolean mHomeSwitchingModels;
 
     /** The search screen's tab rows for {@code query} (docs/ux.md §10), from every space. */
     List<TabSuggestions.Row> searchRows(String query) {
