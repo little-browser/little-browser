@@ -294,6 +294,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Form autofill | ✅ addresses | 🟡 OS autofill + addresses | 🟡 OS AutoFill |
 | Developer tools | ✅ built-in | 🟡 remote over USB | 🟡 Safari Web Inspector |
 | Picture-in-Picture | ✅ | ✅ | ✅ |
+| Auto-PiP for any playing video | ✅ tab, space, covered window | 🟡 leaving the app | ⏳ |
 | Streaming-site compatibility | ✅ | ✅ | ✅ |
 | Update check and prompt | ✅ | 🟡 via the app store | 🟡 via the App Store |
 | Sync (§8) | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ⏳ types a group's 8 digits to join, with a CPace of its own, since CryptoKit has none (§8.6) |
@@ -435,8 +436,28 @@ specified but not built. How Android gets each macOS feature, and how far each i
   a site that registers for it (a video call, say): switching tabs pops it out, and the first time
   its window asks whether to keep allowing that (the "auto-picture-in-picture" site setting). We add
   (a) a "pop-out" button that appears on hover over any playing video, and (b) **auto-PiP** for any
-  playing video when you switch tab/space (per-site setting, on by default for video sites).
-- Android: Chromium's PiP when leaving the app during video; extend it to non-fullscreen video.
+  playing video (ux.md, Not built yet), on Chromium's browser-initiated automatic PiP
+  (`BrowserInitiatedAutomaticPictureInPicture`, on), changed where its rules differ from ours:
+  - *Which video*: one playing in the page's top frame that was recently audible, on an https or
+    file page that Safe Browsing finds safe. Of several such players, the largest on screen;
+    Chromium's rule of exactly one player goes. A muted video never pops out.
+  - *Which sites*: every site by default. The browser-wide default of the auto-picture-in-picture
+    content setting is Allow, so media engagement doesn't count; a site set to Block in Page Info
+    never pops out. The default is asked in a first-run question.
+  - *When*: another tab of the window becomes active, the window shows another space (its tabs
+    leave the tab strip, so the sidebar tells the tab's `AutoPictureInPictureTabHelper` itself), or
+    another window covers the browser window (`AutoPictureInPictureOnWindowOccluded`, on).
+    Minimising the window or switching app alone doesn't. Coming back to the tab closes the PiP
+    window, as in Chromium.
+  - *Incognito*: never; the content setting is Block for off-the-record profiles.
+  The choice of player, and whether a move pops a video out, are plain functions in `//lb:engine`
+  with unit tests; the content-setting default, the occlusion feature and the flag are engine
+  patches.
+- Android: Chromium's PiP when leaving the app during video, extended to the same rules as desktop
+  (`AutoPictureInPictureAndroid`, on, for any playing video and not only sites that register or
+  fullscreen video): leaving the app (Home, or switching app) with a recently audible video
+  playing shrinks the app into the PiP window, showing that video. Switching tab or space can't:
+  Android's PiP takes the whole activity.
 - iOS: `allowsPictureInPictureMediaPlayback`, an `AVAudioSession` in playback mode and the "Audio,
   AirPlay and Picture in Picture" background mode (iOS requires this mode for PiP itself; we do
   **not** use it to keep hidden pages playing).

@@ -1125,6 +1125,16 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
   Codeberg, Atlassian, Google Docs, Notion, Figma), a host the user adds from a tab's menu
   (*Group by Project on ‹host›*), and otherwise the registrable domain. Tabs taken out of a group
   are never grouped by these rules again.
+- **Auto-PiP for any playing video**: switching away from a tab whose video is playing with sound
+  pops the video out into a picture-in-picture window, on any site; coming back to the tab puts it
+  back. On computers "away" is another tab, another space, or another window covering the browser
+  window (not minimising it or switching app alone); on phones and tablets it is leaving the app.
+  Of several videos playing with sound, the largest on screen pops out; a muted one never does.
+  Incognito never pops a video out. A site can be blocked in Page Info (*Auto picture-in-picture*).
+  The setting is Chromium's own (Settings → Privacy and security → Site settings → *Auto
+  picture-in-picture*), asked once per browser (section 12) after auto-archive's and before the
+  password manager: "Pop out playing videos when you switch away?", *On* chosen, with only *Use
+  this*.
 - **Drag a tab onto the middle of another** to make a group of the two (or join its group).
 - **Shortcuts**: ⌥⌘G to group the selected tabs (⌘G stays Find next), Cmd+D to pin or unpin
   (Chromium's Bookmark This Tab has it now), Cmd+S to hide or show the sidebar (Chromium's Save
