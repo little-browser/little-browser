@@ -165,14 +165,15 @@ TEST_F(ChooseSpaceForWindowTest, NullForAProfileWithoutSpaces) {
   EXPECT_EQ(Choose("Profile 2", "", /*restoring=*/true), std::nullopt);
 }
 
-// A tab moves within its profile: its page can't change profile.
-TEST(SpaceModelTest, ATabMovesToTheProfilesOtherSpaces) {
+// A tab moves to any other space, its profile's or another's (that one opens it from its address).
+TEST(SpaceModelTest, ATabMovesToEveryOtherSpace) {
   const std::vector<Space> spaces = {MakeSpace("a", "Default"), MakeSpace("w", "Profile 1"),
-                                     MakeSpace("b", "Default"), MakeSpace("c", "Default")};
-  EXPECT_EQ(SpacesToMoveTo(spaces, "Default", "b"), (std::vector<size_t>{0, 3}));
-  EXPECT_EQ(SpacesToMoveTo(spaces, "Profile 1", "w"), std::vector<size_t>());
-  // A window on no known space offers all of its profile's.
-  EXPECT_EQ(SpacesToMoveTo(spaces, "Default", "gone"), (std::vector<size_t>{0, 2, 3}));
+                                     MakeSpace("b", "Default"), MakeSpace("c", "Profile 2")};
+  EXPECT_EQ(SpacesToMoveTo(spaces, "b"), (std::vector<size_t>{0, 1, 3}));
+  EXPECT_EQ(SpacesToMoveTo(spaces, "w"), (std::vector<size_t>{0, 2, 3}));
+  // A window on no known space offers them all.
+  EXPECT_EQ(SpacesToMoveTo(spaces, "gone"), (std::vector<size_t>{0, 1, 2, 3}));
+  EXPECT_EQ(SpacesToMoveTo({MakeSpace("a", "Default")}, "a"), std::vector<size_t>());
 }
 
 TEST(SpaceModelTest, AMovedTabGoesWhereTheSpaceIsShownElseIsParked) {
@@ -467,6 +468,36 @@ TEST(MergeSavedTabsTest, ImportedTabsGoAfterTheirKind) {
   EXPECT_EQ(ActiveSavedTab(merged), 2u);  // still the space's own active tab
   EXPECT_FALSE(merged[3].active);
   EXPECT_TRUE(MergeSavedTabs({}, {}).empty());
+}
+
+TEST(MergeSavedTabsTest, TabsMovedInGoAfterTheirKindAndTheFirstIsShown) {
+  auto tab = [](const char* url, bool pinned, bool active = false) {
+    SavedTab t;
+    t.url = GURL(url);
+    t.pinned = pinned;
+    t.active = active;
+    return t;
+  };
+  std::vector<SavedTab> moved =
+      MoveIntoSavedTabs({tab("https://p1/", true), tab("https://t1/", false, /*active=*/true)},
+                        {tab("https://t2/", false), tab("https://p2/", true, /*active=*/true)});
+  std::vector<std::string> urls;
+  for (const SavedTab& t : moved) {
+    urls.push_back(t.url.spec());
+  }
+  EXPECT_EQ(urls,
+            (std::vector<std::string>{"https://p1/", "https://p2/", "https://t1/", "https://t2/"}));
+  // The first moved tab is the one the space opens on, and only it is active.
+  EXPECT_EQ(ActiveSavedTab(moved), 3u);
+  EXPECT_FALSE(moved[1].active);
+  EXPECT_FALSE(moved[2].active);
+  // A pinned tab moved into a space with none saved is its active tab.
+  std::vector<SavedTab> alone = MoveIntoSavedTabs({}, {tab("https://p/", true)});
+  ASSERT_EQ(alone.size(), 1u);
+  EXPECT_TRUE(alone[0].active);
+  // Nothing moved leaves the space's active tab as it was.
+  std::vector<SavedTab> none = MoveIntoSavedTabs({tab("https://a/", false, /*active=*/true)}, {});
+  EXPECT_TRUE(none[0].active);
 }
 
 TEST(SpaceModelTest, UntouchedTabsForImport) {

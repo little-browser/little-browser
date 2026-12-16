@@ -112,24 +112,6 @@ public final class SpaceTabs {
     }
 
     /**
-     * A space's saved tabs with {@code moved} (a tab moved to it from another space) added last
-     * in its area: a pinned tab after the space's pinned tabs, another after all of them. It
-     * becomes the space's shown tab, as the space opens to show it.
-     */
-    public static List<SavedTab> withMoved(List<SavedTab> saved, SavedTab moved) {
-        List<SavedTab> tabs = new ArrayList<>(saved);
-        for (SavedTab tab : tabs) tab.active = false;
-        moved.active = true;
-        int at = tabs.size();
-        if (moved.pinned) {
-            at = 0;
-            while (at < tabs.size() && tabs.get(at).pinned) at++;
-        }
-        tabs.add(at, moved);
-        return tabs;
-    }
-
-    /**
      * Where a space's tab that was at {@code index} with address {@code url} is in {@code tabs}
      * now: at that index if the address is still there, else the first tab with it; -1 if none.
      */

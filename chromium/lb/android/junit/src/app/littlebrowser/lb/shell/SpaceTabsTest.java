@@ -138,34 +138,6 @@ public class SpaceTabsTest {
         assertFalse(SpaceTabs.opensSavedTabs(new int[] {-1}, 0));
     }
 
-    // A tab moved in from another space goes last in its area: a pinned one after the pinned
-    // tabs, not among the today tabs, and it isn't shown.
-    @Test
-    public void aMovedTabGoesLastInItsArea() {
-        List<SavedTab> saved =
-                Arrays.asList(
-                        new SavedTab("https://p/", "P", true),
-                        new SavedTab("https://t/", "T", false));
-        SavedTab pinned = new SavedTab("https://m/", "M", true);
-        pinned.active = true;
-        List<SavedTab> withPinned = SpaceTabs.withMoved(saved, pinned);
-        assertEquals("https://m/", withPinned.get(1).url);
-        // It is the one the space shows, no other.
-        assertTrue(withPinned.get(1).active);
-        for (int i = 0; i < withPinned.size(); i++) {
-            if (i != 1) assertFalse(withPinned.get(i).active);
-        }
-        assertEquals(3, withPinned.size());
-        List<SavedTab> withToday =
-                SpaceTabs.withMoved(saved, new SavedTab("https://n/", "N", false));
-        assertEquals("https://n/", withToday.get(2).url);
-        assertEquals(
-                "https://m/",
-                SpaceTabs.withMoved(Collections.emptyList(), new SavedTab("https://m/", "M", true))
-                        .get(0)
-                        .url);
-    }
-
     // A tab picked by its place in the saved list is found by its address if it moved.
     @Test
     public void aTabIsFoundByItsAddressIfItMoved() {

@@ -217,12 +217,10 @@ std::optional<std::string> ChooseSpaceForWindow(
   return std::string(id);
 }
 
-std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces,
-                                   std::string_view profile,
-                                   std::string_view active_id) {
+std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces, std::string_view active_id) {
   std::vector<size_t> indexes;
   for (size_t i = 0; i < spaces.size(); ++i) {
-    if (spaces[i].profile == profile && spaces[i].id != active_id) {
+    if (spaces[i].id != active_id) {
       indexes.push_back(i);
     }
   }
@@ -358,21 +356,39 @@ std::vector<std::vector<size_t>> SavedTabSplits(const std::vector<SavedTab>& tab
   return ToRuns(core::split_runs(Ids(tabs, &SavedTab::split_id)));
 }
 
-std::vector<SavedTab> MergeSavedTabs(std::vector<SavedTab> existing, std::vector<SavedTab> added) {
+namespace {
+
+// MergeSavedTabs, with the first added tab made the active one if `activate_first_added`.
+std::vector<SavedTab> Merge(std::vector<SavedTab> existing,
+                            std::vector<SavedTab> added,
+                            bool activate_first_added) {
   const rust::Vec<bool> existing_pinned = Column(existing, &SavedTab::pinned);
   const rust::Vec<bool> added_pinned = Column(added, &SavedTab::pinned);
+  const bool activate = activate_first_added && !added.empty();
   std::vector<SavedTab> merged;
   merged.reserve(existing.size() + added.size());
   for (const core::MergeSlot& slot :
        core::merge_order(rust::Slice<const bool>(existing_pinned.data(), existing_pinned.size()),
                          rust::Slice<const bool>(added_pinned.data(), added_pinned.size()))) {
     SavedTab& tab = slot.added ? added[slot.index] : existing[slot.index];
-    if (slot.added) {
-      tab.active = false;  // the space's active tab stays the active one
+    // The space's active tab stays the active one, unless the first added tab takes its place.
+    if (slot.added || activate) {
+      tab.active = activate && slot.added && slot.index == 0;
     }
     merged.push_back(std::move(tab));
   }
   return merged;
+}
+
+}  // namespace
+
+std::vector<SavedTab> MergeSavedTabs(std::vector<SavedTab> existing, std::vector<SavedTab> added) {
+  return Merge(std::move(existing), std::move(added), /*activate_first_added=*/false);
+}
+
+std::vector<SavedTab> MoveIntoSavedTabs(std::vector<SavedTab> existing,
+                                        std::vector<SavedTab> moved) {
+  return Merge(std::move(existing), std::move(moved), /*activate_first_added=*/true);
 }
 
 size_t ActiveSavedTab(const std::vector<SavedTab>& tabs) {

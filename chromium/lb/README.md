@@ -393,7 +393,11 @@ it back to the space it left, now parked (the window must switch back, showing i
 space's today tabs), and moves a pinned tab to the second space (shown there, still pinned, after
 its pinned tabs); then, with a second window on the second space, two selected tabs (the menu must
 say Move Tabs to Space) must move into that window, the same tabs, that window showing the first
-and this one staying on its space;
+and this one staying on its space; then it makes a space, Elsewhere, in a new profile (the menu
+must list it, with that profile's name) and moves a tab there while that profile's window shows
+it (the tab must leave this window and that window must come up showing it), then, with that
+window closed, moves another (a window of that profile must open on Elsewhere showing it last,
+the first moved tab still there);
 `=shared-space` pins two tabs and runs New Window: the new window must show the same space with
 sleeping copies of the pinned tabs and a tab of its own; a rename and a new pinned tab in the first
 window must reach it, a today tab of its own must reach the first window, asleep, and the space must

@@ -34,6 +34,11 @@ struct SpacesMenuEntry {
   bool operator==(const SpacesMenuEntry&) const = default;
 };
 
+// How a menu names `space` (with its profile's name filled in): its icon and name, and its
+// profile's name outside the default profile, so that two spaces of the same name in two profiles
+// can be told apart. The Spaces menu and Move Tab to Space ▸ use it.
+std::u16string SpaceMenuLabel(const Space& space);
+
 // The menu for a window showing space `active` of `spaces` (with their profile names filled in):
 // every space in order, its icon and name (and its profile's name, outside the default profile),
 // the shown one ticked and the first nine with their keys; then Archived Tabs… (docs/ux.md §6),

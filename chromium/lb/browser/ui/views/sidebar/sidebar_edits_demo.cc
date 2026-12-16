@@ -82,6 +82,7 @@
 #include "lb/browser/demo/demo_mouse.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/spaces/spaces_menu.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/tabs/tab_drop_split.h"
 #include "lb/browser/tabs/tab_names.h"
@@ -2169,12 +2170,16 @@ void RunTabDropSplitMouseDemo(BrowserWindowInterface* browser) {
 
 // The tab menu's Move Tab to Space: tabs go to a space only saved, then to one parked in the
 // window, and the window switches to show them; into a space another window shows, that window
-// shows them.
+// shows them. Into another profile's space, a tab opens there from its address: in the window
+// that shows the space, then, with none, in one opened on it.
 struct MoveRun : DemoChecks {
   base::WeakPtr<BrowserWindowInterface> browser;
   base::WeakPtr<BrowserWindowInterface> other;  // a second window, on the second space
   tabs::TabHandle today, pinned, back;
   std::string home, work;  // the space the window opened on, and the demo's second space
+  std::string elsewhere;   // a space in another profile
+  tabs::TabHandle across, again;  // tabs moved to it
+  int waits = 0;
   std::vector<base::OnceClosure> steps;
 
   TabStripModel* model() { return browser->GetTabStripModel(); }
@@ -2203,7 +2208,7 @@ struct MoveRun : DemoChecks {
     std::unique_ptr<ui::SimpleMenuModel> menu =
         index >= 0 ? CreateMoveToSpaceMenu(model(), index) : nullptr;
     const std::vector<Space> spaces = controller()->GetSpaces();
-    const std::string label = spaces[IndexOf(space)].icon + " " + spaces[IndexOf(space)].name;
+    const std::string label = base::UTF16ToUTF8(SpaceMenuLabel(spaces[IndexOf(space)]));
     for (size_t i = 0; menu && i < menu->GetItemCount(); ++i) {
       if (base::UTF16ToUTF8(menu->GetLabelAt(i)) == label) {
         menu->ActivatedAt(i);
@@ -2217,6 +2222,57 @@ struct MoveRun : DemoChecks {
 MoveRun& TheMoveRun() {
   static base::NoDestructor<MoveRun> run;
   return *run;
+}
+
+constexpr char kElsewhereName[] = "Elsewhere";
+constexpr char kAcrossPage[] = "<title>Across</title>A";
+constexpr char kAgainPage[] = "<title>Again</title>G";
+
+// The window of another profile that shows the space named Elsewhere, if one does.
+SidebarController* ElsewhereWindow() {
+  MoveRun& run = TheMoveRun();
+  for (SidebarController* controller : SidebarController::All()) {
+    if (controller->IsPrivate() ||
+        controller->GetProfileBaseName() == run.controller()->GetProfileBaseName()) {
+      continue;
+    }
+    for (const Space& space : controller->GetSpaces()) {
+      if (space.name == kElsewhereName && space.id == controller->GetActiveSpaceId()) {
+        return controller;
+      }
+    }
+  }
+  return nullptr;
+}
+
+// The addresses of a window's tabs.
+std::vector<GURL> TabUrls(SidebarController* controller) {
+  std::vector<GURL> urls;
+  for (tabs::TabInterface* tab : *controller->browser()->GetTabStripModel()) {
+    urls.push_back(tab->GetContents()->GetVisibleURL());
+  }
+  return urls;
+}
+
+GURL DemoPageUrl(const char* page) {
+  return GURL(std::string("data:text/html,") + page);
+}
+
+// Until the new profile's window is up on its space Elsewhere; then back to the first window.
+void WaitForElsewhere() {
+  MoveRun& run = TheMoveRun();
+  SidebarController* there = ElsewhereWindow();
+  if (!there) {
+    if (++run.waits < 20) {
+      run.steps.insert(run.steps.begin(), base::BindOnce(&WaitForElsewhere));
+    } else {
+      run.Expect(false, "a window of the new profile on its space");
+      run.steps.clear();
+    }
+    return;
+  }
+  run.elsewhere = there->GetActiveSpaceId();
+  there->SwitchTo(run.IndexOf(run.home));
 }
 
 void MoveNextStep() {
@@ -2237,7 +2293,7 @@ void MoveNextStep() {
 }
 
 void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
-  FailDemoAfter(kMoveToSpaceMode, base::Seconds(40));
+  FailDemoAfter(kMoveToSpaceMode, base::Seconds(80));
   MoveRun& run = TheMoveRun();
   run.browser = browser->GetWeakPtr();
   run.home = run.controller()->GetActiveSpaceId();
@@ -2370,6 +2426,63 @@ void RunMoveToSpaceDemo(BrowserWindowInterface* browser) {
     run.Expect(run.controller()->GetActiveSpaceId() == run.home, "this window stays put");
     if (run.other) {
       run.other->GetWindow()->Close();
+    }
+    // A space in a new profile, which opens in a window of its own.
+    run.controller()->CreateSpace(kElsewhereName, "🌵", 120, /*profile=*/"",
+                                  base::UTF8ToUTF16(std::string(kElsewhereName)));
+  }));
+  run.steps.push_back(base::BindOnce(&WaitForElsewhere));
+  // Into another profile's space that a window shows: the tab closes here and opens there.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(run.controller()->GetActiveSpaceId() == run.home, "back from the new profile");
+    std::unique_ptr<ui::SimpleMenuModel> submenu =
+        CreateMoveToSpaceMenu(run.model(), run.model()->active_index());
+    run.Expect(submenu && submenu->GetItemCount() == run.controller()->GetSpaces().size() - 1,
+               "the submenu lists every other space, the other profile's too");
+    run.across = AddDemoTab(run.browser.get(), kAcrossPage);
+    run.Move(run.across, run.elsewhere);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(!run.across.Get(), "the moved tab left this profile's window");
+    SidebarController* there = ElsewhereWindow();
+    tabs::TabInterface* shown =
+        there ? there->browser()->GetTabStripModel()->GetActiveTab() : nullptr;
+    run.Expect(shown && shown->GetContents()->GetVisibleURL() == DemoPageUrl(kAcrossPage),
+               "the window showing the other profile's space shows it, from its address");
+    run.Expect(there && there->browser()->GetWindow()->IsVisible(), "and that window is up");
+    if (there) {
+      there->browser()->GetWindow()->Close();
+    }
+  }));
+  // Into another profile's space no window shows: a window opens on it, showing the tab.
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(!ElsewhereWindow(), "no window shows the other profile's space");
+    run.again = AddDemoTab(run.browser.get(), kAgainPage);
+    run.Move(run.again, run.elsewhere);
+  }));
+  run.steps.push_back(base::BindOnce([] {
+    MoveRun& run = TheMoveRun();
+    run.Expect(!run.again.Get(), "the second tab left this profile's window");
+    SidebarController* there = ElsewhereWindow();
+    tabs::TabInterface* shown =
+        there ? there->browser()->GetTabStripModel()->GetActiveTab() : nullptr;
+    std::string seen = there ? "" : "none";
+    for (const GURL& url : there ? TabUrls(there) : std::vector<GURL>()) {
+      seen += (seen.empty() ? "" : " ") + url.possibly_invalid_spec().substr(0, 40);
+    }
+    run.detail += " elsewhere=[" + seen + "] shown=" +
+                  (shown ? shown->GetContents()->GetVisibleURL().possibly_invalid_spec() : "-");
+    run.Expect(shown && shown->GetContents()->GetVisibleURL() == DemoPageUrl(kAgainPage),
+               "a window opened on the space shows it");
+    run.Expect(there && std::ranges::contains(TabUrls(there), DemoPageUrl(kAcrossPage)),
+               "with the tab moved there before");
+    run.Expect(there && TabUrls(there).back() == DemoPageUrl(kAgainPage),
+               "after the space's today tabs");
+    if (there) {
+      there->browser()->GetWindow()->Close();
     }
   }));
   PostDemoTask(base::BindOnce(&MoveNextStep), base::Seconds(2));

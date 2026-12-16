@@ -273,5 +273,23 @@ TEST_F(SpaceStoreTest, AddedTabsMergeIntoTheSavedOnes) {
   EXPECT_EQ(ReadSpaceTabs(prefs_, "empty").size(), 1u);
 }
 
+// Tabs moved into a space go after their kind, and the first of them is the one it opens on.
+TEST_F(SpaceStoreTest, MovedTabsGoAfterTheirKindAndTheFirstIsShown) {
+  AppendSpace(prefs_, MakeSpace("a", "a"));
+  WriteSpaceTabs(prefs_, "a", {{GURL("https://pinned.example/"), u"P", true},
+                               {GURL("https://today.example/"), u"T", false, /*active=*/true}});
+  MoveIntoSpaceTabs(prefs_, "a", {{GURL("https://moved.example/"), u"M"},
+                                  {GURL("https://moved-pinned.example/"), u"MP", true}});
+  const std::vector<SavedTab> tabs = ReadSpaceTabs(prefs_, "a");
+  std::vector<std::string> hosts;
+  for (const SavedTab& tab : tabs) {
+    hosts.emplace_back(tab.url.host());
+  }
+  EXPECT_EQ(hosts, (std::vector<std::string>{"pinned.example", "moved-pinned.example",
+                                              "today.example", "moved.example"}));
+  EXPECT_EQ(ActiveSavedTab(tabs), 3u);
+  EXPECT_FALSE(tabs[2].active);
+}
+
 }  // namespace
 }  // namespace lb

@@ -245,22 +245,22 @@ static ScopedJavaLocalRef<jbooleanArray> JNI_SpaceStore_NeedsNewSyncIds(
   return ToJava(env, NeedsNewSyncId(ids));
 }
 
-static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
-                                     const std::string& id,
-                                     const std::vector<std::string>& urls,
-                                     const std::vector<std::string>& titles,
-                                     const JavaRef<jbooleanArray>& java_pinned,
-                                     const JavaRef<jbooleanArray>& java_active,
-                                     const std::vector<std::string>& group_ids,
-                                     const std::vector<std::string>& group_titles,
-                                     const JavaRef<jintArray>& java_group_colors,
-                                     const JavaRef<jbooleanArray>& java_group_collapsed,
-                                     const std::vector<std::string>& names,
-                                     const std::vector<std::string>& pinned_urls,
-                                     const JavaRef<jbooleanArray>& java_wakes_at_link,
-                                     const std::vector<std::string>& pinned_titles,
-                                     const std::vector<std::string>& sync_ids,
-                                     const JavaRef<jlongArray>& java_last_used) {
+// The saved tabs Java's SpaceStore passes as parallel arrays (SpaceStore.writeTabs).
+static std::vector<SavedTab> TabsFromJava(JNIEnv* env,
+                                          const std::vector<std::string>& urls,
+                                          const std::vector<std::string>& titles,
+                                          const JavaRef<jbooleanArray>& java_pinned,
+                                          const JavaRef<jbooleanArray>& java_active,
+                                          const std::vector<std::string>& group_ids,
+                                          const std::vector<std::string>& group_titles,
+                                          const JavaRef<jintArray>& java_group_colors,
+                                          const JavaRef<jbooleanArray>& java_group_collapsed,
+                                          const std::vector<std::string>& names,
+                                          const std::vector<std::string>& pinned_urls,
+                                          const JavaRef<jbooleanArray>& java_wakes_at_link,
+                                          const std::vector<std::string>& pinned_titles,
+                                          const std::vector<std::string>& sync_ids,
+                                          const JavaRef<jlongArray>& java_last_used) {
   std::vector<bool> pinned;
   std::vector<bool> active;
   std::vector<int> group_colors;
@@ -292,7 +292,52 @@ static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
       tabs.push_back(std::move(tab));
     }
   }
-  WriteSpaceTabs(LocalState(), id, tabs);
+  return tabs;
+}
+
+static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
+                                     const std::string& id,
+                                     const std::vector<std::string>& urls,
+                                     const std::vector<std::string>& titles,
+                                     const JavaRef<jbooleanArray>& java_pinned,
+                                     const JavaRef<jbooleanArray>& java_active,
+                                     const std::vector<std::string>& group_ids,
+                                     const std::vector<std::string>& group_titles,
+                                     const JavaRef<jintArray>& java_group_colors,
+                                     const JavaRef<jbooleanArray>& java_group_collapsed,
+                                     const std::vector<std::string>& names,
+                                     const std::vector<std::string>& pinned_urls,
+                                     const JavaRef<jbooleanArray>& java_wakes_at_link,
+                                     const std::vector<std::string>& pinned_titles,
+                                     const std::vector<std::string>& sync_ids,
+                                     const JavaRef<jlongArray>& java_last_used) {
+  WriteSpaceTabs(LocalState(), id,
+                 TabsFromJava(env, urls, titles, java_pinned, java_active, group_ids, group_titles,
+                              java_group_colors, java_group_collapsed, names, pinned_urls,
+                              java_wakes_at_link, pinned_titles, sync_ids, java_last_used));
+}
+
+static void JNI_SpaceStore_MoveTabsIn(JNIEnv* env,
+                                      const std::string& id,
+                                      const std::vector<std::string>& urls,
+                                      const std::vector<std::string>& titles,
+                                      const JavaRef<jbooleanArray>& java_pinned,
+                                      const JavaRef<jbooleanArray>& java_active,
+                                      const std::vector<std::string>& group_ids,
+                                      const std::vector<std::string>& group_titles,
+                                      const JavaRef<jintArray>& java_group_colors,
+                                      const JavaRef<jbooleanArray>& java_group_collapsed,
+                                      const std::vector<std::string>& names,
+                                      const std::vector<std::string>& pinned_urls,
+                                      const JavaRef<jbooleanArray>& java_wakes_at_link,
+                                      const std::vector<std::string>& pinned_titles,
+                                      const std::vector<std::string>& sync_ids,
+                                      const JavaRef<jlongArray>& java_last_used) {
+  MoveIntoSpaceTabs(LocalState(), id,
+                    TabsFromJava(env, urls, titles, java_pinned, java_active, group_ids,
+                                 group_titles, java_group_colors, java_group_collapsed, names,
+                                 pinned_urls, java_wakes_at_link, pinned_titles, sync_ids,
+                                 java_last_used));
 }
 
 static bool JNI_SpaceStore_IsBlankUrl(JNIEnv* env, const std::string& url) {

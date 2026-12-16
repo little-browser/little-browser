@@ -257,10 +257,10 @@ The centre of the browser. A floating palette in the middle of the window.
   space is shown again. After a restart they aren't loaded until they are shown.
 - A tab moves to another space with its menu's **Move Tab to Space ▸** (**Move Tabs to Space ▸**
   for the selected tabs) on the desktop, in place of Chromium's Move Tab to Another Window, and with
-  **Move to Space** in the hold menu and the page panel on Android (section 10). The desktop lists the
-  other spaces of the tab's profile, and the tab moves alive, as it is; Android lists every other
-  space, and a tab moved into another profile's space opens there from its address, in that
-  profile. It leaves its group and split view: a pinned tab goes after that space's pinned tabs,
+  **Move to Space** in the hold menu and the page panel on Android (section 10). Both list every
+  other space. Into a space of the tab's profile the desktop moves the tab alive, as it is; a tab
+  moved into another profile's space (on Android, into any space) opens there from its address, in
+  that profile. It leaves its group and split view: a pinned tab goes after that space's pinned tabs,
   another after its today tabs. That space then opens, showing it (the first of several tabs
   moved): the window that shows the space comes up on it, or, if none does, the window it came
   from switches to the space (another profile's space opens in that profile's window). The

@@ -794,7 +794,7 @@ public class LbPhoneShell {
         if (shell == null) return null;
         if (!shell.isPhone()) {
             List<String> labels = new ArrayList<>();
-            for (Space space : SpaceStore.spaces()) labels.add(space.icon + " " + space.name);
+            for (Space space : SpaceStore.spaces()) labels.add(spaceLabel(space));
             return PhoneMenu.forTablet(labels, tab != null && tab.isIncognito(), bookmarked);
         }
         AllTabsView home = shell.mAllTabs;
@@ -827,8 +827,17 @@ public class LbPhoneShell {
 
     private List<String> otherSpaceLabels() {
         List<String> labels = new ArrayList<>();
-        for (Space space : otherSpaces()) labels.add(space.icon + " " + space.name);
+        for (Space space : otherSpaces()) labels.add(spaceLabel(space));
         return labels;
+    }
+
+    /**
+     * How a list to pick a space from names {@code space}: with its profile's name, outside the
+     * default profile (SpaceStore.label).
+     */
+    static String spaceLabel(Space space) {
+        return SpaceStore.label(
+                space, Profiles.DEFAULT.equals(space.profile) ? "" : Profiles.nameOf(space.profile));
     }
 
     /**
@@ -2168,8 +2177,7 @@ public class LbPhoneShell {
         if (space.isEmpty()) return;
         List<TabInfo> sent = new ArrayList<>();
         sent.add(info);
-        SpaceStore.writeTabs(
-                space, SpaceTabs.withMoved(SpaceStore.tabs(space), SpaceTabs.toSaved(sent).get(0)));
+        SpaceStore.moveTabsIn(space, SpaceTabs.toSaved(sent));
     }
 
     /**
@@ -4114,7 +4122,7 @@ public class LbPhoneShell {
         for (Space space : spaces()) {
             if (space.id.equals(mSpaceId)) continue;
             spaceIds.add(space.id);
-            spaceLabels.add(space.icon + " " + space.name);
+            spaceLabels.add(spaceLabel(space));
         }
         boolean left = TabNames.hasLeftPinnedUrl(tab.custom, tab.url);
         List<HoldMenu.Item> items =
@@ -4234,7 +4242,7 @@ public class LbPhoneShell {
         for (Space space : spaces()) {
             if (space.id.equals(mSpaceId)) continue;
             ids.add(space.id);
-            labels.add(space.icon + "  " + space.name);
+            labels.add(spaceLabel(space));
         }
         if (ids.isEmpty()) return;
         ChoicePrompt.show(
@@ -4386,11 +4394,7 @@ public class LbPhoneShell {
             }
             owner.scheduleSave();
         } else {
-            List<SpaceStore.SavedTab> saved = SpaceTabs.toSaved(moved);
-            if (!saved.isEmpty()) {
-                SpaceStore.writeTabs(
-                        spaceId, SpaceTabs.withMoved(SpaceStore.tabs(spaceId), saved.get(0)));
-            }
+            SpaceStore.moveTabsIn(spaceId, SpaceTabs.toSaved(moved));
         }
         model.getTabRemover()
                 .forceCloseTabs(

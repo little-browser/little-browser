@@ -10,6 +10,14 @@
 
 namespace lb {
 
+std::u16string SpaceMenuLabel(const Space& space) {
+  std::u16string label = base::UTF8ToUTF16(space.icon + "  " + space.name);
+  if (space.profile != chrome::kInitialProfile && !space.profile_name.empty()) {
+    label += u" (" + space.profile_name + u")";
+  }
+  return label;
+}
+
 std::vector<SpacesMenuEntry> SpacesMenuEntries(const std::vector<Space>& spaces,
                                                size_t active,
                                                bool is_private) {
@@ -18,10 +26,7 @@ std::vector<SpacesMenuEntry> SpacesMenuEntries(const std::vector<Space>& spaces,
   for (size_t i = 0; i < spaces.size(); ++i) {
     SpacesMenuEntry entry;
     entry.space = spaces[i].id;
-    entry.label = base::UTF8ToUTF16(spaces[i].icon + "  " + spaces[i].name);
-    if (spaces[i].profile != chrome::kInitialProfile && !spaces[i].profile_name.empty()) {
-      entry.label += u" (" + spaces[i].profile_name + u")";
-    }
+    entry.label = SpaceMenuLabel(spaces[i]);
     entry.checked = i == active;
     entry.number = i < 9 ? static_cast<int>(i) + 1 : 0;
     entries.push_back(std::move(entry));

@@ -261,8 +261,32 @@ public final class SpaceStore {
         return tabs;
     }
 
+    /**
+     * How a list to pick a space from names {@code space}: its icon and name, and its profile's
+     * name {@code profileName}, given outside the default profile ("" in it), so that two spaces of
+     * the same name in two profiles can be told apart (lb::SpaceMenuLabel, the desktop's).
+     */
+    public static String label(Space space, String profileName) {
+        String label = space.icon + " " + space.name;
+        return profileName.isEmpty() ? label : label + " (" + profileName + ")";
+    }
+
     /** Saves {@code tabs} as the tabs of the space with {@code id}. */
     public static void writeTabs(String spaceId, List<SavedTab> tabs) {
+        send(spaceId, tabs, /* moveIn= */ false);
+    }
+
+    /**
+     * Adds {@code tabs}, moved into the space with {@code id} from elsewhere (Move to Space, a page
+     * sent to a window that isn't up), to its saved tabs: each after the space's tabs of its kind,
+     * pinned or not, and the first is the tab it opens on (lb::MoveIntoSavedTabs, as on the
+     * desktop).
+     */
+    public static void moveTabsIn(String spaceId, List<SavedTab> tabs) {
+        send(spaceId, tabs, /* moveIn= */ true);
+    }
+
+    private static void send(String spaceId, List<SavedTab> tabs, boolean moveIn) {
         int n = tabs.size();
         String[] urls = new String[n];
         String[] titles = new String[n];
@@ -295,23 +319,42 @@ public final class SpaceStore {
             syncIds[i] = tab.syncId;
             lastUsed[i] = tab.lastUsedMs;
         }
-        SpaceStoreJni.get()
-                .writeTabs(
-                        spaceId,
-                        urls,
-                        titles,
-                        pinned,
-                        active,
-                        groupIds,
-                        groupTitles,
-                        groupColors,
-                        groupCollapsed,
-                        names,
-                        pinnedUrls,
-                        wakesAtLink,
-                        pinnedTitles,
-                        syncIds,
-                        lastUsed);
+        Natives natives = SpaceStoreJni.get();
+        if (moveIn) {
+            natives.moveTabsIn(
+                    spaceId,
+                    urls,
+                    titles,
+                    pinned,
+                    active,
+                    groupIds,
+                    groupTitles,
+                    groupColors,
+                    groupCollapsed,
+                    names,
+                    pinnedUrls,
+                    wakesAtLink,
+                    pinnedTitles,
+                    syncIds,
+                    lastUsed);
+            return;
+        }
+        natives.writeTabs(
+                spaceId,
+                urls,
+                titles,
+                pinned,
+                active,
+                groupIds,
+                groupTitles,
+                groupColors,
+                groupCollapsed,
+                names,
+                pinnedUrls,
+                wakesAtLink,
+                pinnedTitles,
+                syncIds,
+                lastUsed);
     }
 
     /**
@@ -472,6 +515,23 @@ public final class SpaceStore {
         boolean[] needsNewSyncIds(@JniType("std::vector<std::string>") String[] ids);
 
         void writeTabs(
+                @JniType("std::string") String spaceId,
+                @JniType("std::vector<std::string>") String[] urls,
+                @JniType("std::vector<std::string>") String[] titles,
+                boolean[] pinned,
+                boolean[] active,
+                @JniType("std::vector<std::string>") String[] groupIds,
+                @JniType("std::vector<std::string>") String[] groupTitles,
+                int[] groupColors,
+                boolean[] groupCollapsed,
+                @JniType("std::vector<std::string>") String[] names,
+                @JniType("std::vector<std::string>") String[] pinnedUrls,
+                boolean[] wakesAtLink,
+                @JniType("std::vector<std::string>") String[] pinnedTitles,
+                @JniType("std::vector<std::string>") String[] syncIds,
+                long[] lastUsed);
+
+        void moveTabsIn(
                 @JniType("std::string") String spaceId,
                 @JniType("std::vector<std::string>") String[] urls,
                 @JniType("std::vector<std::string>") String[] titles,

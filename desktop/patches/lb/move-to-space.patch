@@ -1,6 +1,6 @@
 # Little Browser: in a window with spaces the tab menu moves tabs to another space, not to another
 # window (docs/ux.md §5): "Move Tab to Space ▸" (or "Move Tabs to Space ▸" for a selection) lists
-# the other spaces of the window's profile, and replaces Chromium's "Move Tab to Another Window" /
+# every other space, of every profile, and replaces Chromium's "Move Tab to Another Window" /
 # "Move Tab to New Window". The submenu and the move are chromium/lb's
 # (lb/browser/ui/tabs/move_to_space_menu.h, SidebarController::MoveTabsToSpace). Pop-ups, apps and
 # private windows keep Chromium's items.

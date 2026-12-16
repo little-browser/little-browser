@@ -13,6 +13,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/tabs/public/tab_interface.h"
 #include "lb/browser/spaces/space_model.h"
+#include "lb/browser/spaces/spaces_menu.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "ui/menus/simple_menu_model.h"
 
@@ -41,7 +42,7 @@ class MoveToSpaceMenu : public ui::SimpleMenuModel, public ui::SimpleMenuModel::
       : ui::SimpleMenuModel(this), model_(model), tabs_(std::move(tabs)) {
     for (const Space& space : spaces) {
       AddItem(kFirstSpaceCommandId + static_cast<int>(space_ids_.size()),
-              base::UTF8ToUTF16(space.icon + " " + space.name));
+              SpaceMenuLabel(space));
       // A space's name is shown as it is: an "&" in it is no mnemonic.
       SetMayHaveMnemonicsAt(GetItemCount() - 1, false);
       space_ids_.push_back(space.id);
@@ -84,8 +85,7 @@ std::unique_ptr<ui::SimpleMenuModel> CreateMoveToSpaceMenu(TabStripModel* model,
   }
   const std::vector<Space> spaces = controller->GetSpaces();
   std::vector<Space> targets;
-  for (size_t i :
-       SpacesToMoveTo(spaces, controller->GetProfileBaseName(), controller->GetActiveSpaceId())) {
+  for (size_t i : SpacesToMoveTo(spaces, controller->GetActiveSpaceId())) {
     targets.push_back(spaces[i]);
   }
   if (targets.empty()) {

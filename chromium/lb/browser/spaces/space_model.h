@@ -109,10 +109,8 @@ std::optional<std::string> ChooseSpaceForWindow(
     bool restoring_session);
 
 // The spaces a tab can be moved to from a window showing `active_id` (the tab menu's Move Tab to
-// Space): the other spaces of `profile`, in their order, as indexes into `spaces`.
-std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces,
-                                   std::string_view profile,
-                                   std::string_view active_id);
+// Space): every other space, of any profile, in their order, as indexes into `spaces`.
+std::vector<size_t> SpacesToMoveTo(const std::vector<Space>& spaces, std::string_view active_id);
 
 // Where a tab moved to another space goes: into the window that shows the space, else among its
 // tabs parked in a window (the window that has some, else the one it leaves), frozen, and into
@@ -175,8 +173,15 @@ std::vector<SavedTab> SavedTabsFromList(const base::ListValue& list);
 // added tabs is active.
 std::vector<SavedTab> MergeSavedTabs(std::vector<SavedTab> existing, std::vector<SavedTab> added);
 
+// A space's saved tabs with `moved` added from another profile's window (Move Tab to Space,
+// docs/ux.md §5): placed as MergeSavedTabs places them, and the first of them is the space's
+// active tab, so the space opens on it.
+std::vector<SavedTab> MoveIntoSavedTabs(std::vector<SavedTab> existing,
+                                        std::vector<SavedTab> moved);
+
 // Which of `tabs` to show first: the one saved as active, else the first. 0 for an empty list.
 size_t ActiveSavedTab(const std::vector<SavedTab>& tabs);
+
 
 // The tab groups among `tabs`: for each, the indexes of its tabs (neighbours with the same
 // group id), in order.

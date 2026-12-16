@@ -185,4 +185,9 @@ void AddSpaceTabs(PrefService& local_state, std::string_view id,
   WriteSpaceTabs(local_state, id, MergeSavedTabs(ReadSpaceTabs(local_state, id), tabs));
 }
 
+void MoveIntoSpaceTabs(PrefService& local_state, std::string_view id,
+                       const std::vector<SavedTab>& tabs) {
+  WriteSpaceTabs(local_state, id, MoveIntoSavedTabs(ReadSpaceTabs(local_state, id), tabs));
+}
+
 }  // namespace lb

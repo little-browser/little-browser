@@ -951,6 +951,47 @@ public class LbPhoneShellTest {
             tabs.put(id, list);
         }
 
+        // lb::MoveIntoSavedTabs: each after the tabs of its kind, the first the space's shown tab.
+        @Override
+        public void moveTabsIn(
+                String id,
+                String[] urls,
+                String[] titles,
+                boolean[] pinned,
+                boolean[] active,
+                String[] groupIds,
+                String[] groupTitles,
+                int[] groupColors,
+                boolean[] groupCollapsed,
+                String[] names,
+                String[] pinnedUrls,
+                boolean[] wakesAtLink,
+                String[] pinnedTitles,
+                String[] syncIds,
+                long[] lastUsed) {
+            List<SpaceStore.SavedTab> existing = tabs.get(id);
+            writeTabs(id, urls, titles, pinned, active, groupIds, groupTitles, groupColors,
+                    groupCollapsed, names, pinnedUrls, wakesAtLink, pinnedTitles, syncIds,
+                    lastUsed);
+            List<SpaceStore.SavedTab> added = tabs.get(id);
+            List<SpaceStore.SavedTab> list =
+                    new ArrayList<>(existing == null ? new ArrayList<>() : existing);
+            if (!added.isEmpty()) {
+                for (SpaceStore.SavedTab tab : list) tab.active = false;
+            }
+            for (int i = 0; i < added.size(); i++) {
+                SpaceStore.SavedTab tab = added.get(i);
+                tab.active = i == 0;
+                int at = list.size();
+                if (tab.pinned) {
+                    at = 0;
+                    while (at < list.size() && list.get(at).pinned) at++;
+                }
+                list.add(at, tab);
+            }
+            tabs.put(id, list);
+        }
+
         @Override
         public boolean isBlankUrl(String url) {
             return url.startsWith("chrome-native://newtab");
@@ -2450,6 +2491,16 @@ public class LbPhoneShellTest {
         List<SpaceStore.SavedTab> x = mFakeStore.of("x");
         assertEquals("https://m/", x.get(x.size() - 1).url);
         assertTrue(x.get(x.size() - 1).active);
+    }
+
+    // Move to Space names another profile's spaces with their profile, as the desktop does, so two
+    // spaces of one name in two profiles can be told apart.
+    @Test
+    public void aSpaceOfAnotherProfileIsNamedWithItsProfile() {
+        useFakes();
+        List<String> labels = new ArrayList<>();
+        for (SpaceStore.Space space : SpaceStore.spaces()) labels.add(LbPhoneShell.spaceLabel(space));
+        assertEquals(List.of("• A", "• C", "• W (Work)", "• X (Work)"), labels);
     }
 
     // Deleting the shown space when the profile has no other: refused, though another

@@ -336,6 +336,14 @@ std::map<std::string, std::string>& PendingByProfile() {
   return *pending;
 }
 
+// Tabs moved from another profile's window into a space no window had (MoveTabsToOtherProfile),
+// by space: written into its saved tabs, and added again to the window that opens on it if
+// Chromium restores the profile's last session there (FinishRestoredTabs), which replaces them.
+std::map<std::string, std::vector<SavedTab>>& TabsMovedIn() {
+  static base::NoDestructor<std::map<std::string, std::vector<SavedTab>>> moved;
+  return *moved;
+}
+
 // A tab nobody has used yet: the new-tab page or a blank page, no history.
 bool IsBlankTab(content::WebContents* contents) {
   return !contents->GetController().CanGoBack() && IsBlankTabUrl(contents->GetVisibleURL());
@@ -697,6 +705,11 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
                      [](base::WeakPtr<SidebarController> self) {
                        if (self) {
                          self->LoadSavedTabs();
+                         // Tabs moved into its space came with its saved tabs, unless a session
+                         // restore into this window is coming to replace them (AddTabsMovedIn).
+                         if (!SessionRestore::IsRestoring(self->browser()->GetProfile())) {
+                           TabsMovedIn().erase(self->active_id_);
+                         }
                          self->SaveWindowSpace();
                          self->ApplyTint();
                        }
@@ -1366,9 +1379,8 @@ void SidebarController::ArchiveUnusedTabs() {
   const base::Time now = base::Time::Now();
   // The spaces no window has, from their saved tabs.
   for (const Space& space : GetSpaces()) {
-    const bool live = std::ranges::any_of(All(), [&](SidebarController* controller) {
-      return controller->active_id_ == space.id || ParkedIn(controller, space.id);
-    });
+    const bool live = std::ranges::any_of(
+        All(), [&](SidebarController* controller) { return controller->HasSpace(space.id); });
     if (!live) {
       ArchiveSavedTabs(*local_state(), space.id, now);
     }
@@ -1873,6 +1885,9 @@ void SidebarController::FinishRestoredTabs(const std::string& space_id,
     const std::vector<RestoredGroup> copy_groups = RestoredGroupsOf(copies);
     CloseTabs(copies);
     KeepRestoredGroupIdsSoon(copy_groups, restored);
+    // Tabs moved into the space from another profile's window just before it opened were among
+    // the copies; the session that replaced them predates them.
+    AddTabsMovedIn();
   } else if (known && !IsSpaceInUse(space_id) && !explicit_space_) {
     // Another free space: the window moves to it, and its previous space's tabs are parked (as on
     // a space switch), not closed.
@@ -2382,9 +2397,9 @@ void SidebarController::AddImportedTabs(const std::string& space_id,
 void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs,
                                         const std::string& space_id) {
   const std::vector<Space> spaces = GetSpaces();
-  if (is_private_ || space_id == active_id_ || std::ranges::none_of(spaces, [&](const Space& s) {
-        return s.id == space_id && s.profile == GetProfileBaseName();
-      })) {
+  const auto space =
+      std::ranges::find_if(spaces, [&](const Space& s) { return s.id == space_id; });
+  if (is_private_ || space_id == active_id_ || space == spaces.end()) {
     return;
   }
   TabStripModel* model = browser_->GetTabStripModel();
@@ -2427,6 +2442,10 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
   // The window keeps a tab: Chromium closes a window whose strip empties.
   if (moving.size() == static_cast<size_t>(model->count())) {
     chrome::AddTabAt(browser_, GURL(), -1, /*foreground=*/true);
+  }
+  if (space->profile != GetProfileBaseName()) {
+    MoveTabsToOtherProfile(moving, *space);
+    return;
   }
 
   SidebarController* owner = OwnerOf(space_id);
@@ -2518,6 +2537,77 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
       break;
     }
   }
+}
+
+void SidebarController::MoveTabsToOtherProfile(const std::vector<tabs::TabInterface*>& tabs,
+                                               const Space& space) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // A page can't change profile: the tabs go from here at once, with no leave-page question that
+  // could keep one here as well, and open there from their addresses.
+  const std::vector<SavedTab> records = SavedTabsOf(tabs, /*mark_active=*/false);
+  for (tabs::TabInterface* tab : tabs) {
+    if (const int index = model->GetIndexOfTab(tab); index != TabStripModel::kNoTab) {
+      model->DetachAndDeleteWebContentsAt(index);
+    }
+  }
+  ScheduleSave();
+  const std::vector<Space> spaces = GetSpaces();
+  const auto it = std::ranges::find_if(spaces, [&](const Space& s) { return s.id == space.id; });
+  if (it == spaces.end()) {
+    return;
+  }
+  const size_t index = static_cast<size_t>(it - spaces.begin());
+  // Into its saved tabs, the first as its active tab, for the window that opens on it; and kept
+  // for that window in case Chromium restores the profile's last session into it, which replaces
+  // what it opened from the saved tabs (FinishRestoredTabs).
+  const auto save_for_window = [&] {
+    MoveIntoSpaceTabs(*local_state(), space.id, records);
+    auto& moved = TabsMovedIn()[space.id];
+    moved.insert(moved.end(), records.begin(), records.end());
+  };
+  // A window of that profile that shows the space, or holds its tabs parked, takes them: switch to
+  // it first (which shows the parked ones), then add them there and show the first.
+  const bool live = std::ranges::any_of(Registry(), [&](const auto& entry) {
+    return !entry.second->is_private_ && entry.second->GetProfileBaseName() == space.profile &&
+           entry.second->HasSpace(space.id);
+  });
+  if (!live) {
+    save_for_window();
+    SwitchTo(index);
+    return;
+  }
+  SwitchTo(index);
+  SidebarController* owner = OwnerOf(space.id);
+  if (!owner || owner->GetProfileBaseName() != space.profile) {
+    save_for_window();  // nothing may be lost, whatever the switch did
+    return;
+  }
+  const std::vector<tabs::TabInterface*> added =
+      owner->AddSavedTabs(records, /*show_active=*/false);
+  TabStripModel* theirs = owner->browser()->GetTabStripModel();
+  if (!added.empty() && added.front()) {
+    theirs->ActivateTabAt(theirs->GetIndexOfTab(added.front()));
+  }
+  owner->ScheduleSave();
+}
+
+void SidebarController::AddTabsMovedIn() {
+  const auto it = TabsMovedIn().find(active_id_);
+  if (it == TabsMovedIn().end()) {
+    return;
+  }
+  const std::vector<SavedTab> moved = std::move(it->second);
+  TabsMovedIn().erase(it);
+  const std::vector<tabs::TabInterface*> added = AddSavedTabs(moved, /*show_active=*/false);
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!added.empty() && added.front()) {
+    model->ActivateTabAt(model->GetIndexOfTab(added.front()));
+  }
+  ScheduleSave();
+}
+
+bool SidebarController::HasSpace(const std::string& space_id) const {
+  return active_id_ == space_id || ParkedIn(this, space_id);
 }
 
 void SidebarController::CreateSpace(const std::string& name,

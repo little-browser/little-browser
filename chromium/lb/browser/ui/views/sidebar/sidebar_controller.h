@@ -174,11 +174,12 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   void MoveSpace(size_t from, size_t to);
 
   // The tab menu's Move Tab to Space (docs/ux.md §5): `tabs` of this window go to space
-  // `space_id` of its profile, leaving their groups and split views, pinned ones after its pinned
-  // tabs and the others after its today tabs. Into the window showing that space if there is one,
-  // which comes up, else among its parked tabs, else into its saved tabs, and this window switches
-  // to the space; either way the first of them is shown. A window left without tabs gets a new
-  // one.
+  // `space_id`, leaving their groups and split views, pinned ones after its pinned tabs and the
+  // others after its today tabs. For a space of this profile they move alive: into the window
+  // showing that space if there is one, which comes up, else among its parked tabs, else into
+  // its saved tabs, and this window switches to the space. For another profile's space they
+  // close here and open there from their addresses (MoveTabsToOtherProfile). Either way the
+  // first of them is shown. A window left without tabs gets a new one.
   void MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs, const std::string& space_id);
 
   // All tabs of this window, in every space of its profile (ListsSpaceTabs); and going to one
@@ -357,6 +358,15 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // come from there).
   ParkedSpace TakeParkedSpace(const std::string& space_id, bool only_own = false);
   void SwitchToOtherProfile(const Space& space);
+  // Move Tab to Space into another profile's space: `tabs` close here, at once, and open in the
+  // window of that profile that shows or holds the space, else in its saved tabs, and the space
+  // opens on the first.
+  void MoveTabsToOtherProfile(const std::vector<tabs::TabInterface*>& tabs, const Space& space);
+  // Adds the tabs moved into this window's space before a session restore replaced them
+  // (MoveTabsToOtherProfile), showing the first.
+  void AddTabsMovedIn();
+  // Whether this window shows the space or holds its tabs parked.
+  bool HasSpace(const std::string& space_id) const;
   void ShowInPlaceOf(SidebarController* other);
   // Replaces a window's only blank tab with the space's saved tabs (new windows, startup).
   void LoadSavedTabs();

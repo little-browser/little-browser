@@ -71,6 +71,12 @@ bool WriteSpaceTabs(PrefService& local_state, std::string_view id,
 void AddSpaceTabs(PrefService& local_state, std::string_view id,
                   const std::vector<SavedTab>& tabs);
 
+// Adds `tabs`, moved into the space with `id` from elsewhere (Move Tab to Space, a page sent to a
+// window that isn't up), to its saved tabs as MoveIntoSavedTabs does: the first is the tab it
+// opens on.
+void MoveIntoSpaceTabs(PrefService& local_state, std::string_view id,
+                       const std::vector<SavedTab>& tabs);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_SPACES_SPACE_STORE_H_

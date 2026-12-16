@@ -21,9 +21,9 @@ namespace lb {
 // this menu instead of Chromium's.
 bool HasMoveToSpaceMenu(const TabStripModel* model);
 
-// The submenu for the tab at `index` (or the selected tabs, when it is one of them): the other
-// spaces of the window's profile, each with its icon and name; choosing one moves the tabs there
-// (SidebarController::MoveTabsToSpace). Null when the profile has no other space.
+// The submenu for the tab at `index` (or the selected tabs, when it is one of them): every other
+// space, of every profile, named as the Spaces menu names it (lb::SpaceMenuLabel); choosing one
+// moves the tabs there (SidebarController::MoveTabsToSpace). Null when there is no other space.
 std::unique_ptr<ui::SimpleMenuModel> CreateMoveToSpaceMenu(TabStripModel* model, int index);
 
 // "Move Tab to Space", or "Move Tabs to Space" for more than one.

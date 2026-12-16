@@ -47,6 +47,15 @@ TEST(SpacesMenuTest, AnotherProfilesSpaceNamesItsProfile) {
   EXPECT_EQ(entries[1].label, u"📁  Clients (Work)");
 }
 
+// Move Tab to Space ▸ names a space as the Spaces menu does, its profile too.
+TEST(SpacesMenuTest, ASpacesLabelNamesItsProfileOutsideTheDefault) {
+  EXPECT_EQ(SpaceMenuLabel(MakeSpace("Personal", "🏠")), u"🏠  Personal");
+  EXPECT_EQ(SpaceMenuLabel(MakeSpace("Clients", "📁", "Profile 1", u"Work")),
+            u"📁  Clients (Work)");
+  // A profile whose name isn't known yet adds nothing.
+  EXPECT_EQ(SpaceMenuLabel(MakeSpace("Clients", "📁", "Profile 1", u"")), u"📁  Clients");
+}
+
 TEST(SpacesMenuTest, OnlyTheFirstNineHaveKeys) {
   std::vector<Space> spaces;
   for (int i = 0; i < 11; ++i) {

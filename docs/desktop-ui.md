@@ -394,7 +394,7 @@ sidebar switches space, once per gesture and without wrap-around.
   tab always has a window, so detached tabs need guards (`patches/lb/tab-metrics-detached-guard.patch`).
 - **Moving a tab to a space.** The tab menu's Move Tab to Space ▸ (`patches/lb/move-to-space.patch`
   over `TabMenuModel`, `lb/browser/ui/tabs/move_to_space_menu.*`, its command ids from 3000, the
-  space names without mnemonics) lists `lb::SpacesToMoveTo`, the profile's other spaces, and calls
+  space names without mnemonics) lists `lb::SpacesToMoveTo`, every other space, and calls
   `SidebarController::MoveTabsToSpace`: the tabs leave their split views, tab groups and pinned
   groups, then (`lb::MoveDestinationFor`) move alive into the window showing that space
   (`DetachTabAtForInsertion`, pinned ones after its pinned tabs), else join its parked tabs, frozen:
@@ -403,7 +403,15 @@ sidebar switches space, once per gesture and without wrap-around.
   (`AddSpaceTabs`, through lb-core's `merge_order`), and the session is rebuilt, so a restart keeps
   them there. Nothing closes, so a page that asks before it is left can't keep a copy behind.
   Then `GoToTab` opens the space on the first tab moved: the window showing it comes up, or this
-  window switches to it.
+  window switches to it. Another profile's space can't take a live page
+  (`SidebarController::MoveTabsToOtherProfile`): the tabs go from here at once, with no
+  leave-page question that could keep a copy here too, and open there from their addresses: in
+  the window of that profile that shows or holds the space (switched to it first) and shown
+  there, else in its saved tabs as the one it opens on (`lb::MoveIntoSpaceTabs`, the rule
+  Android's Move to Space writes with too), and `SwitchTo` brings that profile's window up on it
+  or opens one. A window that opens on it with the profile's last session (below) replaces what
+  it opened from the saved tabs, so it is given the moved tabs again (`AddTabsMovedIn`).
+  Menus name another profile's space with its profile (`lb::SpaceMenuLabel`).
 - **Send to device** (ux.md §15). The tab menu's "Send to ‹device›" items (`tab_custom_data.cc`,
   command ids from 950, through the same hooks as Rename Tab…) and the command bar's commands of
   the same name list `lb::SendTargets()` and call `lb::SendTabToDevice`, for a web page. A page

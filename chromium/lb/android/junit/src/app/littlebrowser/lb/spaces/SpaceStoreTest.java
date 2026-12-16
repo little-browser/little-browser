@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import org.junit.Before;
@@ -164,6 +165,43 @@ public class SpaceStoreTest {
         SpaceStore.writeTabs("a", Arrays.asList(pinned, grouped));
         assertEquals(Arrays.asList(pinned, grouped), SpaceStore.tabs("a"));
         assertEquals(0, SpaceStore.tabs("b").size());
+    }
+
+    // Tabs moved into a space go to the native side, whose rule (lb::MoveIntoSavedTabs) places
+    // them and shows the first, every field with them; nothing is written over the space's tabs.
+    @Test
+    public void movedTabsGoToTheNativeRuleWithEveryField() {
+        Map<String, Object[]> moved = new HashMap<>();
+        doAnswer(i -> {
+                    moved.put(i.getArgument(0), Arrays.copyOfRange(i.getArguments(), 1, 15));
+                    return null;
+                })
+                .when(mNatives)
+                .moveTabsIn(anyString(), any(), any(), any(), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any(), any(), any());
+        SavedTab tab = new SavedTab("https://moved.example/", "Moved", true);
+        tab.name = "Named";
+        tab.syncId = "0123456789ABCDEF0123456789ABCDEF";
+        tab.lastUsedMs = 1_700_000_000_000L;
+        SpaceStore.moveTabsIn("a", Arrays.asList(tab));
+        verify(mNatives, never())
+                .writeTabs(anyString(), any(), any(), any(), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any(), any(), any());
+        Object[] sent = moved.get("a");
+        assertArrayEquals(new String[] {"https://moved.example/"}, (String[]) sent[0]);
+        assertArrayEquals(new String[] {"Moved"}, (String[]) sent[1]);
+        assertArrayEquals(new boolean[] {true}, (boolean[]) sent[2]);
+        assertArrayEquals(new String[] {"Named"}, (String[]) sent[8]);
+        assertArrayEquals(new String[] {tab.syncId}, (String[]) sent[12]);
+        assertArrayEquals(new long[] {tab.lastUsedMs}, (long[]) sent[13]);
+    }
+
+    // A space is named with its profile's name when one is given (outside the default profile).
+    @Test
+    public void aSpacesLabelHasItsProfileWhenGiven() {
+        Space work = new Space("b", "Clients", "📁", 30, "Profile 1");
+        assertEquals("📁 Clients (Work)", SpaceStore.label(work, "Work"));
+        assertEquals("📁 Clients", SpaceStore.label(work, ""));
     }
 
     @Test
