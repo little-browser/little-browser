@@ -408,6 +408,7 @@ source_set("browser") {
     sources += [
       "android/adblock/site_ads_android.cc",
       "android/importer/bookmarks_file_android.cc",
+      "android/media/auto_pip_android.cc",
       "android/password/password_managers_android.cc",
       "android/profiles/profiles_android.cc",
       "android/search/matching_android.cc",
@@ -421,6 +422,7 @@ source_set("browser") {
       "android/tabs/tab_rules_android.cc",
     ]
     deps += [
+      "//chrome/browser/picture_in_picture",  # auto_pip_android.cc: leaving the app
       "//components/performance_manager",  # tab_rules_android.cc's page nodes
       "//lb/android:jni_headers",
     ]

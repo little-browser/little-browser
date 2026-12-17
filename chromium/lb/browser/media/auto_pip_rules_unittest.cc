@@ -123,5 +123,66 @@ TEST(AutoPipRulesTest, OtherParkingTabsSleep) {
   EXPECT_FALSE(StaysAwakeForAutoPip(ParkingTab()));
 }
 
+// Leaving the app takes it into picture-in-picture only for the shown tab's video playing with
+// sound that auto-PiP would pop out: not for a video call, nor a tab out of sight.
+TEST(AutoPipRulesTest, LeavingTheAppPopsOutOnlyTheShownVideoWithSound) {
+  EXPECT_TRUE(
+      PopsOutWhenAppLeaves({.shown = true, .eligible = true, .video_with_sound = true}));
+  EXPECT_FALSE(
+      PopsOutWhenAppLeaves({.shown = true, .eligible = true, .video_with_sound = false}));
+  EXPECT_FALSE(
+      PopsOutWhenAppLeaves({.shown = true, .eligible = false, .video_with_sound = true}));
+  EXPECT_FALSE(
+      PopsOutWhenAppLeaves({.shown = false, .eligible = true, .video_with_sound = true}));
+}
+
+UrlCheckAhead PlayingShownPage() {
+  return {.shown = true, .playing = true, .can_pop_out = true};
+}
+
+// The shown tab playing where it could pop out is checked ahead, once.
+TEST(AutoPipRulesTest, APlayingShownPageIsCheckedAheadOnce) {
+  EXPECT_TRUE(ChecksUrlAhead(PlayingShownPage()));
+  UrlCheckAhead answered = PlayingShownPage();
+  answered.answered = true;
+  UrlCheckAhead checking = PlayingShownPage();
+  checking.checking = true;
+  EXPECT_FALSE(ChecksUrlAhead(answered));
+  EXPECT_FALSE(ChecksUrlAhead(checking));
+}
+
+// Nothing is checked where nothing could pop out: hidden, paused, already out, or where the page
+// can't (blocked, incognito, no auto-PiP offered).
+TEST(AutoPipRulesTest, NothingIsCheckedAheadWhereNothingPopsOut) {
+  UrlCheckAhead hidden = PlayingShownPage();
+  hidden.shown = false;
+  UrlCheckAhead paused = PlayingShownPage();
+  paused.playing = false;
+  UrlCheckAhead out = PlayingShownPage();
+  out.in_picture_in_picture = true;
+  UrlCheckAhead blocked = PlayingShownPage();
+  blocked.can_pop_out = false;
+  EXPECT_FALSE(ChecksUrlAhead(hidden));
+  EXPECT_FALSE(ChecksUrlAhead(paused));
+  EXPECT_FALSE(ChecksUrlAhead(out));
+  EXPECT_FALSE(ChecksUrlAhead(blocked));
+}
+
+// An answer for the shown tab is kept for leaving the app; one for a hidden tab acts as Chromium's.
+TEST(AutoPipRulesTest, AnAnswerForTheShownTabIsOnlyKept) {
+  EXPECT_TRUE(OnlyKeepsUrlAnswer(/*shown=*/true));
+  EXPECT_FALSE(OnlyKeepsUrlAnswer(/*shown=*/false));
+}
+
+// The page changing its own address forgets the answer, as a new page does; a frame's, an
+// uncommitted one, a new page (Chromium's) or one in picture-in-picture doesn't.
+TEST(AutoPipRulesTest, ThePageChangingItsAddressForgetsTheAnswer) {
+  EXPECT_TRUE(ForgetsUrlAnswer(true, true, true, false));
+  EXPECT_FALSE(ForgetsUrlAnswer(false, true, true, false));
+  EXPECT_FALSE(ForgetsUrlAnswer(true, false, true, false));
+  EXPECT_FALSE(ForgetsUrlAnswer(true, true, false, false));
+  EXPECT_FALSE(ForgetsUrlAnswer(true, true, true, true));
+}
+
 }  // namespace
 }  // namespace lb

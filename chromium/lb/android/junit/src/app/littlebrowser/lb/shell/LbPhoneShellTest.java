@@ -72,6 +72,7 @@ import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
 
+import app.littlebrowser.lb.media.AutoPip;
 import app.littlebrowser.lb.profiles.Profiles;
 import app.littlebrowser.lb.search.Matching;
 import app.littlebrowser.lb.search.TabSuggestions;
@@ -2150,6 +2151,48 @@ public class LbPhoneShellTest {
         assertEquals(List.of("https://stale/"), mArchive.archivedUrls());
         assertTrue(mArchive.savedSpacesArchived.contains("c"));
         assertEquals(List.of("password manager"), next);
+    }
+
+    // First run's questions after the search engine's come in order, each once the last is
+    // answered: auto-archive's, auto-PiP's, then the password manager.
+    @Test
+    public void theAutoPipQuestionComesBetweenAutoArchiveAndThePasswordManager() {
+        useFakes();
+        mArchive.asked = false;
+        AutoPipScreenTest.FakeAutoPip autoPip = new AutoPipScreenTest.FakeAutoPip();
+        AutoPip.setNativesForTesting(autoPip);
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false)).start();
+        List<String> next = new ArrayList<>();
+        w.shell.askAfterTheSearchEngine(mock(Profile.class), () -> next.add("password manager"));
+        AutoArchiveScreen archive = w.shell.autoArchiveScreenForTesting();
+        assertNotNull(archive);
+        assertNull(w.shell.autoPipScreenForTesting());
+        archive.use();
+        AutoPipScreen question = w.shell.autoPipScreenForTesting();
+        assertNotNull(question);
+        assertTrue(next.isEmpty());
+        question.use();
+        assertTrue(autoPip.asked);
+        assertNull(w.shell.autoPipScreenForTesting());
+        assertEquals(List.of("password manager"), next);
+        // Asked: the next window goes straight on.
+        w.shell.askAutoPip(mock(Profile.class), () -> next.add("again"));
+        assertNull(w.shell.autoPipScreenForTesting());
+        assertEquals(List.of("password manager", "again"), next);
+    }
+
+    // Home over the shown tab covers it, so leaving the app doesn't shrink home into
+    // picture-in-picture in place of its video; without home it doesn't.
+    @Test
+    public void homeCoversTheShownTab() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false)).start();
+        assertFalse(LbPhoneShell.coversShownTab(w.activity));
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        assertTrue(LbPhoneShell.coversShownTab(w.activity));
+        assertFalse(LbPhoneShell.coversShownTab(null));
     }
 
     // Archived tabs follows the archive while it shows (here Archive now); a row whose tabs left

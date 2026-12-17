@@ -38,4 +38,22 @@ bool StaysAwakeForAutoPip(const ParkingTab& tab) {
           EffectiveAutoPipSetting(tab.setting, tab.off_the_record) == CONTENT_SETTING_ALLOW);
 }
 
+bool PopsOutWhenAppLeaves(const AppLeaving& tab) {
+  return tab.shown && tab.eligible && tab.video_with_sound;
+}
+
+bool ChecksUrlAhead(const UrlCheckAhead& tab) {
+  return tab.shown && tab.playing && !tab.in_picture_in_picture && tab.can_pop_out &&
+         !tab.answered && !tab.checking;
+}
+
+bool OnlyKeepsUrlAnswer(bool shown) {
+  return shown;
+}
+
+bool ForgetsUrlAnswer(bool committed, bool same_document, bool primary_main_frame,
+                      bool in_picture_in_picture) {
+  return committed && same_document && primary_main_frame && !in_picture_in_picture;
+}
+
 }  // namespace lb

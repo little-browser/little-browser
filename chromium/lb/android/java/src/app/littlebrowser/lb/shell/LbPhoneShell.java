@@ -234,6 +234,7 @@ public class LbPhoneShell {
     private boolean mFirstRunAsked;
     private @Nullable SearchEngineScreen mSearchEngineScreen;
     private @Nullable AutoArchiveScreen mAutoArchiveScreen;
+    private @Nullable AutoPipScreen mAutoPipScreen;
     private @Nullable ArchivedTabsScreen mArchivedTabs;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     // Auto-archive looks again this often while the window is open, and on each space switch.
@@ -653,8 +654,8 @@ public class LbPhoneShell {
 
     /**
      * Asks first run's questions for this window's profile, if lb-core says to (once per profile):
-     * its search engine, then, once that is settled, auto-archive (once per browser), then its
-     * password manager, last as it may end in the Play Store.
+     * its search engine, then, once that is settled, auto-archive (once per browser), then
+     * auto-PiP, then its password manager, last as it may end in the Play Store.
      */
     private void maybeAskFirstRunQuestions() {
         if (mFirstRunAsked || mHandingOver) return;
@@ -668,7 +669,8 @@ public class LbPhoneShell {
                         () -> {
                             mSearchEngineScreen = null;
                             if (mActivity.isFinishing()) return;
-                            askAutoArchive(
+                            askAfterTheSearchEngine(
+                                    profile,
                                     () -> {
                                         PrefService prefs = profilePrefs();
                                         if (prefs != null) {
@@ -676,6 +678,14 @@ public class LbPhoneShell {
                                         }
                                     });
                         });
+    }
+
+    /**
+     * The questions after the search engine's, each once the last is answered: auto-archive's,
+     * then {@code profile}'s auto-PiP, then {@code passwordManager}.
+     */
+    void askAfterTheSearchEngine(Profile profile, Runnable passwordManager) {
+        askAutoArchive(() -> askAutoPip(profile, passwordManager));
     }
 
     /**
@@ -692,6 +702,26 @@ public class LbPhoneShell {
                             archiveUnusedTabs();
                             next.run();
                         });
+    }
+
+    /**
+     * "Pop out playing videos when you switch away?", unless {@code profile} was asked before;
+     * once it is answered (or at once, when it isn't asked), {@code next}.
+     */
+    void askAutoPip(Profile profile, Runnable next) {
+        mAutoPipScreen =
+                AutoPipScreen.maybeShow(
+                        mActivity,
+                        profile,
+                        () -> {
+                            mAutoPipScreen = null;
+                            if (mActivity.isFinishing()) return;
+                            next.run();
+                        });
+    }
+
+    @Nullable AutoPipScreen autoPipScreenForTesting() {
+        return mAutoPipScreen;
     }
 
     @Nullable AutoArchiveScreen autoArchiveScreenForTesting() {
@@ -734,6 +764,7 @@ public class LbPhoneShell {
         hideAddressStatus(false);
         if (mSearchEngineScreen != null) mSearchEngineScreen.abandon();
         if (mAutoArchiveScreen != null) mAutoArchiveScreen.abandon();
+        if (mAutoPipScreen != null) mAutoPipScreen.abandon();
         if (mArchivedTabs != null) mArchivedTabs.dismiss();
         mImportBookmarks.destroy();
         if (mLoadProgressLine != null) mLoadProgressLine.destroy();
@@ -762,6 +793,16 @@ public class LbPhoneShell {
         if (shell == null) return false;
         shell.openAllTabs();
         return true;
+    }
+
+    /**
+     * Whether the shell covers the shown tab in {@code activity}: home is up over it, so leaving
+     * the app would shrink home, not the tab's video, into picture-in-picture (auto-PiP,
+     * docs/design.md §7.10).
+     */
+    public static boolean coversShownTab(@Nullable Activity activity) {
+        LbPhoneShell shell = activity == null ? null : sShells.get(activity);
+        return shell != null && shell.hasHome();
     }
 
     /** The bar's space button (Chromium's home button) was tapped: the spaces sheet opens. */

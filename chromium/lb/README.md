@@ -20,6 +20,8 @@ lb/android/                         the Android shell (docs/android-ui.md): its 
                                     Robolectric tests in junit/src (lb_junit_tests), and the native
                                     side of each class in */*_android.cc, built into //lb:browser
   adblock/SiteAds                   the site-info Ads switch over the shared ad blocker
+  media/AutoPip                     auto-PiP's setting and question, and whether leaving the app
+                                    takes it into picture-in-picture for the shown tab's video
   tabs/TabRules                     lb-core's pinned-close and tab-to-show rules
   tabs/PeekTabFollower              a link Peek's sheet stays with its tab (lb-core's rule), in
                                     :peek_java, which Chromium's sheet depends on

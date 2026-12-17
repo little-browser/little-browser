@@ -1,0 +1,31 @@
+# Little Browser: the auto-picture-in-picture setting Android's PiP window asks about counts Ask as
+# Allow and is Block in incognito (lb::EffectiveAutoPipSetting, chromium/patches/auto-pip.patch),
+# so its "keep allowing?" question never shows (docs/design.md §7.10).
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_permission_controller_bridge.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_permission_controller_bridge.cc
+@@ -12,6 +12,7 @@
+ #include "components/strings/grit/components_strings.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/web_contents.h"
++#include "lb/browser/media/auto_pip_rules.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
+ // Must come after all headers that specialize FromJniType() / ToJniType().
+@@ -52,9 +53,14 @@
+   HostContentSettingsMap* host_content_settings_map =
+       HostContentSettingsMapFactory::GetForProfile(profile);
+ 
+-  return host_content_settings_map->GetContentSetting(
+-      web_contents->GetLastCommittedURL(), web_contents->GetLastCommittedURL(),
+-      ContentSettingsType::AUTO_PICTURE_IN_PICTURE);
++  // Little Browser: Ask counts as Allow, so the "keep allowing?" question never
++  // shows; never in incognito.
++  return lb::EffectiveAutoPipSetting(
++      host_content_settings_map->GetContentSetting(
++          web_contents->GetLastCommittedURL(),
++          web_contents->GetLastCommittedURL(),
++          ContentSettingsType::AUTO_PICTURE_IN_PICTURE),
++      host_content_settings_map->IsOffTheRecord());
+ }
+ 
+ void JNI_AutoPictureInPicturePermissionController_SetPermissionStatus(

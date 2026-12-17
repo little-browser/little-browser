@@ -1,0 +1,14 @@
+# Little Browser (Android): FullscreenVideoPictureInPictureControllerUnitTest fakes auto-PiP's answer
+# (app.littlebrowser.lb.media.AutoPip), so its test target depends on our Java. The native half of
+# auto-pip-leave-app.patch.
+
+--- a/chrome/android/junit/BUILD.gn
++++ b/chrome/android/junit/BUILD.gn
+@@ -1021,6 +1021,7 @@ if (is_android) {
+     deps = [
+       ":chrome_junit_tests_helper",
+       "//components/embedder_support/android:web_contents_delegate_java",
++      "//lb/android:java",  # Little Browser: AutoPip, faked in FullscreenVideoPictureInPictureControllerUnitTest
+     ]
+   }
+ 

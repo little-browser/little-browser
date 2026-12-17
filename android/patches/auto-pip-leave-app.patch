@@ -1,0 +1,110 @@
+# Little Browser (Android): leaving the app (Home, or another app) with a video playing with sound
+# takes the whole app into picture-in-picture, as Chromium does for a fullscreen video
+# (docs/design.md §7.10). Android lets no app open the video-only window once the user has left it,
+# so Chromium's fullscreen video controller also accepts a video auto-PiP would pop out of the shown
+# tab (app.littlebrowser.lb.media.AutoPip; the native half is chromium/patches/auto-pip-leave-app.patch),
+# on the attempt made on leaving only, and not while the shell's home covers that tab (the decision
+# is AutoPip.takesAppToPictureInPicture). Chromium's own unit test gets auto-PiP's answer as a fake (its build dependency is
+# auto-pip-leave-app-deps.patch).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java
+@@ -38,6 +38,9 @@ import org.chromium.content_public.browser.WebContentsObserver;
+ import org.chromium.media_session.mojom.MediaSession.SuspendType;
+ import org.chromium.ui.base.WindowAndroid;
+ 
++import app.littlebrowser.lb.media.AutoPip;
++import app.littlebrowser.lb.shell.LbPhoneShell;
++
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.util.ArrayList;
+@@ -209,6 +212,17 @@ public class FullscreenVideoPictureInPictureController {
+      *     cause this to return failure.
+      */
+     private boolean canDoPictureInPicture(boolean checkCurrentMode) {
++        return canDoPictureInPicture(checkCurrentMode, /* anyPoppingVideo= */ false);
++    }
++
++    /**
++     * Little Browser: with {@code anyPoppingVideo}, a video that isn't fullscreen counts too when
++     * auto-PiP would pop it out of the shown tab (docs/design.md §7.10): leaving the app then takes
++     * the whole app into picture-in-picture, since Android lets no app open the video-only window
++     * once the user has left it. Only the attempt on leaving asks this, never auto-enter, whose
++     * setting is refreshed too seldom to follow a video being muted or paused.
++     */
++    private boolean canDoPictureInPicture(boolean checkCurrentMode, boolean anyPoppingVideo) {
+         WebContents webContents = getWebContents();
+         if (webContents == null) {
+             return false;
+@@ -216,9 +230,14 @@ public class FullscreenVideoPictureInPictureController {
+ 
+         assertLibraryLoaderIsInitialized();
+ 
+-        // Only auto-PiP if there is a playing fullscreen video that allows PiP.
+-        if (!webContents.hasActiveEffectivelyFullscreenVideo()
+-                || !webContents.isPictureInPictureAllowedForFullscreenVideo()) {
++        // Only auto-PiP if there is a playing fullscreen video that allows PiP. Little Browser: or,
++        // on leaving the app, a video auto-PiP would pop out of the shown tab (AutoPip).
++        if (!AutoPip.takesAppToPictureInPicture(
++                webContents.hasActiveEffectivelyFullscreenVideo()
++                        && webContents.isPictureInPictureAllowedForFullscreenVideo(),
++                anyPoppingVideo,
++                LbPhoneShell.coversShownTab(mActivity),
++                webContents)) {
+             return false;
+         }
+ 
+@@ -314,7 +333,8 @@ public class FullscreenVideoPictureInPictureController {
+      */
+     public void attemptPictureInPicture() {
+         // If there are already callbacks registered, then do nothing.
+-        final boolean allowed = canDoPictureInPicture();
++        final boolean allowed =
++                canDoPictureInPicture(/* checkCurrentMode= */ true, /* anyPoppingVideo= */ true);
+         Log.i(TAG, "Attempted picture-in-picture with result: %s", allowed ? "success" : "failure");
+ 
+         if (!allowed) return;
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureControllerUnitTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureControllerUnitTest.java
+@@ -55,6 +55,8 @@ import org.chromium.content_public.browser.WebContentsObserver;
+ import org.chromium.content_public.browser.test.mock.MockWebContents;
+ import org.chromium.media_session.mojom.MediaSession.SuspendType;
+ 
++import app.littlebrowser.lb.media.AutoPip;
++
+ import java.util.List;
+ import java.util.concurrent.TimeUnit;
+ 
+@@ -109,8 +111,12 @@ public class FullscreenVideoPictureInPictureControllerUnitTest {
+         void assertLibraryLoaderIsInitialized() {}
+     }
+ 
++    // Little Browser: auto-PiP's answer on leaving the app (AutoPip), no by default.
++    @Mock private AutoPip.Natives mAutoPipNatives;
++
+     @Before
+     public void setUp() {
++        AutoPip.setNativesForTesting(mAutoPipNatives);
+         Context context = ContextUtils.getApplicationContext();
+         ShadowPackageManager shadowPackageManager = Shadows.shadowOf(context.getPackageManager());
+         shadowPackageManager.setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true);
+@@ -168,6 +174,18 @@ public class FullscreenVideoPictureInPictureControllerUnitTest {
+         assertTrue(mActivity.isInPictureInPictureMode());
+     }
+ 
++    /**
++     * Little Browser: leaving the app takes it into PiP for a video that isn't fullscreen when
++     * auto-PiP would pop it out of the shown tab.
++     */
++    @Test
++    public void attemptPictureInPictureForAVideoAutoPipWouldPopOut() {
++        setHasFullscreenVideo(false);
++        when(mAutoPipNatives.canPopOutOnLeave(mWebContents)).thenReturn(true);
++        mController.attemptPictureInPicture();
++        assertTrue(mActivity.isInPictureInPictureMode());
++    }
++
+     /** Verify that lack of full screen video results in no pip */
+     @Test
+     public void pictureInPictureFailsWithoutVideo() {

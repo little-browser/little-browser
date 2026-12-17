@@ -34,6 +34,11 @@ ads-switch-page-info.patch          # an Ads switch in page info's "Cookies and 
 ads-site-settings.patch             # Site settings shows each site's Ads setting, no intrusive-ads banner
 ads-settings-strings.patch          # Site settings calls it "Ads" and describes the ad blocker as it works
 #
+# Auto-PiP (docs/design.md §7.10; the engine is chromium/patches/auto-pip.patch):
+auto-pip-permission.patch           # Android's PiP window never asks "keep allowing?": Ask counts as Allow, incognito never
+auto-pip-leave-app-deps.patch       # Chromium's fullscreen video PiP test depends on our Java (native half of the next)
+auto-pip-leave-app.patch            # leaving the app takes it into picture-in-picture for a video playing with sound, not only a fullscreen one
+#
 # The phone shell (chromium/lb/android, app.littlebrowser.lb.shell; docs/ux.md §10):
 phone-shell.patch                   # the shell's hooks: all tabs for the tab switcher, the space button, pinned close
 shell-menu.patch                    # the shell's menu: the phone's with Pin and the shown tab's items; the tablet's, the desktop's

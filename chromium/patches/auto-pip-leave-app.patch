@@ -1,0 +1,170 @@
+# Little Browser: on Android, leaving the app (Home, or another app) with a video playing with sound
+# takes the whole app into picture-in-picture, as Chromium does for a fullscreen video (docs/design.md
+# §7.10): Android lets no app open the video-only window once the user has left it. Chromium's
+# fullscreen video controller asks the shown tab's auto-PiP helper whether auto-PiP would pop its
+# video out (CanPopOutWhenAppLeaves, through app.littlebrowser.lb.media.AutoPip and
+# chromium/lb/android/media/auto_pip_android.cc; android/patches/auto-pip-leave-app.patch). Chromium
+# checks the page with Safe Browsing only once its tab is hidden, which is too late when the app
+# goes, so while the shown tab plays the check is made ahead, and forgotten when the page changes
+# its address. The decisions are lb/browser/media/auto_pip_rules.h's (//lb:media_rules).
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
+@@ -30,6 +30,7 @@
+ #include "content/public/browser/media_session.h"
+ #include "content/public/browser/media_session_service.h"
+ #include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "lb/browser/media/auto_pip_rules.h"
+ #include "media/base/media_switches.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+@@ -414,6 +415,7 @@ void AutoPictureInPictureTabHelper::MediaPictureInPictureChanged(
+     MaybeStartOrStopObservers();
+     auto_pip_trigger_reason_ =
+         media::PictureInPictureEventsInfo::AutoPipReason::kUnknown;
++    MaybeCheckUrlBeforeAppLeaves();
+     return;
+   }
+ 
+@@ -578,6 +580,7 @@ void AutoPictureInPictureTabHelper::MediaSessionInfoChanged(
+     return;
+   }
+   is_playing_ = is_playing;
++  MaybeCheckUrlBeforeAppLeaves();
+ 
+   // Watch time tracking is only relevant if we are currently in Auto PiP.
+   if (!is_in_auto_picture_in_picture_) {
+@@ -616,6 +619,9 @@ void AutoPictureInPictureTabHelper::MediaSessionActionsChanged(
+     }
+   }
+   MaybeStartOrStopObservers();
++
++  // Little Browser: the page may pop out now.
++  MaybeCheckUrlBeforeAppLeaves();
+ }
+ 
+ void AutoPictureInPictureTabHelper::MaybeEnterAutoPictureInPicture() {
+@@ -675,6 +681,7 @@ void AutoPictureInPictureTabHelper::StopAndResetAsyncTasks() {
+   safe_browsing_checker_client_.reset();
+ 
+   has_safe_url_ = false;
++  checking_url_ahead_ = false;
+ }
+ 
+ void AutoPictureInPictureTabHelper::MaybeExitAutoPictureInPicture() {
+@@ -700,6 +707,43 @@ void AutoPictureInPictureTabHelper::
+   MaybeExitAutoPictureInPicture();
+ }
+ 
++bool AutoPictureInPictureTabHelper::CanPopOutWhenAppLeaves() {
++  const bool shown = IsTabActiveAndVisible();
++  return lb::PopsOutWhenAppLeaves(
++      {.shown = shown,
++       .eligible = shown && IsEligibleForAutoPictureInPicture(
++                                /*should_record_blocking_metrics=*/false),
++       .video_with_sound = MeetsVideoPlaybackConditions()});
++}
++
++void AutoPictureInPictureTabHelper::MaybeCheckUrlBeforeAppLeaves() {
++  if (!lb::ChecksUrlAhead(
++          {.shown = IsTabActiveAndVisible(),
++           .playing = is_playing_,
++           .in_picture_in_picture = is_in_picture_in_picture_,
++           .can_pop_out = is_enter_auto_picture_in_picture_available_ &&
++                          GetCurrentContentSetting() != CONTENT_SETTING_BLOCK,
++           .answered = has_safe_url_,
++           .checking = checking_url_ahead_})) {
++    return;
++  }
++  checking_url_ahead_ = true;
++  ScheduleUrlSafetyCheck();
++}
++
++void AutoPictureInPictureTabHelper::DidFinishNavigation(
++    content::NavigationHandle* navigation_handle) {
++  if (!IsTabActiveAndVisible() ||
++      !lb::ForgetsUrlAnswer(navigation_handle->HasCommitted(),
++                            navigation_handle->IsSameDocument(),
++                            navigation_handle->IsInPrimaryMainFrame(),
++                            is_in_picture_in_picture_)) {
++    return;
++  }
++  StopAndResetAsyncTasks();
++  MaybeCheckUrlBeforeAppLeaves();
++}
++
+ bool AutoPictureInPictureTabHelper::IsTabActiveAndVisible() const {
+   return tab_observer_helper_->IsTabActivated() &&
+          (!window_occlusion_helper_ ||
+@@ -869,6 +913,12 @@ ContentSetting AutoPictureInPictureTabHelper::GetCurrentContentSetting() const {
+ 
+ void AutoPictureInPictureTabHelper::OnUrlSafetyResult(bool has_safe_url) {
+   has_safe_url_ = has_safe_url;
++  checking_url_ahead_ = false;
++
++  // Little Browser: a check made before the app leaves only keeps its answer.
++  if (lb::OnlyKeepsUrlAnswer(IsTabActiveAndVisible())) {
++    return;
++  }
+ 
+   if (!has_safe_url_) {
+     // If URL is not safe, we are not eligible. Report the auto
+@@ -1163,4 +1213,7 @@ void AutoPictureInPictureTabHelper::OnTabBecameActive() {
+     hats_service->MaybeLaunchSurvey(web_contents());
+   }
+ #endif  // !BUILDFLAG(IS_ANDROID)
++
++  // Little Browser: whichever helper made us active, check ahead again.
++  MaybeCheckUrlBeforeAppLeaves();
+ }
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h
+@@ -90,6 +90,10 @@ class AutoPictureInPictureTabHelper
+ 
+   // content::WebContentsObserver:
+   void PrimaryPageChanged(content::Page& page) override;
++  // Little Browser: the page changing its own address forgets the Safe Browsing
++  // answer checked ahead (MaybeCheckUrlBeforeAppLeaves).
++  void DidFinishNavigation(
++      content::NavigationHandle* navigation_handle) override;
+   void MediaPictureInPictureChanged(bool is_in_picture_in_picture) override;
+   void MediaSessionCreated(content::MediaSession* media_session) override;
+ 
+@@ -176,6 +180,14 @@ class AutoPictureInPictureTabHelper
+   // any auto-pip window we have open, though there might also not be one.
+   void OnTabBecameActive();
+ 
++  // Little Browser: whether the app leaving now (Home, or another app), with
++  // our tab shown, should take the whole app into picture-in-picture for our
++  // video: auto-PiP would pop it out on a tab switch. Android lets no app open
++  // the video-only window once the user has left it, so Chromium's fullscreen
++  // video controller asks this for a video that isn't fullscreen
++  // (chromium/patches/auto-pip-leave-app.patch).
++  bool CanPopOutWhenAppLeaves();
++
+   void set_clock_for_testing(const base::TickClock* testing_clock) {
+     clock_ = testing_clock;
+   }
+@@ -298,6 +310,12 @@ class AutoPictureInPictureTabHelper
+   // initializes the `safe_browsing_checker_client_` if needed.
+   void ScheduleUrlSafetyCheck();
+ 
++  // Little Browser: Chromium checks a page's URL with Safe Browsing only once
++  // its tab is hidden, and the answer would come after the app is gone. So
++  // while the shown tab plays, the check is made ahead, and leaving the app can
++  // pop the video out at once (CanPopOutWhenAppLeaves).
++  void MaybeCheckUrlBeforeAppLeaves();
++
+   // Creates the `auto_pip_setting_helper_` if it does not already exist.
+   void EnsureAutoPipSettingHelper();
+ 
+@@ -419,6 +437,10 @@ class AutoPictureInPictureTabHelper
+   // `AutoPictureInPictureSafeBrowsingCheckerClient`.
+   bool has_safe_url_ = false;
+ 
++  // Little Browser: a check made ahead (MaybeCheckUrlBeforeAppLeaves) is under
++  // way; another would cancel it.
++  bool checking_url_ahead_ = false;
++
+ #if !BUILDFLAG(IS_ANDROID)
+   // Connections with the media session service to listen for audio focus
+   // updates and control media sessions.

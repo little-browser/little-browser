@@ -61,6 +61,45 @@ struct ParkingTab {
 // shown tab playing a video with sound where auto-PiP is allowed, which pops out as it parks.
 bool StaysAwakeForAutoPip(const ParkingTab& tab);
 
+// Leaving the app on Android (Home, or another app) takes the whole app into picture-in-picture
+// for the shown tab's video, since Android lets no app open the video-only window once the user
+// has left it. Chromium checks a page with Safe Browsing only once its tab is hidden, too late
+// then, so the shown tab's auto-PiP helper checks it ahead.
+
+// The shown tab's auto-PiP helper, as leaving the app finds it.
+struct AppLeaving {
+  bool shown = false;             // the tab the window shows
+  bool eligible = false;          // auto-PiP would pop it out (Chromium's checks, the page's too)
+  bool video_with_sound = false;  // what pops out is a video playing with sound, not a call
+};
+
+// Whether leaving the app takes it into picture-in-picture for that tab.
+bool PopsOutWhenAppLeaves(const AppLeaving& tab);
+
+// The shown tab's auto-PiP helper, deciding whether to check its page with Safe Browsing ahead.
+struct UrlCheckAhead {
+  bool shown = false;
+  bool playing = false;
+  bool in_picture_in_picture = false;  // checked again once it is back
+  bool can_pop_out = false;            // the page offers auto-PiP and its site doesn't block it
+  bool answered = false;               // the page's current address was checked already
+  bool checking = false;               // a check is under way
+};
+
+// Whether to check the page now: shown and playing, out of picture-in-picture, where it could pop
+// out, and not already answered or being checked (a new check would cancel that one).
+bool ChecksUrlAhead(const UrlCheckAhead& tab);
+
+// Whether a Safe Browsing answer for the shown tab's page is only kept, for leaving the app,
+// rather than acted on as Chromium acts on one for a tab switched away from.
+bool OnlyKeepsUrlAnswer(bool shown);
+
+// Whether a navigation of the shown tab forgets the page's Safe Browsing answer: one in the page
+// itself (same document, such as pushState) that changed its address, out of picture-in-picture.
+// Chromium forgets it on a new page, and checked the address only on hiding the tab.
+bool ForgetsUrlAnswer(bool committed, bool same_document, bool primary_main_frame,
+                      bool in_picture_in_picture);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_MEDIA_AUTO_PIP_RULES_H_
