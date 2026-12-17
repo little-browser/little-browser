@@ -219,6 +219,20 @@ buildflag_header("release_buildflags") {
   flags = [ "LB_RELEASE_REVISION=$lb_release_revision" ]
 }
 
+# Auto-PiP's rules over Chromium's media session and its content setting (which player pops out,
+# Ask counting as Allow, which parking tab stays awake), on its own so that content's media session
+# and Chromium's auto-PiP helper can call them (chromium/patches/auto-pip.patch) without depending on the rest of //lb.
+# Unit tested by lb_unittests.
+source_set("media_rules") {
+  configs += [ ":unsafe_buffers" ]
+  sources = [
+    "browser/media/auto_pip_rules.cc",
+    "browser/media/auto_pip_rules.h",
+  ]
+  public_deps = [ "//components/content_settings/core/common" ]
+  deps = [ "//base" ]
+}
+
 # Engine logic every Chromium platform builds, with no views and no browser window: the ad
 # blocker's filter lists and per-site rule, merging imported bookmarks into the bookmark model
 # (the desktop's importers and Android's bookmarks file), tracking parameters, the text helpers
@@ -240,6 +254,8 @@ source_set("engine") {
     "browser/command_bar/command_matching.h",
     "browser/importer/import_text.cc",
     "browser/importer/import_text.h",
+    "browser/media/auto_pip.cc",
+    "browser/media/auto_pip.h",
     "browser/password/platform_autofill.cc",
     "browser/password/platform_autofill.h",
     "browser/privacy/tracking_params.cc",
@@ -276,6 +292,8 @@ source_set("engine") {
     "browser/sync/sync_secrets.h",
     "browser/sync/sync_start.cc",
     "browser/sync/sync_start.h",
+    "browser/sync/synced_content_settings.cc",
+    "browser/sync/synced_content_settings.h",
     "browser/tabs/load_progress.cc",
     "browser/tabs/load_progress.h",
     "browser/tabs/pinned_groups.cc",
@@ -290,6 +308,7 @@ source_set("engine") {
   public_deps = [
     ":core_bridge",
     ":prefs",  # spaces: where they are saved
+    "//components/content_settings/core/browser",  # auto-PiP: its content setting
     "//components/prefs",
     "//components/tab_groups",  # spaces: a group's colour
     "//build/rust:cxx_cppdeps",  # rust_strings.h: cxx's types
@@ -603,6 +622,8 @@ if (!is_android) {
       "browser/importer/imported_bookmarks_unittest.cc",
       "browser/lifetime/quit_warning_unittest.cc",
       "browser/little_window/little_window_rules_unittest.cc",
+      "browser/media/auto_pip_rules_unittest.cc",
+      "browser/media/auto_pip_unittest.cc",
       "browser/omnibox/address_display_unittest.cc",
       "browser/password/password_manager_choice_unittest.cc",
       "browser/password/platform_autofill_unittest.cc",
@@ -631,6 +652,7 @@ if (!is_android) {
       "browser/sync/sync_rules_unittest.cc",
       "browser/sync/sync_secrets_unittest.cc",
       "browser/sync/sync_start_unittest.cc",
+      "browser/sync/synced_content_settings_unittest.cc",
       "browser/tabs/pinned_close_unittest.cc",
       "browser/tabs/pinned_groups_unittest.cc",
       "browser/tabs/restore_order_unittest.cc",
@@ -654,6 +676,7 @@ if (!is_android) {
     deps = [
       ":core_bridge",
       ":engine",
+      ":media_rules",
       ":model",
       ":page_names",
       ":update_checks",

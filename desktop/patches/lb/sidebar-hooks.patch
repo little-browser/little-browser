@@ -1,7 +1,8 @@
 # Little Browser: host our sidebar (chromium/lb/browser/ui/views/sidebar) in Chromium's vertical
 # tab strip — header at the top, footer (space switcher, "+" menu) at the bottom, the "Pinned"
 # and "Tabs" headings instead of Chromium's new-tab button — and build our files (sidebar, command
-# bar, snapshot tool, pinned tab sleep and pinned groups, extensions demo, first-run dialogs, the
+# bar, snapshot tool, pinned tab sleep and pinned groups, extensions demo, first-run dialogs (the
+# auto-PiP question among them), the
 # ad blocker's switch and demos, Peek, little window, import, the space avatar, the
 # tracking-parameters, element-hiding and sync demos, Settings → Sync, the extensions list's sync,
 # tab names and pinned links,
@@ -9,7 +10,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -526,7 +526,136 @@
+@@ -526,7 +526,142 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -100,6 +101,12 @@
 +    "//lb/browser/ui/views/sidebar/sidebar_toolbar.h",
 +    "//lb/browser/ui/views/sidebar/new_space_dialog.cc",
 +    "//lb/browser/ui/views/sidebar/new_space_dialog.h",
++    "//lb/browser/ui/views/media/auto_pip_choice_dialog.cc",
++    "//lb/browser/ui/views/media/auto_pip_choice_dialog.h",
++    "//lb/browser/ui/views/media/auto_pip_demo.cc",
++    "//lb/browser/ui/views/media/auto_pip_demo.h",
++    "//lb/browser/ui/views/media/parked_pip.cc",
++    "//lb/browser/ui/views/media/parked_pip.h",
 +    "//lb/browser/ui/views/password/password_manager_choice_dialog.cc",
 +    "//lb/browser/ui/views/password/password_manager_choice_dialog.h",
 +    "//lb/browser/ui/views/search/search_choice_dialog.cc",

@@ -294,7 +294,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Form autofill | ✅ addresses | 🟡 OS autofill + addresses | 🟡 OS AutoFill |
 | Developer tools | ✅ built-in | 🟡 remote over USB | 🟡 Safari Web Inspector |
 | Picture-in-Picture | ✅ | ✅ | ✅ |
-| Auto-PiP for any playing video | ✅ tab, space, covered window | 🟡 leaving the app | ⏳ |
+| Auto-PiP for any playing video | ✅ tab, space, covered window | ✅ tab, space; leaving the app shrinks the whole app | ⏳ |
 | Streaming-site compatibility | ✅ | ✅ | ✅ |
 | Update check and prompt | ✅ | 🟡 via the app store | 🟡 via the App Store |
 | Sync (§8) | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ⏳ types a group's 8 digits to join, with a CPace of its own, since CryptoKit has none (§8.6) |
@@ -436,28 +436,43 @@ specified but not built. How Android gets each macOS feature, and how far each i
   a site that registers for it (a video call, say): switching tabs pops it out, and the first time
   its window asks whether to keep allowing that (the "auto-picture-in-picture" site setting). We add
   (a) a "pop-out" button that appears on hover over any playing video, and (b) **auto-PiP** for any
-  playing video (ux.md, Not built yet), on Chromium's browser-initiated automatic PiP
+  playing video (ux.md §6), on Chromium's browser-initiated automatic PiP
   (`BrowserInitiatedAutomaticPictureInPicture`, on), changed where its rules differ from ours:
-  - *Which video*: one playing in the page's top frame that was recently audible, on an https or
-    file page that Safe Browsing finds safe. Of several such players, the largest on screen;
-    Chromium's rule of exactly one player goes. A muted video never pops out.
-  - *Which sites*: every site by default. The browser-wide default of the auto-picture-in-picture
-    content setting is Allow, so media engagement doesn't count; a site set to Block in Page Info
-    never pops out. The default is asked in a first-run question.
-  - *When*: another tab of the window becomes active, the window shows another space (its tabs
-    leave the tab strip, so the sidebar tells the tab's `AutoPictureInPictureTabHelper` itself), or
-    another window covers the browser window (`AutoPictureInPictureOnWindowOccluded`, on).
-    Minimising the window or switching app alone doesn't. Coming back to the tab closes the PiP
+  - *Which video*: one playing with sound in the page's top frame, on an https or file page that
+    Safe Browsing finds safe. Chromium's media session holds the players with audio, a muted
+    one included, so each player tells whether it, or its tab, is muted, and a muted video never
+    pops out. Of several, the one shown large enough
+    (`AutoPictureInPictureVideoHeuristics`, on) with the largest video; Chromium's rule of exactly
+    one player goes. The choice is a plain function in `//lb:media_rules`, which content's media
+    session calls, with unit tests.
+  - *Which sites*: every site unless blocked. The auto-picture-in-picture content setting is on
+    unless it is Block: Chromium's default, Ask, is what its Settings page shows as allowed, and Ask
+    counts as Allow, so there is no "keep allowing?" question and media engagement doesn't count.
+    A site set to Block in Page Info never pops out. The default is asked in a first-run question,
+    once per profile, and follows sync with Settings, as the ads setting does.
+  - *When*: another tab of the window becomes active, the window shows another space, or the
+    window is covered (`AutoPictureInPictureOnWindowOccluded`, on), minimised, hidden with its app
+    or on another desktop (a hidden window counts as covered; Chromium leaves it as it is).
+    Switching app with the window still in view doesn't. Coming back to the tab closes the PiP
     window, as in Chromium.
-  - *Incognito*: never; the content setting is Block for off-the-record profiles.
-  The choice of player, and whether a move pops a video out, are plain functions in `//lb:engine`
-  with unit tests; the content-setting default, the occlusion feature and the flag are engine
-  patches.
-- Android: Chromium's PiP when leaving the app during video, extended to the same rules as desktop
-  (`AutoPictureInPictureAndroid`, on, for any playing video and not only sites that register or
-  fullscreen video): leaving the app (Home, or switching app) with a recently audible video
-  playing shrinks the app into the PiP window, showing that video. Switching tab or space can't:
-  Android's PiP takes the whole activity.
+  - *A space switch*: the shown tab leaves the tab strip with its space and is parked; a tab in no
+    tab strip counts as inactive. Parked tabs sleep (frozen), but the shown tab stays awake when its
+    video pops out (`lb::StaysAwakeForAutoPip`), with a stand-in for the window's WebContents
+    delegate that opens and closes the PiP window; the window's "back to tab" switches the window
+    back to the tab's space. It sleeps once its PiP window closes, or if none opens.
+  - *Incognito*: never (`lb::EffectiveAutoPipSetting`).
+- Android: the same rules. Switching tab or space in the app pops the video out into the same
+  video-only PiP window (Chromium's `PictureInPictureActivity`, `AutoPictureInPictureAndroid`, on).
+  Leaving the app (Home, or switching app) takes the whole app into PiP instead, as Chromium does
+  for a fullscreen video: Android lets no app open a window once the user has left it, so the
+  video-only one can't open then. On leaving (`onUserLeaveHint`), Chromium's fullscreen video
+  controller also accepts a video that isn't fullscreen when the shown tab's auto-PiP helper says
+  auto-PiP would pop it out (`AutoPip.canPopOutOnLeave`), and the app shrinks to the PiP window,
+  page and all; coming back, or tapping the window, brings it back. Chromium checks the page with
+  Safe Browsing only once its tab is hidden, too late when the app goes, so the helper checks it
+  while the shown tab plays. The video-only window's expand button closes it and leaves the tab
+  where it is: Android removes Chromium's window instead of telling it that PiP ended, so Chromium
+  takes it as closed and pauses the video (Chromium's own behaviour, as for a site's PiP).
 - iOS: `allowsPictureInPictureMediaPlayback`, an `AVAudioSession` in playback mode and the "Audio,
   AirPlay and Picture in Picture" background mode (iOS requires this mode for PiP itself; we do
   **not** use it to keep hidden pages playing).
@@ -587,15 +602,15 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   made, renamed or deleted on the others, its spaces with it; a device that can't delete one
   (Android always keeps its first profile) keeps it and sends it up again under a new id.
 - **Settings.** Each profile's default search engine, whether sites can show ads, and the sites
-  where the user allowed or blocked ads, on Chromium platforms Chromium's own
-  (`TemplateURLService`, the "ads" content setting); one the policy or an extension sets stays
+  where the user allowed or blocked ads, and the same for auto-PiP (§7.10), on Chromium platforms
+  Chromium's own (`TemplateURLService`, the "ads" and auto-picture-in-picture content settings); one the policy or an extension sets stays
   out. A setting's record id comes from its profile and its key, so every device writes the same
   record (`core/lb-core/src/sync/settings.rs`). Each time sync starts, a setting the records have
   takes their value and only the others go up, so a device that joins takes the group's search
   engine; after that only a setting changed on this device since it last went up or came down
   goes up, so one unchanged here never writes over a newer value that hasn't arrived yet. The
-  search engine, ads and auto-archive records are never deleted; only a site's ads choice is,
-  when it is removed. Other settings stay on each device.
+  search engine, ads, auto-PiP and auto-archive records are never deleted; only a site's ads or
+  auto-PiP choice is, when it is removed. Other settings stay on each device.
 - **Stamps.** Every field carries a hybrid logical clock stamp: wall-clock milliseconds, a
   counter, and the device id as the tie-break. Merging keeps, per field, the value with the
   higher stamp. The merge is commutative, associative and idempotent, so any delivery order and
@@ -1037,14 +1052,13 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 
 | Area | State |
 |---|---|
-| macOS desktop | Builds and runs: sidebar, spaces and profiles, pinned tabs as a list, command bar, search-engine and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker (network filtering), Peek, the little window, Safe Browsing (standard), branding, quit warning, the updater (Sparkle; in releases packaged with the update key), import from other browsers, tracking-parameter stripping, element hiding, auto-archive, sync and Send to device |
+| macOS desktop | Builds and runs: sidebar, spaces and profiles, pinned tabs as a list, command bar, search-engine and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker (network filtering), Peek, the little window, Safe Browsing (standard), branding, quit warning, the updater (Sparkle; in releases packaged with the update key), import from other browsers, tracking-parameter stripping, element hiding, auto-archive, auto-PiP for any playing video, sync and Send to device |
 | Linux (x64, arm64) desktop | Builds in CI, with its unit tests, but hasn't been run as a browser yet: its platform entry (on ungoogled-chromium-portablelinux), its data folder and keyring name, the CI jobs that build both architectures on the x64 build runners (arm64's tests run on an arm64 runner), and the Linux halves of the macOS features (import, the window buttons in the title row, the hidden sidebar's edge, the little window's menu item and shortcut, the space keys, the quit warning) |
 | Windows desktop | Not built: its platform recipe isn't wired up |
-| Our auto-PiP for any video | Specified, not built |
 | `lb-core` | Data model, sync records with their merge and tree reading (§8.3), the sync file format and keys over a platform `Crypto` trait (§8.5), the sync store client and a whole check of it for the shells to send (§8.8), one device's side of a route: change files, read markers, snapshots, devices and epochs, and when to check (§8.4, §8.7, §8.8), pairing by a typed code over CPace (§8.6), the recovery phrase (§8.7), the import readers, and the rules every platform shares (spaces, the command bar, filter lists and element hiding, tracking parameters, the search engine choice, pinned close and the tab to show, tab names and pinned links, pinned groups, the password-manager list); linked into the desktop and Android builds through `cxx` bridges, and reached from Android's Java through JNI |
-| Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
+| Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, auto-PiP for any playing video, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores run on AWS |
-| Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine and ads settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
+| Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine, ads and auto-PiP settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
 | iOS | Not started |
 
 The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS and sync.

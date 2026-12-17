@@ -68,8 +68,10 @@ lb/browser/sync/pinned_sync.*       each space's pinned and today tabs and group
                                     records and back, and the shell's side (PinnedSyncShell)
 lb/browser/sync/profile_sync.*      the profiles mirrored into records and back, meeting the group's
                                     first; the shell's side (ProfileSyncShell)
-lb/browser/sync/settings_sync.*     each profile's search engine and ads settings, and the
+lb/browser/sync/settings_sync.*     each profile's search engine, ads and auto-PiP settings, and the
                                     browser's auto-archive setting, mirrored into records and back
+lb/browser/sync/synced_content_settings.*  the content settings that sync (ads, auto-PiP) and
+                                    their sites, as records' values and back (unit tested)
 lb/browser/sync/keyed_sync.*        a profile's items of one kind (one record each) mirrored both
                                     ways while its switch is on: the base of the three below
 lb/browser/sync/address_records.*   an autofill address as a record's value and back (unit tested)
@@ -99,6 +101,9 @@ lb/browser/ui/views/sync/sync_dialog.*  Settings → Sync (the command bar's "Sy
                                     --lb-sidebar-demo=sync-dialog, =sync-pairing, =sync-join,
                                     =sync-offer, =sync-type, =sync-phrase, =sync-restore,
                                     =sync-data, =sync-turn-on (below)
+lb/browser/media/auto_pip.*         auto-PiP's first-run question and its setting, every platform (unit tested)
+lb/browser/media/auto_pip_rules.*   //lb:media_rules: which player pops out, Ask counting as Allow,
+                                    which parking tab stays awake (unit tested)
 lb/browser/prefs/pref_defaults.*    our defaults for Chromium's profile prefs, every platform (unit tested)
 lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose their tracking
                                     parameters (lb-core's list), through a loader throttle
@@ -211,6 +216,10 @@ lb/browser/ui/
   tabs/pinned_group_tracker.*       a window's pinned groups: members, commands, session data
   tabs/tab_custom_data.*            a tab's name and pinned link, kept by the tab; the tab menu's
                                     items, the row's title, session data
+  views/media/auto_pip_choice_dialog.*  auto-PiP's first-run question
+  views/media/parked_pip.*             a parked tab whose video popped out stays awake, with a
+                                       stand-in delegate for picture-in-picture
+  views/media/auto_pip_demo.*          --lb-sidebar-demo=auto-pip (below)
   views/sidebar/sidebar_controller.*   spaces (Local State), space switching, saved tabs
   views/sidebar/sidebar_header_view.*  the space name; --lb-sidebar-demo=sidebar-header (below)
   views/sidebar/sidebar_toolbar.*      the window's toolbar moved into the sidebar, its address row and
@@ -464,6 +473,11 @@ click on an icon must still switch to it (it removes the spaces it added);
 `=tracking-params` (needs the network) loads a page whose address has tracking parameters (it
 must commit without them, other parameters and the fragment kept), a redirect to a tracked
 address (it must land on the clean one) and an iframe with one (it must keep it);
+`=auto-pip` checks auto-PiP's first-run question (only *Use this*, opens on the setting, Escape uses
+the choice shown), then plays a video with sound that a local page records, and checks that
+switching tab, switching space and minimising the window each pop it out and coming back puts it
+back, that the picture-in-picture window's back-to-tab shows a parked tab's space again, that a
+parked tab sleeps once its window is closed, and that a muted video stays in its tab;
 `=space-avatar` checks the toolbar's profile button has the first space's emoji, the second's
 after switching to it and the new one after that space's icon changes, that it stays hidden,
 and that Cmd+Shift+M (the profile menu's command) opens a menu (the ⋮ menu);

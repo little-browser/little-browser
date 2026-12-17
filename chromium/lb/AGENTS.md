@@ -23,6 +23,8 @@ build is in `../../desktop/AGENTS.md`.
   | Whether the first-run search choice was offered (per profile) | profile prefs `lb.search_choice_shown` |
   | Whether the extensions installed before every icon showed have been pinned (per profile) | profile prefs `lb.extension_icons_pinned` |
   | Whether the first-run password manager choice was offered (per profile) | profile prefs `lb.password_manager_choice_shown` |
+  | Whether the first-run auto-PiP question was asked (per profile, set once it is answered) | profile prefs `lb.auto_pip_asked` |
+  | Whether playing videos pop out when the user switches away, and the sites where the user allowed or blocked that (per profile) | Chromium's "auto-picture-in-picture" content setting |
   | Whether the first-run import offer was made (browser-wide) | Local State `lb.import_offered` |
   | When the ad blocker's filter lists were last downloaded (browser-wide) | Local State `lb.filter_lists_updated` |
   | Auto-archive's setting and the archive (browser-wide; `browser/spaces/archive_store.*`, watched by the Archived tabs list, the archive's sync mirror and Android's `ArchiveStore` bridge) | Local State `lb.auto_archive`, `lb.archive` |
@@ -70,7 +72,7 @@ build is in `../../desktop/AGENTS.md`.
 
 ## Tests
 
-`BUILD.gn` here has these targets. Every Chromium platform builds `:engine`, `:prefs`,
+`BUILD.gn` here has these targets. Every Chromium platform builds `:engine`, `:media_rules`, `:prefs`,
 `:browser`, `:page_names`, `:renderer`, `:mojom`, `lb_core` and `core_bridge`; `:model` and
 `lb_unittests` are desktop-only for now (`!is_android`).
 
@@ -86,7 +88,13 @@ build is in `../../desktop/AGENTS.md`.
   Android's `LoadProgress` share), auto-archive's rules over saved tabs
   (`browser/spaces/archive_rules.*`), the sync service's decisions (`browser/sync/sync_rules.*`),
   what the mirrors of kinds kept by key keep around their models (`browser/sync/mirror_rules.*`),
-  a device's platform as people say it and its row's line (`browser/sync/device_platform.*`) and command matching (`browser/command_bar/command_matching.*`).
+  a device's platform as people say it and its row's line (`browser/sync/device_platform.*`),
+  auto-PiP's question and its setting (`browser/media/auto_pip.*`) and command matching
+  (`browser/command_bar/command_matching.*`).
+- **`//lb:media_rules`**, auto-PiP's rules over Chromium's media session and content setting
+  (`browser/media/auto_pip_rules.*`): which of a page's players pops out, Ask counting as Allow,
+  and which parking tab stays awake. Its own target, with no other dependency on `//lb`, because
+  content's media session and Chromium's auto-PiP helpers call it (`chromium/patches/auto-pip.patch`).
 - **`//lb:prefs`**, the prefs every platform keeps and their registration
   (`browser/prefs/lb_prefs.*`), and our defaults for Chromium's profile prefs: third-party
   cookies, search suggestions, pings, autofill, password saving, payment-method queries
@@ -120,8 +128,8 @@ build is in `../../desktop/AGENTS.md`.
   filter lists do. The sidebar's views target depends on it through
   `desktop/patches/lb/sidebar-hooks.patch`.
 - **`//lb:page_names`**, view-free logic that the renderer and the browser share
-  (`common/page_names.*`: the names a page sends for element hiding). `:engine`, `:prefs`,
-  `:model` and `:page_names` are the tested targets.
+  (`common/page_names.*`: the names a page sends for element hiding). `:engine`, `:media_rules`,
+  `:prefs`, `:model` and `:page_names` are the tested targets.
 - **`//lb:renderer`**, code that runs in each page's renderer process (`renderer/`), and
   **`//lb:mojom`**, the interfaces it talks to the browser over (`common/*.mojom`).
 - **`lb_unittests`**, a gtest binary built from `*_unittest.cc` files next to the code they

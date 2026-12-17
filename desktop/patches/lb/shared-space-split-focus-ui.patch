@@ -57,7 +57,7 @@
  
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -1626,6 +1626,7 @@
+@@ -1632,6 +1632,7 @@
      "//chrome/browser/ui/views/tabs/dragging:tab_drag_target",
    ]
    deps = [

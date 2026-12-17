@@ -1,0 +1,36 @@
+# Little Browser: a tab taken out of its window with its space (the sidebar switching the window to
+# another space) counts as hidden, so its playing video pops out, and coming back into a strip as
+# the active tab brings it back (docs/design.md §7.10). Chromium leaves a tab outside every strip as
+# it was, for a tab dragged between windows, which can't happen here (no-tab-detach.patch); a tab in
+# a window that isn't a browser window (the little window) still keeps its video.
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_strip_observer_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_strip_observer_helper.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/tabs/public/split_tab_data.h"
+ #include "components/tabs/public/tab_interface.h"
++#include "lb/browser/media/auto_pip_rules.h"
+ 
+ // static
+ std::unique_ptr<AutoPictureInPictureTabObserverHelperBase>
+@@ -100,6 +101,20 @@
+ 
+ void AutoPictureInPictureTabStripObserverHelper::UpdateIsTabActivated(
+     const TabStripModel* tab_strip_model) {
++  // Little Browser: tabs are never dragged out of their strip
++  // (desktop/patches/lb/no-tab-detach.patch), so a tab in no window at all was
++  // taken out with its space when the window switched to another one: it is
++  // hidden, as a tab another tab took over from, and pops its video out. Its
++  // space coming back puts it in a strip again, and its becoming active brings
++  // the video back (desktop/patches/lb/auto-pip-space-switch.patch).
++  if (!tab_strip_model) {
++    const tabs::TabInterface* tab =
++        tabs::TabInterface::MaybeGetFromContents(GetObservedWebContents());
++    is_tab_activated_ = lb::ActivatedOutsideAStrip(
++        tab, tab && tab->GetBrowserWindowInterface(), is_tab_activated_);
++    return;
++  }
++
+   // If the tab is not currently in a tab strip model (e.g. it is currently
+   // being dragged between tabstrips), then we don't want to update the value
+   // until it's been placed back into a tabstrip to prevent triggering the

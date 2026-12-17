@@ -31,6 +31,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref(kActiveSpacePref, std::string());
   registry->RegisterBooleanPref(kSearchChoiceShownPref, false);
   registry->RegisterBooleanPref(kPasswordManagerChoiceShownPref, false);
+  registry->RegisterBooleanPref(kAutoPipAskedPref, false);
 }
 
 }  // namespace lb

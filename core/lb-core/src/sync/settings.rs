@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A profile's settings that follow sync (docs/design.md §8.3, docs/ux.md §15): its default search
-//! engine, whether sites can show ads, the sites where the user allowed or blocked ads, and how long
-//! unused today tabs stay before they are archived. Each
+//! engine, whether sites can show ads, the sites where the user allowed or blocked ads, whether
+//! playing videos pop out when the user switches away (auto-PiP) and the sites where the user
+//! allowed or blocked that, and how long unused today tabs stay before they are archived. Each
 //! is a record of kind `setting` with its key, its value and its profile's sync id; its id comes
 //! from the profile and the key, so every device writes the same record and no platform keeps an
 //! id of its own. Auto-archive is the browser's, not a profile's: its one record is in the
@@ -16,8 +17,8 @@
 //! - **Following the records** (after that): only a setting changed here since it last went up or
 //!   came down goes up ([`changed`]), so one unchanged here never writes over a newer value from
 //!   another device that hasn't arrived yet; one changed elsewhere takes its value here, and a
-//!   site's ads choice the records no longer have was removed on another device. Only a site's
-//!   ads choice is ever deleted ([`removable`]).
+//!   site's choice the records no longer have was removed on another device. Only a site's
+//!   choice is ever deleted ([`removable`]).
 //!
 //! The shells pass a profile's settings across as one JSON object, key to value.
 
@@ -39,6 +40,12 @@ pub const AUTO_ARCHIVE: &str = "auto_archive";
 /// A site's own ads choice: the key is this prefix and the site's pattern, the value `"allow"` or
 /// `"block"`.
 pub const ADS_SITE: &str = "ads_site:";
+/// Whether a playing video pops out into picture-in-picture when the user switches away (the
+/// "auto-picture-in-picture" content setting's default): `"allow"` or `"block"`.
+pub const AUTO_PIP: &str = "auto_pip";
+/// A site's own auto-PiP choice: the key is this prefix and the site's pattern, the value
+/// `"allow"` or `"block"`.
+pub const AUTO_PIP_SITE: &str = "auto_pip_site:";
 
 /// The scope (the `profile` field) of the browser's own settings, which every profile shares:
 /// one record for the whole browser, so a profile that wasn't loaded when the setting changed
@@ -50,11 +57,12 @@ pub fn browser_wide(key: &str) -> bool {
     key == AUTO_ARCHIVE
 }
 
-/// Whether a setting this device no longer has may be deleted from the records: a site's ads
-/// choice, not the search engine, the ads setting or auto-archive. Those always have a value; when
-/// this device has none of its own (a policy or an extension sets it), the group's stays.
+/// Whether a setting this device no longer has may be deleted from the records: a site's ads or
+/// auto-PiP choice, not the search engine, the ads or auto-PiP setting or auto-archive. Those
+/// always have a value; when this device has none of its own (a policy or an extension sets it),
+/// the group's stays.
 pub fn removable(key: &str) -> bool {
-    ![SEARCH_ENGINE, ADS, AUTO_ARCHIVE].contains(&key)
+    ![SEARCH_ENGINE, ADS, AUTO_PIP, AUTO_ARCHIVE].contains(&key)
 }
 
 /// What changed here since the settings last went up or came down ([`keyed::changed`]), without
@@ -235,6 +243,34 @@ mod tests {
         assert!(!removable(ADS));
         assert!(!removable(AUTO_ARCHIVE));
         assert!(removable("ads_site:[*.]example.com"));
+    }
+
+    #[test]
+    fn auto_pip_is_a_profiles_setting_and_only_its_sites_can_go() {
+        // The auto-PiP setting always has a value, as the ads one does; a site's auto-PiP choice
+        // removed here goes from the records too.
+        let known = settings(&[
+            (AUTO_PIP, json!("allow")),
+            ("auto_pip_site:[*.]example.com", json!("block")),
+        ]);
+        assert_eq!(
+            changed(&known, &Settings::new()),
+            Changed {
+                set: Settings::new(),
+                gone: vec!["auto_pip_site:[*.]example.com".into()],
+            }
+        );
+        assert!(!removable(AUTO_PIP));
+        assert!(removable(&format!("{AUTO_PIP_SITE}[*.]example.com")));
+        assert!(!browser_wide(AUTO_PIP));
+        assert!(!browser_wide("auto_pip_site:a"));
+        // Another device blocking a site, and turning the setting off, come here.
+        let local = settings(&[(AUTO_PIP, json!("allow"))]);
+        let target = settings(&[
+            (AUTO_PIP, json!("block")),
+            ("auto_pip_site:[*.]example.com", json!("block")),
+        ]);
+        assert_eq!(plan(&local, &target, false).apply, target);
     }
 
     #[test]

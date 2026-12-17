@@ -370,6 +370,21 @@ The centre of the browser. A floating palette in the middle of the window.
   split view; Chromium's drag of a tab to the page's edge splits too.
 - Middle-click or ✕ on hover closes. Speaker icon on tabs playing audio; click to mute.
 - Ctrl+Tab / Ctrl+Shift+Tab cycle tabs in sidebar order.
+- **Auto-PiP for any playing video**: switching away from a tab whose video is playing with sound
+  pops the video out into a picture-in-picture window, on any site; coming back to the tab puts it
+  back, and on computers so does the window's back-to-tab button, which also brings back the tab's
+  space. "Away" is another tab or another space, and on computers also the window being covered,
+  minimised, hidden or on another desktop (not switching app while it is still in view), on phones
+  and tablets leaving the app, where the whole app shrinks into the picture-in-picture window, page
+  and all, as it does for a fullscreen video (phones let no app open the video's own window once
+  you have left it). Of several videos playing with sound, the largest shown pops out; a
+  muted one never does. Incognito never pops a video out. A site can be blocked in its site info
+  (*Auto picture-in-picture*). The setting is Chromium's own (Settings → Privacy and security →
+  Site settings → *Auto picture-in-picture*), asked once per profile (section 12) after
+  auto-archive's and before the password manager: "Pop out playing videos when you switch away?",
+  *Pop out playing videos* chosen, with only *Use this*, on a new profile and on the first window
+  after the update that brought auto-PiP. It follows sync
+  with *Settings*, as the ads setting does.
 
 ### 6.1 Tab groups
 
@@ -734,9 +749,9 @@ work.
 
 ## 12. First run
 
-Questions one after the other in dialogs over the first window: the search engine and the
-password manager once per profile, and between them auto-archive once per browser (section 6); a
-window opened meanwhile waits for them. "Not now" skips the search engine and password manager
+Questions one after the other in dialogs over the first window: the search engine, auto-PiP's and
+the password manager once per profile, and after the search engine auto-archive once per browser
+(section 6); a window opened meanwhile waits for them. "Not now" skips the search engine and password manager
 questions; auto-archive's can't be skipped.
 
 **A profile sync made** here, from another device's, was set up on that device: a question whose
@@ -761,11 +776,11 @@ browser's data is on the Mac, the import dialog (section 13) opens by itself on 
 titled **"Bring your tabs and bookmarks from another browser"**, with a short introduction above
 the list (it can bring tabs, bookmarks, history and more; pick a browser, then choose what comes
 along; import is also in the command bar later). The list starts with the Mac's default browser
-if it is one of those found; **Not now** (in place of Cancel) skips it. The two questions follow
+if it is one of those found; **Not now** (in place of Cancel) skips it. The questions follow
 once the
 dialog closes and the extensions it installs are in, so spaces and extensions brought from Arc or
 Chrome are already there. A password manager installed by the import counts as installed. A
-window opened meanwhile waits for all of it, as for the two questions.
+window opened meanwhile waits for all of it, as for the questions.
 
 Closing the window, or quitting, while one of these is open closes it and ends the questions in
 that window: none of the rest opens over a closing window or while the app quits. A question not
@@ -774,7 +789,9 @@ very first run. A window that was waiting goes on with its own questions.
 
 1. **Search engine.** There's no default; the user picks one (design.md §5). Until they do, a
    search from the command bar brings the choice back.
-2. **Password manager.** Little Browser has no password manager of its own (design.md §7.8), so
+2. **Auto-PiP.** "Pop out playing videos when you switch away?", with *Pop out playing videos*
+   chosen and only *Use this* (section 6).
+3. **Password manager.** Little Browser has no password manager of its own (design.md §7.8), so
    it offers one as an extension: 1Password, Bitwarden or Proton Pass, in alphabetical order, each
    with one line about it. Picking one shows Chromium's install prompt with the extension's
    permissions, and it installs from the Chrome Web Store. If the store can't be reached, a
@@ -782,7 +799,7 @@ very first run. A window that was waiting goes on with its own questions.
    skipped if one of the three is already installed and isn't asked again; any extension can be
    added from the store later.
 
-**On phones** the two questions are full screens, one after the other, once the window is up
+**On phones** the questions are full screens, one after the other, once the window is up
 after Chromium's own first-run screens. The search engine screen offers the same engines and has
 no "Not now": Chromium's default engine stands in until one is picked, and the question comes back
 until then. Android's password-manager screen offers the same three as Android's autofill service:
@@ -951,7 +968,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   A profile made, renamed or deleted on one device is on the others too; deleting one deletes it,
   with its spaces, logins and history, on every device (Android keeps its first profile, which
   stays as a profile of its own). Each profile's search engine, whether sites can show ads and the
-  sites where ads are allowed or blocked follow it too, and so does auto-archive's setting (section
+  sites where ads are allowed or blocked follow it too, as do whether playing videos pop out and the
+  sites where that is allowed or blocked (section 6), and so does auto-archive's setting (section
   6), which is the browser's: a change on one device changes every device's; a device that joins takes the others'
   search engine. Other settings stay on each device. What a tab shows now, whether it
   sleeps, which tab is shown, split views and whether a group is collapsed stay on each device: a
@@ -1125,16 +1143,6 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
   Codeberg, Atlassian, Google Docs, Notion, Figma), a host the user adds from a tab's menu
   (*Group by Project on ‹host›*), and otherwise the registrable domain. Tabs taken out of a group
   are never grouped by these rules again.
-- **Auto-PiP for any playing video**: switching away from a tab whose video is playing with sound
-  pops the video out into a picture-in-picture window, on any site; coming back to the tab puts it
-  back. On computers "away" is another tab, another space, or another window covering the browser
-  window (not minimising it or switching app alone); on phones and tablets it is leaving the app.
-  Of several videos playing with sound, the largest on screen pops out; a muted one never does.
-  Incognito never pops a video out. A site can be blocked in Page Info (*Auto picture-in-picture*).
-  The setting is Chromium's own (Settings → Privacy and security → Site settings → *Auto
-  picture-in-picture*), asked once per browser (section 12) after auto-archive's and before the
-  password manager: "Pop out playing videos when you switch away?", *On* chosen, with only *Use
-  this*.
 - **Drag a tab onto the middle of another** to make a group of the two (or join its group).
 - **Shortcuts**: ⌥⌘G to group the selected tabs (⌘G stays Find next), Cmd+D to pin or unpin
   (Chromium's Bookmark This Tab has it now), Cmd+S to hide or show the sidebar (Chromium's Save

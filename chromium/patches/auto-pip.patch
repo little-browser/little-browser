@@ -1,0 +1,393 @@
+# Little Browser: auto-PiP for any playing video (docs/design.md §7.10). Chromium's
+# browser-initiated automatic picture-in-picture is on (BrowserInitiatedAutomaticPictureInPicture),
+# with the visibility heuristic that tells which of a page's videos are shown, a covered or
+# minimised window popping its video out (AutoPictureInPictureOnWindowOccluded) and Android's
+# auto-PiP (AutoPictureInPictureAndroid). Its rules change to ours, in //lb:media_rules:
+#   - Of any number of players, the media session pops out the one lb::ChooseAutoPipPlayer picks
+#     (a playing, unmuted top-frame video, shown before hidden, the largest), not only a page's
+#     one player; each player's natural video size and whether it is muted reach it through
+#     MediaSessionPlayerObserver::GetVideoSize and IsMuted.
+#   - The auto-picture-in-picture setting's Ask (Chromium's default, which its Settings page shows
+#     as allowed) counts as Allow (lb::EffectiveAutoPipSetting): no "keep allowing?" question, and
+#     no media engagement needed. Block stays, and incognito never pops a video out.
+#   - A window hidden (minimised, its app hidden, on another desktop) pops its video out as a
+#     covered one does; Chromium leaves a hidden window's video as it is.
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -879,8 +879,10 @@
+       settable_from_internals: true,
+     },
+     {
++      // Little Browser: on, so auto-PiP knows which of a page's videos are shown
++      // (chromium/patches/auto-pip.patch).
+       name: "AutoPictureInPictureVideoHeuristics",
+-      status: "experimental",
++      status: "stable",
+     },
+     {
+       name: "AutoSizeUsesScrollWidthForOverflow",
+@@ -1043,9 +1045,11 @@
+       status: "stable",
+     },
+     {
++      // Little Browser: auto-PiP for any playing video (chromium/patches/auto-pip.patch).
+       name: "BrowserInitiatedAutomaticPictureInPicture",
+       public: true,
+       status: "experimental",
++      base_feature_status: "enabled",
+     },
+     {
+       name: "BufferedBytesConsumerLimitSize",
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -399,8 +399,10 @@
+ 
+ // Allows the AutoPictureInPictureTabHelper to automatically enter
+ // picture-in-picture when a webpage is occluded by another window.
++// Little Browser: on, so a window covered, minimised or on another desktop pops its playing video
++// out (chromium/patches/auto-pip.patch).
+ BASE_FEATURE(kAutoPictureInPictureOnWindowOccluded,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // Enables showing auto picture-in-picture permission details in page info.
+ BASE_FEATURE(kAutoPictureInPicturePageInfoDetails,
+@@ -1302,7 +1304,8 @@
+ // Enables automatic Picture-in-Picture on Android for supported websites.
+ // This triggers for active video playback or camera/microphone usage on sites
+ // that have registered an auto picture-in-picture action.
+-BASE_FEATURE(kAutoPictureInPictureAndroid, base::FEATURE_DISABLED_BY_DEFAULT);
++// Little Browser: on, for any playing video (chromium/patches/auto-pip.patch).
++BASE_FEATURE(kAutoPictureInPictureAndroid, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // Enables Picture-in-Picture menu item on the video context menu on Android.
+ BASE_FEATURE(kContextMenuPictureInPictureAndroid,
+--- a/content/public/browser/media_session_player_observer.h
++++ b/content/public/browser/media_session_player_observer.h
+@@ -98,6 +98,14 @@
+   // Returns if player's |player_id| video is sufficiently visible.
+   virtual bool HasSufficientlyVisibleVideo(int player_id) const;
+ 
++  // Little Browser: the natural size of |player_id|'s video, empty when
++  // unknown; auto-PiP pops out the largest (chromium/patches/auto-pip.patch).
++  virtual gfx::Size GetVideoSize(int player_id) const;
++
++  // Little Browser: whether |player_id| is muted, itself or its tab; auto-PiP
++  // never pops out a muted video (chromium/patches/auto-pip.patch).
++  virtual bool IsMuted(int player_id) const;
++
+   // Returns true if the |player_id| has audio tracks.
+   virtual bool HasAudio(int player_id) const;
+ 
+--- a/content/public/browser/media_session_player_observer.cc
++++ b/content/public/browser/media_session_player_observer.cc
+@@ -36,6 +36,14 @@
+   return false;
+ }
+ 
++gfx::Size MediaSessionPlayerObserver::GetVideoSize(int player_id) const {
++  return gfx::Size();
++}
++
++bool MediaSessionPlayerObserver::IsMuted(int player_id) const {
++  return false;
++}
++
+ bool MediaSessionPlayerObserver::HasAudio(int player_id) const {
+   return false;
+ }
+--- a/content/browser/media/session/media_session_controller.h
++++ b/content/browser/media/session/media_session_controller.h
+@@ -82,6 +82,8 @@
+   bool IsPictureInPictureAvailable(int player_id) const override;
+   bool IsVideoFrameAvailable(int player_id) const override;
+   bool HasSufficientlyVisibleVideo(int player_id) const override;
++  gfx::Size GetVideoSize(int player_id) const override;
++  bool IsMuted(int player_id) const override;
+   bool HasAudio(int player_id) const override;
+   bool HasVideo(int player_id) const override;
+   bool IsPaused(int player_id) const override;
+@@ -160,6 +162,8 @@
+   bool is_in_picture_in_picture_ = false;
+   bool is_video_frame_available_ = false;
+   bool has_sufficiently_visible_video_ = false;
++  // Little Browser: the media element is muted (IsMuted).
++  bool is_muted_ = false;
+   std::string audio_output_sink_id_ =
+       media::AudioDeviceDescription::kDefaultDeviceId;
+   bool supports_audio_output_device_switching_ = true;
+--- a/content/browser/media/session/media_session_controller.cc
++++ b/content/browser/media/session/media_session_controller.cc
+@@ -203,6 +203,16 @@
+   return has_sufficiently_visible_video_;
+ }
+ 
++gfx::Size MediaSessionController::GetVideoSize(int player_id) const {
++  CHECK_EQ(player_id_, player_id, base::NotFatalUntil::M160);
++  return web_contents_->GetCachedVideoSize(id_).value_or(gfx::Size());
++}
++
++bool MediaSessionController::IsMuted(int player_id) const {
++  CHECK_EQ(player_id_, player_id, base::NotFatalUntil::M160);
++  return is_muted_ || web_contents_->IsAudioMuted();
++}
++
+ void MediaSessionController::OnPlaybackPaused(bool reached_end_of_stream) {
+   is_paused_ = true;
+ 
+@@ -234,6 +244,7 @@
+ }
+ 
+ void MediaSessionController::OnMediaMutedStatusChanged(bool mute) {
++  is_muted_ = mute;
+   media_session_->OnMediaMutedStatusChanged(mute);
+ }
+ 
+--- a/content/browser/web_contents/web_contents_impl.h
++++ b/content/browser/web_contents/web_contents_impl.h
+@@ -1440,6 +1440,9 @@
+ 
+   int GetCurrentlyPlayingVideoCount() const override;
+   std::optional<gfx::Size> GetFullscreenVideoSize() override;
++  // Little Browser: the last natural size the media player `id` reported
++  // (chromium/patches/auto-pip.patch).
++  std::optional<gfx::Size> GetCachedVideoSize(const MediaPlayerId& id) const;
+ 
+   MediaWebContentsObserver* media_web_contents_observer() {
+     return media_web_contents_observer_.get();
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -12600,6 +12600,13 @@
+   return std::nullopt;
+ }
+ 
++std::optional<gfx::Size> WebContentsImpl::GetCachedVideoSize(
++    const MediaPlayerId& id) const {
++  auto it = cached_video_sizes_.find(id);
++  return it == cached_video_sizes_.end() ? std::nullopt
++                                         : std::optional<gfx::Size>(it->second);
++}
++
+ void WebContentsImpl::AudioContextPlaybackStarted(RenderFrameHostImpl* host,
+                                                   int context_id) {
+   OPTIONAL_TRACE_EVENT1("content",
+--- a/content/browser/media/session/media_session_impl.h
++++ b/content/browser/media/session/media_session_impl.h
+@@ -578,6 +578,11 @@
+   // picture-in-picture, false otherwise.
+   bool CanEnterBrowserInitiatedAutomaticPictureInPicture() const;
+ 
++  // Little Browser: the player browser-initiated automatic picture-in-picture
++  // pops out, of any number (lb::ChooseAutoPipPlayer); none when no player can
++  // (chromium/patches/auto-pip.patch).
++  std::optional<PlayerIdentifier> BrowserAutoPipPlayer() const;
++
+   // Automatically enter picture-in-picture from a non-user source (e.g. in
+   // reaction to content being hidden), if the EnterAutoPictureInPicture action
+   // is registered by the browser (the user did not provide an
+--- a/content/browser/media/session/media_session_impl.cc
++++ b/content/browser/media/session/media_session_impl.cc
+@@ -24,6 +24,7 @@
+ #include "content/browser/picture_in_picture/video_picture_in_picture_window_controller_impl.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_context.h"
++#include "lb/browser/media/auto_pip_rules.h"
+ #include "content/public/browser/media_session.h"
+ #include "content/public/browser/media_session_client.h"
+ #include "content/public/browser/media_session_player_observer.h"
+@@ -1864,11 +1865,17 @@
+ void MediaSessionImpl::OnMediaMutedStatusChanged(bool mute) {
+   is_muted_ = mute;
+   RebuildAndNotifyMediaSessionInfoChanged();
++  // Little Browser: a muted video doesn't pop out (lb::ChooseAutoPipPlayer).
++  RebuildAndNotifyActionsChanged();
+ }
+ 
+ void MediaSessionImpl::OnPictureInPictureAvailabilityChanged() {
+-  if (normal_players_.size() != 1)
++  // Little Browser: browser-initiated automatic picture-in-picture picks one
++  // of any number of players, so the actions follow each of them.
++  if (normal_players_.size() != 1 &&
++      !IsBrowserInitiatedPictureInPictureEnabled()) {
+     return;
++  }
+ 
+   RebuildAndNotifyActionsChanged();
+ }
+@@ -2342,31 +2349,37 @@
+     return false;
+   }
+ 
+-  if (!IsPictureInPictureAvailable()) {
+-    return false;
+-  }
+-
+   if (IsActivelyUsingCameraOrMicrophone()) {
+     return false;
+   }
+ 
+-  // There should be one and only one player when we could enter browser
+-  // initiated automatic picture-in-picture.
+-  CHECK_EQ(normal_players_.size(), 1u);
++  // Little Browser: one playing video in the primary main frame that can go
++  // into picture-in-picture, of any number of players.
++  return BrowserAutoPipPlayer().has_value();
++}
+ 
+-  auto& first = normal_players_.begin()->first;
+-  if (first.observer->IsPaused(first.player_id)) {
+-    return false;
++std::optional<MediaSessionImpl::PlayerIdentifier>
++MediaSessionImpl::BrowserAutoPipPlayer() const {
++  std::vector<PlayerIdentifier> ids;
++  std::vector<lb::AutoPipPlayer> players;
++  for (const auto& [id, focus] : normal_players_) {
++    RenderFrameHost* frame = id.observer->render_frame_host();
++    const gfx::Size size = id.observer->GetVideoSize(id.player_id);
++    ids.push_back(id);
++    players.push_back(lb::AutoPipPlayer{
++        .in_top_frame = frame && frame->IsInPrimaryMainFrame(),
++        .paused = id.observer->IsPaused(id.player_id),
++        .muted = id.observer->IsMuted(id.player_id),
++        .pip_available = id.observer->HasVideo(id.player_id) &&
++                         id.observer->IsPictureInPictureAvailable(id.player_id),
++        .visible = id.observer->HasSufficientlyVisibleVideo(id.player_id),
++        .video_area = static_cast<int64_t>(size.Area64())});
+   }
+-
+-  // Ensure that browser-initiated automatic picture-in-picture is only allowed
+-  // for the primary main frame.
+-  RenderFrameHost* frame = first.observer->render_frame_host();
+-  if (!frame || !frame->IsInPrimaryMainFrame()) {
+-    return false;
++  const std::optional<size_t> chosen = lb::ChooseAutoPipPlayer(players);
++  if (!chosen) {
++    return std::nullopt;
+   }
+-
+-  return true;
++  return ids[*chosen];
+ }
+ 
+ void MediaSessionImpl::RecordBrowserInitiatedAutomaticPictureInPictureUkm(
+@@ -2399,15 +2412,12 @@
+     return;
+   }
+ 
+-  // There should be one and only one player when we could enter browser
+-  // initiated automatic picture-in-picture.
+-  CHECK_EQ(normal_players_.size(), 1u);
+-
+   if (base::FeatureList::IsEnabled(
+           blink::features::kBrowserInitiatedAutomaticPictureInPicture)) {
+-    auto& first = normal_players_.begin()->first;
+-    first.observer->OnEnterPictureInPicture(first.player_id,
+-                                            kBrowserAutoPipMinSize);
++    // Little Browser: the player lb::ChooseAutoPipPlayer picks.
++    const std::optional<PlayerIdentifier> chosen = BrowserAutoPipPlayer();
++    chosen->observer->OnEnterPictureInPicture(chosen->player_id,
++                                              kBrowserAutoPipMinSize);
+     RecordBrowserInitiatedAutomaticPictureInPictureUkm(false);
+   } else {
+     RecordBrowserInitiatedAutomaticPictureInPictureUkm(true);
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -208,6 +208,9 @@
+     "//components/variations",
+     "//components/variations/net",
+     "//components/version_info",
++
++    # Little Browser: auto-PiP's choice of player (chromium/patches/auto-pip.patch).
++    "//lb:media_rules",
+     "//components/viz/client",
+     "//components/viz/common",
+     "//components/viz/host",
+--- a/chrome/browser/picture_in_picture/BUILD.gn
++++ b/chrome/browser/picture_in_picture/BUILD.gn
+@@ -116,6 +116,9 @@
+     "//content/public/browser",
+     "//content/public/common",
+     "//extensions/buildflags",
++
++    # Little Browser: Ask counts as Allow (chromium/patches/auto-pip.patch).
++    "//lb:media_rules",
+     "//media",
+     "//services/metrics/public/cpp:ukm_builders",
+     "//ui/display",
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
+@@ -30,6 +30,7 @@
+ #include "content/public/browser/media_session.h"
+ #include "content/public/browser/media_session_service.h"
+ #include "content/public/browser/render_frame_host.h"
++#include "lb/browser/media/auto_pip_rules.h"
+ #include "media/base/media_switches.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -499,6 +500,9 @@
+   }
+ 
+   switch (occlusion_state) {
++    // Little Browser: a minimised window, an app hidden or a window on another desktop hides its
++    // page; that pops the video out as a covered window does (docs/design.md §7.10).
++    case OcclusionState::kHidden:
+     case OcclusionState::kOccluded:
+       if (!is_in_picture_in_picture_) {
+         MaybeEnterAutoPictureInPicture();
+@@ -520,11 +524,6 @@
+         MaybeExitAutoPictureInPicture();
+       }
+       break;
+-    case OcclusionState::kHidden:
+-      // Don't make any changes for a hidden state. If we're already in autopip
+-      // then leave it open, and if we're not already in autopip then leave it
+-      // closed.
+-      break;
+   }
+ }
+ 
+@@ -862,12 +861,10 @@
+   GURL url = web_contents()->GetLastCommittedURL();
+   auto setting = host_content_settings_map_->GetContentSetting(
+       url, url, ContentSettingsType::AUTO_PICTURE_IN_PICTURE);
+-  if (setting == CONTENT_SETTING_ASK && auto_blocker_ &&
+-      auto_blocker_->IsEmbargoed(
+-          url, ContentSettingsType::AUTO_PICTURE_IN_PICTURE)) {
+-    return CONTENT_SETTING_BLOCK;
+-  }
+-  return setting;
++  // Little Browser: Ask counts as Allow, so there is no "keep allowing?"
++  // question and media engagement doesn't count; never in incognito.
++  return lb::EffectiveAutoPipSetting(
++      setting, host_content_settings_map_->IsOffTheRecord());
+ }
+ 
+ void AutoPictureInPictureTabHelper::OnUrlSafetyResult(bool has_safe_url) {
+--- a/chrome/browser/picture_in_picture/auto_pip_setting_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_pip_setting_helper.cc
+@@ -18,6 +18,7 @@
+ #include "components/permissions/features.h"
+ #include "components/permissions/permission_decision_auto_blocker.h"
+ #include "content/public/browser/web_contents.h"
++#include "lb/browser/media/auto_pip_rules.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/metrics/public/cpp/ukm_recorder.h"
+ 
+@@ -78,14 +79,9 @@
+       origin_, /*secondary_url=*/GURL(),
+       ContentSettingsType::AUTO_PICTURE_IN_PICTURE);
+ 
+-  if (setting == CONTENT_SETTING_ASK && auto_blocker_) {
+-    if (auto_blocker_->IsEmbargoed(
+-            origin_, ContentSettingsType::AUTO_PICTURE_IN_PICTURE)) {
+-      return CONTENT_SETTING_BLOCK;
+-    }
+-  }
+-
+-  return setting;
++  // Little Browser: Ask counts as Allow, so the "keep allowing?" overlay never
++  // shows; never in incognito.
++  return lb::EffectiveAutoPipSetting(setting, settings_map_->IsOffTheRecord());
+ }
+ 
+ void AutoPipSettingHelper::UpdateContentSetting(ContentSetting new_setting) {

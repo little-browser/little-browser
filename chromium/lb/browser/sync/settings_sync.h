@@ -9,9 +9,10 @@ namespace lb {
 
 // Each profile's settings that follow sync (docs/design.md section 8.3; docs/ux.md section 15),
 // as setting records whose `profile` is the profile's sync id (lb-core's sync/settings.rs): its
-// default search engine (Chromium's TemplateURLService), whether sites can show ads and the sites
-// where the user allowed or blocked them (the "ads" content setting's default and the user's own
-// exceptions). One the policy or an extension sets isn't synced.
+// default search engine (Chromium's TemplateURLService), whether sites can show ads and whether
+// playing videos pop out when the user switches away, with the sites where the user allowed or
+// blocked each (the "ads" and "auto-picture-in-picture" content settings' defaults and the user's
+// own exceptions). One the policy or an extension sets isn't synced.
 //
 // Each time sync starts, a setting the records have takes their value here and the others go up;
 // after that a change here goes up a second later and one from another device is applied, a

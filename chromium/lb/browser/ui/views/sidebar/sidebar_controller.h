@@ -378,9 +378,12 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // saved, as it is in no tab strip. A group that comes back is saved again (TabGroupSaver).
   void UnsaveTabGroups(const std::set<tab_groups::TabGroupId>& groups);
   // Detaches `tabs` (with their groups and splits) into the parked tabs of `space_id`, frozen.
+  // `active` is the one to show when the space comes back; `active_shown` when the window was
+  // showing it (a space switch), so its playing video may pop out (KeepAwakeForAutoPip).
   void ParkTabs(const std::string& space_id,
                 const std::vector<tabs::TabInterface*>& tabs,
-                tabs::TabInterface* active);
+                tabs::TabInterface* active,
+                bool active_shown);
   // Inserts a parked space's tabs at the end of the strip; returns the one to activate.
   tabs::TabInterface* UnparkSpace(ParkedSpace parked);
   // Closes tabs without history; never the window's last tab.

@@ -118,6 +118,9 @@
 #include "lb/browser/ui/views/lifetime/quit_dialog.h"
 #endif
 #include "lb/browser/ui/views/little_window/little_window_menu.h"
+#include "lb/browser/ui/views/media/auto_pip_choice_dialog.h"
+#include "lb/browser/ui/views/media/auto_pip_demo.h"
+#include "lb/browser/ui/views/media/parked_pip.h"
 #include "lb/browser/ui/views/password/password_manager_choice_dialog.h"
 #include "lb/browser/ui/views/peek/peek.h"
 #include "lb/browser/ui/views/profiles/space_avatar.h"
@@ -150,7 +153,8 @@ namespace lb {
 namespace {
 
 // First run's questions after the import offer: the search engine, then how long unused tabs
-// stay, then the password manager (which may end in Chromium's install prompt, so it is last).
+// stay, then auto-PiP, then the password manager (which may end in Chromium's install prompt, so
+// it is last).
 void AskSearchEngineThenTheRest(base::WeakPtr<BrowserWindowInterface> browser) {
   if (!browser) {
     return;
@@ -163,13 +167,22 @@ void AskSearchEngineThenTheRest(base::WeakPtr<BrowserWindowInterface> browser) {
               return;
             }
             MaybeShowAutoArchiveChoice(
-                browser.get(), base::BindOnce(
-                                   [](base::WeakPtr<BrowserWindowInterface> browser) {
-                                     if (browser) {
-                                       MaybeShowPasswordManagerChoice(browser.get());
-                                     }
-                                   },
-                                   browser));
+                browser.get(),
+                base::BindOnce(
+                    [](base::WeakPtr<BrowserWindowInterface> browser) {
+                      if (!browser) {
+                        return;
+                      }
+                      MaybeShowAutoPipChoice(browser.get(),
+                                             base::BindOnce(
+                                                 [](base::WeakPtr<BrowserWindowInterface> browser) {
+                                                   if (browser) {
+                                                     MaybeShowPasswordManagerChoice(browser.get());
+                                                   }
+                                                 },
+                                                 browser));
+                    },
+                    browser));
           },
           browser));
 }
@@ -691,7 +704,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
     // import-first-run(-close) are the import demos that need the first-run questions asked.
     if (mode == "ad-blocker" || mode == "peek" || mode == "space-avatar" ||
         mode.starts_with("sync") || mode == "tracking-params" || mode == "element-hiding" ||
-        mode == "update-prompt" || mode == "archive" ||
+        mode == "update-prompt" || mode == "archive" || mode == "auto-pip" ||
         (mode.starts_with("import") && !mode.starts_with("import-first-run"))) {
       SkipFirstRunQuestionsForDemo(browser_->GetProfile());  // before they are asked below
     }
@@ -699,7 +712,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
 
   // After the window's first tabs are in: fill a fresh window with the space's saved tabs,
   // record the window's space in the session, and ask the first-run questions (search engine,
-  // password manager).
+  // auto-archive, auto-PiP, password manager).
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<SidebarController> self) {
@@ -721,7 +734,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
           [](base::WeakPtr<SidebarController> self) {
             if (self) {
               // First-run questions, one after the other (docs/ux.md section 12): the import
-              // offer, the search engine, auto-archive, the password manager.
+              // offer, the search engine, auto-archive, auto-PiP, the password manager.
               MaybeShowImportOffer(self->browser(),
                                    base::BindOnce(&AskSearchEngineThenTheRest,
                                                   self->browser()->GetWeakPtr()));
@@ -1632,7 +1645,8 @@ void SidebarController::UnsaveTabGroups(const std::set<tab_groups::TabGroupId>& 
 
 void SidebarController::ParkTabs(const std::string& space_id,
                                  const std::vector<tabs::TabInterface*>& tabs,
-                                 tabs::TabInterface* active) {
+                                 tabs::TabInterface* active,
+                                 bool active_shown) {
   TabStripModel* model = browser_->GetTabStripModel();
   std::vector<int> indices;
   std::set<tab_groups::TabGroupId> groups;
@@ -1662,8 +1676,13 @@ void SidebarController::ParkTabs(const std::string& space_id,
     }
   }
   // Inactive spaces sleep: frozen pages run no scripts or timers, so nothing in them can reach
-  // code that expects the tab to be in a window.
+  // code that expects the tab to be in a window. The shown tab stays awake while its playing
+  // video pops out (auto-PiP, docs/design.md §7.10), as does a tab whose video already did, and
+  // each sleeps once its video is back.
   for (tabs::TabInterface* tab : store.Tabs()) {
+    if (KeepAwakeForAutoPip(tab, browser_, active_shown && tab == active)) {
+      continue;
+    }
     tab->GetContents()->SetPageFrozen(true);
   }
 }
@@ -1672,6 +1691,7 @@ tabs::TabInterface* SidebarController::UnparkSpace(ParkedSpace parked) {
   TabStripModel* model = browser_->GetTabStripModel();
   const std::vector<tabs::TabInterface*> parked_tabs = parked.Tabs();
   for (tabs::TabInterface* tab : parked_tabs) {
+    ForgetParkedPip(tab->GetContents());
     tab->GetContents()->SetPageFrozen(false);
   }
   // As Chromium's own "move tabs to another window" does (chrome::MoveTabsToExistingWindow).
@@ -1892,7 +1912,7 @@ void SidebarController::FinishRestoredTabs(const std::string& space_id,
     // Another free space: the window moves to it, and its previous space's tabs are parked (as on
     // a space switch), not closed.
     model->ActivateTab(selected);
-    ParkTabs(active_id_, old, old_active.Get());
+    ParkTabs(active_id_, old, old_active.Get(), /*active_shown=*/true);
     active_id_ = space_id;
     SaveWindowSpace();
     ApplyTint();
@@ -1900,7 +1920,7 @@ void SidebarController::FinishRestoredTabs(const std::string& space_id,
   } else if (known && !IsSpaceInUse(space_id)) {
     // The user picked this window's space (the window was opened for it): keep it, and park the
     // restored tabs as their own space instead.
-    ParkTabs(space_id, restored, selected);
+    ParkTabs(space_id, restored, selected, /*active_shown=*/false);
   } else {
     // The restored space is shown or parked elsewhere, or gone: keep the tabs here (as Chromium
     // does), so nothing is lost.
@@ -2098,7 +2118,7 @@ void SidebarController::SwitchTo(size_t index) {
       }
     }
   }
-  ParkTabs(active_id_, outgoing, outgoing_active_handle.Get());
+  ParkTabs(active_id_, outgoing, outgoing_active_handle.Get(), /*active_shown=*/true);
 
   const int direction = index > GetActiveIndex() ? 1 : -1;
   active_id_ = target_id;
@@ -2492,7 +2512,8 @@ void SidebarController::MoveTabsToSpace(const std::vector<tabs::TabInterface*>& 
           std::ranges::copy_if(added, std::back_inserter(opened),
                                [](tabs::TabInterface* tab) { return tab != nullptr; });
           const size_t active = ActiveSavedTab(saved);
-          ParkTabs(space_id, opened, active < added.size() ? added[active] : nullptr);
+          ParkTabs(space_id, opened, active < added.size() ? added[active] : nullptr,
+                   /*active_shown=*/false);
         }
       }
       ParkedSpace& parked = holder->detached_[space_id];
@@ -2878,6 +2899,10 @@ void SidebarController::SeedDemoData() {
             }
             if (demo == "tracking-params") {
               RunTrackingParamsDemo(self->browser());
+              return;
+            }
+            if (demo == "auto-pip") {
+              RunAutoPipDemo(self->browser());
               return;
             }
             if (demo == "space-avatar") {

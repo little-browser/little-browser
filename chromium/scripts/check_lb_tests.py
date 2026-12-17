@@ -6,7 +6,7 @@
 
     chromium/scripts/check_lb_tests.py
 
-Every .cc file in the //lb:model, //lb:engine, //lb:prefs and //lb:page_names targets
+Every .cc file in the //lb:model, //lb:engine, //lb:media_rules, //lb:prefs and //lb:page_names targets
 (chromium/lb/BUILD.gn, TESTED_TARGETS) needs a <name>_unittest.cc next to it, listed in lb_unittests, with at least one
 TEST. The lb_core target must list exactly the .rs files of core/lb-core/src, so the browser
 builds (and lb_core_unittests runs) all of lb-core, and none of them may have a #[should_panic]
@@ -27,7 +27,7 @@ CORE_SRC = Path(__file__).resolve().parent.parent.parent / "core" / "lb-core" / 
 CORE_GN_PREFIX = "//lb_core/src/"
 ANDROID = LB / "android"
 # The source_sets of logic that needs no browser window, each .cc of which needs unit tests.
-TESTED_TARGETS = ("model", "engine", "prefs", "page_names")
+TESTED_TARGETS = ("model", "engine", "media_rules", "prefs", "page_names")
 
 
 def target_body(build_gn: str, kind: str, name: str) -> str | None:

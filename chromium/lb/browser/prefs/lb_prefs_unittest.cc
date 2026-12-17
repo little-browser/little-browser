@@ -30,6 +30,7 @@ TEST(LbPrefsTest, ProfileStartsUnasked) {
   EXPECT_EQ(prefs.GetString(kActiveSpacePref), "");
   EXPECT_FALSE(prefs.GetBoolean(kSearchChoiceShownPref));
   EXPECT_FALSE(prefs.GetBoolean(kPasswordManagerChoiceShownPref));
+  EXPECT_FALSE(prefs.GetBoolean(kAutoPipAskedPref));
 }
 
 // The names are the saved form other devices and older profiles read: they never change.
@@ -41,6 +42,7 @@ TEST(LbPrefsTest, NamesAreStable) {
   EXPECT_STREQ(kActiveSpacePref, "lb.active_space");
   EXPECT_STREQ(kSearchChoiceShownPref, "lb.search_choice_shown");
   EXPECT_STREQ(kPasswordManagerChoiceShownPref, "lb.password_manager_choice_shown");
+  EXPECT_STREQ(kAutoPipAskedPref, "lb.auto_pip_asked");
 }
 
 }  // namespace

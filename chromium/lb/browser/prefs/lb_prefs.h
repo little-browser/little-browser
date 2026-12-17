@@ -45,11 +45,12 @@ inline constexpr char kSyncLastSyncedPref[] = "lb.sync_last_synced";
 // (sync/sync_profiles.h).
 inline constexpr char kSyncMadeProfilesPref[] = "lb.sync_made_profiles";
 
-// Profile prefs: the profile's last active space, and whether first run's search engine and
-// password manager questions were asked in it.
+// Profile prefs: the profile's last active space, and whether first run's search engine, auto-PiP
+// and password manager questions were asked in it.
 inline constexpr char kActiveSpacePref[] = "lb.active_space";
 inline constexpr char kSearchChoiceShownPref[] = "lb.search_choice_shown";
 inline constexpr char kPasswordManagerChoiceShownPref[] = "lb.password_manager_choice_shown";
+inline constexpr char kAutoPipAskedPref[] = "lb.auto_pip_asked";
 
 // Register the prefs above, on every platform (chromium/patches/sidebar-prefs.patch).
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry);

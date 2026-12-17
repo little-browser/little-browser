@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -46,6 +47,7 @@
 #include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/sync/sync_service.h"
 #include "lb/browser/sync/sync_start.h"
+#include "lb/browser/sync/synced_content_settings.h"
 #include "lb/core_bridge/sync.rs.h"
 
 namespace lb {
@@ -56,14 +58,9 @@ constexpr char kScopeField[] = "profile";
 constexpr base::TimeDelta kExportAfter = base::Seconds(1);
 // lb-core's sync/settings.rs keys.
 constexpr char kSearchEngine[] = "search_engine";
-constexpr char kAds[] = "ads";
-constexpr char kAdsSite[] = "ads_site:";
 constexpr char kAutoArchive[] = "auto_archive";
 // settings::BROWSER: the scope of the browser's own settings.
 constexpr char kBrowserScope[] = "";
-constexpr char kAllow[] = "allow";
-constexpr char kBlock[] = "block";
-
 std::string ProfileSyncId(Profile* profile) {
   return SyncProfileId(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe());
 }
@@ -117,8 +114,11 @@ class ProfileSettings : public TemplateURLServiceObserver,
   void OnContentSettingChanged(const ContentSettingsPattern&,
                                const ContentSettingsPattern&,
                                ContentSettingsTypeSet types) override {
-    if (types.Contains(ContentSettingsType::ADS)) {
-      Changed();
+    for (const SyncedContentSetting& setting : SyncedContentSettings()) {
+      if (types.Contains(setting.type)) {
+        Changed();
+        return;
+      }
     }
   }
 
@@ -169,25 +169,7 @@ class ProfileSettings : public TemplateURLServiceObserver,
                                         .Set("prepopulate_id", engine->prepopulate_id()));
       }
     }
-    content_settings::ProviderType provider;
-    const ContentSetting ads = map_->GetDefaultContentSetting(ContentSettingsType::ADS, &provider);
-    if (provider == content_settings::ProviderType::kDefaultProvider ||
-        provider == content_settings::ProviderType::kPrefProvider) {
-      settings.Set(kAds, ads == CONTENT_SETTING_ALLOW ? kAllow : kBlock);
-    }
-    for (const ContentSettingPatternSource& entry :
-         map_->GetSettingsForOneType(ContentSettingsType::ADS)) {
-      if (entry.source != content_settings::ProviderType::kPrefProvider || entry.incognito ||
-          entry.secondary_pattern != ContentSettingsPattern::Wildcard() ||
-          entry.primary_pattern == ContentSettingsPattern::Wildcard()) {
-        continue;
-      }
-      const ContentSetting value = entry.GetContentSetting();
-      if (value == CONTENT_SETTING_ALLOW || value == CONTENT_SETTING_BLOCK) {
-        settings.Set(kAdsSite + entry.primary_pattern.ToString(),
-                     value == CONTENT_SETTING_ALLOW ? kAllow : kBlock);
-      }
-    }
+    AddSyncedContentSettings(*map_, settings);
     return settings;
   }
 
@@ -286,39 +268,17 @@ class ProfileSettings : public TemplateURLServiceObserver,
     known_ = LocalJson();
   }
 
-  static ContentSetting AdsValue(const base::Value& value) {
-    return value.is_string() && value.GetString() == kAllow ? CONTENT_SETTING_ALLOW
-                                                            : CONTENT_SETTING_BLOCK;
-  }
-
   void Set(const std::string& key, const base::Value& value) {
     if (key == kSearchEngine) {
       if (const base::DictValue* engine = value.GetIfDict()) {
         SetSearchEngine(*engine);
       }
-    } else if (key == kAds) {
-      map_->SetDefaultContentSetting(ContentSettingsType::ADS, AdsValue(value));
-    } else if (base::StartsWith(key, kAdsSite)) {
-      const ContentSettingsPattern pattern =
-          ContentSettingsPattern::FromString(std::string_view(key).substr(std::string_view(kAdsSite).size()));
-      if (pattern.IsValid() && pattern != ContentSettingsPattern::Wildcard()) {
-        map_->SetContentSettingCustomScope(pattern, ContentSettingsPattern::Wildcard(),
-                                           ContentSettingsType::ADS, AdsValue(value));
-      }
-    }
-  }
-
-  void RemoveSite(const std::string& key) {
-    if (!base::StartsWith(key, kAdsSite)) {
       return;
     }
-    const ContentSettingsPattern pattern =
-        ContentSettingsPattern::FromString(std::string_view(key).substr(std::string_view(kAdsSite).size()));
-    if (pattern.IsValid() && pattern != ContentSettingsPattern::Wildcard()) {
-      map_->SetContentSettingCustomScope(pattern, ContentSettingsPattern::Wildcard(),
-                                         ContentSettingsType::ADS, CONTENT_SETTING_DEFAULT);
-    }
+    SetSyncedContentSetting(*map_, key, value);
   }
+
+  void RemoveSite(const std::string& key) { RemoveSyncedSite(*map_, key); }
 
   // The engine the records name becomes the default: one this profile has (the same prepopulated
   // engine, or one with the same address), else one added from the record.

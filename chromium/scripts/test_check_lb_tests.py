@@ -84,6 +84,9 @@ source_set("model") {
 source_set("engine") {
   sources = [ "e.cc", "e.h" ]
 }
+source_set("media_rules") {
+  sources = [ "m.cc", "m.h" ]
+}
 if (!is_android) {
   source_set("prefs") {
     sources = [ "p.cc", "p.h" ]
@@ -94,7 +97,8 @@ source_set("page_names") {
 }
 """
         self.assertEqual(
-            check_lb_tests.tested_sources(build_gn), ["a.cc", "e.cc", "p.cc", "common/page_names.cc"]
+            check_lb_tests.tested_sources(build_gn),
+            ["a.cc", "e.cc", "m.cc", "p.cc", "common/page_names.cc"],
         )
 
     def test_a_missing_tested_target_fails(self):

@@ -18,3 +18,4 @@ fresh-on-wake.patch                # a page shown again checks the server for a 
 no-gemini.patch                    # no Gemini in Chrome (Glic): no toolbar button, menu items or requests
 build-scripts-fork.patch           # Linux build scripts fork their per-CPU workers, as before Python 3.14 (else CI runs out of memory)
 no-password-manager.patch          # no Chromium password manager in sight: no "Manage passwords" in the address bar, none in chrome://chrome-urls
+auto-pip.patch                     # auto-PiP for any playing video: browser-initiated auto PiP on, any of a page's players, Ask counts as Allow

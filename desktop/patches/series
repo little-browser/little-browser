@@ -29,6 +29,7 @@ lb/contents-card.patch                # with vertical tabs, the page is an inset
 lb/pinned-list.patch                  # pinned tabs are list rows, not icon tiles (tiles only when collapsed)
 lb/no-saved-groups-button.patch      # no saved tab groups button in the vertical strip header
 lb/no-tab-detach.patch               # tabs can not be dragged out into a new window
+lb/auto-pip-space-switch.patch       # a tab taken out with its space counts as hidden: its playing video pops out
 lb/drag-pins.patch                   # drag tabs between the pinned and the unpinned area
 lb/drag-pins-ui.patch                 # drag tabs between the pinned and the unpinned area (UI)
 lb/pinned-tab-sleep.patch            # closing a pinned tab puts it to sleep, it stays in place
