@@ -17,7 +17,9 @@ blink_symbol_level = 0
 # The app ID (docs/design.md §12). Chromium's default is org.chromium.chrome.
 chrome_public_manifest_package = "app.littlebrowser.browser"
 
-# No Google API keys, so no Google services. These are Chromium's defaults, spelled out.
+# No Google API keys, so no Google services. These are Chromium's defaults, spelled out. A release
+# build replaces the empty google_api_key with the Safe Browsing key (add_google_api_key in
+# chromium/scripts/lib.sh), whose Google Cloud project enables the Safe Browsing API only.
 use_official_google_api_keys = false
 google_api_key = ""
 google_default_client_id = ""

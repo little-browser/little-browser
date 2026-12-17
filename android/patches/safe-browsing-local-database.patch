@@ -1,0 +1,50 @@
+# Little Browser (Android): Safe Browsing checks pages against the desktop's local hash-prefix
+# database (docs/design.md §5). Chromium on Android asks Google Play services instead
+# (RemoteSafeBrowsingDatabaseManager), which this build has no bridge to, so it would check no page.
+# The database downloads Google's threat lists with the release's API key (android/scripts/build.sh)
+# and, as on the desktop, sends only a short hash prefix on a match; standard protection only
+# (chromium/patches/safe-browsing-standard-only.patch). Which lists it downloads, on Android the
+# page lists only, is chromium/patches/safe-browsing-public-lists.patch.
+
+--- a/chrome/browser/safe_browsing/android/services_delegate_android.cc
++++ b/chrome/browser/safe_browsing/android/services_delegate_android.cc
+@@ -5,17 +5,20 @@
+ #include "chrome/browser/safe_browsing/android/services_delegate_android.h"
+ 
+ #include "base/check_op.h"
++#include "base/functional/bind.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/notreached.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/safe_browsing/download_protection/download_protection_delegate_android.h"
+ #include "chrome/browser/safe_browsing/download_protection/download_protection_service.h"
++#include "chrome/browser/safe_browsing/safe_browsing_service.h"
+ #include "chrome/browser/safe_browsing/telemetry/android/android_telemetry_service.h"
+-#include "components/safe_browsing/android/remote_database_manager.h"
+ #include "components/safe_browsing/buildflags.h"
++#include "components/safe_browsing/core/browser/db/sb_local_database_manager.h"
+ #include "components/safe_browsing/core/common/features.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/download_manager.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+@@ -61,8 +64,15 @@
+ 
+ void ServicesDelegateAndroid::Initialize() {
+   if (!database_manager_set_for_tests_) {
+-    database_manager_ =
+-        base::MakeRefCounted<RemoteSafeBrowsingDatabaseManager>();
++    // Little Browser: the desktop's local hash-prefix database, downloaded
++    // from Google's Safe Browsing API, in place of the remote one, which asks
++    // Google Play services and so checks nothing without them.
++    database_manager_ = SBLocalDatabaseManager::Create(
++        SafeBrowsingServiceImpl::GetBaseFilename(),
++        content::GetUIThreadTaskRunner({}), content::GetIOThreadTaskRunner({}),
++        base::BindRepeating(
++            &SafeBrowsingServiceImpl::estimated_extended_reporting_by_prefs,
++            base::Unretained(safe_browsing_service_.get())));
+   }
+ 
+   download_service_.reset(

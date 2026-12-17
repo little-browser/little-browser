@@ -27,6 +27,7 @@ no-account-button.patch             # the bar has no Google account button (sign
 no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)
 help-url.patch                      # Help & feedback opens our site, the page desktop Help opens
 safe-browsing-standard-only-settings.patch  # Safe Browsing settings offer standard protection only
+safe-browsing-local-database.patch  # Safe Browsing checks pages against the desktop's local database, not Google Play services
 #
 # The built-in ad blocker's per-site switch (the engine is chromium/patches/ad-blocking*.patch):
 ads-switch-page-info-deps.patch     # page info and Site settings Java depend on ours (native half of the next two)

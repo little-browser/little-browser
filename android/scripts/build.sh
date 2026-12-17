@@ -13,7 +13,8 @@
 # tests (lb_junit_tests), showing only a failing test's own output.
 # LB_NINJA_FLAGS, LB_CC_WRAPPER and LB_RELEASE work as in desktop/scripts/build.sh. A release
 # (LB_RELEASE) also gets its version code (version_code.py) and the App Bundle Google Play takes,
-# apks/ChromePublic.aab, which sign.sh signs with the APK.
+# apks/ChromePublic.aab, which sign.sh signs with the APK. A release also needs LB_GOOGLE_API_KEY,
+# the Safe Browsing key (a CI variable), which it builds in as google_api_key; other builds have none.
 set -euo pipefail
 
 ANDROID_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,6 +37,7 @@ mkdir -p "$OUT"
 export PATH="$ANDROID_DIR/third_party/depot_tools:$PATH"
 
 write_gn_args "$OUT" "$CPU" "$ANDROID_DIR/args/android.gn"
+add_google_api_key "$OUT"   # a release only: Safe Browsing's threat lists
 TARGETS=(chrome_public_apk lb_junit_tests)
 if [ -n "${LB_RELEASE:-}" ]; then
   CODE="$(python3 "$ANDROID_DIR/scripts/version_code.py" "$LB_RELEASE" "$CPU")" || exit 1

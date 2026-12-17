@@ -82,11 +82,16 @@ class BuildShTest(unittest.TestCase):
                   f'echo "C Main  RAW LOGS: file://{raw}"\n'
                   f'[ -e {fails} ] && exit 1\nexit 0\n', executable=True)
 
-    def build(self, cpu="arm64", release=None):
+    KEY = "AIzaTest_key-123"
+
+    def build(self, cpu="arm64", release=None, key=KEY):
         env = {k: v for k, v in os.environ.items()
-               if k not in ("LB_RELEASE", "LB_CC_WRAPPER", "LB_NINJA_FLAGS", "CI")}
+               if k not in ("LB_RELEASE", "LB_CC_WRAPPER", "LB_NINJA_FLAGS", "CI",
+                            "LB_GOOGLE_API_KEY")}
         if release:
             env["LB_RELEASE"] = release
+        if key is not None:
+            env["LB_GOOGLE_API_KEY"] = key
         return subprocess.run(["bash", os.path.join(self.repo, "android/scripts/build.sh"), cpu],
                               env=env, capture_output=True, text=True)
 
@@ -119,6 +124,27 @@ class BuildShTest(unittest.TestCase):
             self.assertIn(f"ninja -C out/{cpu} chrome_public_apk lb_junit_tests chrome_public_bundle",
                           self.logged())
             self.assertIn(f"ChromePublic.aab (version code {code})", result.stdout)
+
+    # Safe Browsing's threat lists need the key (android/patches/safe-browsing-local-database.patch);
+    # the log shows only that it is set.
+    def test_a_release_gets_the_safe_browsing_key(self):
+        result = self.build(release="158.0.8127.107-3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'google_api_key = "{self.KEY}"\n', self.args("arm64"))
+        self.assertNotIn('google_api_key = ""', self.args("arm64"))
+        self.assertNotIn(self.KEY, result.stdout + result.stderr)
+
+    def test_a_release_without_the_key_stops(self):
+        result = self.build(release="158.0.8127.107-3", key=None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs LB_GOOGLE_API_KEY", result.stderr)
+        self.assertEqual(self.logged() if os.path.exists(self.log) else [], [])
+
+    def test_a_build_without_a_release_has_no_key(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('google_api_key = ""\n', self.args("arm64"))
+        self.assertNotIn(self.KEY, self.args("arm64"))
 
     def test_every_arg_a_release_writes_is_declared(self):
         # GN stops at an arg no declare_args() has ("Build argument has no effect"), and only a

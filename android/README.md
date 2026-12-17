@@ -48,7 +48,7 @@ checks this along with the desktop series (`desktop/patches/README.md`).
 The baseline is docs/design.md §5. A Chromium build that isn't Google Chrome already leaves out
 usage statistics (UMA), crash uploads, repeated field-trial fetches, Omaha update checks, Google
 sign-in and accounts (no Google Play services bridge), Lens, surveys and WebAPK minting. It has
-no Google API keys. Our patches turn off what still reaches Google on its own, and set the privacy
+no Google API keys, but for a release's Safe Browsing key (below). Our patches turn off what still reaches Google on its own, and set the privacy
 defaults the desktop build has:
 
 | Patch | Stops or changes |
@@ -70,14 +70,17 @@ defaults the desktop build has:
 | `settings-no-google-deps`, `settings-no-google` | Settings' Google services, sign-in and Password Manager rows: Settings has no "You and Google" section, its "Autofill" page has no Password Manager card, Delete browsing data has no "Saved passwords", and search suggestions' switch is on the Search engine page |
 | `privacy-default-prefs` | Google sign-in not allowed; Touch to Search off. The other privacy defaults are shared with the desktop (`chromium/lb/browser/prefs/pref_defaults.*`): third-party cookies blocked; search suggestions, hyperlink auditing, address and card autofill, password saving and auto sign-in, and payment-method queries off |
 | `first-run-usage-stats-off` | The first-run screen no longer opts in to usage statistics |
+| `safe-browsing-local-database` | Safe Browsing's checks through Google Play services, which this build has no bridge to, so they would check no page: pages are checked against the desktop's local hash-prefix database instead, which sends Google only a short hash prefix on a match. It downloads the page lists (phishing, malware, unwanted software), not the desktop's download and extension lists (`chromium/patches/safe-browsing-public-lists.patch`). Standard protection only, as on the desktop (`chromium/patches/safe-browsing-standard-only.patch`) |
 | `no-adservices` | The ad services permission and configuration Chrome's manifest keeps, though Chromium no longer has the Privacy Sandbox ad APIs that used them. `check_apk.py`, which `build.sh` runs, stops a build whose APK asks for ad services or the advertising ID |
 
 HTTPS-First (balanced mode) is already Chromium's default.
 
-Not yet as the baseline promises, on Android:
-
-- **Safe Browsing:** on Android, Chromium checks pages through Google Play services, which this
-  build has no bridge to, so pages are not checked.
+Safe Browsing's threat lists need a Google API key. A release build (`LB_RELEASE`) takes it from
+the CI variable `LB_GOOGLE_API_KEY` as `google_api_key` (`add_google_api_key` in
+`chromium/scripts/lib.sh`) and stops without it; the key's Google Cloud project enables the Safe
+Browsing API only, and `chromium/patches/api-key-safe-browsing-only.patch` keeps the features that
+start once a key is configured (translation, password affiliation lookups) off. Other builds have
+no key, so Google refuses their list downloads and their database stays empty.
 
 ## No promos
 
