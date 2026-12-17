@@ -79,6 +79,9 @@ Chromium builds are not part of the per-push checks; see `desktop/AGENTS.md`.
   one sentence, written for them. CI, tests, docs, the website, dev-build-only changes and fixes
   to something not yet released get none (`CONTRIBUTING.md` lists the cases).
 - Don't push unless asked.
+- Before a push, review the commits with `/code-review max --fix --max-findings all`: every
+  finding that survives verification is reported and fixed, however many there are; never cap
+  the review at a number of findings, and never leave one unfixed for that reason.
 
 ## Good practice here
 
