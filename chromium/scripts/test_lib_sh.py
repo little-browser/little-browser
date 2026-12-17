@@ -889,6 +889,19 @@ class AddGoogleApiKeyTest(unittest.TestCase):
             self.assertIn("needs LB_GOOGLE_API_KEY", result.stderr)
             self.assertIn('google_api_key = ""\n', self.args())
 
+    def test_the_check_passes_a_release_with_its_key_and_other_builds_without_one(self):
+        for env in ({**self.RELEASE, "LB_GOOGLE_API_KEY": "AIzaTest_key-123"}, {},
+                    {"LB_RELEASE": ""}):
+            self.assertEqual(bash("check_google_api_key", env=env, check=False).returncode, 0)
+
+    def test_the_check_stops_a_release_without_a_key_or_with_one_that_isnt(self):
+        for key, error in (({}, "needs LB_GOOGLE_API_KEY"),
+                           ({"LB_GOOGLE_API_KEY": ""}, "needs LB_GOOGLE_API_KEY"),
+                           ({"LB_GOOGLE_API_KEY": "AIza key"}, "isn't an API key")):
+            result = bash("check_google_api_key", env={**self.RELEASE, **key}, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+
     # A key is pasted into GN as a string: a quote or newline in it would change other args.
     def test_a_key_that_isnt_one_fails(self):
         for key in ('AIza"\nis_debug = true', "AIza key", "AIza$x"):

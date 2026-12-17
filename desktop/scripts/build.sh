@@ -63,6 +63,7 @@ ARCH="${ARCH:-$HOST}"
 check_arch "$ARCH"
 [ -d "$SRC" ] || die "run desktop/scripts/fetch.sh first"
 check_python
+check_google_api_key   # a release stops here without its Safe Browsing key
 check_tree_links "$SRC" "$DESKTOP/.."
 check_release_tree "$SRC"
 OUT_REL="$(out_dir Default "$ARCH" "$HOST")"

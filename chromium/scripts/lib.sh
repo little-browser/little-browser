@@ -414,19 +414,27 @@ run_ninja() {
     { print; fflush() }'
 }
 
-# add_google_api_key <out dir>: on a release build (LB_RELEASE), sets google_api_key in
-# <out dir>/args.gn to LB_GOOGLE_API_KEY (a CI variable), replacing the empty one ungoogled's
-# flags.gn sets. The key lets Safe Browsing download its threat lists (desktop/README.md); the
-# Google Cloud project behind it enables the Safe Browsing API only. A release without the key
-# fails rather than ship with an empty database; other builds are left keyless. gn_build doesn't
-# print the key.
-add_google_api_key() {
-  local out="$1"
+# check_google_api_key: on a release build (LB_RELEASE), stops unless LB_GOOGLE_API_KEY (a CI
+# variable) holds an API key. The build scripts call it before anything starts, such as sccache's
+# server, so a release without the key stops at once; add_google_api_key calls it too.
+check_google_api_key() {
   [ -n "${LB_RELEASE:-}" ] || return 0
   [ -n "${LB_GOOGLE_API_KEY:-}" ] ||
     die "a release build needs LB_GOOGLE_API_KEY (the Safe Browsing key, a CI variable)"
   [[ "$LB_GOOGLE_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]] ||
     die "LB_GOOGLE_API_KEY isn't an API key: only letters, digits, - and _"
+}
+
+# add_google_api_key <out dir>: on a release build (LB_RELEASE), sets google_api_key in
+# <out dir>/args.gn to LB_GOOGLE_API_KEY (a CI variable), replacing the empty one ungoogled's
+# flags.gn sets. The key lets Safe Browsing download its threat lists (desktop/README.md); the
+# Google Cloud project behind it enables the Safe Browsing API only. A release without the key
+# fails rather than ship with an empty database (check_google_api_key); other builds are left
+# keyless. gn_build doesn't print the key.
+add_google_api_key() {
+  local out="$1"
+  [ -n "${LB_RELEASE:-}" ] || return 0
+  check_google_api_key
   { grep -v '^google_api_key = ' "$out/args.gn" || true; } > "$out/args.gn.new"
   echo "google_api_key = \"$LB_GOOGLE_API_KEY\"" >> "$out/args.gn.new"
   mv "$out/args.gn.new" "$out/args.gn"

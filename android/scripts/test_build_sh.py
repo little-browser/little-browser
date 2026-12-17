@@ -139,6 +139,8 @@ class BuildShTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs LB_GOOGLE_API_KEY", result.stderr)
         self.assertEqual(self.logged() if os.path.exists(self.log) else [], [])
+        # It stops before anything starts: no args written, so no sccache server either.
+        self.assertFalse(os.path.exists(os.path.join(self.src, "out/arm64/args.gn")))
 
     def test_a_build_without_a_release_has_no_key(self):
         result = self.build()
