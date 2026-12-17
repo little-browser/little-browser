@@ -641,7 +641,7 @@ kbd {
   margin-bottom: 28px; padding: 16px 20px; border-radius: var(--radius);
   border: 1px solid color-mix(in srgb, #e9a23b 45%, var(--line));
   background: color-mix(in srgb, #e9a23b 10%, var(--surface));
-  font-size: 15px; line-height: 1.55; max-width: 820px;
+  font-size: 15px; line-height: 1.55;
 }
 .releases-title { margin: 48px 0 14px; font-size: 20px; }
 .releases-empty { color: var(--ink-dim); }
