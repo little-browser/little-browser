@@ -608,18 +608,25 @@ kbd {
 /* ---------------------------------------------------------------- platforms */
 
 .platforms { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
-.platform { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: grid; gap: 4px; }
-.platform b { font-size: 18px; }
+.platform { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; }
+.platform b { font-size: 18px; line-height: 1.3; }
 .dl-note { margin-top: 20px; }
 .dl-note + .dl-note { margin-top: 8px; }
 .dl-note code { overflow-wrap: anywhere; }
-.platform span { color: var(--ink-dim); font-size: 14px; }
-.platform em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); margin-top: 8px; }
-.platform .builds { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
-.platform .builds a { color: var(--accent); font-weight: 600; text-decoration: none; }
+/* The engine line, then each build (its chip as a link, its version under it), then the status,
+   kept at the card's foot so the cards in a row line up. */
+.platform > span { color: var(--ink-dim); font-size: 14px; margin: 4px 0 14px; }
+.platform .builds { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+.platform .builds li { display: grid; gap: 1px; }
+.platform .builds a { color: var(--accent); font-size: 15px; font-weight: 600; text-decoration: none; }
 .platform .builds a:hover { text-decoration: underline; }
-.platform .builds li { display: flex; flex-wrap: wrap; gap: 0 6px; }
-.platform .builds .dim { color: var(--ink-dim); white-space: nowrap; }
+.platform .builds .dim { color: var(--ink-dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.platform em {
+  margin-top: auto; align-self: flex-start; padding: 3px 10px; border-radius: 999px;
+  font-style: normal; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft);
+}
+/* No build yet: a quieter status. */
+.platform:not(:has(.builds)):not(:has(em a)) em { color: var(--ink-dim); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .platform.yours { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 /* ---------------------------------------------------------------- download */
