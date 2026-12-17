@@ -7,6 +7,8 @@
 # chromium/scripts/check_series.py checks.
 lb-browser.patch                   # chrome/browser links our browser-process code (//lb:browser)
 safe-browsing-standard-only.patch  # standard protection only, local hash-prefix DB, no reporting
+api-key-safe-browsing-only.patch   # the release's Google API key serves Safe Browsing only: features waiting for a key stay off
+safe-browsing-public-lists.patch   # Safe Browsing downloads only the threat lists Google gives an API key; on Android, the page lists
 sidebar-prefs.patch                # register our prefs (spaces browser-wide, active space per profile)
 ad-blocking.patch                  # the built-in ad blocker: Chromium's subresource filter on every site, quietly
 sync-start.patch                   # sync starts with the browser, after the ad blocker

@@ -1,0 +1,98 @@
+# Little Browser: which threat lists Safe Browsing's local database downloads, on every Chromium
+# platform (docs/design.md §5). Google's Safe Browsing API gives an API key the page lists, but
+# refuses others, such as the malicious-binary and billing lists ("ThreatType is not accessible"),
+# and one refused list fails the whole update, so the database would stay empty. Only the lists
+# known to be given are downloaded: phishing, malware and unwanted software, and on desktop the
+# extension-malware and download-allowlist lists; on Android, where the database is for pages only,
+# not those two. The rule is lb::DownloadsSafeBrowsingList (//lb:safe_browsing_rules, unit tested);
+# a list that isn't downloaded matches no URL, as with the lists Chromium leaves off.
+
+--- a/components/safe_browsing/core/browser/db/BUILD.gn
++++ b/components/safe_browsing/core/browser/db/BUILD.gn
+@@ -196,6 +196,7 @@
+     "//components/safe_browsing/core/common",
+     "//components/safe_browsing/core/common/proto:webui_proto",
+     "//crypto",
++    "//lb:safe_browsing_rules",  # Little Browser: which lists it downloads
+     "//mojo/public/cpp/bindings",
+     "//net",
+     "//services/network/public/cpp",
+--- a/components/safe_browsing/core/browser/db/sb_local_database_manager.cc
++++ b/components/safe_browsing/core/browser/db/sb_local_database_manager.cc
+@@ -29,6 +29,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "build/branding_buildflags.h"
++#include "build/build_config.h"
+ #include "components/safe_browsing/core/browser/db/database_manager.h"
+ #include "components/safe_browsing/core/browser/db/sb_database.h"
+ #include "components/safe_browsing/core/browser/db/sb_protocol_manager_util.h"
+@@ -39,6 +40,7 @@
+ #include "components/safe_browsing/core/common/features.h"
+ #include "components/safe_browsing/core/common/safebrowsing_switches.h"
+ #include "crypto/hash.h"
++#include "lb/browser/privacy/safe_browsing_lists.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+@@ -59,6 +61,18 @@
+ const ThreatSeverity kLeastSeverity =
+     std::numeric_limits<ThreatSeverity>::max();
+ 
++// Little Browser: a list Chromium would download is downloaded only if
++// lb::DownloadsSafeBrowsingList agrees (lb/browser/privacy/safe_browsing_lists.h):
++// only lists Google gives an API key, and on Android the page lists only.
++ListInfo LbListInfo(bool fetch_updates,
++                    const std::string& name,
++                    const ListIdentifier& list_id,
++                    SBThreatType sb_threat_type) {
++  return ListInfo(lb::DownloadsSafeBrowsingList(fetch_updates, sb_threat_type,
++                                                BUILDFLAG(IS_ANDROID)),
++                  name, list_id, sb_threat_type);
++}
++
+ ListInfos GetListInfos() {
+   using enum SBThreatType;
+ 
+@@ -90,29 +104,29 @@
+   const bool kSyncNever = false;
+ 
+   return ListInfos({
+-      ListInfo(kSyncAlways, "UrlSoceng", GetUrlSocEngId(),
++      LbListInfo(kSyncAlways, "UrlSoceng", GetUrlSocEngId(),
+                SB_THREAT_TYPE_URL_PHISHING),
+-      ListInfo(kSyncAlways, "UrlMalware", GetUrlMalwareId(),
++      LbListInfo(kSyncAlways, "UrlMalware", GetUrlMalwareId(),
+                SB_THREAT_TYPE_URL_MALWARE),
+-      ListInfo(kSyncAlways, "UrlUws", GetUrlUwsId(),
++      LbListInfo(kSyncAlways, "UrlUws", GetUrlUwsId(),
+                SB_THREAT_TYPE_URL_UNWANTED),
+-      ListInfo(kSyncOnDesktopBuilds, "UrlMalBin", GetUrlMalBinId(),
++      LbListInfo(kSyncOnDesktopBuilds, "UrlMalBin", GetUrlMalBinId(),
+                SB_THREAT_TYPE_URL_BINARY_MALWARE),
+-      ListInfo(kSyncOnDesktopBuilds, "ChromeExtMalware",
++      LbListInfo(kSyncOnDesktopBuilds, "ChromeExtMalware",
+                GetChromeExtMalwareId(), SB_THREAT_TYPE_EXTENSION),
+-      ListInfo(kSyncAlways, "UrlBilling", GetUrlBillingId(),
++      LbListInfo(kSyncAlways, "UrlBilling", GetUrlBillingId(),
+                SB_THREAT_TYPE_BILLING),
+-      ListInfo(kSyncOnDesktopBuilds, "UrlCsdDownloadAllowlist",
++      LbListInfo(kSyncOnDesktopBuilds, "UrlCsdDownloadAllowlist",
+                GetUrlCsdDownloadAllowlistId(),
+                SB_THREAT_TYPE_CSD_DOWNLOAD_ALLOWLIST),
+-      ListInfo(kSyncOnChromeDesktopBuilds || kSyncOnIos, "UrlCsdAllowlist",
++      LbListInfo(kSyncOnChromeDesktopBuilds || kSyncOnIos, "UrlCsdAllowlist",
+                GetUrlCsdAllowlistId(), SB_THREAT_TYPE_CSD_ALLOWLIST),
+-      ListInfo(kSyncOnChromeDesktopBuilds, "UrlSubresourceFilter",
++      LbListInfo(kSyncOnChromeDesktopBuilds, "UrlSubresourceFilter",
+                GetUrlSubresourceFilterId(), SB_THREAT_TYPE_SUBRESOURCE_FILTER),
+-      ListInfo(kSyncOnChromeDesktopBuilds, "UrlSuspiciousSite",
++      LbListInfo(kSyncOnChromeDesktopBuilds, "UrlSuspiciousSite",
+                GetUrlSuspiciousSiteId(), SB_THREAT_TYPE_SUSPICIOUS_SITE),
+-      ListInfo(kSyncNever, "", GetChromeUrlApiId(), SB_THREAT_TYPE_API_ABUSE),
+-      ListInfo(kSyncOnChromeDesktopBuilds || kSyncOnIos,
++      LbListInfo(kSyncNever, "", GetChromeUrlApiId(), SB_THREAT_TYPE_API_ABUSE),
++      LbListInfo(kSyncOnChromeDesktopBuilds || kSyncOnIos,
+                "UrlHighConfidenceAllowlist", GetUrlHighConfidenceAllowlistId(),
+                SB_THREAT_TYPE_HIGH_CONFIDENCE_ALLOWLIST),
+   });

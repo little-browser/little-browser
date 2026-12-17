@@ -1,0 +1,18 @@
+# Little Browser: the Google API key a release carries (google_api_key, from LB_GOOGLE_API_KEY) is
+# for Safe Browsing's threat lists (docs/design.md §5), which read it with GetAPIKey(); its Google
+# Cloud project enables the Safe Browsing API only, so Google refuses it to anything else.
+# HasAPIKeyConfigured() keeps answering "no key", so the features that start only once a key is
+# configured (translation, password affiliation lookups) stay off: on Android, which has no domain
+# substitution, they would otherwise send requests to Google. Requests that go out anyway and name
+# a key (GetAPIKey() without asking first) carry this one in place of a placeholder, and are refused.
+
+--- a/google_apis/google_api_keys.cc
++++ b/google_apis/google_api_keys.cc
+@@ -73,3 +73,6 @@
+ bool HasAPIKeyConfigured() {
+-  return GetApiKeyCacheInstance().HasAPIKeyConfigured();
++  // Little Browser: the build's key is for Safe Browsing only, which reads it
++  // with GetAPIKey(). The features that wait for a key before they start
++  // (translation, password affiliations) stay off, as in a build without one.
++  return false;
+ }

@@ -72,7 +72,8 @@ build is in `../../desktop/AGENTS.md`.
 
 ## Tests
 
-`BUILD.gn` here has these targets. Every Chromium platform builds `:engine`, `:media_rules`, `:prefs`,
+`BUILD.gn` here has these targets. Every Chromium platform builds `:engine`, `:media_rules`,
+`:safe_browsing_rules`, `:prefs`,
 `:browser`, `:page_names`, `:renderer`, `:mojom`, `lb_core` and `core_bridge`; `:model` and
 `lb_unittests` are desktop-only for now (`!is_android`).
 
@@ -80,7 +81,7 @@ build is in `../../desktop/AGENTS.md`.
   per-site ads rule (`browser/adblock/filter_lists.*`, `site_ads.*`), merging imported bookmarks
   into the bookmark model (`browser/bookmarks/bookmark_merge.*`, which the desktop's importers and
   Android's bookmarks file import use), tracking parameters
-  (`browser/privacy/`), the text helpers element hiding uses (`browser/importer/import_text.*`),
+  (`browser/privacy/tracking_params.*`), the text helpers element hiding uses (`browser/importer/import_text.*`),
   spaces and their saved tabs (`browser/spaces/space_model.*`, and `space_store.*`, which reads and
   writes them in Local State for the desktop's sidebar and Android's `SpaceStore` alike), tab names
   and pinned links (`browser/tabs/tab_names.*`), tabs' sync ids (`browser/tabs/tab_sync_ids.*`),
@@ -95,6 +96,9 @@ build is in `../../desktop/AGENTS.md`.
   (`browser/media/auto_pip_rules.*`): which of a page's players pops out, Ask counting as Allow,
   and which parking tab stays awake. Its own target, with no other dependency on `//lb`, because
   content's media session and Chromium's auto-PiP helpers call it (`chromium/patches/auto-pip.patch`).
+- **`//lb:safe_browsing_rules`**, which threat lists Safe Browsing's local database downloads
+  (`browser/privacy/safe_browsing_lists.*`). Its own target, with no other dependency on `//lb`,
+  because Chromium's database manager calls it (`chromium/patches/safe-browsing-public-lists.patch`).
 - **`//lb:prefs`**, the prefs every platform keeps and their registration
   (`browser/prefs/lb_prefs.*`), and our defaults for Chromium's profile prefs: third-party
   cookies, search suggestions, pings, autofill, password saving, payment-method queries
@@ -129,7 +133,7 @@ build is in `../../desktop/AGENTS.md`.
   `desktop/patches/lb/sidebar-hooks.patch`.
 - **`//lb:page_names`**, view-free logic that the renderer and the browser share
   (`common/page_names.*`: the names a page sends for element hiding). `:engine`, `:media_rules`,
-  `:prefs`, `:model` and `:page_names` are the tested targets.
+  `:safe_browsing_rules`, `:prefs`, `:model` and `:page_names` are the tested targets.
 - **`//lb:renderer`**, code that runs in each page's renderer process (`renderer/`), and
   **`//lb:mojom`**, the interfaces it talks to the browser over (`common/*.mojom`).
 - **`lb_unittests`**, a gtest binary built from `*_unittest.cc` files next to the code they

@@ -110,6 +110,10 @@ lb/browser/prefs/pref_defaults.*    our defaults for Chromium's profile prefs, e
 lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose their tracking
                                     parameters (lb-core's list), through a loader throttle
 lb/browser/privacy/tracking_params_demo.*  --lb-sidebar-demo=tracking-params (below)
+lb/browser/privacy/api_key_unittest.cc  the release's Google API key reaches Safe Browsing only, as
+                                    api-key-safe-browsing-only.patch makes it
+lb/browser/privacy/safe_browsing_lists.*  //lb:safe_browsing_rules: which threat lists Safe
+                                    Browsing downloads, every platform (unit tested)
 lb/test/data/import/home/           a made-up Application Support (Chrome, Arc, Edge, a bookmarks
                                     file)
 lb/browser/spaces/space_model.*     Space type, saved form, new-space defaults, which space a window opens on

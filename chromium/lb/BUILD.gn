@@ -233,6 +233,19 @@ source_set("media_rules") {
   deps = [ "//base" ]
 }
 
+# Which threat lists Safe Browsing's local database downloads (lb::DownloadsSafeBrowsingList), on
+# its own so that Chromium's database manager can call it
+# (chromium/patches/safe-browsing-public-lists.patch). Unit tested by lb_unittests.
+source_set("safe_browsing_rules") {
+  configs += [ ":unsafe_buffers" ]
+  sources = [
+    "browser/privacy/safe_browsing_lists.cc",
+    "browser/privacy/safe_browsing_lists.h",
+  ]
+  public_deps = [ "//components/safe_browsing/core/browser/db:sb_protocol_manager_util" ]
+  deps = [ "//base" ]
+}
+
 # Engine logic every Chromium platform builds, with no views and no browser window: the ad
 # blocker's filter lists and per-site rule, merging imported bookmarks into the bookmark model
 # (the desktop's importers and Android's bookmarks file), tracking parameters, the text helpers
@@ -632,6 +645,8 @@ if (!is_android) {
       "browser/peek/peek_rules_unittest.cc",
       "browser/prefs/lb_prefs_unittest.cc",
       "browser/prefs/pref_defaults_unittest.cc",
+      "browser/privacy/api_key_unittest.cc",
+      "browser/privacy/safe_browsing_lists_unittest.cc",
       "browser/privacy/tracking_params_unittest.cc",
       "browser/rust_strings_unittest.cc",
       "browser/search/search_engine_choice_unittest.cc",
@@ -681,6 +696,7 @@ if (!is_android) {
       ":media_rules",
       ":model",
       ":page_names",
+      ":safe_browsing_rules",
       ":update_checks",
       "//base",
       "//base/test:test_support",
@@ -697,9 +713,11 @@ if (!is_android) {
       "//components/password_manager/core/common",  # pref defaults: passwords
       "//components/payments/core",  # pref defaults: payment methods
       "//components/component_updater",
+      "//components/affiliations/core/browser:affiliations",  # the API key: affiliations stay off
       "//components/autofill/core/browser",  # sync: addresses as records
       "//components/autofill/core/common",
       "//components/prefs:test_support",
+      "//components/safe_browsing/core/browser/db:sb_protocol_config",  # the API key: Safe Browsing's
       "//components/search_engines",
       "//components/search_engines:test_support",  # the search engine choice
       "//components/sync_preferences:test_support",
@@ -719,6 +737,7 @@ if (!is_android) {
       "//components/sessions",
       "//components/user_data_importer/common",
       "//crypto",
+      "//google_apis",  # the API key
       "//sql",
       "//sql:test_support",
       "//testing/gmock",
