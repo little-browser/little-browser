@@ -131,7 +131,7 @@
          add_types |= AddTabTypes::ADD_PINNED;
        } else {
          group_for_tab = focused_group;
-@@ -1686,6 +1687,18 @@
+@@ -1689,6 +1690,18 @@
      tab_drag_datum.attached_view = nullptr;
    }
  
@@ -150,7 +150,7 @@
    std::vector<int> dragged_indices;
    for (const auto& data : drag_data_.tab_drag_data_) {
      if (data.contents) {
-@@ -2222,6 +2235,25 @@
+@@ -2225,6 +2238,25 @@
      for (TabDragData& tab_datum : drag_data_.tab_drag_data_) {
        attached_context_->SetTabDetached(tab_datum.attached_view);
        tab_datum.attached_view = nullptr;

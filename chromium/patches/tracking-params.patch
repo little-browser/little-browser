@@ -12,7 +12,7 @@
  
  #include <algorithm>
  #include <iterator>
-@@ -6290,6 +6292,12 @@
+@@ -6299,6 +6301,12 @@
  
    ChromeNavigationUIData* chrome_navigation_ui_data =
        static_cast<ChromeNavigationUIData*>(navigation_ui_data);
