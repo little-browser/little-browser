@@ -1,8 +1,9 @@
 # The view half of safe-browsing-standard-only.patch (Views and WebUI), which says why: the Settings
-# page hides the Enhanced option and the extended-reporting toggle. security_page.ts also drops
-# passwordsLeakToggle from its element map: ungoogled-chromium removes the element, and the patch of
-# theirs that also removes this line is one we skip (desktop/patches/ungoogled-exclude.txt). One
-# patch never mixes engine and view code (desktop/patches/README.md).
+# page and its Privacy Guide hide the Enhanced option, and the page hides the extended-reporting
+# toggle. security_page.ts also drops passwordsLeakToggle from its element map: ungoogled-chromium
+# removes the element, and the patch of theirs that also removes this line is one we skip
+# (desktop/patches/ungoogled-exclude.txt). One patch never mixes engine and view code
+# (desktop/patches/README.md).
 --- a/chrome/browser/resources/settings/privacy_page/security/security_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/security/security_page.ts
 @@ -62,7 +62,8 @@
@@ -46,3 +47,30 @@
              <settings-toggle-button id="safeBrowsingReportingToggle"
                  pref-key="safebrowsing.scout_reporting_enabled"
                  label="$i18n{safeBrowsingStandardReportingLabel}"
+--- a/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_safe_browsing_fragment.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_safe_browsing_fragment.html.ts
+@@ -24,7 +24,8 @@
+   <settings-radio-group id="safeBrowsingRadioGroup"
+       pref-key="generated.safe_browsing"
+       selectable-elements="settings-collapse-radio-button">
+-    <settings-collapse-radio-button id="safeBrowsingRadioEnhanced"
++    <!-- Little Browser: standard protection only. -->
++    <settings-collapse-radio-button id="safeBrowsingRadioEnhanced" hidden
+         pref-key="generated.safe_browsing"
+         name="${SafeBrowsingSetting.ENHANCED}"
+         label="$i18n{safeBrowsingEnhanced}"
+--- a/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_fragment_shared_lit.css
++++ b/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_fragment_shared_lit.css
+@@ -103,6 +103,12 @@
+   --settings-collapse-separator-line: var(--cr-separator-line);
+ }
+ 
++/* Little Browser: no line above the first option shown, as on the Security
++ * page. */
++settings-collapse-radio-button[hidden] + settings-collapse-radio-button {
++  --settings-collapse-separator-line: 0;
++}
++
+ settings-toggle-button {
+   padding-bottom: 8px;
+   padding-top: 8px;

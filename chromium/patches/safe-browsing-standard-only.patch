@@ -1,6 +1,8 @@
 # Little Browser: Safe Browsing standard protection only, in the engine on every platform.
 # - Enhanced protection and extended reporting are hard-disabled (pref/policy/sync cannot enable them).
 # - No real-time hash-prefix lookups: the local hash-prefix database only.
+# - No warning page (dangerous site, certificate error) offers to turn enhanced protection on, or
+#   shows the extended-reporting checkbox.
 # The settings that hide the Enhanced option and the extended-reporting toggle are each platform's
 # view half: desktop/patches/lb/safe-browsing-standard-only-ui.patch and
 # android/patches/safe-browsing-standard-only-settings.patch.
@@ -61,3 +63,140 @@
  }
  
  bool IsExtendedReportingPolicyManaged(const PrefService& prefs) {
+--- a/components/security_interstitials/content/ssl_blocking_page_base.cc
++++ b/components/security_interstitials/content/ssl_blocking_page_base.cc
+@@ -4,22 +4,11 @@
+ 
+ #include "components/security_interstitials/content/ssl_blocking_page_base.h"
+ 
+-#include "components/safe_browsing/core/common/safe_browsing_prefs.h"
+ #include "components/security_interstitials/content/security_interstitial_controller_client.h"
+ #include "components/security_interstitials/core/controller_client.h"
+-#include "components/security_interstitials/core/metrics_helper.h"
+ #include "components/strings/grit/components_strings.h"
+-#include "components/user_prefs/user_prefs.h"
+-#include "content/public/browser/browser_context.h"
+-#include "content/public/browser/web_contents.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
+-namespace {
+-PrefService* GetPrefs(content::WebContents* web_contents) {
+-  return user_prefs::UserPrefs::Get(web_contents->GetBrowserContext());
+-}
+-}  // namespace
+-
+ SSLBlockingPageBase::SSLBlockingPageBase(
+     content::WebContents* web_contents,
+     const net::SSLInfo& ssl_info,
+@@ -41,42 +30,13 @@
+ 
+ void SSLBlockingPageBase::OnInterstitialClosing() {}
+ 
+-bool SSLBlockingPageBase::ShouldShowEnhancedProtectionMessage() {
+-  // Only show the enhanced protection message if all the following are true:
+-  // |can_show_enhanced_protection_message_| is set to true AND
+-  // the window is not incognito AND
+-  // Safe Browsing is not managed by policy AND
+-  // the user is not already in enhanced protection mode.
+-  if (!can_show_enhanced_protection_message_) {
+-    return false;
+-  }
+-
+-  const bool in_incognito =
+-      web_contents()->GetBrowserContext()->IsOffTheRecord();
+-  const PrefService* pref_service = GetPrefs(web_contents());
+-  bool is_enhanced_protection_enabled =
+-      safe_browsing::IsEnhancedProtectionEnabled(*pref_service);
+-  bool is_safe_browsing_managed =
+-      safe_browsing::IsSafeBrowsingPolicyManaged(*pref_service);
+-
+-  if (in_incognito) {
+-    return false;
+-  }
+-  if (is_enhanced_protection_enabled) {
+-    return false;
+-  }
+-  if (is_safe_browsing_managed) {
+-    return false;
+-  }
+-  return true;
+-}
+-
++// static
+ void SSLBlockingPageBase::PopulateEnhancedProtectionMessage(
+     base::DictValue& load_time_data) {
+-  const bool show = ShouldShowEnhancedProtectionMessage();
+-
++  // Little Browser: never shown. Standard protection only, so there is nothing
++  // to turn on.
+   load_time_data.Set(security_interstitials::kDisplayEnhancedProtectionMessage,
+-                     show);
++                     false);
+   // This needs to be set even if it's not shown.
+   load_time_data.Set(
+       security_interstitials::kEnhancedProtectionMessage,
+@@ -84,13 +44,4 @@
+ 
+   // Disable Extended Reporting checkbox.
+   load_time_data.Set(security_interstitials::kDisplayCheckBox, false);
+-
+-  if (!show) {
+-    return;
+-  }
+-
+-  if (controller()->metrics_helper()) {
+-    controller()->metrics_helper()->RecordUserInteraction(
+-        security_interstitials::MetricsHelper::SHOW_ENHANCED_PROTECTION);
+-  }
+ }
+--- a/components/security_interstitials/content/ssl_blocking_page_base.h
++++ b/components/security_interstitials/content/ssl_blocking_page_base.h
+@@ -40,8 +40,9 @@
+   void OnInterstitialClosing() override;
+ 
+  protected:
+-  void PopulateEnhancedProtectionMessage(base::DictValue& load_time_data);
+-  bool ShouldShowEnhancedProtectionMessage();
++  // Little Browser: static, as what it sets is the same for every page.
++  static void PopulateEnhancedProtectionMessage(
++      base::DictValue& load_time_data);
+ 
+   bool can_show_enhanced_protection_message_ = false;
+ };
+--- a/components/security_interstitials/core/base_safe_browsing_error_ui.h
++++ b/components/security_interstitials/core/base_safe_browsing_error_ui.h
+@@ -167,29 +167,12 @@
+     return display_options_;
+   }
+ 
+-  // Checks if we should even show the extended reporting option.
+-  // We don't show it:
+-  // - in incognito mode
+-  // - if kSafeBrowsingExtendedReportingOptInAllowed preference is disabled.
+-  // - if kSafeBrowsingExtendedReporting is managed by enterprise policy.
+-  // - if enhanced protection is on
+-  bool CanShowExtendedReportingOption() {
+-    return !is_off_the_record() && is_extended_reporting_opt_in_allowed() &&
+-           !is_extended_reporting_policy_managed() &&
+-           !is_enhanced_protection_enabled();
+-  }
++  // Little Browser: never shown, as extended reports are never sent.
++  bool CanShowExtendedReportingOption() { return false; }
+ 
+-  // Checks if we should even show the enhanced protection message.
+-  // We don't show it:
+-  // - in incognito mode, OR
+-  // - if kEnhancedProtectionMessageInInterstitials flag is disabled, OR
+-  // - if kSafeBrowsingEnabled or kSafeBrowsingEnhanced is managed by enterprise
+-  // policy, OR
+-  // - if enhanced protection is on
+-  bool CanShowEnhancedProtectionMessage() {
+-    return !is_off_the_record() && is_enhanced_protection_message_enabled() &&
+-           !is_safe_browsing_managed() && !is_enhanced_protection_enabled();
+-  }
++  // Little Browser: never shown. Standard protection only, so there is nothing
++  // to turn on.
++  bool CanShowEnhancedProtectionMessage() { return false; }
+ 
+   SBInterstitialReason interstitial_reason() const {
+     return interstitial_reason_;

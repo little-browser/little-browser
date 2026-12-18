@@ -646,6 +646,7 @@ if (!is_android) {
       "browser/prefs/lb_prefs_unittest.cc",
       "browser/prefs/pref_defaults_unittest.cc",
       "browser/privacy/api_key_unittest.cc",
+      "browser/privacy/enhanced_protection_tip_unittest.cc",
       "browser/privacy/safe_browsing_lists_unittest.cc",
       "browser/privacy/tracking_params_unittest.cc",
       "browser/rust_strings_unittest.cc",
@@ -718,6 +719,8 @@ if (!is_android) {
       "//components/autofill/core/common",
       "//components/prefs:test_support",
       "//components/safe_browsing/core/browser/db:sb_protocol_config",  # the API key: Safe Browsing's
+      "//components/security_interstitials/content:security_interstitial_page",  # warning pages
+      "//components/security_interstitials/core",
       "//components/search_engines",
       "//components/search_engines:test_support",  # the search engine choice
       "//components/sync_preferences:test_support",

@@ -112,6 +112,9 @@ lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose t
 lb/browser/privacy/tracking_params_demo.*  --lb-sidebar-demo=tracking-params (below)
 lb/browser/privacy/api_key_unittest.cc  the release's Google API key reaches Safe Browsing only, as
                                     api-key-safe-browsing-only.patch makes it
+lb/browser/privacy/enhanced_protection_tip_unittest.cc  no warning page offers enhanced protection
+                                    or extended reporting, as safe-browsing-standard-only.patch
+                                    makes it
 lb/browser/privacy/safe_browsing_lists.*  //lb:safe_browsing_rules: which threat lists Safe
                                     Browsing downloads, every platform (unit tested)
 lb/test/data/import/home/           a made-up Application Support (Chrome, Arc, Edge, a bookmarks

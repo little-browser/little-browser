@@ -171,8 +171,9 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
 
    Then `chromium/patches/safe-browsing-standard-only.patch` makes it *standard only*: enhanced
    protection and extended reporting are hard-disabled (no pref, policy or sync can turn them on),
-   real-time hash-prefix lookups are off (local hash-prefix database only), and Settings hides both
-   options.
+   real-time hash-prefix lookups are off (local hash-prefix database only), and no warning page
+   offers either. `desktop/patches/lb/safe-browsing-standard-only-ui.patch` hides both options in
+   Settings.
 
    Settings shows only Standard / No protection. Its only traffic is
    `safebrowsing.googleapis.com/v4/threatListUpdates:fetch` (no component updater, no real-time
