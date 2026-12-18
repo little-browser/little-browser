@@ -9,7 +9,7 @@
 # is left alone, so nothing is sent again.
 --- a/content/browser/renderer_host/navigation_controller_impl.cc
 +++ b/content/browser/renderer_host/navigation_controller_impl.cc
-@@ -5150,6 +5150,13 @@
+@@ -5247,6 +5247,13 @@
                    ->IsInitialEntryNotForSynchronousAboutBlank()) {
      pending_entry_ = entries_[last_committed_entry_index_].get();
      pending_entry_index_ = last_committed_entry_index_;

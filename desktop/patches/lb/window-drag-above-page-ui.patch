@@ -11,7 +11,7 @@
  #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_view.h"
-@@ -4879,6 +4880,31 @@
+@@ -4885,6 +4886,31 @@
      }
    }
  

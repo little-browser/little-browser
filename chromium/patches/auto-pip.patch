@@ -26,7 +26,7 @@
      },
      {
        name: "AutoSizeUsesScrollWidthForOverflow",
-@@ -1043,9 +1045,11 @@
+@@ -1048,9 +1050,11 @@
        status: "stable",
      },
      {
@@ -157,7 +157,7 @@
      return media_web_contents_observer_.get();
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -12600,6 +12600,13 @@
+@@ -12687,6 +12687,13 @@
    return std::nullopt;
  }
  

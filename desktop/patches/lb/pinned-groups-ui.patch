@@ -46,7 +46,7 @@
    TabDragContext* target_context = source_context_;
    if (detach_behavior_ == DetachBehavior::kDetachable) {
      auto [alive, context, drop_target] = GetDragTargetForPoint(point_in_screen);
-@@ -2121,6 +2143,8 @@
+@@ -2124,6 +2146,8 @@
    base::WeakPtr<TabDragController> ref(weak_factory_.GetWeakPtr());
    DragState previous_state = current_state_;
    current_state_ = DragState::kStopped;
@@ -55,7 +55,7 @@
    attached_context_tabs_closed_tracker_.reset();
  
    bring_to_front_timer_.Stop();
-@@ -2170,7 +2194,16 @@
+@@ -2173,7 +2197,16 @@
              return;
            }
          }
