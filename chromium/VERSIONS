@@ -6,7 +6,7 @@
 # longer apply in desktop/carried/<platform>.
 CHROMIUM_VERSION=159.0.8154.112
 UNGOOGLED_TAG=159.0.8154.112-1
-UNGOOGLED_MACOS_TAG=159.0.8154.107-1.1
+UNGOOGLED_MACOS_TAG=159.0.8154.112-1.1
 UNGOOGLED_LINUX_TAG=159.0.8154.112-1
 
 # The Windows platform repo (ungoogled-chromium-windows) is not used yet.
