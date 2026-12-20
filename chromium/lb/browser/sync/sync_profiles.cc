@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
@@ -20,10 +21,13 @@
 namespace lb {
 
 std::string SyncProfileId(PrefService& local_state, std::string_view dir) {
-  if (const std::string* id = local_state.GetDict(kSyncProfilesPref).FindString(dir)) {
-    return *id;
-  }
-  return NewSyncProfileId(local_state, dir);
+  std::optional<std::string> id = FindSyncProfileId(local_state, dir);
+  return id ? *std::move(id) : NewSyncProfileId(local_state, dir);
+}
+
+std::optional<std::string> FindSyncProfileId(const PrefService& local_state, std::string_view dir) {
+  const std::string* id = local_state.GetDict(kSyncProfilesPref).FindString(dir);
+  return id ? std::make_optional(*id) : std::nullopt;
 }
 
 void SetSyncProfileId(PrefService& local_state, std::string_view dir, std::string_view id) {
@@ -67,6 +71,28 @@ std::optional<std::string> ProfileDirForSyncId(const PrefService& local_state,
     }
   }
   return std::nullopt;
+}
+
+SyncScope::SyncScope(PrefService& local_state, std::string dir)
+    : local_state_(local_state), dir_(std::move(dir)), id_(SyncProfileId(local_state, dir_)) {}
+
+SyncScope::~SyncScope() = default;
+
+bool SyncScope::Take() {
+  std::optional<std::string> id = FindSyncProfileId(*local_state_, dir_);
+  if (!id || *id == id_) {
+    return false;
+  }
+  id_ = *std::move(id);
+  return true;
+}
+
+bool SyncScope::gone() const {
+  return !FindSyncProfileId(*local_state_, dir_);
+}
+
+bool SyncScope::current() const {
+  return FindSyncProfileId(*local_state_, dir_) == id_;
 }
 
 }  // namespace lb

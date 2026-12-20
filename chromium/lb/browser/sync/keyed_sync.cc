@@ -24,10 +24,6 @@ namespace {
 
 constexpr char kScopeField[] = "profile";
 
-std::string ProfileSyncId(Profile* profile) {
-  return SyncProfileId(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe());
-}
-
 std::string JsonString(const std::string& s) {
   return base::WriteJson(base::Value(s)).value_or("\"\"");
 }
@@ -48,7 +44,7 @@ KeyedMirror::KeyedMirror(Profile* profile,
       data_(data),
       export_after_(export_after),
       gone_(std::move(gone)),
-      scope_(ProfileSyncId(profile)) {
+      scope_(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe()) {
   profile_observation_.Observe(profile);
   SyncService::Get().AddObserver(this);
 }
@@ -83,17 +79,15 @@ void KeyedMirror::OnProfileWillBeDestroyed(Profile*) {
 }
 
 bool KeyedMirror::Ready() const {
-  return !model_gone_ && Loaded() && SyncService::Get().ready(data_);
+  return !model_gone_ && !scope_.gone() && Loaded() && SyncService::Get().ready(data_);
 }
 
 // Whether the profile's sync id changed (it took the group's): its items meet the records again
 // under the new one.
 bool KeyedMirror::TakeNewScope() {
-  const std::string scope = ProfileSyncId(profile_);
-  if (scope == scope_) {
+  if (!scope_.Take()) {
     return false;
   }
-  scope_ = scope;
   start_ = SyncStart();
   return true;
 }
@@ -103,7 +97,7 @@ std::string KeyedMirror::LocalJson() {
 }
 
 std::string KeyedMirror::NodesOf(const std::string& items_json) const {
-  return std::string(core::sync_keyed_nodes(kind_, scope_, items_json));
+  return std::string(core::sync_keyed_nodes(kind_, scope_.id(), items_json));
 }
 
 void KeyedMirror::Changed() {
@@ -122,10 +116,11 @@ void KeyedMirror::Sync() {
   }
   meeting_ = true;
   // After joining a group to replace this device's copy, the records' items are all there is.
-  replacing_ = !SyncService::Get().SendsOwnCopy(std::string(kind_) + ":" + scope_, scope_);
+  replacing_ =
+      !SyncService::Get().SendsOwnCopy(std::string(kind_) + ":" + scope_.id(), scope_.id());
   SyncService::Get().MirrorTarget(
-      kind_, kScopeField, JsonString(scope_),
-      base::BindOnce(&KeyedMirror::OnTarget, weak_.GetWeakPtr(), /*meeting=*/true));
+      kind_, kScopeField, JsonString(scope_.id()),
+      base::BindOnce(&KeyedMirror::OnTarget, weak_.GetWeakPtr(), scope_.id(), /*meeting=*/true));
 }
 
 void KeyedMirror::Export() {
@@ -142,14 +137,15 @@ void KeyedMirror::Export() {
   const std::string local = LocalJson();
   const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local);
   for (const rust::String& key : changed.gone) {
-    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_, key)), kind_);
+    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_.id(), key)),
+                                    kind_);
   }
   // An item added here may be one deleted before, here or elsewhere: it comes back.
   for (const std::string& key : AddedKeys(known_, local)) {
-    SyncService::Get().Revive(std::string(core::sync_keyed_id(kind_, scope_, key)), kind_);
+    SyncService::Get().Revive(std::string(core::sync_keyed_id(kind_, scope_.id(), key)), kind_);
   }
   known_ = local;
-  SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_),
+  SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_.id()),
                                  NodesOf(std::string(changed.set_json)));
 }
 
@@ -166,11 +162,18 @@ void KeyedMirror::Apply() {
     Export();
   }
   SyncService::Get().MirrorTarget(
-      kind_, kScopeField, JsonString(scope_),
-      base::BindOnce(&KeyedMirror::OnTarget, weak_.GetWeakPtr(), /*meeting=*/false));
+      kind_, kScopeField, JsonString(scope_.id()),
+      base::BindOnce(&KeyedMirror::OnTarget, weak_.GetWeakPtr(), scope_.id(), /*meeting=*/false));
 }
 
-void KeyedMirror::OnTarget(bool meeting, std::string json) {
+void KeyedMirror::OnTarget(const std::string& asked, bool meeting, std::string json) {
+  if (asked != scope_.id()) {
+    return;  // another id's answer, from before this one's was asked for
+  }
+  if (!scope_.current()) {
+    Sync();  // the profile took another id meanwhile, or was deleted: then this does nothing
+    return;
+  }
   if (meeting) {
     meeting_ = false;
   } else if (export_timer_.IsRunning()) {
@@ -185,16 +188,17 @@ void KeyedMirror::OnTarget(bool meeting, std::string json) {
   const bool keeps = meeting && !replacing_;
   replacing_ = false;
   const core::SyncKeyedPlan plan = core::sync_keyed_plan(kind_, local, json, keeps, NowMs());
-  VLOG(1) << kind_ << " " << scope_ << (meeting ? " meet" : " apply") << ": set "
+  VLOG(1) << kind_ << " " << scope_.id() << (meeting ? " meet" : " apply") << ": set "
           << std::string(plan.apply_json).size() << " bytes; remove " << plan.remove.size()
           << "; up " << std::string(plan.upload_json).size() << " bytes; expired "
           << plan.expired.size();
   if (keeps) {
-    SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_),
+    SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_.id()),
                                    NodesOf(std::string(plan.upload_json)));
   }
   for (const rust::String& key : plan.expired) {
-    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_, key)), kind_);
+    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_.id(), key)),
+                                    kind_);
   }
   applying_ = true;
   std::optional<base::Value> apply =

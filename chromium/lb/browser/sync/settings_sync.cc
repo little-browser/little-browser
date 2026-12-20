@@ -61,9 +61,6 @@ constexpr char kSearchEngine[] = "search_engine";
 constexpr char kAutoArchive[] = "auto_archive";
 // settings::BROWSER: the scope of the browser's own settings.
 constexpr char kBrowserScope[] = "";
-std::string ProfileSyncId(Profile* profile) {
-  return SyncProfileId(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe());
-}
 
 std::string JsonString(const std::string& s) {
   return base::WriteJson(base::Value(s)).value_or("\"\"");
@@ -90,7 +87,7 @@ class ProfileSettings : public TemplateURLServiceObserver,
       : profile_(profile),
         templates_(templates),
         map_(map),
-        scope_(ProfileSyncId(profile)),
+        scope_(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe()),
         gone_(std::move(gone)) {
     templates_observation_.Observe(templates);
     map_observation_.Observe(map);
@@ -133,18 +130,16 @@ class ProfileSettings : public TemplateURLServiceObserver,
   }
 
   bool Ready() const {
-    return templates_observation_.IsObserving() && templates_->loaded() &&
+    return !scope_.gone() && templates_observation_.IsObserving() && templates_->loaded() &&
            SyncService::Get().ready(SyncData::kSettings);
   }
 
   // Whether the profile's sync id changed (it took the group's): its settings meet the records
   // again under the new one.
   bool TakeNewScope() {
-    const std::string scope = ProfileSyncId(profile_);
-    if (scope == scope_) {
+    if (!scope_.Take()) {
       return false;
     }
-    scope_ = scope;
     start_ = SyncStart();
     return true;
   }
@@ -176,7 +171,7 @@ class ProfileSettings : public TemplateURLServiceObserver,
   std::string LocalJson() { return base::WriteJson(Local()).value_or("{}"); }
 
   std::string NodesOf(const std::string& settings_json) {
-    return std::string(core::sync_setting_nodes(scope_, settings_json));
+    return std::string(core::sync_setting_nodes(scope_.id(), settings_json));
   }
 
   // The first sync of this profile each time sync is on: the records' settings come here, and
@@ -187,9 +182,9 @@ class ProfileSettings : public TemplateURLServiceObserver,
       return;
     }
     meeting_ = true;
-    SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(scope_),
+    SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(scope_.id()),
                                     base::BindOnce(&ProfileSettings::OnTarget, weak_.GetWeakPtr(),
-                                                   /*meeting=*/true));
+                                                   scope_.id(), /*meeting=*/true));
   }
 
   void Export() {
@@ -206,16 +201,16 @@ class ProfileSettings : public TemplateURLServiceObserver,
     const std::string local = LocalJson();
     const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local);
     for (const rust::String& key : changed.gone) {
-      SyncService::Get().DeleteRecord(std::string(core::sync_setting_id(scope_, std::string(key))),
-                                      kKind);
+      SyncService::Get().DeleteRecord(
+          std::string(core::sync_setting_id(scope_.id(), std::string(key))), kKind);
     }
     // A site's ads choice set again after it was removed (here or elsewhere) comes back.
     for (const std::string& key : AddedKeys(known_, local)) {
-      SyncService::Get().Revive(std::string(core::sync_setting_id(scope_, key)), kKind);
+      SyncService::Get().Revive(std::string(core::sync_setting_id(scope_.id(), key)), kKind);
     }
     known_ = local;
-    VLOG(1) << "settings " << scope_ << " up: " << std::string(changed.set_json);
-    SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_),
+    VLOG(1) << "settings " << scope_.id() << " up: " << std::string(changed.set_json);
+    SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_.id()),
                                    NodesOf(std::string(changed.set_json)));
   }
 
@@ -231,12 +226,20 @@ class ProfileSettings : public TemplateURLServiceObserver,
     if (export_timer_.IsRunning()) {
       Export();
     }
-    SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(scope_),
+    SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(scope_.id()),
                                     base::BindOnce(&ProfileSettings::OnTarget, weak_.GetWeakPtr(),
-                                                   /*meeting=*/false));
+                                                   scope_.id(), /*meeting=*/false));
   }
 
-  void OnTarget(bool meeting, std::string json) {
+  // The records under profile id `asked`.
+  void OnTarget(const std::string& asked, bool meeting, std::string json) {
+    if (asked != scope_.id()) {
+      return;  // another id's answer, from before this one's was asked for
+    }
+    if (!scope_.current()) {
+      Sync();  // the profile took another id meanwhile, or was deleted: then this does nothing
+      return;
+    }
     if (meeting) {
       meeting_ = false;
     } else if (export_timer_.IsRunning()) {
@@ -248,11 +251,11 @@ class ProfileSettings : public TemplateURLServiceObserver,
     }
     const std::string local = LocalJson();
     const core::SyncSettingsPlan plan = core::sync_settings_plan(local, json, meeting);
-    VLOG(1) << "settings " << scope_ << (meeting ? " meet" : " apply") << ": here " << local
+    VLOG(1) << "settings " << scope_.id() << (meeting ? " meet" : " apply") << ": here " << local
             << "; set " << std::string(plan.apply_json) << "; up " << std::string(plan.upload_json)
             << "; remove " << plan.remove.size();
     if (meeting) {
-      SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_),
+      SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_.id()),
                                      NodesOf(std::string(plan.upload_json)));
     }
     applying_ = true;
@@ -322,7 +325,7 @@ class ProfileSettings : public TemplateURLServiceObserver,
   const raw_ptr<Profile> profile_;
   const raw_ptr<TemplateURLService> templates_;
   const raw_ptr<HostContentSettingsMap> map_;
-  std::string scope_;
+  SyncScope scope_;
   base::OnceCallback<void(Profile*)> gone_;
   SyncStart start_;
   bool meeting_ = false;

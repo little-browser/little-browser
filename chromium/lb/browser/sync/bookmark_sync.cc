@@ -50,10 +50,6 @@ constexpr char kFolder[] = "bookmark_folder";
 constexpr char kScopeField[] = "profile";
 constexpr base::TimeDelta kExportAfter = base::Seconds(1);
 
-std::string ProfileSyncId(Profile* profile) {
-  return SyncProfileId(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe());
-}
-
 // What sync calls the top level.
 const BookmarkNode* TopNode(BookmarkModel* model) {
 #if BUILDFLAG(IS_ANDROID)
@@ -84,7 +80,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
   ProfileBookmarks(Profile* profile, BookmarkModel* model, base::OnceCallback<void(Profile*)> gone)
       : profile_(profile),
         model_(model),
-        scope_(JsonString(ProfileSyncId(profile))),
+        scope_(*g_browser_process->local_state(), profile->GetBaseName().AsUTF8Unsafe()),
         gone_(std::move(gone)) {
     model_observation_.Observe(model);
     profile_observation_.Observe(profile);
@@ -99,7 +95,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
   void BookmarkModelLoaded(bool) override { Sync(); }
 
   void BookmarkModelChanged() override {
-    if (!applying_ && SyncService::Get().ready(SyncData::kBookmarks)) {
+    if (!applying_ && Ready()) {
       export_timer_.Start(FROM_HERE, kExportAfter,
                           base::BindOnce(&ProfileBookmarks::Export, base::Unretained(this)));
     }
@@ -110,8 +106,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
                            const BookmarkNode* node,
                            const std::set<GURL>&,
                            const base::Location&) override {
-    if (!applying_ && SyncService::Get().ready(SyncData::kBookmarks) &&
-        IsUnder(parent, TopNode(model_))) {
+    if (!applying_ && Ready() && IsUnder(parent, TopNode(model_))) {
       DeleteSubtree(node);
     }
     BookmarkModelChanged();
@@ -129,14 +124,16 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
     std::move(gone_).Run(profile_);
   }
 
+  bool Ready() const {
+    return !scope_.gone() && SyncService::Get().ready(SyncData::kBookmarks);
+  }
+
   // Whether the profile's sync id changed since its records were last read or written (it took
   // the group's, profile_sync.h): its tree goes up again under the new one, as at a first sync.
   bool TakeNewScope() {
-    const std::string scope = JsonString(ProfileSyncId(profile_));
-    if (scope == scope_) {
+    if (!scope_.Take()) {
       return false;
     }
-    scope_ = scope;
     start_ = SyncStart();
     return true;
   }
@@ -145,12 +142,11 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
   // comes back. After joining a group to replace this device's copy, only the group's comes.
   void Sync() {
     TakeNewScope();
-    if (!start_.Update(model_observation_.IsObserving() && model_->loaded() &&
-                       SyncService::Get().ready(SyncData::kBookmarks))) {
+    if (!start_.Update(model_observation_.IsObserving() && model_->loaded() && Ready())) {
       return;
     }
-    if (SyncService::Get().SendsOwnCopy(std::string(kKinds) + ":" + scope_,
-                                        ProfileSyncId(profile_))) {
+    if (SyncService::Get().SendsOwnCopy(std::string(kKinds) + ":" + JsonString(scope_.id()),
+                                        scope_.id())) {
       Export();
     }
     Apply();
@@ -175,7 +171,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
       if (node->is_url()) {
         fields.Set("url", node->url().spec());
       }
-      fields.Set(kScopeField, ProfileSyncId(profile_));
+      fields.Set(kScopeField, scope_.id());
       base::DictValue item;
       item.Set("id", node->uuid().AsLowercaseString());
       item.Set("kind", node->is_folder() ? kFolder : kBookmark);
@@ -194,7 +190,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
 
   void Export() {
     export_timer_.Stop();
-    if (!model_->loaded() || !SyncService::Get().ready(SyncData::kBookmarks)) {
+    if (!model_->loaded() || !Ready()) {
       return;
     }
     if (TakeNewScope()) {
@@ -204,7 +200,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
     const BookmarkNode* top = TopNode(model_);
     base::ListValue nodes;
     AddNodes(top, top, nodes);
-    SyncService::Get().MirrorLocal(kKinds, kScopeField, scope_,
+    SyncService::Get().MirrorLocal(kKinds, kScopeField, JsonString(scope_.id()),
                                    base::WriteJson(nodes).value_or("[]"));
   }
 
@@ -213,7 +209,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
       Sync();
       return;
     }
-    if (!start_.started() || !model_->loaded()) {
+    if (!start_.started() || !model_->loaded() || scope_.gone()) {
       return;
     }
     // A change not exported yet goes first, so applying keeps it.
@@ -221,11 +217,19 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
       Export();
     }
     SyncService::Get().MirrorTarget(
-        kKinds, kScopeField, scope_,
-        base::BindOnce(&ProfileBookmarks::OnTarget, weak_.GetWeakPtr()));
+        kKinds, kScopeField, JsonString(scope_.id()),
+        base::BindOnce(&ProfileBookmarks::OnTarget, weak_.GetWeakPtr(), scope_.id()));
   }
 
-  void OnTarget(std::string json) {
+  // The records under profile id `asked`.
+  void OnTarget(const std::string& asked, std::string json) {
+    if (asked != scope_.id()) {
+      return;  // another id's answer, from before this one's was asked for
+    }
+    if (!scope_.current()) {
+      Sync();  // the profile took another id meanwhile, or was deleted: then this does nothing
+      return;
+    }
     // Sync went off meanwhile: the target is of no group any more (an empty one would empty
     // the bookmarks).
     if (!model_observation_.IsObserving() || !start_.started()) {
@@ -335,7 +339,7 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
 
   const raw_ptr<Profile> profile_;
   const raw_ptr<BookmarkModel> model_;
-  std::string scope_;
+  SyncScope scope_;
   base::OnceCallback<void(Profile*)> gone_;
   SyncStart start_;
   bool applying_ = false;

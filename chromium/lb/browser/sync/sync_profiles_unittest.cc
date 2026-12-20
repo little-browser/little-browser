@@ -78,5 +78,51 @@ TEST(SyncProfilesTest, SyncAnswersAMadeProfilesQuestionsWhenWhatTheySetSyncs) {
   EXPECT_FALSE(ProfileMadeBySync(local_state, "Profile 1"));
 }
 
+// Looking an id up makes none: a deleted profile stays without one.
+TEST(SyncProfilesTest, FindingAnIdMakesNone) {
+  TestingPrefServiceSimple local_state;
+  RegisterLocalStatePrefs(local_state.registry());
+  EXPECT_EQ(FindSyncProfileId(local_state, "Default"), std::nullopt);
+  EXPECT_TRUE(local_state.GetDict(kSyncProfilesPref).empty());
+  const std::string id = SyncProfileId(local_state, "Default");
+  EXPECT_EQ(FindSyncProfileId(local_state, "Default"), id);
+}
+
+// A mirror follows its profile to the group's id once, and knows its old records by it.
+TEST(SyncProfilesTest, AScopeTakesItsProfilesNewId) {
+  TestingPrefServiceSimple local_state;
+  RegisterLocalStatePrefs(local_state.registry());
+  SyncScope scope(local_state, "Profile 1");
+  const std::string first = scope.id();
+  EXPECT_EQ(SyncProfileId(local_state, "Profile 1"), first);
+  EXPECT_TRUE(scope.current());
+  EXPECT_FALSE(scope.Take());
+
+  SetSyncProfileId(local_state, "Profile 1", "the group's");
+  EXPECT_FALSE(scope.current());
+  EXPECT_FALSE(scope.gone());
+  EXPECT_EQ(scope.id(), first);
+  EXPECT_TRUE(scope.Take());
+  EXPECT_EQ(scope.id(), "the group's");
+  EXPECT_TRUE(scope.current());
+  EXPECT_FALSE(scope.Take());
+}
+
+// A deleted profile's mirror, which may outlive it, takes no new id: with one, what it had would
+// go up again for a profile no device has, and its records would come back here.
+TEST(SyncProfilesTest, ADeletedProfilesScopeIsGoneAndMakesNoId) {
+  TestingPrefServiceSimple local_state;
+  RegisterLocalStatePrefs(local_state.registry());
+  SyncScope scope(local_state, "Profile 1");
+  const std::string id = scope.id();
+  EXPECT_FALSE(scope.gone());
+  ForgetSyncProfileId(local_state, "Profile 1");
+  EXPECT_TRUE(scope.gone());
+  EXPECT_FALSE(scope.current());
+  EXPECT_FALSE(scope.Take());
+  EXPECT_EQ(scope.id(), id);
+  EXPECT_TRUE(local_state.GetDict(kSyncProfilesPref).empty());
+}
+
 }  // namespace
 }  // namespace lb

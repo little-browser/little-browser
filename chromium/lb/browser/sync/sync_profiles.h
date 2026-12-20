@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 
+#include "base/memory/raw_ref.h"
+
 class PrefService;
 
 namespace lb {
@@ -20,6 +22,9 @@ namespace lb {
 
 // The id of the profile in directory `dir`, made on first use.
 std::string SyncProfileId(PrefService& local_state, std::string_view dir);
+
+// The same without making one: nullopt for a profile that has none, as a deleted one.
+std::optional<std::string> FindSyncProfileId(const PrefService& local_state, std::string_view dir);
 
 // Gives the profile in directory `dir` the sync id `id`.
 void SetSyncProfileId(PrefService& local_state, std::string_view dir, std::string_view id);
@@ -43,6 +48,32 @@ bool SyncAnswersPasswordManagerChoice(const PrefService& local_state, std::strin
 // The directory of the profile with sync id `id`; nullopt for a profile this browser doesn't
 // have (another device's).
 std::optional<std::string> ProfileDirForSyncId(const PrefService& local_state, std::string_view id);
+
+// The sync id a mirror of the profile in directory `dir` reads and writes records under, made on
+// first use. It changes when the profile takes the group's, and ends when the profile is deleted,
+// which a loaded profile's mirror, or one Chromium loads in order to delete, outlives.
+class SyncScope {
+ public:
+  SyncScope(PrefService& local_state, std::string dir);
+  SyncScope(const SyncScope&) = delete;
+  SyncScope& operator=(const SyncScope&) = delete;
+  ~SyncScope();
+
+  // As last taken.
+  const std::string& id() const { return id_; }
+  // Takes the profile's id if it has another now, and says whether it did. Not a deleted one's.
+  bool Take();
+  // The profile was deleted: its mirror does nothing any more, so nothing of it goes up again
+  // under a new id, or comes back here from the records.
+  bool gone() const;
+  // Whether `id()` is still the profile's: else records asked for under it aren't its any more.
+  bool current() const;
+
+ private:
+  const raw_ref<PrefService> local_state_;
+  const std::string dir_;
+  std::string id_;
+};
 
 }  // namespace lb
 

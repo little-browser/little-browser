@@ -19,6 +19,7 @@
 #include "chrome/browser/profiles/profile_manager_observer.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "lb/browser/sync/sync_data.h"
+#include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/sync/sync_service.h"
 #include "lb/browser/sync/sync_start.h"
 
@@ -84,14 +85,15 @@ class KeyedMirror : public SyncObserver, public ProfileObserver {
   std::string NodesOf(const std::string& items_json) const;
   void Export();
   void Apply();
-  void OnTarget(bool meeting, std::string json);
+  // The records under profile id `asked`.
+  void OnTarget(const std::string& asked, bool meeting, std::string json);
 
   const raw_ptr<Profile> profile_;
   const char* const kind_;
   const SyncData data_;
   const base::TimeDelta export_after_;
   base::OnceCallback<void(Profile*)> gone_;
-  std::string scope_;
+  SyncScope scope_;
   bool model_gone_ = false;
   SyncStart start_;
   bool meeting_ = false;

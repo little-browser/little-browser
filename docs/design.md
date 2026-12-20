@@ -694,7 +694,11 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   keeps the space's tabs while showing another takes them when it shows it again
   (`chromium/lb/browser/sync/pinned_sync.h`). Profiles mirror from Chromium's
   `ProfileAttributesStorage`, and each shell makes and deletes them as its Settings do
-  (`chromium/lb/browser/sync/profile_sync.h`).
+  (`chromium/lb/browser/sync/profile_sync.h`). A deleted profile's mirrors stop with its sync id
+  (`SyncScope`, `sync_profiles.h`), though Chromium may keep it loaded, or load it to delete it:
+  nothing of it goes up again or comes back. Deleting it deletes its own record and its spaces'
+  and their tabs'; its other records stay in the group, encrypted, with no profile that shows
+  them.
   Each time sync turns on (the first time, again after it was off, or when joining a group), a
   model's own copy goes up before the merged records come back, so what only this device had is
   kept (`chromium/lb/browser/sync/sync_start.h`). The merged records a model takes always have
