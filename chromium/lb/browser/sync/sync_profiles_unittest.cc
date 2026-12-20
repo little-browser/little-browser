@@ -124,5 +124,15 @@ TEST(SyncProfilesTest, ADeletedProfilesScopeIsGoneAndMakesNoId) {
   EXPECT_TRUE(local_state.GetDict(kSyncProfilesPref).empty());
 }
 
+// A profile that couldn't be made leaves the list, but one sync was making stays: removing it
+// would delete it on the devices that have it.
+TEST(SyncProfilesTest, AProfileSyncCouldNotMakeStaysListed) {
+  TestingPrefServiceSimple local_state;
+  RegisterLocalStatePrefs(local_state.registry());
+  MarkProfileMadeBySync(local_state, "Profile 1");
+  EXPECT_FALSE(DropsProfileNotCreated(local_state, "Profile 1"));
+  EXPECT_TRUE(DropsProfileNotCreated(local_state, "Profile 2"));
+}
+
 }  // namespace
 }  // namespace lb

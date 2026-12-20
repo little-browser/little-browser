@@ -41,6 +41,7 @@
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/sync/sync_profiles.h"
 
 namespace lb {
 
@@ -165,8 +166,10 @@ static std::string JNI_Profiles_Create(JNIEnv* env,
       [](const base::FilePath& path, base::OnceCallback<void(Profile*)> ready, Profile* profile) {
         ProfileManager* manager = Manager();
         if (!profile && manager && !manager->GetProfileByPath(path) &&
+            DropsProfileNotCreated(*g_browser_process->local_state(),
+                                   path.BaseName().AsUTF8Unsafe()) &&
             manager->GetProfileAttributesStorage().GetProfileAttributesWithPath(path)) {
-          // Not made after all: not listed either.
+          // Not made after all: not listed either, but for one another device has.
           manager->GetProfileAttributesStorage().RemoveProfile(path);
         }
         std::move(ready).Run(profile);

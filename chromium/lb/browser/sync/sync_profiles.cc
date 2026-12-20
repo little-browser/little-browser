@@ -55,6 +55,10 @@ bool ProfileMadeBySync(const PrefService& local_state, std::string_view dir) {
   return std::ranges::contains(local_state.GetList(kSyncMadeProfilesPref), base::Value(dir));
 }
 
+bool DropsProfileNotCreated(const PrefService& local_state, std::string_view dir) {
+  return !ProfileMadeBySync(local_state, dir);
+}
+
 bool SyncAnswersSearchChoice(const PrefService& local_state, std::string_view dir) {
   return ProfileMadeBySync(local_state, dir) && SyncsData(local_state, SyncData::kSettings);
 }

@@ -39,6 +39,11 @@ void ForgetSyncProfileId(PrefService& local_state, std::string_view dir);
 void MarkProfileMadeBySync(PrefService& local_state, std::string_view dir);
 bool ProfileMadeBySync(const PrefService& local_state, std::string_view dir);
 
+// Whether a profile whose creation failed leaves the list: not one sync made. Taking that away
+// would delete the group's record of it, and the profile on every other device; it is made when it
+// is next opened instead.
+bool DropsProfileNotCreated(const PrefService& local_state, std::string_view dir);
+
 // Whether sync answers a first-run question for the profile in `dir`, so it isn't asked: one sync
 // made, with Settings syncing (its search engine comes from the other device), or with Extensions
 // syncing (its password manager does).
