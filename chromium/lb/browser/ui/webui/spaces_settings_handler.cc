@@ -96,8 +96,8 @@ std::set<base::FilePath>& Watched() {
   return *watched;
 }
 
-// Removes a deleted profile's spaces once Chromium has taken the profile away, then itself. One
-// per profile: if the deletion is cancelled (Stay on a page's leave prompt), it waits for the next.
+// Removes a deleted profile's spaces and archived tabs once Chromium has taken the profile away,
+// then itself. One per profile: if the deletion is cancelled (Stay on a page's leave prompt), it waits for the next.
 class SpacesOfDeletedProfile : public ProfileAttributesStorageObserver {
  public:
   SpacesOfDeletedProfile(ProfileAttributesStorage& storage, base::FilePath path)

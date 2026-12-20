@@ -220,7 +220,10 @@ public final class SpaceStore {
         SpaceStoreJni.get().remove(id);
     }
 
-    /** Removes every space of profile {@code dir} and their saved tabs, as it is deleted. */
+    /**
+     * Removes every space of profile {@code dir} with their saved tabs, and the profile's archived
+     * tabs, as it is deleted.
+     */
     public static void removeOfProfile(String dir) {
         SpaceStoreJni.get().removeOfProfile(dir);
     }

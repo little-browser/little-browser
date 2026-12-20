@@ -40,7 +40,7 @@ import java.util.Set;
  * menu. The archive by day, newest first, under "Today", "Yesterday" or the date; a row for each
  * tab, or for a group's tabs archived together. Tapping a row restores it (its host does, into
  * its space) and closes the screen; its ✕ removes it; Clear archive empties the list. It lists
- * the window's profile's spaces' tabs and those of spaces no longer here, as the desktop's does
+ * the window's profile's tabs, also those of its deleted spaces, as the desktop's does
  * (ArchiveStore.readForProfile); another profile's are that profile's own. The rows
  * are lb-core's (ArchiveStore); the list is built from them here, and again whenever the archive
  * changes while it shows (an archive pass, another window, sync).

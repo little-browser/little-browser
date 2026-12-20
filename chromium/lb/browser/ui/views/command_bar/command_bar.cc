@@ -763,7 +763,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
     const std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time::Now());
     const std::string profile =
         browser()->GetProfile()->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();
-    const std::vector<Space> spaces = ReadSpaces(local_state, "");
+    const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
     std::vector<std::vector<std::string>> row_ids(archive.size());
     for (const ArchiveRow& row : ArchiveRows(archive, base::Time::Now())) {
       std::vector<std::string> ids;

@@ -1447,7 +1447,7 @@ public class LbPhoneShell {
             archived.add(info(today.get(i), /* active= */ false));
         }
         if (leaving.isEmpty()) return;
-        ArchiveStore.add(mSpaceId, SpaceTabs.toSaved(archived));
+        ArchiveStore.add(mSpaceId, mWindowProfile, SpaceTabs.toSaved(archived));
         model.getTabRemover()
                 .forceCloseTabs(
                         TabClosureParams.closeTabs(leaving)
@@ -4052,8 +4052,8 @@ public class LbPhoneShell {
                                 showTab(entry.spaceId, entry.index);
                             }));
         }
-        // The archived tabs this window lists, as Archived tabs does: its profile's spaces', and
-        // those of spaces no longer here (lb::ArchiveOfProfile).
+        // The archived tabs this window lists, as Archived tabs does: its profile's, also those of
+        // its deleted spaces (lb::ArchiveOfProfile).
         List<ArchiveStore.Entry> archive = ArchiveStore.readForProfile(mWindowProfile);
         for (ArchiveStore.Entry entry : SearchTabs.pickArchived(query, archive)) {
             String host = TabInfo.siteOf(entry.url);

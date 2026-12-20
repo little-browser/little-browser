@@ -8,7 +8,7 @@
 namespace lb {
 
 // The archive follows sync under "Open tabs and groups" (docs/design.md section 8.3): each
-// profile's archived tabs (the archive's tabs whose space is the profile's), as Local State keeps
+// profile's archived tabs (lb::IsArchivedTabOf), as Local State keeps
 // them (spaces/archive_store.h), are mirrored into `archived_tab` records and back
 // (keyed_sync.h), on every Chromium platform. Restoring or removing a tab on one device takes it
 // out of the archive on the others.

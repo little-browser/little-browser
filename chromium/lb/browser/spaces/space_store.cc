@@ -12,6 +12,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/spaces/archive_rules.h"
 #include "lb/browser/spaces/archive_store.h"
 
 namespace lb {
@@ -32,6 +33,23 @@ bool Exists(const PrefService& local_state, std::string_view id) {
   return std::ranges::any_of(local_state.GetList(kSpacesPref), [&](const base::Value& entry) {
     return IsSpace(entry) && HasId(entry, id);
   });
+}
+
+// Runs `change` on each archived tab of the space with `id`.
+void ChangeArchivedTabs(PrefService& local_state,
+                        std::string_view id,
+                        base::FunctionRef<void(ArchivedTab&)> change) {
+  std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time());
+  bool changed = false;
+  for (ArchivedTab& tab : archive) {
+    if (tab.space == id) {
+      change(tab);
+      changed = true;
+    }
+  }
+  if (changed) {
+    WriteArchive(local_state, archive);
+  }
 }
 
 base::ListValue ToRecords(const std::vector<SavedTab>& tabs) {
@@ -104,10 +122,18 @@ void MoveSpace(PrefService& local_state, std::string_view id, size_t index) {
 }
 
 void RemoveSpace(PrefService& local_state, std::string_view id) {
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
+  const auto space = std::ranges::find(spaces, id, &Space::id);
   ScopedDictPrefUpdate(local_state, kSpaceTabsPref)->Remove(id);
   ScopedListPrefUpdate(local_state, kSpacesPref)->EraseIf([&](const base::Value& entry) {
     return HasId(entry, id);
   });
+  // Its archived tabs stay, and are still its profile's. Last, so that who lists them then (the
+  // Archived tabs list) finds the space gone.
+  if (space != spaces.end()) {
+    ChangeArchivedTabs(local_state, id,
+                       [&](ArchivedTab& tab) { tab.profile = space->profile; });
+  }
 }
 
 bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view new_id) {
@@ -129,17 +155,8 @@ bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view
     }
   }
   // Its archived tabs are still its: they sync, show in search and restore into it.
-  std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time());
-  bool archived = false;
-  for (ArchivedTab& tab : archive) {
-    if (tab.space == id) {
-      tab.space = std::string(new_id);
-      archived = true;
-    }
-  }
-  if (archived) {
-    WriteArchive(local_state, archive);
-  }
+  ChangeArchivedTabs(local_state, id,
+                     [&](ArchivedTab& tab) { tab.space = std::string(new_id); });
   return true;
 }
 
@@ -152,8 +169,13 @@ bool FollowRenamedSpace(PrefService& profile_prefs, std::string_view id, std::st
 }
 
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir) {
-  // A space saved without a profile is the first one's, which is never deleted.
-  for (const Space& space : ReadSpaces(local_state, "")) {
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
+  std::vector<ArchivedTab> archive = ReadArchive(local_state, base::Time());
+  if (std::erase_if(archive,
+                    [&](const ArchivedTab& tab) { return IsArchivedTabOf(tab, spaces, dir); })) {
+    WriteArchive(local_state, archive);
+  }
+  for (const Space& space : spaces) {
     if (space.profile == dir) {
       RemoveSpace(local_state, space.id);
     }

@@ -63,6 +63,9 @@ class KeyedMirror : public SyncObserver, public ProfileObserver {
   virtual base::DictValue Local() = 0;
   virtual void Set(const std::string& key, const base::Value& value) = 0;
   virtual void Remove(const std::string& key) = 0;
+  // Sets `items`, all the records change here at once, one by one with Set. For a subclass whose
+  // items depend on one another.
+  virtual void SetAll(const base::DictValue& items);
   // Sync's state or the switches changed, before the mirror looks at them again.
   virtual void StateChanged() {}
   // Before the subclass's model goes (its KeyedService shutdown): no more calls into it.

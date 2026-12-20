@@ -202,18 +202,19 @@ The centre of the browser. A floating palette in the middle of the window.
   and Settings): "Delete ‹name›?", as its tabs close in every window, pinned ones included.
 - **A new space opens on the welcome page**, as the browser's first window does. ❌ Android: it
   has no welcome page (its first run is Chromium's own screens), so a new space opens empty.
-- **Settings › Profiles** lists every profile, each with how many spaces it has and their names
-  ("2 spaces: 🏠 Personal, 💼 Work"), this window's marked, and **New profile**, which makes one
-  with a first space of its name (a profile is reached through its spaces). A profile opens its
-  own page, **Settings › Profiles › ‹name›**, where it is managed without switching to it: its
-  name, its spaces (**Manage spaces** opens Settings › Spaces), **Import bookmarks and settings**
-  into it, **All of this profile's settings** (search engine, passwords, extensions…, for another
-  profile in a window of it) and **Delete**, which asks first, then deletes it with its spaces and
-  their tabs and closes its windows. The last profile, or one whose spaces are all the spaces there
-  are, can't be deleted (lb-core's `can_delete_profile`). On Android each profile is a row with its
-  spaces below; tapping it offers Rename and Delete; its Settings are those of its own window, so
-  there is no settings or import entry per profile, and neither the first profile (Personal),
-  which Android starts with, nor the profile of the Settings page itself can be deleted.
+- **Settings › Profiles** lists every profile, each with how many spaces it has and their names ("2
+  spaces: 🏠 Personal, 💼 Work"), this window's marked, and **New profile**, which makes one with a
+  first space of its name (a profile is reached through its spaces). A profile opens its own page,
+  **Settings › Profiles › ‹name›**, where it is managed without switching to it: its name, its
+  spaces (**Manage spaces** opens Settings › Spaces), **Import bookmarks and settings** into it,
+  **All of this profile's settings** (search engine, passwords, extensions…, for another profile in
+  a window of it) and **Delete**, which asks first, then deletes it with its spaces and their tabs,
+  archived ones included (also those of spaces deleted before it), and closes its windows. The last
+  profile, or one whose spaces are all the spaces there are, can't be deleted (lb-core's
+  `can_delete_profile`). On Android each profile is a row with its spaces below; tapping it offers
+  Rename and Delete; its Settings are those of its own window, so there is no settings or import
+  entry per profile, and neither the first profile (Personal), which Android starts with, nor the
+  profile of the Settings page itself can be deleted.
 - **Order.** The spaces keep one order everywhere: the footer, the menus, Ctrl+1…9 and the
   swipe follow it. Drag a space's icon along the footer to move it; the others make room as it
   passes their middle, and it stays where it is let go (a drag isn't a click, so the window
@@ -326,18 +327,21 @@ The centre of the browser. A floating palette in the middle of the window.
     back whole.
   - *The archive* keeps a tab for 30 days, then drops it (history still has it, if history is
     on). It syncs with *Open tabs and groups* (section 15): a tab archived on one device is in every
-    device's archive, and restoring or removing it on one takes it out on the others.
-  - *Archived tabs*, a list: newest first, under day headings ("Today", "Yesterday", "Mon 30
-    Nov"); each row shows the page's title, site and space (on computers its icon too), and an
-    archived group is one row with its name and tab count. It lists the tabs of the spaces of the
-    window's profile, and those of spaces that are gone; another profile's are in that profile's
-    list. Clicking a row restores it into its space as a today tab, a new tab with a new id (a
-    group whole, as one group), and shows it; each row's ✕ removes it, and *Clear archive* empties
-    only the list shown. The list updates while it is open: a tab archived, restored or removed
-    meanwhile, here or on another device, comes or goes. On a phone, tapping a row that went
-    meanwhile restores nothing and leaves the screen open. On computers it opens over the window, from the command bar ("Archived tabs"), the
-    footer's space menu and the Spaces menu; on Android from *Archived tabs* on home's page panel
-    (tablets: the ⋮ menu's Spaces ▸), a full screen.
+    device's archive, and restoring or removing it on one takes it out on the others. Deleting a
+    space keeps its archived tabs; deleting a profile deletes its own (section 5).
+  - *Archived tabs*, a list: newest first, under day headings ("Today", "Yesterday", "Mon 30 Nov");
+    each row shows the page's title, site and space (on computers its icon too), and an archived
+    group is one row with its name and tab count. It lists the tabs of the window's profile, also
+    those of its deleted spaces; another profile's are in that profile's list. (One whose profile
+    isn't known, as its space was deleted before the archive kept profiles, is in every list, and
+    goes only after its 30 days or when it is removed.) Clicking a row restores it into its space,
+    or the shown one if that is gone, as a today tab, a new tab with a new id (a group whole, as one
+    group), and shows it; each row's ✕ removes it, and *Clear archive* empties only the list shown.
+    The list updates while it is open: a tab archived, restored or removed meanwhile, here or on
+    another device, comes or goes. On a phone, tapping a row that went meanwhile restores nothing
+    and leaves the screen open. On computers it opens over the window, from the command bar
+    ("Archived tabs"), the footer's space menu and the Spaces menu; on Android from *Archived tabs*
+    on home's page panel (tablets: the ⋮ menu's Spaces ▸), a full screen.
   - Phones also get **Archive Now** on home's page panel: the space's today tabs, except the
     shown one, go to the archive at once.
   - The command bar and the phone's search screen find archived tabs too, marked "Archived";
@@ -966,8 +970,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   them), the last 30 days of history, and on computers the extensions from the Chrome Web Store,
   which install on the others. Everything syncs until turned off in *What syncs*.
   A profile made, renamed or deleted on one device is on the others too; deleting one deletes it,
-  with its spaces, logins and history, on every device (Android keeps its first profile, which
-  stays as a profile of its own). Each profile's search engine, whether sites can show ads and the
+  with its spaces, archived tabs, logins and history, on every device (Android keeps its first
+  profile, which stays as a profile of its own). Each profile's search engine, whether sites can show ads and the
   sites where ads are allowed or blocked follow it too, as do whether playing videos pop out and the
   sites where that is allowed or blocked (section 6), and so does auto-archive's setting (section
   6), which is the browser's: a change on one device changes every device's; a device that joins takes the others'

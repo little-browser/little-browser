@@ -13,13 +13,15 @@
 
 namespace lb {
 
-// Auto-archive's (docs/ux.md §6) choices a window makes on Chromium's types, as plain rules.
+// Auto-archive's (docs/ux.md §6) choices on Chromium's types, for the windows, sync and the
+// deletion of a profile, as plain rules: whose an archived tab is (lb-core's archive.rs), and which
+// tabs are in use. `spaces` are all the spaces, each with its profile (ReadSpacesWithProfiles).
 // Unit tested in archive_rules_unittest.cc.
 
 // Whether a window in profile `profile` (a directory name) lists, and finds, archived tab `tab`
-// (the Archived tabs list, the command bar): a tab of one of its own profile's spaces
-// (ListsSpaceTabs), or of a space no longer here, which restores into the shown space. A tab of
-// another profile's space is that profile's alone. `spaces` are all the spaces.
+// (the Archived tabs list, the command bar): its own profile's (IsArchivedTabOf), and one whose
+// profile nothing tells (an older version archived it, and its space is gone). Another profile's
+// is that profile's alone. One whose space is gone restores into the shown space.
 bool ListsArchivedTab(const ArchivedTab& tab,
                       const std::vector<Space>& spaces,
                       std::string_view profile);
@@ -28,6 +30,20 @@ bool ListsArchivedTab(const ArchivedTab& tab,
 std::vector<ArchivedTab> ArchiveOfProfile(std::vector<ArchivedTab> archive,
                                           const std::vector<Space>& spaces,
                                           std::string_view profile);
+
+// Whether archived tab `tab` is profile `profile`'s, so that it syncs with it and goes when it is
+// deleted: by its space's profile, or once its space isn't here, by the one it was kept with
+// (ArchivedTab::profile). A tab with neither is no profile's.
+bool IsArchivedTabOf(const ArchivedTab& tab,
+                     const std::vector<Space>& spaces,
+                     std::string_view profile);
+
+// Whether profile `profile` takes `tab`, which its sync records bring: not a tab whose space here
+// is another profile's, nor one `archive` has as another profile's. Those records are out of date.
+bool TakesSyncedTab(const ArchivedTab& tab,
+                    const std::vector<ArchivedTab>& archive,
+                    const std::vector<Space>& spaces,
+                    std::string_view profile);
 
 // A today tab as a window sees it when auto-archive passes.
 struct TodayTabState {

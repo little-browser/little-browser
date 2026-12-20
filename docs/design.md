@@ -659,15 +659,19 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   tabs a group at a time: a tab leaves a group it isn't in any more, joins its synced group, then
   moves into place, each move to the left, so no move splits a group; a split view comes apart
   only when its tabs stop being neighbours.
-- **The archive** (auto-archive, ux.md §6) is one record per archived tab, kept by profile and
-  tab id (`archived_tab`, `sync/keyed.rs`, as addresses are), under *Open tabs and groups*: a tab belongs to
-  the profile of the space it was archived from (one from a space this device doesn't have, to the
-  profile whose records brought it). Its record carries its link, title, name, space, group, its
-  `order` among the tabs archived with it and when it was archived; lb-core drops a tab after 30
-  days, and its record with it. Restoring or removing a tab deletes its record; a restored tab or
-  group comes back with a new id. The auto-archive setting is one browser-wide `setting` record
-  (`auto_archive`, in the browser's scope, `""`, not a profile's), since it is one setting for the
-  whole browser.
+- **The archive** (auto-archive, ux.md §6) is one record per archived tab, kept by profile and tab
+  id (`archived_tab`, `sync/keyed.rs`, as addresses are), under *Open tabs and groups*: a tab
+  belongs to the profile of the space it was archived from, also once that space is deleted; one
+  from a space this device doesn't have, to the profile whose records brought it. The device keeps
+  the profile with the tab (`lb::ArchivedTab::profile`), not in the record, and deletes the tab with
+  it (lb-core's `archive::is_of`). A profile takes no tab its records bring that is another
+  profile's here: they are out of date (`archive::takes_synced`). Its record carries its link,
+  title, name, space, group, its `order` among the tabs archived with it, for which a check's
+  records are set all at once (`archive::with_items`), and when it was archived; lb-core drops a tab
+  after 30 days, and its record with it. Restoring or removing a tab deletes its record; a restored
+  tab or group comes back with a new id. The auto-archive setting is one browser-wide `setting`
+  record (`auto_archive`, in the browser's scope, `""`, not a profile's), since it is one setting
+  for the whole browser.
 - **Send to device** (ux.md §15) is a `sent_tab` record (`sync/sent.rs`) addressed to one device
   by its id: the page's link and title, the sender's name, the space it was sent from and the
   tab's sync id. Any device of the group can write one for any other, whatever their switches.

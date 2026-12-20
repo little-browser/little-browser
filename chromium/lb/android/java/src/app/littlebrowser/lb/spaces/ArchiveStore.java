@@ -139,8 +139,9 @@ public final class ArchiveStore {
 
     /**
      * The archive a window of profile {@code profile} (a directory name) lists, as {@link #read}:
-     * its own profile's spaces' tabs, and those of spaces no longer here, which restore into the
-     * shown space (lb::ArchiveOfProfile, as on the desktop). Another profile's are its own.
+     * its own profile's tabs, also those of its deleted spaces, which restore into the shown
+     * space, and those whose profile nothing tells (lb::ArchiveOfProfile, as on the desktop).
+     * Another profile's are its own.
      */
     public static List<Entry> readForProfile(String profile) {
         long now = System.currentTimeMillis();
@@ -218,8 +219,11 @@ public final class ArchiveStore {
         return ArchiveStoreJni.get().toArchiveNow(groups, inUse);
     }
 
-    /** Adds {@code tabs} of space {@code spaceId} to the top of the archive. */
-    public static void add(String spaceId, List<SavedTab> tabs) {
+    /**
+     * Adds {@code tabs} of space {@code spaceId} to the top of the archive, for a window of profile
+     * {@code profile} (a directory name): whose they are if the space is gone.
+     */
+    public static void add(String spaceId, String profile, List<SavedTab> tabs) {
         int n = tabs.size();
         String[] urls = new String[n];
         String[] titles = new String[n];
@@ -239,7 +243,16 @@ public final class ArchiveStore {
             syncIds[i] = tab.syncId;
         }
         ArchiveStoreJni.get()
-                .add(spaceId, urls, titles, names, groupIds, groupTitles, groupColors, syncIds);
+                .add(
+                        spaceId,
+                        profile,
+                        urls,
+                        titles,
+                        names,
+                        groupIds,
+                        groupTitles,
+                        groupColors,
+                        syncIds);
     }
 
     /** Removes the tabs with {@code ids} (restored, or removed from the list). */
@@ -350,6 +363,7 @@ public final class ArchiveStore {
 
         void add(
                 @JniType("std::string") String spaceId,
+                @JniType("std::string") String profile,
                 @JniType("std::vector<std::string>") String[] urls,
                 @JniType("std::vector<std::string>") String[] titles,
                 @JniType("std::vector<std::string>") String[] names,

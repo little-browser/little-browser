@@ -42,7 +42,8 @@ void SetSpaceField(PrefService& local_state, std::string_view id, std::string_vi
 // is the footer's, the menus' and Ctrl+1…9's (docs/ux.md §5).
 void MoveSpace(PrefService& local_state, std::string_view id, size_t index);
 
-// Removes the space with `id` and its saved tabs.
+// Removes the space with `id` and its saved tabs. Its archived tabs stay, with its profile
+// (ArchivedTab::profile).
 void RemoveSpace(PrefService& local_state, std::string_view id);
 
 // Gives the space with `id` the id `new_id`, its saved tabs and its archived tabs going with it,
@@ -55,7 +56,8 @@ bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view
 // prefs registered.
 bool FollowRenamedSpace(PrefService& profile_prefs, std::string_view id, std::string_view new_id);
 
-// Removes every space of profile `dir` (as RemoveSpace), when that profile is deleted.
+// Removes every space of profile `dir` (as RemoveSpace), when that profile is deleted, and its
+// archived tabs, also those of spaces deleted before it (IsArchivedTabOf).
 void RemoveSpacesOfProfile(PrefService& local_state, std::string_view dir);
 
 // The saved tabs of the space with `id`, in order; none if it has none saved.

@@ -4,9 +4,11 @@
 
 #include "lb/browser/spaces/space_store.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
+#include "base/test/bind.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/prefs/testing_pref_service.h"
@@ -221,6 +223,79 @@ TEST_F(SpaceStoreTest, RemoveSpacesOfProfileTakesOnlyItsSpaces) {
   EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("c"));
   RemoveSpacesOfProfile(prefs_, "Default");
   EXPECT_TRUE(Ids().empty());
+}
+
+TEST_F(SpaceStoreTest, ADeletedProfileTakesItsArchivedTabs) {
+  auto add_space = [&](const std::string& id, const std::string& profile) {
+    Space space = MakeSpace(id, id);
+    space.profile = profile;
+    AppendSpace(prefs_, space);
+  };
+  add_space("a", "Default");
+  add_space("a2", "Default");
+  add_space("b", "Profile 1");
+  add_space("c", "Profile 1");
+  add_space("moved", "Profile 1");
+  const base::Time now = base::Time::Now();
+  auto archive = [&](const std::string& space, const std::string& profile = "") {
+    ArchivedTab tab;
+    tab.profile = profile;
+    tab.id = "of " + space;
+    tab.url = GURL("https://" + space + ".example/");
+    tab.space = space;
+    tab.archived = now;
+    AddToArchive(prefs_, {tab}, now);
+  };
+  for (const char* space : {"a", "a2", "b", "c", "unknown"}) {
+    archive(space);
+  }
+  // Archived in, or synced by, the profile its space was in then.
+  archive("moved", "Profile 1");
+  auto archived = [&] {
+    std::set<std::string> ids;
+    for (const ArchivedTab& tab : ReadArchive(prefs_, now)) {
+      ids.insert(tab.id);
+    }
+    return ids;
+  };
+  SetSpaceField(prefs_, "moved", "profile", base::Value("Default"));
+  // A deleted space's archived tabs stay, as its profile's at the time.
+  RemoveSpace(prefs_, "a2");
+  RemoveSpace(prefs_, "c");
+  RemoveSpace(prefs_, "moved");
+  EXPECT_EQ(archived().size(), 6u);
+
+  RemoveSpacesOfProfile(prefs_, "Profile 1");
+  EXPECT_EQ(Ids(), std::vector<std::string>{"a"});
+  // The other profile's stay, also of a space it had at the end, and one whose profile nothing
+  // tells.
+  EXPECT_EQ(archived(), (std::set<std::string>{"of a", "of a2", "of moved", "of unknown"}));
+}
+
+TEST_F(SpaceStoreTest, ASpaceSavedWithoutAProfileGoesWithTheFirst) {
+  prefs_.SetList(kSpacesPref, base::ListValue().Append(
+                                  base::DictValue().Set("id", "old").Set("name", "Old")));
+  ASSERT_EQ(Ids(), std::vector<std::string>{"old"});
+  RemoveSpacesOfProfile(prefs_, "Profile 1");
+  EXPECT_EQ(Ids(), std::vector<std::string>{"old"});
+  RemoveSpacesOfProfile(prefs_, "Default");
+  EXPECT_TRUE(Ids().empty());
+}
+
+TEST_F(SpaceStoreTest, WhoHearsOfADeletedSpacesArchivedTabsFindsItGone) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  ArchivedTab tab;
+  tab.id = "t";
+  tab.url = GURL("https://a.example/");
+  tab.space = "a";
+  tab.archived = base::Time::Now();
+  AddToArchive(prefs_, {tab}, tab.archived);
+  std::vector<std::string> then = {"not heard"};
+  PrefChangeRegistrar registrar;
+  registrar.Init(&prefs_);
+  registrar.Add(kArchivePref, base::BindLambdaForTesting([&] { then = Ids(); }));
+  RemoveSpace(prefs_, "a");
+  EXPECT_TRUE(then.empty());
 }
 
 TEST_F(SpaceStoreTest, TabsRoundTripPerSpace) {

@@ -9,6 +9,7 @@
 //! tested there; this module only converts types. An absent optional value is -1; a missing link
 //! or group is empty.
 
+use lb_core::sync::keyed::Items;
 use lb_core::{archive, load_progress, password_manager, pinned_groups, setting_question, tabs};
 
 #[cxx::bridge(namespace = "lb::core")]
@@ -31,6 +32,7 @@ mod ffi {
         group_title: String,
         group_color: i32,
         archived_ms: i64,
+        profile: String,
     }
 
     /// A row of the Archived tabs list: the indexes of its tabs, and how many days ago.
@@ -187,6 +189,24 @@ mod ffi {
         /// The archive as sync's items (one JSON object, tab id to value), and back, newest first.
         fn archive_items(archive: &Vec<ArchivedTab>) -> String;
         fn archive_from_items(items_json: &str) -> Vec<ArchivedTab>;
+        /// `mine`, the archived tabs of `profile`, with its records' items (JSON) set in them.
+        fn archive_with_items(
+            mine: &Vec<ArchivedTab>,
+            items_json: &str,
+            profile: &str,
+        ) -> Vec<ArchivedTab>;
+        /// Whose an archived tab is, by the profile it was kept with and its space's (empty when
+        /// the space isn't here): whether `profile`'s, whether a window in it lists the tab, and
+        /// whether it takes the tab from its records (`here`: whether the archive has it already,
+        /// kept with `kept_with`).
+        fn archive_is_of(kept_with: &str, space_profile: &str, profile: &str) -> bool;
+        fn archive_is_listed(kept_with: &str, space_profile: &str, window_profile: &str) -> bool;
+        fn archive_takes_synced(
+            space_profile: &str,
+            here: bool,
+            kept_with: &str,
+            profile: &str,
+        ) -> bool;
 
         fn may_hold_unsaved_input(state: &PinnedCloseState) -> bool;
         fn decide_pinned_close(state: &PinnedCloseState) -> PinnedCloseOutcome;
@@ -643,6 +663,7 @@ fn to_ffi_archived(t: archive::ArchivedTab) -> ffi::ArchivedTab {
         group_title: group.title,
         group_color: group.color.clamp(0, i32::MAX.into()) as i32,
         archived_ms: t.archived_ms.min(i64::MAX as u64) as i64,
+        profile: t.profile,
     }
 }
 
@@ -659,6 +680,7 @@ fn from_ffi_archived(t: &ffi::ArchivedTab) -> archive::ArchivedTab {
             color: t.group_color.into(),
         }),
         archived_ms: ms(t.archived_ms),
+        profile: t.profile.clone(),
     }
 }
 
@@ -703,13 +725,45 @@ fn archive_items(archive: &Vec<ffi::ArchivedTab>) -> String {
     .to_string()
 }
 
-fn archive_from_items(items_json: &str) -> Vec<ffi::ArchivedTab> {
-    let items = match serde_json::from_str::<serde_json::Value>(items_json) {
+fn items_of(json: &str) -> Items {
+    match serde_json::from_str::<serde_json::Value>(json) {
         Ok(serde_json::Value::Object(map)) => map.into_iter().collect(),
         _ => Default::default(),
-    };
-    archive::from_items(&items)
+    }
+}
+
+fn archive_from_items(items_json: &str) -> Vec<ffi::ArchivedTab> {
+    archive::from_items(&items_of(items_json))
         .into_iter()
         .map(to_ffi_archived)
         .collect()
+}
+
+fn archive_with_items(
+    mine: &Vec<ffi::ArchivedTab>,
+    items_json: &str,
+    profile: &str,
+) -> Vec<ffi::ArchivedTab> {
+    archive::with_items(&from_ffi_archive(mine), &items_of(items_json), profile)
+        .into_iter()
+        .map(to_ffi_archived)
+        .collect()
+}
+
+/// A space's profile as C++ passes it: empty when the space isn't here.
+fn space_profile_of(profile: &str) -> Option<&str> {
+    Some(profile).filter(|p| !p.is_empty())
+}
+
+fn archive_is_of(kept_with: &str, space_profile: &str, profile: &str) -> bool {
+    archive::is_of(kept_with, space_profile_of(space_profile), profile)
+}
+
+fn archive_is_listed(kept_with: &str, space_profile: &str, window_profile: &str) -> bool {
+    archive::is_listed(kept_with, space_profile_of(space_profile), window_profile)
+}
+
+fn archive_takes_synced(space_profile: &str, here: bool, kept_with: &str, profile: &str) -> bool {
+    let space_profile = space_profile_of(space_profile);
+    archive::takes_synced(space_profile, here.then_some(kept_with), profile)
 }

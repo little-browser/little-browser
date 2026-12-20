@@ -1436,7 +1436,7 @@ void SidebarController::ArchiveUnusedTabs() {
   }
   std::vector<ArchivedTab> archived;
   for (const SavedTab& tab : SavedTabsOf(leaving, /*mark_active=*/false)) {
-    archived.push_back(ArchivedTabOf(tab, active_id_, now));
+    archived.push_back(ArchivedTabOf(tab, active_id_, GetProfileBaseName(), now));
   }
   AddToArchive(*local_state(), archived, now);
   CloseTabs(leaving);

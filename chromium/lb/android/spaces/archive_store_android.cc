@@ -177,7 +177,7 @@ static ScopedJavaLocalRef<jintArray> JNI_ArchiveStore_DaysAgo(JNIEnv* env, int64
 static std::vector<std::string> JNI_ArchiveStore_IdsOfProfile(JNIEnv* env,
                                                               int64_t now_ms,
                                                               const std::string& profile) {
-  const std::vector<Space> spaces = ReadSpaces(LocalState(), chrome::kInitialProfile);
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(LocalState());
   std::vector<std::string> ids;
   for (const ArchivedTab& tab : ArchiveOfProfile(Archive(now_ms), spaces, profile)) {
     ids.push_back(tab.id);
@@ -218,6 +218,7 @@ static ScopedJavaLocalRef<jbooleanArray> JNI_ArchiveStore_ToArchiveNow(
 
 static void JNI_ArchiveStore_Add(JNIEnv* env,
                                  const std::string& space_id,
+                                 const std::string& profile,
                                  const std::vector<std::string>& urls,
                                  const std::vector<std::string>& titles,
                                  const std::vector<std::string>& names,
@@ -237,7 +238,7 @@ static void JNI_ArchiveStore_Add(JNIEnv* env,
     tab.group_color = group_colors[i];
     tab.custom.sync_id = sync_ids[i];
     if (tab.url.is_valid()) {
-      archived.push_back(ArchivedTabOf(tab, space_id, now));
+      archived.push_back(ArchivedTabOf(tab, space_id, profile, now));
     }
   }
   AddToArchive(LocalState(), archived, now);

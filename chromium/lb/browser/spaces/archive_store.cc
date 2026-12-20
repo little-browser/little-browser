@@ -15,6 +15,7 @@
 #include "base/token.h"
 #include "components/prefs/pref_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/spaces/archive_rules.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/core_bridge/tabs.rs.h"
 
@@ -35,7 +36,8 @@ core::ArchivedTab ToCore(const ArchivedTab& tab) {
                            tab.group_id,
                            base::UTF16ToUTF8(tab.group_title),
                            tab.group_color,
-                           Ms(tab.archived)};
+                           Ms(tab.archived),
+                           tab.profile};
 }
 
 ArchivedTab FromCore(const core::ArchivedTab& tab) {
@@ -47,7 +49,8 @@ ArchivedTab FromCore(const core::ArchivedTab& tab) {
                      std::string(tab.group_id),
                      base::UTF8ToUTF16(std::string(tab.group_title)),
                      tab.group_color,
-                     base::Time::FromMillisecondsSinceUnixEpoch(tab.archived_ms)};
+                     base::Time::FromMillisecondsSinceUnixEpoch(tab.archived_ms),
+                     std::string(tab.profile)};
 }
 
 rust::Vec<core::ArchivedTab> ToCore(const std::vector<ArchivedTab>& archive) {
@@ -168,6 +171,44 @@ std::vector<ArchivedTab> ArchiveFromItems(const base::DictValue& items) {
   return FromCore(core::archive_from_items(json ? *json : std::string("{}")));
 }
 
+namespace {
+
+// Profile `profile`'s tabs of `archive`.
+std::vector<ArchivedTab> TabsOf(std::vector<ArchivedTab> archive,
+                                const std::vector<Space>& spaces,
+                                const std::string& profile) {
+  std::erase_if(archive,
+                [&](const ArchivedTab& tab) { return !IsArchivedTabOf(tab, spaces, profile); });
+  return archive;
+}
+
+}  // namespace
+
+base::DictValue ArchiveItemsOf(const PrefService& local_state, const std::string& profile,
+                               base::Time now) {
+  return ArchiveItems(
+      TabsOf(ReadArchive(local_state, now), ReadSpacesWithProfiles(local_state), profile));
+}
+
+void SetArchiveItems(PrefService& local_state, const std::string& profile,
+                     const base::DictValue& items, base::Time now) {
+  const std::vector<ArchivedTab> archive = ReadArchive(local_state, now);
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
+  base::DictValue taken;
+  for (const ArchivedTab& tab : ArchiveFromItems(items)) {
+    if (TakesSyncedTab(tab, archive, spaces, profile)) {
+      taken.Set(tab.id, items.Find(tab.id)->Clone());
+    }
+  }
+  const std::vector<ArchivedTab> mine = TabsOf(archive, spaces, profile);
+  const std::optional<std::string> json = base::WriteJson(taken);
+  const std::vector<ArchivedTab> set = FromCore(
+      core::archive_with_items(ToCore(mine), json ? *json : std::string("{}"), profile));
+  if (set != mine) {
+    AddToArchive(local_state, set, now);
+  }
+}
+
 std::vector<ArchiveRow> ArchiveRows(const std::vector<ArchivedTab>& archive, base::Time now) {
   std::vector<ArchiveRow> rows;
   for (const core::ArchiveRow& row : core::archive_rows(ToCore(archive), Ms(now), UtcOffsetMs(now))) {
@@ -205,7 +246,8 @@ std::vector<bool> TodayTabsToArchiveNow(const std::vector<TodayTabUse>& tabs) {
   return std::vector<bool>(go.begin(), go.end());
 }
 
-ArchivedTab ArchivedTabOf(const SavedTab& tab, const std::string& space, base::Time now) {
+ArchivedTab ArchivedTabOf(const SavedTab& tab, const std::string& space,
+                          const std::string& profile, base::Time now) {
   ArchivedTab archived;
   archived.id = tab.custom.sync_id.empty() ? base::Token::CreateRandom().ToString()
                                            : tab.custom.sync_id;
@@ -217,6 +259,7 @@ ArchivedTab ArchivedTabOf(const SavedTab& tab, const std::string& space, base::T
   archived.group_title = tab.group_title;
   archived.group_color = tab.group_color;
   archived.archived = now;
+  archived.profile = profile;
   return archived;
 }
 
@@ -248,6 +291,9 @@ SavedTab RestoredTabOf(const ArchivedTab& tab) {
 
 size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, base::Time now) {
   std::vector<SavedTab> tabs = ReadSpaceTabs(local_state, space_id);
+  const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
+  const auto space = std::ranges::find(spaces, space_id, &Space::id);
+  const std::string profile = space == spaces.end() ? std::string() : space->profile;
   std::vector<TodayTabUse> today;
   std::vector<size_t> today_at;
   for (size_t i = 0; i < tabs.size(); ++i) {
@@ -265,7 +311,7 @@ size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, b
   std::vector<bool> remove(tabs.size(), false);
   for (size_t i = 0; i < go.size(); ++i) {
     if (go[i]) {
-      archived.push_back(ArchivedTabOf(tabs[today_at[i]], space_id, now));
+      archived.push_back(ArchivedTabOf(tabs[today_at[i]], space_id, profile, now));
       remove[today_at[i]] = true;
     }
   }

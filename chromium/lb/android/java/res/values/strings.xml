@@ -24,7 +24,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_rename_profile">Rename Profile…</string>
     <string name="lb_delete_profile">Delete Profile…</string>
     <string name="lb_delete_profile_title">Delete “%1$s”?</string>
-    <string name="lb_delete_profile_confirm">Its spaces and their tabs, and its logins, history and other data on this device are deleted. Its windows close. This can’t be undone.</string>
+    <string name="lb_delete_profile_confirm">Its spaces and tabs, also the archived ones, and its logins, history and other data on this device are deleted. Its windows close. This can’t be undone.</string>
     <string name="lb_no_spaces">No spaces</string>
     <string name="lb_space_profile">Profile: %1$s</string>
     <string name="lb_delete_space_title">Delete “%1$s”?</string>

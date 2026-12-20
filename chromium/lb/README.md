@@ -79,7 +79,7 @@ lb/browser/sync/keyed_sync.*        a profile's items of one kind (one record ea
 lb/browser/sync/address_records.*   an autofill address as a record's value and back (unit tested)
 lb/browser/sync/address_sync.*      each profile's addresses, while it saves and fills them
 lb/browser/sync/history_sync.*      each profile's visits of the last 30 days
-lb/browser/sync/archive_sync.*      each profile's archived tabs (those of its spaces)
+lb/browser/sync/archive_sync.*      each profile's archived tabs
 lb/browser/sync/extension_sync.*    each profile's Chrome Web Store extensions (desktop only)
 lb/browser/sync/sent_tabs.*         Send to device: the group's other devices, sending a page, and
                                     the pages sent here for the shell (SentTabsShell)
@@ -124,8 +124,10 @@ lb/browser/spaces/space_keys.*      the keys that switch spaces: macOS's, and Li
 lb/browser/spaces/archive_store.*   auto-archive: the setting and the archive in Local State, which
                                     tabs go (lb-core's rules), saved-only spaces archived
                                     (unit tested)
-lb/browser/spaces/archive_rules.*   auto-archive's choices on Chromium's types: which archived tabs a
-                                    window lists, which tabs are in use (unit tested)
+lb/browser/spaces/archive_rules.*   auto-archive's choices on Chromium's types: whose an
+                                    archived tab is (lb-core's rules), so which ones a window lists,
+                                    sync takes and a deleted profile takes along; which tabs are in
+                                    use (unit tested)
 lb/browser/spaces/swipe_tracker.*   two-finger swipe → one space switch per gesture
 lb/browser/command_bar/command_matching.*  command bar scoring and "is this an address?"
 lb/browser/command_bar/new_tab_rules.*  desktop: where a Cmd+T pick opens, and when a window opens

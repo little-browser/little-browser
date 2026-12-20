@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
+#include "base/test/bind.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/testing_pref_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/space_store.h"
@@ -98,12 +100,15 @@ TEST_F(ArchiveStoreTest, TheQuestionIsNotAskedInAPrivateWindow) {
 TEST_F(ArchiveStoreTest, AddedTabsGoOnTopAndRoundTripEveryField) {
   ArchivedTab named = Archived("a", now_ - base::Days(1));
   named.name = u"Mine";
+  named.profile = "Profile 1";
   AddToArchive(prefs_, {named}, now_);
   AddToArchive(prefs_, {Archived("b", now_, "g"), Archived("c", now_, "g")}, now_);
   EXPECT_EQ(Ids(now_), (std::vector<std::string>{"b", "c", "a"}));
   const std::vector<ArchivedTab> archive = ReadArchive(prefs_, now_);
   EXPECT_EQ(archive[2].name, u"Mine");
   EXPECT_EQ(archive[2].DisplayTitle(), u"Mine");
+  EXPECT_EQ(archive[2].profile, "Profile 1");
+  EXPECT_EQ(archive[0].profile, "");
   EXPECT_EQ(archive[0].DisplayTitle(), u"b");
   EXPECT_EQ(archive[0].group_id, "g");
   EXPECT_EQ(archive[0].group_title, u"Trip");
@@ -189,9 +194,10 @@ TEST_F(ArchiveStoreTest, ATabArchivesWithItsIdAndComesBackUnderANewOne) {
   tab.custom.sync_id = "id1";
   tab.group_title = u"Trip";
   tab.group_color = 2;
-  const ArchivedTab archived = ArchivedTabOf(tab, "s", now_);
+  const ArchivedTab archived = ArchivedTabOf(tab, "s", "Profile 1", now_);
   EXPECT_EQ(archived.id, "id1");
   EXPECT_EQ(archived.space, "s");
+  EXPECT_EQ(archived.profile, "Profile 1");
   EXPECT_EQ(archived.name, u"Mine");
   EXPECT_EQ(archived.group_title, u"Trip");
   EXPECT_EQ(archived.archived, now_);
@@ -208,7 +214,7 @@ TEST_F(ArchiveStoreTest, ATabArchivesWithItsIdAndComesBackUnderANewOne) {
   EXPECT_FALSE(back.pinned);
   // A tab without a sync id gets a new one.
   tab.custom.sync_id.clear();
-  EXPECT_EQ(ArchivedTabOf(tab, "s", now_).id.size(), 32u);
+  EXPECT_EQ(ArchivedTabOf(tab, "s", "Profile 1", now_).id.size(), 32u);
 }
 
 TEST_F(ArchiveStoreTest, AGroupRestoredTogetherStaysOneGroup) {
@@ -270,6 +276,7 @@ TEST_F(ArchiveStoreTest, ASavedSpacesUnusedTodayTabsGoAndPinnedOnesStay) {
 TEST_F(ArchiveStoreTest, TheArchiveGoesToSyncItemsAndBack) {
   ArchivedTab named = Archived("a", now_ - base::Hours(1));
   named.name = u"Mine";
+  named.profile = "Profile 1";
   const std::vector<ArchivedTab> archive = {named, Archived("b", now_ - base::Days(2), "g")};
   const base::DictValue items = ArchiveItems(archive);
   ASSERT_EQ(items.size(), 2u);
@@ -283,6 +290,7 @@ TEST_F(ArchiveStoreTest, TheArchiveGoesToSyncItemsAndBack) {
   EXPECT_EQ(back[0].url, GURL("https://a.example/"));
   EXPECT_EQ(back[0].space, "s");
   EXPECT_EQ(back[0].archived, named.archived);
+  EXPECT_EQ(back[0].profile, "");  // this device's name for it, which says nothing elsewhere
   EXPECT_EQ(back[1].id, "b");
   EXPECT_EQ(back[1].group_id, "g");
   EXPECT_EQ(back[1].group_title, u"Trip");
@@ -300,6 +308,105 @@ TEST_F(ArchiveStoreTest, AnItemThatIsNotATabIsLeftOut) {
 TEST_F(ArchiveStoreTest, ASavedTabsLastUseSurvivesSaving) {
   WriteSpaceTabs(prefs_, "s", {Today("https://a.example/", now_)});
   EXPECT_EQ(ReadSpaceTabs(prefs_, "s")[0].last_used, now_);
+}
+
+// What archive_sync.cc's mirror does with a profile's records.
+class SyncedArchiveTest : public ArchiveStoreTest {
+ protected:
+  void AddSpace(const std::string& id, const std::string& profile) {
+    Space space;
+    space.id = id;
+    space.name = id;
+    space.profile = profile;
+    AppendSpace(prefs_, space);
+  }
+
+  ArchivedTab In(const std::string& id, const std::string& space, const std::string& profile = "") {
+    ArchivedTab tab = Archived(id, now_);
+    tab.space = space;
+    tab.profile = profile;
+    return tab;
+  }
+
+  std::vector<std::string> ItemsOf(const std::string& profile) {
+    std::vector<std::string> ids;
+    for (const auto [id, item] : ArchiveItemsOf(prefs_, profile, now_)) {
+      ids.push_back(id);
+    }
+    return ids;
+  }
+
+  std::string ProfileOf(const std::string& id) {
+    for (const ArchivedTab& tab : ReadArchive(prefs_, now_)) {
+      if (tab.id == id) {
+        return tab.profile;
+      }
+    }
+    return "not here";
+  }
+};
+
+TEST_F(SyncedArchiveTest, ADeletedSpacesTabsStayInTheirProfilesItems) {
+  AddSpace("home", "Default");
+  AddSpace("work", "Profile 1");
+  AddToArchive(prefs_, {In("a", "home"), In("b", "work"), In("c", "unknown")}, now_);
+  EXPECT_EQ(ItemsOf("Default"), std::vector<std::string>{"a"});
+  EXPECT_EQ(ItemsOf("Profile 1"), std::vector<std::string>{"b"});
+  // Leaving the items would delete its record, and the tab on every other device.
+  RemoveSpace(prefs_, "work");
+  EXPECT_EQ(ItemsOf("Profile 1"), std::vector<std::string>{"b"});
+  EXPECT_EQ(ItemsOf("Default"), std::vector<std::string>{"a"});
+}
+
+TEST_F(SyncedArchiveTest, ATabOfASpaceNotHereIsTheProfilesWhoseRecordsBroughtIt) {
+  AddSpace("home", "Default");
+  SetArchiveItems(prefs_, "Profile 1", ArchiveItems({In("a", "elsewhere")}), now_);
+  EXPECT_EQ(ProfileOf("a"), "Profile 1");
+  EXPECT_EQ(ItemsOf("Profile 1"), std::vector<std::string>{"a"});
+  EXPECT_TRUE(ItemsOf("Default").empty());
+  RemoveSpacesOfProfile(prefs_, "Profile 1");
+  EXPECT_TRUE(Ids(now_).empty());
+}
+
+TEST_F(SyncedArchiveTest, OutdatedRecordsTakeNoOtherProfilesTab) {
+  // The space moved to Default while Profile 1 wasn't running, which left its records behind.
+  AddSpace("moved", "Default");
+  const base::DictValue records = ArchiveItems({In("a", "moved"), In("b", "gone")});
+  AddToArchive(prefs_, {In("b", "gone", "Default")}, now_);
+  SetArchiveItems(prefs_, "Profile 1", records, now_);
+  // Not "a", which the user removed or restored here; and "b" stays Default's.
+  EXPECT_EQ(Ids(now_), std::vector<std::string>{"b"});
+  EXPECT_EQ(ProfileOf("b"), "Default");
+  SetArchiveItems(prefs_, "Default", records, now_);
+  EXPECT_EQ(ItemsOf("Default"), (std::vector<std::string>{"a", "b"}));
+}
+
+TEST_F(SyncedArchiveTest, TabsArchivedTogetherKeepTheirOrderAndAreWrittenOnce) {
+  AddSpace("work", "Profile 1");
+  AddToArchive(prefs_, {In("z", "home", "Default")}, now_ - base::Hours(1));
+  const base::DictValue records =
+      ArchiveItems({In("c", "work"), In("a", "work"), In("b", "work")});
+  int writes = 0;
+  PrefChangeRegistrar registrar;
+  registrar.Init(&prefs_);
+  registrar.Add(kArchivePref, base::BindLambdaForTesting([&] { ++writes; }));
+  SetArchiveItems(prefs_, "Profile 1", records, now_);
+  EXPECT_EQ(Ids(now_), (std::vector<std::string>{"c", "a", "b", "z"}));
+  EXPECT_EQ(ArchiveItemsOf(prefs_, "Profile 1", now_), records);
+  EXPECT_EQ(writes, 1);
+  SetArchiveItems(prefs_, "Profile 1", records, now_);
+  EXPECT_EQ(writes, 1);
+  EXPECT_EQ(ProfileOf("z"), "Default");
+}
+
+TEST_F(SyncedArchiveTest, ASavedSpacesTabsAreKeptWithItsProfile) {
+  MarkAutoArchiveAsked(prefs_);
+  AddSpace("work", "Profile 1");
+  SavedTab old = Today("https://old.example/", now_ - base::Days(60));
+  old.custom.sync_id = "old";
+  WriteSpaceTabs(prefs_, "work", {old});
+  EXPECT_EQ(ArchiveSavedTabs(prefs_, "work", now_), 1u);
+  EXPECT_EQ(ProfileOf("old"), "Profile 1");
 }
 
 }  // namespace

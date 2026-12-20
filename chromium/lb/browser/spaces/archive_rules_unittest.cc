@@ -48,7 +48,31 @@ TEST(ArchiveRulesTest, ListsOnlyItsOwnProfilesSpaces) {
   EXPECT_FALSE(ListsArchivedTab(TabIn("a", "home"), Spaces(), "Profile 1"));
 }
 
-TEST(ArchiveRulesTest, ATabOfASpaceNoLongerHereIsListedInEveryProfile) {
+TEST(ArchiveRulesTest, ADeletedSpacesTabIsListedInItsProfileAlone) {
+  ArchivedTab tab = TabIn("a", "gone");
+  tab.profile = "Profile 1";
+  EXPECT_TRUE(ListsArchivedTab(tab, Spaces(), "Profile 1"));
+  EXPECT_FALSE(ListsArchivedTab(tab, Spaces(), "Default"));
+  EXPECT_FALSE(ListsArchivedTab(tab, {}, "Default"));
+  // While its space is here, only that counts.
+  tab.space = "home";
+  EXPECT_TRUE(ListsArchivedTab(tab, Spaces(), "Default"));
+  EXPECT_FALSE(ListsArchivedTab(tab, Spaces(), "Profile 1"));
+}
+
+TEST(ArchiveRulesTest, RecordsTakeATabUnlessItIsAnotherProfiles) {
+  EXPECT_TRUE(TakesSyncedTab(TabIn("a", "work"), {}, Spaces(), "Profile 1"));
+  EXPECT_FALSE(TakesSyncedTab(TabIn("a", "work"), {}, Spaces(), "Default"));
+  const ArchivedTab gone = TabIn("a", "gone");
+  ArchivedTab here = gone;
+  EXPECT_TRUE(TakesSyncedTab(gone, {}, Spaces(), "Default"));
+  EXPECT_TRUE(TakesSyncedTab(gone, {here}, Spaces(), "Default"));
+  here.profile = "Profile 1";
+  EXPECT_TRUE(TakesSyncedTab(gone, {here}, Spaces(), "Profile 1"));
+  EXPECT_FALSE(TakesSyncedTab(gone, {here}, Spaces(), "Default"));
+}
+
+TEST(ArchiveRulesTest, ATabWhoseProfileNothingTellsIsListedInEveryProfile) {
   EXPECT_TRUE(ListsArchivedTab(TabIn("a", "gone"), Spaces(), "Default"));
   EXPECT_TRUE(ListsArchivedTab(TabIn("a", "gone"), Spaces(), "Profile 1"));
   EXPECT_TRUE(ListsArchivedTab(TabIn("a", "gone"), {}, "Default"));
@@ -63,6 +87,27 @@ TEST(ArchiveRulesTest, ArchiveOfProfileKeepsTheOrder) {
   EXPECT_EQ(Ids(ArchiveOfProfile(archive, Spaces(), "Profile 1")),
             (std::vector<std::string>{"2", "3", "5"}));
   EXPECT_TRUE(ArchiveOfProfile({}, Spaces(), "Default").empty());
+}
+
+TEST(ArchiveRulesTest, AnArchivedTabIsItsSpacesProfiles) {
+  ArchivedTab tab = TabIn("a", "work");
+  EXPECT_TRUE(IsArchivedTabOf(tab, Spaces(), "Profile 1"));
+  EXPECT_FALSE(IsArchivedTabOf(tab, Spaces(), "Default"));
+  // The space moved to another profile since: where it is now counts.
+  tab.profile = "Default";
+  EXPECT_TRUE(IsArchivedTabOf(tab, Spaces(), "Profile 1"));
+  EXPECT_FALSE(IsArchivedTabOf(tab, Spaces(), "Default"));
+}
+
+TEST(ArchiveRulesTest, OnceItsSpaceIsGoneItIsTheProfilesItWasKeptWith) {
+  ArchivedTab tab = TabIn("a", "gone");
+  tab.profile = "Profile 1";
+  EXPECT_TRUE(IsArchivedTabOf(tab, Spaces(), "Profile 1"));
+  EXPECT_FALSE(IsArchivedTabOf(tab, Spaces(), "Default"));
+  // An older version kept none: it is nobody's, not everybody's.
+  tab.profile.clear();
+  EXPECT_FALSE(IsArchivedTabOf(tab, Spaces(), "Profile 1"));
+  EXPECT_FALSE(IsArchivedTabOf(tab, Spaces(), ""));
 }
 
 TEST(ArchiveRulesTest, AnUnusedTabIsNotInUse) {

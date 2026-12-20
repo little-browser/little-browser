@@ -540,6 +540,8 @@ public class LbPhoneShellTest {
         final Set<WebContents> asksBeforeLeaving = new HashSet<>();
         // Each space's profile, for ArchiveOfProfile; a space not here is no longer there.
         final Map<String, String> spaceProfiles = new HashMap<>();
+        // The profile an entry was kept with, by its id, where one is known.
+        final Map<String, String> keptWith = new HashMap<>();
         int setting = ArchiveStore.WEEK;
         boolean asked;
         private int mNextRow = 100;
@@ -606,12 +608,14 @@ public class LbPhoneShellTest {
         @Override public int[] rows(long nowMs) { return ints(e -> e.row); }
         @Override public int[] daysAgo(long nowMs) { return ints(e -> e.daysAgo); }
 
-        // lb::ArchiveOfProfile: a tab of the profile's spaces, or of a space no longer here.
+        // lb::ArchiveOfProfile: by its space's profile, or the one it was kept with once the space
+        // is gone; one of neither is listed in every profile.
         @Override
         public String[] idsOfProfile(long nowMs, String profile) {
             List<String> ids = new ArrayList<>();
             for (ArchiveStore.Entry entry : entries) {
-                String owner = spaceProfiles.get(entry.space);
+                String owner =
+                        spaceProfiles.getOrDefault(entry.space, keptWith.get(entry.id));
                 if (owner == null || owner.equals(profile)) ids.add(entry.id);
             }
             return ids.toArray(new String[0]);
@@ -648,6 +652,7 @@ public class LbPhoneShellTest {
         @Override
         public void add(
                 String spaceId,
+                String profile,
                 String[] urls,
                 String[] titles,
                 String[] names,
@@ -672,6 +677,7 @@ public class LbPhoneShellTest {
                         groupIds[i].isEmpty()
                                 ? mNextRow++
                                 : groupRows.computeIfAbsent(groupIds[i], k -> mNextRow++);
+                keptWith.put(entry.id, profile);
                 added.add(entry);
             }
             entries.addAll(0, added);
@@ -1837,8 +1843,8 @@ public class LbPhoneShellTest {
         assertTrue(mArchive.entries.isEmpty());
     }
 
-    // Archived tabs lists the window's profile's spaces' tabs and those of spaces no longer here,
-    // not another profile's; its Clear archive clears only those.
+    // Archived tabs lists the window's profile's tabs, also those of its deleted spaces, and one
+    // whose profile nothing tells, not another profile's; its Clear archive clears only those.
     @Test
     public void archivedTabsListsOnlyTheWindowsProfile() {
         useFakes();
@@ -1849,12 +1855,31 @@ public class LbPhoneShellTest {
         mArchive.put("t1", "https://mine/", "a", "", 1);
         mArchive.put("t2", "https://work/", "w", "", 2);
         mArchive.put("t3", "https://orphan/", "gone", "", 3);
+        mArchive.put("t4", "https://mine-gone/", "gone", "", 4);
+        mArchive.keptWith.put("t4", "Default");
+        mArchive.put("t5", "https://work-gone/", "gone", "", 5);
+        mArchive.keptWith.put("t5", "Profile 1");
         assertTrue(LbPhoneShell.onMenuItem(w.activity, R.id.lb_menu_archived_tabs));
         View root = w.shell.archivedTabsForTesting().viewForTesting();
-        assertEquals(2, ArchivedTabsScreenTest.rowViews(root).size());
+        assertEquals(3, ArchivedTabsScreenTest.rowViews(root).size());
         ArchivedTabsScreenTest.clickButton(root, "Clear archive");
-        assertEquals(List.of("https://work/"), mArchive.archivedUrls());
+        assertEquals(
+                List.of("https://work/", "https://work-gone/"), mArchive.archivedUrls());
         assertEquals(0, ArchivedTabsScreenTest.rowViews(root).size());
+    }
+
+    // Tabs archived while their space was deleted on another device are still this window's
+    // profile's: they are kept with it, so they sync with it and go when it is deleted.
+    @Test
+    public void tabsOfASpaceDeletedMeanwhileAreArchivedWithTheWindowsProfile() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false), w.tab("https://t/", false)).start();
+        mFakeStore.remove("a");
+        assertTrue(LbPhoneShell.onMenuItem(w.activity, R.id.lb_menu_archive_now));
+        assertEquals(List.of("https://t/"), mArchive.archivedUrls());
+        assertEquals("a", mArchive.entries.get(0).space);
+        assertEquals("Default", mArchive.keptWith.get(mArchive.entries.get(0).id));
     }
 
     // A today tab pinned then unpinned is a new today tab: its record was deleted as it was
@@ -2054,8 +2079,8 @@ public class LbPhoneShellTest {
         assertTrue(mArchive.entries.isEmpty());
     }
 
-    // Search lists the archived tabs it matches, of the window's profile's spaces and of spaces no
-    // longer here, last; picking one restores its row.
+    // Search lists the archived tabs it matches that Archived tabs lists, last; picking one
+    // restores its row.
     @Test
     public void searchListsArchivedTabsAndRestoresThem() {
         useFakes();
@@ -2091,6 +2116,9 @@ public class LbPhoneShellTest {
         mArchive.put("t2", "https://recipes.other/", "w", "", 2);
         // A tab of a space no longer here is found too, as Archived tabs lists it.
         mArchive.put("t3", "https://recipes.orphan/", "gone", "", 3);
+        // But not one kept with another profile.
+        mArchive.put("t4", "https://recipes.gone/", "gone", "", 4);
+        mArchive.keptWith.put("t4", "Profile 1");
         List<TabSuggestions.Row> rows = w.shell.searchRows("recipes");
         assertEquals(2, rows.size());
         assertEquals("Title https://recipes.example/", rows.get(0).title);
@@ -2099,7 +2127,10 @@ public class LbPhoneShellTest {
         rows.get(0).open.run();
         assertTrue(w.urls().contains("https://recipes.example/"));
         assertEquals(
-                Arrays.asList("https://recipes.other/", "https://recipes.orphan/"),
+                Arrays.asList(
+                        "https://recipes.other/",
+                        "https://recipes.orphan/",
+                        "https://recipes.gone/"),
                 mArchive.archivedUrls());
     }
 

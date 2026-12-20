@@ -82,7 +82,8 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
 };
 
 // Deletes the profile in `dir` (a profile directory's base name) and, once it is gone, its spaces
-// and their saved tabs (docs/ux.md §5). Its windows close first, as Chromium closes them.
+// with their saved tabs and its archived tabs (docs/ux.md §5). Its windows close first, as
+// Chromium closes them.
 // Nothing if CanDeleteProfile says no.
 void DeleteProfileWithSpaces(const std::string& dir);
 

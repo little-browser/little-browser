@@ -5,7 +5,6 @@
 #include "lb/browser/sync/archive_sync.h"
 
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,12 +15,10 @@
 #include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/archive_store.h"
-#include "lb/browser/spaces/space_store.h"
 #include "lb/browser/sync/keyed_sync.h"
 
 namespace lb {
@@ -34,7 +31,7 @@ PrefService& LocalState() {
   return *g_browser_process->local_state();
 }
 
-// One profile's share of the browser-wide archive: the tabs whose space is the profile's.
+// One profile's share of the browser-wide archive (IsArchivedTabOf).
 class ArchiveMirror : public KeyedMirror {
  public:
   ArchiveMirror(Profile* profile, base::OnceCallback<void(Profile*)> gone)
@@ -60,35 +57,16 @@ class ArchiveMirror : public KeyedMirror {
   bool Loaded() const override { return true; }
 
   base::DictValue Local() override {
-    std::set<std::string> mine;
-    std::set<std::string> known;
-    for (const Space& space : ReadSpaces(LocalState(), chrome::kInitialProfile)) {
-      known.insert(space.id);
-      if (space.profile == dir_) {
-        mine.insert(space.id);
-      }
-    }
-    std::vector<ArchivedTab> tabs;
-    for (ArchivedTab& tab : ReadArchive(LocalState(), base::Time::Now())) {
-      // A tab of a space this device doesn't have (spaces not synced here) is the profile's
-      // whose records brought it.
-      if (mine.contains(tab.space) || (!known.contains(tab.space) && came_.contains(tab.id))) {
-        tabs.push_back(std::move(tab));
-      }
-    }
-    return ArchiveItems(tabs);
+    return ArchiveItemsOf(LocalState(), dir_, base::Time::Now());
   }
 
   void Set(const std::string& id, const base::Value& value) override {
-    base::DictValue items;
-    items.Set(id, value.Clone());
-    const std::vector<ArchivedTab> tabs = ArchiveFromItems(items);
-    if (tabs.empty()) {
-      return;
-    }
-    came_.insert(id);
-    // Not kept any more (30 days): AddToArchive leaves it out.
-    AddToArchive(LocalState(), tabs, base::Time::Now());
+    SetAll(base::DictValue().Set(id, value.Clone()));
+  }
+
+  // At once: the order of tabs archived together shows only in all of them.
+  void SetAll(const base::DictValue& items) override {
+    SetArchiveItems(LocalState(), dir_, items, base::Time::Now());
   }
 
   void Remove(const std::string& id) override {
@@ -101,8 +79,6 @@ class ArchiveMirror : public KeyedMirror {
   }
 
   const std::string dir_;
-  // The tabs this mirror's records brought here.
-  std::set<std::string> came_;
   PrefChangeRegistrar registrar_;
 };
 

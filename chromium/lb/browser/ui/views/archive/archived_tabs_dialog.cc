@@ -226,7 +226,7 @@ class ArchivedTabsDialog : public BrowserModalDialog {
     rows_.clear();
     row_ids_.clear();
     const base::Time now = base::Time::Now();
-    std::vector<Space> spaces = ReadSpaces(*LocalState(), "");
+    std::vector<Space> spaces = ReadSpacesWithProfiles(*LocalState());
     // This window's profile's tabs: another profile's would restore into this window.
     const std::string profile =
         browser_->GetProfile()->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();

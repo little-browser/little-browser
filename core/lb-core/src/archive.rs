@@ -19,6 +19,7 @@
 
 use serde_json::{json, Value};
 
+use crate::command_bar::lists_space_tabs;
 use crate::sync::keyed::Items;
 
 pub const HOUR_MS: u64 = 3_600_000;
@@ -128,6 +129,10 @@ pub struct ArchivedTab {
     pub group: Option<ArchivedGroup>,
     /// When it was archived, in milliseconds since the Unix epoch.
     pub archived_ms: u64,
+    /// The profile it was archived in, or that sync brought it for: whose it is once its space is
+    /// gone, or if it never was here ([`is_of`]). Empty for one an older version archived. By the
+    /// shell's own name for the profile, so sync's items leave it out.
+    pub profile: String,
 }
 
 impl ArchivedTab {
@@ -178,6 +183,7 @@ impl ArchivedTab {
                 .get("archived")
                 .and_then(|a| a.as_u64().or_else(|| a.as_f64().map(|f| f.max(0.0) as u64)))
                 .unwrap_or(0),
+            profile: String::new(),
         })
     }
 }
@@ -235,6 +241,38 @@ pub fn rows(archive: &[ArchivedTab], now_ms: u64, utc_offset_ms: i64) -> Vec<Row
     rows
 }
 
+// Whose an archived tab is: `space_profile` is its space's profile, `None` when the space isn't
+// here; `kept_with` is [`ArchivedTab::profile`].
+
+/// The profile an archived tab is of: its space's, or once its space isn't here, the one it was
+/// kept with; `None` when nothing tells.
+fn profile_of<'a>(kept_with: &'a str, space_profile: Option<&'a str>) -> Option<&'a str> {
+    space_profile.or(Some(kept_with).filter(|p| !p.is_empty()))
+}
+
+/// Whether an archived tab is `profile`'s, so that it syncs with it and goes when it is deleted.
+/// One whose profile nothing tells is nobody's.
+pub fn is_of(kept_with: &str, space_profile: Option<&str>, profile: &str) -> bool {
+    profile_of(kept_with, space_profile) == Some(profile)
+}
+
+/// Whether a window in profile `window_profile` lists and finds an archived tab: its own
+/// profile's, as with open tabs, and one whose profile nothing tells, which no other would list.
+pub fn is_listed(kept_with: &str, space_profile: Option<&str>, window_profile: &str) -> bool {
+    profile_of(kept_with, space_profile).is_none_or(|p| lists_space_tabs(window_profile, p))
+}
+
+/// Whether the profile `profile` takes an archived tab its sync records bring. `here` is what the
+/// tab is kept with if the archive has it already. Records can be out of date about the profile:
+/// a space moved to another one leaves them behind where the first one wasn't running. So not a
+/// tab of another profile's space, nor one another profile has.
+pub fn takes_synced(space_profile: Option<&str>, here: Option<&str>, profile: &str) -> bool {
+    match space_profile {
+        Some(p) => p == profile,
+        None => here.is_none_or(|kept_with| kept_with.is_empty() || kept_with == profile),
+    }
+}
+
 /// The archive as the shells pass it: a JSON list of tabs with their ids.
 pub fn to_json(archive: &[ArchivedTab]) -> String {
     Value::Array(
@@ -243,6 +281,9 @@ pub fn to_json(archive: &[ArchivedTab]) -> String {
             .map(|t| {
                 let mut v = t.to_value();
                 v["id"] = json!(t.id);
+                if !t.profile.is_empty() {
+                    v["profile"] = json!(t.profile);
+                }
                 v
             })
             .collect(),
@@ -257,7 +298,13 @@ pub fn from_json(text: &str) -> Vec<ArchivedTab> {
         return Vec::new();
     };
     list.iter()
-        .filter_map(|v| ArchivedTab::from_value(v.get("id")?.as_str()?, v))
+        .filter_map(|v| {
+            let profile = v.get("profile").and_then(Value::as_str).unwrap_or("");
+            Some(ArchivedTab {
+                profile: profile.to_string(),
+                ..ArchivedTab::from_value(v.get("id")?.as_str()?, v)?
+            })
+        })
         .collect()
 }
 
@@ -293,6 +340,22 @@ pub fn from_items(items: &Items) -> Vec<ArchivedTab> {
         .collect();
     tabs.sort_by_key(|(order, t)| (std::cmp::Reverse(t.archived_ms), *order));
     tabs.into_iter().map(|(_, t)| t).collect()
+}
+
+/// `mine`, the archived tabs of profile `profile`, with the ones `items` of its sync records
+/// describe set in them, in the order [`from_items`] gives. All at once: each item's `order` says
+/// where it is among those archived with it, which one on its own can't show.
+pub fn with_items(mine: &[ArchivedTab], items: &Items, profile: &str) -> Vec<ArchivedTab> {
+    let mut all = to_items(mine);
+    all.extend(items.iter().map(|(id, v)| (id.clone(), v.clone())));
+    let mut tabs = from_items(&all);
+    for tab in &mut tabs {
+        tab.profile = match mine.iter().find(|t| t.id == tab.id) {
+            Some(kept) if !items.contains_key(&tab.id) => kept.profile.clone(),
+            _ => profile.to_string(),
+        };
+    }
+    tabs
 }
 
 #[cfg(test)]
@@ -418,6 +481,7 @@ mod tests {
                 color: 2,
             }),
             archived_ms,
+            profile: String::new(),
         }
     }
 
@@ -497,6 +561,118 @@ mod tests {
         assert_eq!(from_json(&to_json(&archive)), archive);
         let back = from_items(&to_items(&archive));
         assert_eq!(back, sorted(archive.clone()));
+    }
+
+    #[test]
+    fn a_tabs_profile_is_kept_here_and_never_synced() {
+        let plain = [archived("a", None, NOW)];
+        let kept = [ArchivedTab {
+            profile: "Profile 1".into(),
+            ..plain[0].clone()
+        }];
+        assert_eq!(from_json(&to_json(&kept)), kept);
+        assert!(!to_json(&plain).contains("profile"));
+        // Another device's name for a profile says nothing here.
+        assert_eq!(to_items(&kept), to_items(&plain));
+        let mut items = to_items(&kept);
+        items.get_mut("a").unwrap()["profile"] = json!("Profile 2");
+        assert_eq!(from_items(&items), plain);
+    }
+
+    #[test]
+    fn an_archived_tab_is_its_spaces_profiles_then_the_one_it_was_kept_with() {
+        assert!(is_of("", Some("Work"), "Work"));
+        assert!(!is_of("", Some("Work"), "Home"));
+        // The space moved to another profile since: where it is now counts.
+        assert!(is_of("Home", Some("Work"), "Work"));
+        assert!(!is_of("Home", Some("Work"), "Home"));
+        // Its space is gone.
+        assert!(is_of("Work", None, "Work"));
+        assert!(!is_of("Work", None, "Home"));
+        // An older version kept no profile: nobody's, not everybody's.
+        assert!(!is_of("", None, "Home"));
+        assert!(!is_of("", None, ""));
+    }
+
+    #[test]
+    fn a_window_lists_its_profiles_archived_tabs_and_those_of_no_known_profile() {
+        assert!(is_listed("", Some("Home"), "Home"));
+        assert!(!is_listed("", Some("Work"), "Home"));
+        assert!(!is_listed("Home", Some("Work"), "Home"));
+        // Its space is gone: only its own profile's windows, where removing it lasts.
+        assert!(is_listed("Work", None, "Work"));
+        assert!(!is_listed("Work", None, "Home"));
+        assert!(is_listed("", None, "Home"));
+        assert!(is_listed("", None, "Work"));
+    }
+
+    #[test]
+    fn a_profiles_records_take_no_other_profiles_tab() {
+        // Its space is here: by that alone, whether or not the archive still has the tab.
+        for here in [None, Some(""), Some("Home"), Some("Work")] {
+            assert!(takes_synced(Some("Work"), here, "Work"));
+            assert!(!takes_synced(Some("Work"), here, "Home"));
+        }
+        assert!(takes_synced(None, None, "Work"));
+        assert!(takes_synced(None, Some("Work"), "Work"));
+        assert!(!takes_synced(None, Some("Home"), "Work"));
+        // Kept without a profile by an older version: the records tell whose it is.
+        assert!(takes_synced(None, Some(""), "Work"));
+    }
+
+    /// `mine` after the records' `items` came for "Work", as the keyed mirrors plan it.
+    fn after_records(mine: &[ArchivedTab], items: &Items) -> (usize, Vec<ArchivedTab>) {
+        let plan = crate::sync::keyed::plan(&to_items(mine), items, false);
+        (plan.apply.len(), with_items(mine, &plan.apply, "Work"))
+    }
+
+    #[test]
+    fn tabs_archived_together_settle_in_their_order_on_another_device() {
+        let there = ["c", "a", "b"].map(|id| archived(id, Some("g"), NOW));
+        let records = to_items(&there);
+        let ids = |tabs: &[ArchivedTab]| tabs.iter().map(|t| t.id.clone()).collect::<String>();
+        let (_, here) = after_records(&[], &records);
+        assert_eq!(ids(&here), "cab");
+        assert!(here.iter().all(|t| t.profile == "Work"));
+        // Nothing is left to set, so later checks write nothing.
+        assert_eq!(after_records(&here, &records), (0, here.clone()));
+        // Whatever order they were in here.
+        let scrambled = [here[0].clone(), here[2].clone(), here[1].clone()];
+        assert_eq!(ids(&after_records(&scrambled, &records).1), "cab");
+    }
+
+    #[test]
+    fn setting_records_again_changes_nothing_when_places_are_missing_or_shared() {
+        let mut records = to_items(&["a", "b", "c", "d"].map(|id| archived(id, None, NOW)));
+        records.remove("b");
+        records.get_mut("d").unwrap()["order"] = json!(2);
+        let (_, once) = after_records(&[], &records);
+        let (_, twice) = after_records(&once, &records);
+        assert_eq!(once.len(), 3);
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn records_leave_the_profiles_other_tabs_as_they_are() {
+        let mut older = archived("older", None, NOW - DAY_MS);
+        older.profile = "Was".into();
+        let items = to_items(&[archived("new", None, NOW)]);
+        let tabs = with_items(std::slice::from_ref(&older), &items, "Work");
+        assert_eq!(tabs.len(), 2);
+        assert_eq!(
+            (tabs[0].id.as_str(), tabs[0].profile.as_str()),
+            ("new", "Work")
+        );
+        assert_eq!(tabs[1], older);
+        // One here already is replaced, and is the profile's now.
+        let mut again = to_items(std::slice::from_ref(&older));
+        again.get_mut("older").unwrap()["name"] = json!("Mine");
+        let tabs = with_items(&[older], &again, "Work");
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(
+            (tabs[0].name.as_str(), tabs[0].profile.as_str()),
+            ("Mine", "Work")
+        );
     }
 
     #[test]

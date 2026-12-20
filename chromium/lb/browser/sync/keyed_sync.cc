@@ -57,6 +57,12 @@ KeyedMirror::~KeyedMirror() {
   SyncService::Get().RemoveObserver(this);
 }
 
+void KeyedMirror::SetAll(const base::DictValue& items) {
+  for (const auto [key, value] : items) {
+    Set(key, value);
+  }
+}
+
 void KeyedMirror::ModelGone() {
   model_gone_ = true;
   export_timer_.Stop();
@@ -194,9 +200,7 @@ void KeyedMirror::OnTarget(bool meeting, std::string json) {
   std::optional<base::Value> apply =
       base::JSONReader::Read(std::string(plan.apply_json), base::JSON_PARSE_RFC);
   if (apply && apply->is_dict()) {
-    for (const auto [key, value] : apply->GetDict()) {
-      Set(key, value);
-    }
+    SetAll(apply->GetDict());
   }
   for (const rust::String& key : plan.remove) {
     Remove(std::string(key));

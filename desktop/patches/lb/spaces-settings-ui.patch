@@ -290,8 +290,8 @@
 +<cr-dialog id="confirm">
 +    <div slot="title">Delete “${this.pageTitle_()}”?</div>
 +    <div slot="body">
-+      Its spaces (${this.spacesText_()}) and their tabs, and its logins, history and other data
-+      on this device are deleted. Its windows close. This can’t be undone.
++      Its spaces (${this.spacesText_()}) and tabs, also the archived ones, and its logins, history
++      and other data on this device are deleted. Its windows close. This can’t be undone.
 +    </div>
 +    <div slot="button-container">
 +      <cr-button class="cancel-button" @click="${this.onCancelClick_}">Cancel</cr-button>

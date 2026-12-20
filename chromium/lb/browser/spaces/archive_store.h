@@ -51,6 +51,12 @@ struct ArchivedTab {
   std::u16string group_title;
   int group_color = 0;  // tab_groups::TabGroupColorId
   base::Time archived;
+  // The directory of the profile it was archived in, or that sync brought it for: whose it is once
+  // its space isn't here (IsArchivedTabOf). Empty for one an older version archived, until its
+  // space is deleted (RemoveSpace). Only this device's: sync's items leave it out.
+  std::string profile;
+
+  friend bool operator==(const ArchivedTab&, const ArchivedTab&) = default;
 
   // The title it is listed with: its name, else the page's title, else its link.
   std::u16string DisplayTitle() const;
@@ -70,6 +76,14 @@ void ClearArchive(PrefService& local_state);
 // first; an item lb-core can't read is left out.
 base::DictValue ArchiveItems(const std::vector<ArchivedTab>& archive);
 std::vector<ArchivedTab> ArchiveFromItems(const base::DictValue& items);
+
+// The archive as the sync of the profile in directory `profile` sees it (archive_sync.h): the
+// items of its tabs kept at `now` (IsArchivedTabOf), and setting the items its records bring, but
+// for those it doesn't take (TakesSyncedTab). Nothing is written when nothing changes.
+base::DictValue ArchiveItemsOf(const PrefService& local_state, const std::string& profile,
+                               base::Time now);
+void SetArchiveItems(PrefService& local_state, const std::string& profile,
+                     const base::DictValue& items, base::Time now);
 
 // A row of the Archived tabs list: a tab, or a group's tabs archived together (indexes into the
 // archive given), and how many days before today (local time) it was archived.
@@ -91,8 +105,10 @@ std::vector<bool> TodayTabsToArchive(const std::vector<TodayTabUse>& tabs, base:
 // Archive Now (phones): every today tab not in use goes at once, a group only whole.
 std::vector<bool> TodayTabsToArchiveNow(const std::vector<TodayTabUse>& tabs);
 
-// `tab` of space `space` as archived at `now`: its sync id, or a new one if it has none.
-ArchivedTab ArchivedTabOf(const SavedTab& tab, const std::string& space, base::Time now);
+// `tab` of space `space` as archived at `now` by the profile in directory `profile`: its sync id,
+// or a new one if it has none. The window's own profile: sync may have deleted the space meanwhile.
+ArchivedTab ArchivedTabOf(const SavedTab& tab, const std::string& space,
+                          const std::string& profile, base::Time now);
 // The saved tabs archived tabs come back as: today tabs, waking at their links, each group's in
 // one group again. Each gets a new sync id and each group a new id: the archived tab's record
 // was deleted when it went from the today tabs and again when it left the archive, and a deleted

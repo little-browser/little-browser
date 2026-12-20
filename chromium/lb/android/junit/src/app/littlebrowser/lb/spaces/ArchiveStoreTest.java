@@ -206,10 +206,11 @@ public class ArchiveStoreTest {
         grouped.groupId = "g";
         grouped.groupTitle = "Trip";
         grouped.groupColor = 4;
-        ArchiveStore.add("s1", Arrays.asList(lone, grouped));
+        ArchiveStore.add("s1", "Profile 1", Arrays.asList(lone, grouped));
         verify(mNatives)
                 .add(
                         "s1",
+                        "Profile 1",
                         new String[] {"https://a.example/", "https://b.example/"},
                         new String[] {"A", "B"},
                         new String[] {"Mine", ""},
