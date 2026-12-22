@@ -1103,12 +1103,17 @@ class PeekDemo {
   }
   void PeekInLittle() {
     little_ = LittleWindowAt(url_a_)->GetWeakPtr();
-    ShiftClick(little_->GetTabStripModel()->GetActiveWebContents(), 0.25f, 0.5f);
-    WaitFor("a Peek in the little window", Is(&PeekDemo::LittlePeekSettled),
+    next_click_ = base::TimeTicks();
+    WaitFor("a Peek in the little window", Is(&PeekDemo::ClickedLittlePeekSettled),
             &PeekDemo::LittleOpenAsTab);
   }
-  bool LittlePeekSettled() {
+  // Clicks until the page takes it, as ClickedPeekShowsC() does.
+  bool ClickedLittlePeekSettled() {
     content::WebContents* contents = little_ ? GetPeekContentsForTesting(little_.get()) : nullptr;
+    if (little_ && !contents && base::TimeTicks::Now() >= next_click_) {
+      ShiftClick(little_->GetTabStripModel()->GetActiveWebContents(), 0.25f, 0.5f);
+      next_click_ = base::TimeTicks::Now() + base::Milliseconds(500);
+    }
     return contents && contents->GetVisibleURL() == url_b_ && !contents->IsLoading() &&
            !IsPeekAnimatingForTesting(little_.get());
   }
