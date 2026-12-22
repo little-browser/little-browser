@@ -12,29 +12,27 @@
  #include <vector>
  
  #include "cc/input/android/offset_tag_android.h"
-@@ -108,16 +109,16 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
-   // Little Browser: the page's rounded corners, which clip it to its size: its
-   // web contents', which leave out the frame's margins, where its layers can
-   // be wider.
--  if (corner_radius_ > 0.f) {
--    gfx::Size page = content_layer_->ComputeSize(id);
--    TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
--    if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
--      const gfx::Size contents =
--          tab->web_contents()->GetNativeView()->GetSizeDevicePx();
--      if (!contents.IsEmpty()) {
--        page.SetToMin(contents);
--      }
-+  gfx::Size page = content_layer_->ComputeSize(id);
-+  gfx::Size contents;
+@@ -109,15 +110,15 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+   // web contents', which leave out the frame's margins. Not its layers', which
+   // are as wide as the window and, as that grows, get their new size only after
+   // this, with nothing to draw the frame again.
++  gfx::Size page;
 +  TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
 +  if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
-+    contents = tab->web_contents()->GetNativeView()->GetSizeDevicePx();
-+    if (!contents.IsEmpty()) {
-+      page.SetToMin(contents);
-     }
++    page = tab->web_contents()->GetNativeView()->GetSizeDevicePx();
 +  }
-+  if (corner_radius_ > 0.f) {
++  if (page.IsEmpty()) {
++    page = content_layer_->ComputeSize(id);
++  }
+   if (corner_radius_ > 0.f) {
+-    gfx::Size page;
+-    TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
+-    if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
+-      page = tab->web_contents()->GetNativeView()->GetSizeDevicePx();
+-    }
+-    if (page.IsEmpty()) {
+-      page = content_layer_->ComputeSize(id);
+-    }
      content_layer_->layer()->SetBounds(page);
    }
    content_layer_->layer()->SetRoundedCorner(
@@ -46,7 +44,7 @@
    for (size_t i = 0; i < shadow_layers_.size(); ++i) {
      const float out = i + 1;
      auto& ring = shadow_layers_[i];
-@@ -138,6 +138,60 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
+@@ -138,6 +138,59 @@ void StaticTabSceneLayer::UpdateTabLayer(JNIEnv* env,
      ring->SetRoundedCorner(gfx::RoundedCornersF(corner_radius_ + out));
      ring->SetOffsetTag(tag);
    }
@@ -60,8 +58,7 @@
 +    progress_layer_->SetIsDrawable(true);
 +    layer_->AddChild(progress_layer_);
 +  }
-+  const int page_width = contents.IsEmpty() ? page.width() : contents.width();
-+  const int line_width = std::round(page_width * progress_fraction_);
++  const int line_width = std::round(page.width() * progress_fraction_);
 +  if (progress_alpha_ <= 0.f || line_width <= 0 || progress_height_ <= 0) {
 +    progress_layer_->SetHideLayerAndSubtree(true);
 +    return;

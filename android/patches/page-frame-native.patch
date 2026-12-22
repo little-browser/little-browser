@@ -28,17 +28,17 @@
    content_layer_->layer()->SetPosition(gfx::PointF(x, y));
    content_layer_->layer()->SetIsDrawable(true);
 +  // Little Browser: the page's rounded corners, which clip it to its size: its
-+  // web contents', which leave out the frame's margins, where its layers can
-+  // be wider.
++  // web contents', which leave out the frame's margins. Not its layers', which
++  // are as wide as the window and, as that grows, get their new size only after
++  // this, with nothing to draw the frame again.
 +  if (corner_radius_ > 0.f) {
-+    gfx::Size page = content_layer_->ComputeSize(id);
++    gfx::Size page;
 +    TabAndroid* tab = id != -1 ? tab_content_manager_->GetTab(id) : nullptr;
 +    if (tab && tab->web_contents() && tab->web_contents()->GetNativeView()) {
-+      const gfx::Size contents =
-+          tab->web_contents()->GetNativeView()->GetSizeDevicePx();
-+      if (!contents.IsEmpty()) {
-+        page.SetToMin(contents);
-+      }
++      page = tab->web_contents()->GetNativeView()->GetSizeDevicePx();
++    }
++    if (page.IsEmpty()) {
++      page = content_layer_->ComputeSize(id);
 +    }
 +    content_layer_->layer()->SetBounds(page);
 +  }
