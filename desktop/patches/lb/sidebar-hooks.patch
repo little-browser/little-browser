@@ -10,7 +10,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -526,7 +526,142 @@
+@@ -526,7 +526,144 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -81,6 +81,8 @@
 +    "//lb/browser/ui/views/profiles/space_avatar_demo.cc",
 +    "//lb/browser/ui/views/profiles/space_avatar_demo.h",
 +    "//lb/browser/ui/lb_ui_snapshot.h",
++    "//lb/browser/ui/views/sidebar/group_keys.cc",
++    "//lb/browser/ui/views/sidebar/group_keys.h",
 +    "//lb/browser/ui/views/sidebar/section_heading_view.cc",
 +    "//lb/browser/ui/views/sidebar/section_heading_view.h",
 +    "//lb/browser/ui/views/sidebar/sidebar_controller.cc",
@@ -154,7 +156,7 @@
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -546,6 +673,20 @@
+@@ -546,6 +675,20 @@
      "//ui/views",
    ]
    deps = [
@@ -175,7 +177,7 @@
      ":browser_view_header",
      ":custom_corners_background",
      ":frame",
-@@ -570,6 +711,15 @@
+@@ -570,6 +713,15 @@
      "//ui/compositor",
      "//ui/display",
    ]

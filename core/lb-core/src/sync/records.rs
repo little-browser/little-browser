@@ -16,13 +16,16 @@ use serde_json::Value;
 use super::clock::Stamp;
 use super::tree::PARENT;
 
-/// How long a delete is remembered before snapshots drop it.
+/// How long a delete is remembered before every device drops it ([`RecordSet::prune`]).
 pub const TOMBSTONE_MILLIS: u64 = 365 * 24 * 60 * 60 * 1000;
 /// The field a re-creation writes (`true`, stamped when the record came back): a record is
 /// deleted only while its delete's stamp is later than this field's.
 pub const REVIVED: &str = "revived";
 /// How long history visits are kept in sync.
 pub const HISTORY_MILLIS: u64 = 30 * 24 * 60 * 60 * 1000;
+/// The one field of an item its browser keeps by key (`super::keyed`): a setting, an address, a
+/// visit, an archived tab, an extension.
+pub const VALUE: &str = "value";
 
 /// What a record is (docs/design.md §8.3, §8.9).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,13 +53,18 @@ pub enum Kind {
     Epoch,
     /// The recovery key's public half and its store token's hash (one record, `recovery`).
     Recovery,
+    /// A tab of a space, pinned or not (its `pinned` field), and a group of them. They come
+    /// after every other kind, so a pinned or today tab's record turned into one (`super::tabs`)
+    /// merges into this kind on every device.
+    Tab,
+    TabGroup,
     /// A kind a newer version made. Kept, merged and written back like any other, so a snapshot
     /// written by this version doesn't lose it.
     Other(String),
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 19] = [
         Kind::Bookmark,
         Kind::BookmarkFolder,
         Kind::Profile,
@@ -74,6 +82,8 @@ impl Kind {
         Kind::SentTab,
         Kind::Epoch,
         Kind::Recovery,
+        Kind::Tab,
+        Kind::TabGroup,
     ];
 
     /// The kind's name in sync files.
@@ -96,6 +106,8 @@ impl Kind {
             Kind::SentTab => "sent_tab",
             Kind::Epoch => "epoch",
             Kind::Recovery => "recovery",
+            Kind::Tab => "tab",
+            Kind::TabGroup => "tab_group",
             Kind::Other(name) => name,
         }
     }
@@ -230,6 +242,26 @@ impl Record {
     }
 }
 
+/// When the item `value` of `kind` was made, for the kinds kept only [`HISTORY_MILLIS`]: a
+/// visit's time, or when a tab was archived. `None` for any other kind, or a value without one.
+fn made_at(kind: &Kind, value: Option<&Value>) -> Option<u64> {
+    let made = value?.get(match kind {
+        Kind::HistoryVisit => "time",
+        Kind::ArchivedTab => "archived",
+        _ => return None,
+    })?;
+    // Chromium's JSON writer writes a large number as a float.
+    made.as_u64()
+        .or_else(|| made.as_f64().map(|f| f.max(0.0) as u64))
+}
+
+/// Whether the item `value` of `kind` is past the time its kind is kept, at `now_millis`. Every
+/// device drops one by itself then ([`RecordSet::prune`]), and none deletes its record for it: a
+/// device whose clock runs ahead would take it from the others.
+pub fn is_expired(kind: &Kind, value: Option<&Value>, now_millis: u64) -> bool {
+    made_at(kind, value).is_some_and(|made| made.saturating_add(HISTORY_MILLIS) < now_millis)
+}
+
 /// Every record a device knows, by id: what it has merged from other devices and its own edits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordSet {
@@ -303,6 +335,14 @@ impl RecordSet {
         }
     }
 
+    /// Forgets records `ids` entirely, leaving no tombstone (a deleted profile every device has
+    /// confirmed, and what named it). Returns how many it dropped.
+    pub fn drop_records(&mut self, ids: &BTreeSet<String>) -> usize {
+        let before = self.records.len();
+        self.records.retain(|id, _| !ids.contains(id));
+        before - self.records.len()
+    }
+
     /// Merges every record of `other`. Returns how many records changed.
     pub fn merge_all(&mut self, other: &RecordSet) -> usize {
         other.records().filter(|r| self.merge(r)).count()
@@ -312,7 +352,7 @@ impl RecordSet {
     /// history visits and archived tabs older than 30 days, as those records are), with what a
     /// folder's delete hid (records added to it before the delete was seen, which have no
     /// tombstone of their own and would otherwise come back at the top level); and history
-    /// visits and archived tabs older than 30 days (by their newest stamp). Tombstones of kinds
+    /// visits and archived tabs older than 30 days (made, or last written, before then). Tombstones of kinds
     /// kept by key keep no fields (a deleted visit keeps no link). Returns how many records it
     /// dropped.
     pub fn prune(&mut self, now_millis: u64) -> usize {
@@ -322,6 +362,9 @@ impl RecordSet {
         let gone: BTreeMap<&str, &Stamp> = self
             .records
             .values()
+            // A deleted profile goes only once every device confirmed it (`profiles::droppable`),
+            // with what names it: its delete waits for no clock.
+            .filter(|r| r.kind != Kind::Profile)
             .filter_map(|r| {
                 let deleted = r.delete_stamp()?;
                 let age = if short_lived(&r.kind) {
@@ -339,7 +382,12 @@ impl RecordSet {
             let mut at = r;
             let mut seen = std::collections::BTreeSet::new();
             while let Some(link) = at.fields.get(PARENT) {
-                let Some(parent) = link.value.as_str().and_then(|p| self.records.get(p)) else {
+                let Some(parent) = link
+                    .value
+                    .as_str()
+                    .and_then(|p| self.records.get(p))
+                    .filter(|p| super::tree::holds(p))
+                else {
                     break;
                 };
                 if !seen.insert(parent.id.as_str()) {
@@ -368,9 +416,10 @@ impl RecordSet {
                 return true;
             }
             if short_lived(&r.kind) {
-                return !r
-                    .newest_stamp()
-                    .is_some_and(|s| older_than(HISTORY_MILLIS, s));
+                return !is_expired(&r.kind, r.value(VALUE), now_millis)
+                    && !r
+                        .newest_stamp()
+                        .is_some_and(|s| older_than(HISTORY_MILLIS, s));
             }
             true
         });

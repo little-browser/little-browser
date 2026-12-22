@@ -121,11 +121,29 @@ public class SpaceTabsTest {
                         saved,
                         Arrays.asList(
                                 "https://a/", "https://b/", "https://new/", "https://a/",
-                                "https://c/")));
+                                "https://c/"),
+                        Arrays.asList("", "", "", "", "")));
         // A tab closed since the save shifts nothing after it.
         assertArrayEquals(
                 new int[] {0, 3},
-                SpaceTabs.matchRestored(saved, Arrays.asList("https://a/", "https://c/")));
+                SpaceTabs.matchRestored(
+                        saved, Arrays.asList("https://a/", "https://c/"), Arrays.asList("", "")));
+    }
+
+    // A tab the window had saved is the record with its sync id, whatever the address; one whose
+    // record is gone is none, not another on its address.
+    @Test
+    public void aRestoredTabTheWindowHadSavedIsTheRecordWithItsSyncId() {
+        SavedTab a = new SavedTab("https://a/", "A", false);
+        a.syncId = "1";
+        SavedTab b = new SavedTab("https://b/", "B", false);
+        b.syncId = "2";
+        assertArrayEquals(
+                new int[] {1, -1, 0},
+                SpaceTabs.matchRestored(
+                        Arrays.asList(a, b),
+                        Arrays.asList("https://next/", "https://a/", "https://a/"),
+                        Arrays.asList("2", "gone", "")));
     }
 
     // A window whose restored tabs aren't the space's (a new window for it) opens the saved

@@ -5,10 +5,13 @@
 #include "lb/browser/spaces/space_store.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
+#include "base/strings/string_number_conversions.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "lb/browser/prefs/lb_prefs.h"
@@ -125,6 +128,8 @@ void RemoveSpace(PrefService& local_state, std::string_view id) {
   const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
   const auto space = std::ranges::find(spaces, id, &Space::id);
   ScopedDictPrefUpdate(local_state, kSpaceTabsPref)->Remove(id);
+  ScopedDictPrefUpdate(local_state, kSyncedUnshownPref)->Remove(id);
+  ScopedDictPrefUpdate(local_state, kWindowTabsPref)->Remove(id);
   ScopedListPrefUpdate(local_state, kSpacesPref)->EraseIf([&](const base::Value& entry) {
     return HasId(entry, id);
   });
@@ -141,9 +146,11 @@ bool RenameSpace(PrefService& local_state, std::string_view id, std::string_view
     return false;
   }
   {
-    ScopedDictPrefUpdate tabs(local_state, kSpaceTabsPref);
-    if (std::optional<base::Value> saved = tabs->Extract(id)) {
-      tabs->Set(new_id, std::move(*saved));
+    for (const char* pref : {kSpaceTabsPref, kSyncedUnshownPref, kWindowTabsPref}) {
+      ScopedDictPrefUpdate spaces(local_state, pref);
+      if (std::optional<base::Value> saved = spaces->Extract(id)) {
+        spaces->Set(new_id, std::move(*saved));
+      }
     }
   }
   {
@@ -200,6 +207,73 @@ bool WriteSpaceTabs(PrefService& local_state, std::string_view id,
   }
   ScopedDictPrefUpdate(local_state, kSpaceTabsPref)->Set(id, std::move(records));
   return true;
+}
+
+void NoteSyncedUnshown(PrefService& local_state, std::string_view id,
+                       const std::vector<SavedTab>& before) {
+  std::set<std::string> closed;
+  if (const base::ListValue* noted =
+          local_state.GetDict(kSyncedUnshownPref).FindList(id)) {
+    for (const base::Value& entry : *noted) {
+      closed.insert(entry.is_string() ? entry.GetString() : std::string());
+    }
+  }
+  for (const SavedTab& tab : before) {
+    closed.insert(tab.custom.sync_id);
+  }
+  for (const SavedTab& tab : ReadSpaceTabs(local_state, id)) {
+    closed.erase(tab.custom.sync_id);
+  }
+  closed.erase(std::string());
+  base::ListValue list;
+  for (const std::string& tab : closed) {
+    list.Append(tab);
+  }
+  ScopedDictPrefUpdate(local_state, kSyncedUnshownPref)->Set(id, std::move(list));
+}
+
+std::optional<std::set<std::string>> TakeSyncedUnshown(PrefService& local_state,
+                                                       std::string_view id) {
+  const base::ListValue* noted = local_state.GetDict(kSyncedUnshownPref).FindList(id);
+  if (!noted) {
+    return std::nullopt;
+  }
+  std::set<std::string> closed;
+  for (const base::Value& entry : *noted) {
+    if (entry.is_string()) {
+      closed.insert(entry.GetString());
+    }
+  }
+  ScopedDictPrefUpdate(local_state, kSyncedUnshownPref)->Remove(id);
+  return closed;
+}
+
+void WriteWindowTabs(PrefService& local_state, std::string_view id,
+                     const std::map<int, std::string>& tabs) {
+  if (!Exists(local_state, id)) {
+    return;
+  }
+  base::DictValue dict;
+  for (const auto& [tab, sync_id] : tabs) {
+    dict.Set(base::NumberToString(tab), sync_id);
+  }
+  const base::DictValue* old = local_state.GetDict(kWindowTabsPref).FindDict(id);
+  if (!old || *old != dict) {
+    ScopedDictPrefUpdate(local_state, kWindowTabsPref)->Set(id, std::move(dict));
+  }
+}
+
+std::map<int, std::string> ReadWindowTabs(const PrefService& local_state, std::string_view id) {
+  std::map<int, std::string> tabs;
+  if (const base::DictValue* dict = local_state.GetDict(kWindowTabsPref).FindDict(id)) {
+    for (const auto [key, value] : *dict) {
+      int tab = 0;
+      if (base::StringToInt(key, &tab) && value.is_string() && !value.GetString().empty()) {
+        tabs[tab] = value.GetString();
+      }
+    }
+  }
+  return tabs;
 }
 
 void AddSpaceTabs(PrefService& local_state, std::string_view id,

@@ -7,6 +7,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "base/functional/callback.h"
@@ -33,9 +34,10 @@ namespace lb {
 // (sync_data.h). A subclass reads and writes its model; this class decides what goes up and what
 // comes here, as lb-core's keyed::plan and keyed::changed say:
 //
-// - Each time sync starts for the profile, the records' items come here and only the profile's
-//   other items go up.
-// - After that, an item changed here goes up a moment later (`export_after`), only what changed
+// - The first time sync is on for the profile, the records' items come here and only the profile's
+//   other items go up; from then on it goes on from what it last had, as after being offline.
+//   A profile whose database was lost, and a device back after over a year, start over so.
+// - An item changed here goes up a moment later (`export_after`), only what changed
 //   since it last went up or came down; one removed here has its record deleted; one changed on
 //   another device comes here, and one removed there is removed here.
 //
@@ -62,8 +64,19 @@ class KeyedMirror : public SyncObserver, public ProfileObserver {
   // removing one.
   virtual bool Loaded() const = 0;
   virtual base::DictValue Local() = 0;
+  // For a subclass whose Local() also shows items it set that its model takes later, or never:
+  // only what the model has by now.
+  virtual std::optional<base::DictValue> Model();
   virtual void Set(const std::string& key, const base::Value& value) = 0;
   virtual void Remove(const std::string& key) = 0;
+  // Whether the user removed an item Local() doesn't have any more; false for one it can't tell
+  // of now, whose record stays.
+  virtual bool Removed(const std::string& key);
+  // Whether the user removed items since the last export (Exported): a model that has none of the
+  // items it had wasn't lost then.
+  virtual bool RemovedSinceExport();
+  // What changed in the model until now went up.
+  virtual void Exported() {}
   // Sets `items`, all the records change here at once, one by one with Set. For a subclass whose
   // items depend on one another.
   virtual void SetAll(const base::DictValue& items);
@@ -83,8 +96,16 @@ class KeyedMirror : public SyncObserver, public ProfileObserver {
   bool TakeNewScope();
   std::string LocalJson();
   std::string NodesOf(const std::string& items_json) const;
+  // `local_json` is what the items here are from now on: what changes later is told from it.
+  // Answers those the model has, for the base.
+  std::string Know(const std::string& local_json);
+  // The mirror's name while a joining device's copy is replaced (SendsOwnCopy).
+  std::string ReplacingName() const;
+  std::vector<std::string> RecordIds(const std::vector<std::string>& keys) const;
   void Export();
   void Apply();
+  // The mirror's base under profile id `asked` ("null": none), at the first sync.
+  void OnBase(const std::string& asked, std::string base_json);
   // The records under profile id `asked`.
   void OnTarget(const std::string& asked, bool meeting, std::string json);
 
@@ -97,11 +118,16 @@ class KeyedMirror : public SyncObserver, public ProfileObserver {
   bool model_gone_ = false;
   SyncStart start_;
   bool meeting_ = false;
+  // Whether the base was asked for since the browser started: only the first may be of a model
+  // lost since (keyed::lost); after that, removing every item is the user's doing.
+  bool had_base_ = false;
   // This first sync takes the group's items in place of this device's (SendsOwnCopy).
   bool replacing_ = false;
   bool applying_ = false;
-  // The items as they last went up or came down (keyed::to_json's format).
+  // The items as they last went up or came down (keyed::to_json's format), and those of them the
+  // model didn't have yet then (keyed::awaited).
   std::string known_ = "{}";
+  std::string awaited_ = "{}";
   base::OneShotTimer export_timer_;
   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
   base::WeakPtrFactory<KeyedMirror> weak_{this};

@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "base/time/time.h"
@@ -41,6 +42,21 @@ inline constexpr std::array<SyncData, 7> kSyncData = {
     SyncData::kAddresses, SyncData::kHistory, SyncData::kExtensions};
 #endif
 
+// The two parts of a space's tabs, each with its own switch: the pinned tabs (kSpaces) and the
+// today tabs (kOpenTabs).
+struct SyncTabParts {
+  bool pinned = false;
+  bool today = false;
+  friend bool operator==(const SyncTabParts&, const SyncTabParts&) = default;
+};
+
+// A space's tabs, each part in lb-core's pinned::tabs_to_json format: "" for a part that doesn't
+// sync here.
+struct SyncSpaceTabs {
+  std::string pinned;
+  std::string today;
+  friend bool operator==(const SyncSpaceTabs&, const SyncSpaceTabs&) = default;
+};
 
 // Its name in Local State.
 std::string_view SyncDataName(SyncData data);
@@ -61,6 +77,15 @@ void SetLastSynced(PrefService& local_state, base::Time when);
 // in Local State: when it last synced, and what joining to replace this device's copy left. The
 // switches stay.
 void ForgetSyncGroup(PrefService& local_state);
+// Whether each mirror's next first sync takes the group's copy in place of this device's
+// (SyncService::SendsOwnCopy): after joining to replace this device's copy, and once back after
+// over a year away; not after joining to keep it.
+void SetReplacingOwnCopy(PrefService& local_state, bool replacing);
+// Whether what `prefs` (Local State, or a profile's preferences) had saved was lost: its file was
+// missing or couldn't be read as the browser started, and Chromium began a new one. The bases of
+// the mirrors over them (docs/design.md §8.3) are of what it had: against them, everything would
+// look deleted or changed here. So too for a new browser or profile, which has no bases.
+bool PrefsLost(const PrefService& prefs);
 // What this device's row in the list of devices says about when it last synced: the later of its
 // read marker's time (`marker_ms`, renewed at most every 10 minutes) and `last_synced`.
 std::optional<int64_t> ThisDeviceLastSyncedMs(std::optional<int64_t> marker_ms,

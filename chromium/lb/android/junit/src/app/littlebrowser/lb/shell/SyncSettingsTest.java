@@ -6,6 +6,7 @@ package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -895,6 +896,23 @@ public class SyncSettingsTest {
     @Test
     public void aRemovedDeviceForgetsItsGroupBeforeTurningOn() {
         doReturn(Sync.REMOVED).when(mSync).state();
+        SyncSettings.turnOn("Pixel");
+        InOrder order = inOrder(mSync);
+        order.verify(mSync).turnOff();
+        order.verify(mSync).turnOn("Pixel");
+    }
+
+    // A device whose group went while it was away for over a year says so, and Turn on forgets
+    // that group first, as on a removed device.
+    @Test
+    public void aDeviceWhoseGroupIsGoneSaysSoAndForgetsItBeforeTurningOn() {
+        doReturn(Sync.GROUP_GONE).when(mSync).state();
+        SyncSettings page = new SyncSettings();
+        new SettingsPageHost(page);
+        assertEquals(
+                mContext.getString(R.string.lb_sync_group_gone),
+                page.findPreference("group_gone").getSummary());
+        assertNull(page.findPreference("removed"));
         SyncSettings.turnOn("Pixel");
         InOrder order = inOrder(mSync);
         order.verify(mSync).turnOff();

@@ -15,8 +15,8 @@ use lb_core::sync::clock::Stamp;
 use lb_core::sync::crypto::{format_vectors, hex, known_answers, Crypto, Key};
 use lb_core::sync::file::{open_file, seal_file, Content, FileError, SyncFile, HEADER_LEN};
 use lb_core::sync::keys::{
-    key_file, key_file_authentic, legacy_key_file, open, open_key_file, read_key_file, seal,
-    DeviceKey, EpochKeys, KeyFileError,
+    key_file, key_file_authentic, key_file_read_to, key_file_v3, legacy_key_file, open,
+    open_key_file, read_key_file, seal, DeviceKey, EpochKeys, KeyFileError,
 };
 use lb_core::sync::records::{Kind, RecordSet};
 use serde_json::json;
@@ -204,11 +204,24 @@ fn the_format_vectors() {
     assert_eq!(mac, want);
     // Version 3, written by another device and sealed to both.
     let writer = DeviceKey::from_private(&c, [0x45; 32]);
-    let v3 = key_file(&c, &keys, &next, &writer, &[writer.public, device.public]);
+    let v3 = key_file_v3(&c, &keys, &next, &writer, &[writer.public, device.public]);
     assert_eq!(
         hex_of(&c.sha256(&v3)),
         "cdd8436085599224f42f56ed08bd6685a2b5ef893615ce06a32752c47f36e711",
         "key file v3"
+    );
+    let v4 = key_file(
+        &c,
+        &keys,
+        &next,
+        &writer,
+        &[writer.public, device.public],
+        42,
+    );
+    assert_eq!(
+        hex_of(&c.sha256(&v4)),
+        "6112f3ddec0bd2c025850bfbd29a86cb1b5d9b7520a2b78b04a85cd14fc0590b",
+        "key file v4"
     );
     assert_eq!(format_vectors(&RustCrypto::default()), Ok(()));
     let err = format_vectors(&EmptySaltSlip(RustCrypto::default())).unwrap_err();
@@ -250,7 +263,13 @@ fn sealing_and_key_files_work_with_real_x25519() {
         &keys,
         &laptop,
         &[laptop.public, phone.public],
+        7,
     );
+    assert_eq!(key_file_read_to(&file), Ok(Some(7)));
+    // What the writer had read is under the MAC.
+    let mut moved = file.clone();
+    moved[45] ^= 1;
+    assert!(!key_file_authentic(&c, &previous, &moved));
     assert!(key_file_authentic(&c, &previous, &file));
     assert!(!key_file_authentic(&c, &EpochKeys::generate(&c, 3), &file));
     let mut tampered = file.clone();
@@ -260,13 +279,13 @@ fn sealing_and_key_files_work_with_real_x25519() {
     assert_eq!(open_key_file(&c, &phone, &file), Ok(keys.clone()));
     // The phone learns who wrote it and whom it went to; a file that claims another writer
     // opens for no one.
-    let read = read_key_file(&c, &phone, &file).unwrap();
+    let read = read_key_file(&c, &phone, None, &file).unwrap();
     assert_eq!(read.writer, Some(laptop.public));
     assert_eq!(read.recipients, Some(vec![laptop.public, phone.public]));
     let mut claimed = file.clone();
     claimed[6..38].copy_from_slice(&removed.public);
     assert_eq!(
-        read_key_file(&c, &phone, &claimed),
+        open_key_file(&c, &phone, &claimed),
         Err(KeyFileError::NotSealedToThisDevice)
     );
     let legacy = legacy_key_file(&c, &previous, &keys, &[phone.public]);
@@ -306,7 +325,7 @@ fn recovery_phrases_match_bip39() {
 
 #[test]
 fn pairing_works_with_real_primitives() {
-    use lb_core::sync::pairing::{Hello, Pairing, Welcome};
+    use lb_core::sync::pairing::{GroupKey, Hello, Pairing, Welcome};
     let c = RustCrypto::default();
     let phone = DeviceKey::generate(&c);
     let mut secret = [0; 32];
@@ -323,6 +342,7 @@ fn pairing_works_with_real_primitives() {
         platform: "android".into(),
         public_key: phone.public,
         token: Some([5; 32]),
+        reads: Some(4),
     };
     let got = group_side
         .open_hello(&c, &new_side.seal_hello(&c, &hello))
@@ -331,7 +351,17 @@ fn pairing_works_with_real_primitives() {
     let welcome = Welcome {
         group: [3; 16],
         route: "https://sync.littlebrowser.app".into(),
-        keys: vec![EpochKeys::generate(&c, 1)],
+        keys: vec![
+            GroupKey {
+                retired: Some(8),
+                ..GroupKey::new(EpochKeys::generate(&c, 1))
+            },
+            GroupKey {
+                to: Some(vec![phone.public]),
+                ..GroupKey::new(EpochKeys::generate(&c, 2))
+            },
+        ],
+        by: Some(phone.public),
     };
     let answer = group_side
         .seal_welcome(&c, &got.public_key, &welcome)

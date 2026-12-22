@@ -13,6 +13,7 @@
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/token.h"
+#include "base/uuid.h"
 #include "components/prefs/pref_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/archive_rules.h"
@@ -280,7 +281,7 @@ std::vector<SavedTab> RestoredTabsOf(const std::vector<ArchivedTab>& tabs) {
     saved.group_title = tab.group_title;
     saved.group_color = tab.group_color;
     saved.custom.name = tab.name;
-    saved.custom.sync_id = base::Token::CreateRandom().ToString();
+    saved.custom.sync_id = base::Uuid::GenerateRandomV4().AsLowercaseString();
   }
   return restored;
 }

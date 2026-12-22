@@ -187,9 +187,9 @@ size_t ActiveSavedTab(const std::vector<SavedTab>& tabs);
 // group id), in order.
 std::vector<std::vector<size_t>> SavedTabGroups(const std::vector<SavedTab>& tabs);
 
-// Sync knows a today tab by its own id (TabCustom::sync_id). Given the ids of a window's today
-// tabs, in order: which need a new one, because they have none or an earlier tab has theirs (a
-// copy of a tab); lb-core's today::needs_new_ids.
+// Sync knows a tab by its own id (TabCustom::sync_id); a window gives today tabs theirs. Given the
+// ids of a window's today tabs, in order: which need a new one, because they have none or an
+// earlier tab has theirs (a copy of a tab); lb-core's today::needs_new_ids.
 std::vector<bool> NeedsNewSyncId(const std::vector<std::string>& ids);
 
 // Session restore gives each group it restores a new id (crbug.com/40055647); a group keeps its

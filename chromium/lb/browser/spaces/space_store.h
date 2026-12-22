@@ -5,6 +5,10 @@
 #ifndef LB_BROWSER_SPACES_SPACE_STORE_H_
 #define LB_BROWSER_SPACES_SPACE_STORE_H_
 
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -68,6 +72,22 @@ std::vector<SavedTab> ReadSpaceTabs(const PrefService& local_state, std::string_
 // removed space's closing window): returns whether it was written.
 bool WriteSpaceTabs(PrefService& local_state, std::string_view id,
                     const std::vector<SavedTab>& tabs);
+
+// Sync changed the saved tabs of the space with `id` (they were `before`) while no window has it:
+// remembers so, and which tabs went. A window that later comes back on the space with the tabs of
+// an older session takes it once, and shows what sync changed instead of saving over it; null when
+// sync changed nothing.
+void NoteSyncedUnshown(PrefService& local_state, std::string_view id,
+                       const std::vector<SavedTab>& before);
+std::optional<std::set<std::string>> TakeSyncedUnshown(PrefService& local_state,
+                                                       std::string_view id);
+
+// Android: the tabs a window saved for its space with `id`, by Chromium's tab id, with their sync
+// ids, written with its saved tabs. Chromium restores the window's tabs by those ids, so a restored
+// tab is known whatever page it shows, and one no saved tab is any more was closed meanwhile.
+void WriteWindowTabs(PrefService& local_state, std::string_view id,
+                     const std::map<int, std::string>& tabs);
+std::map<int, std::string> ReadWindowTabs(const PrefService& local_state, std::string_view id);
 
 // Adds `tabs` to the saved tabs of the space with `id`, as MergeSavedTabs does.
 void AddSpaceTabs(PrefService& local_state, std::string_view id,

@@ -98,8 +98,26 @@ TEST(SyncRulesTest, AStateFileThatIsntUtf8DoesntLoad) {
 TEST(SyncRulesTest, TurningOnARemovedDeviceForgetsItsOldGroupFirst) {
   EXPECT_EQ(TurnOnFrom(SyncState::kOff), TurnOnStep::kStart);
   EXPECT_EQ(TurnOnFrom(SyncState::kRemoved), TurnOnStep::kForgetFirst);
+  EXPECT_EQ(TurnOnFrom(SyncState::kGroupGone), TurnOnStep::kForgetFirst);
   EXPECT_EQ(TurnOnFrom(SyncState::kOn), TurnOnStep::kRefuse);
   EXPECT_EQ(TurnOnFrom(SyncState::kLoading), TurnOnStep::kRefuse);
+}
+
+TEST(SyncRulesTest, AGroupFoundGoneStaysStoppedAfterARestart) {
+  EXPECT_EQ(LoadedSyncState(true), SyncState::kGroupGone);
+  EXPECT_EQ(LoadedSyncState(false), SyncState::kOn);
+}
+
+TEST(SyncRulesTest, StoppingWhileTurningOffForgetsTheGroup) {
+  for (SyncState stopped : {SyncState::kRemoved, SyncState::kGroupGone}) {
+    EXPECT_EQ(StateAfterStopping(stopped, /*turning_off=*/true), std::nullopt);
+    EXPECT_EQ(StateAfterStopping(stopped, /*turning_off=*/false), stopped);
+  }
+}
+
+TEST(SyncRulesTest, ProfilesTakingTheGroupsCopyApplyItBeforeSendingUp) {
+  EXPECT_EQ(ProfilesStartFor(true), ProfilesStart::kSendThenApply);
+  EXPECT_EQ(ProfilesStartFor(false), ProfilesStart::kApplyThenSend);
 }
 
 TEST(SyncChecksTest, OneCheckAtATimeAndAnotherAfterIt) {
@@ -276,8 +294,19 @@ TEST(SyncRulesTest, AMirrorTargetCountsOnlyForTheGroupItWasAskedOf) {
   EXPECT_TRUE(KeepsMirrorTarget(SyncState::kOn, 3, 3));
   EXPECT_FALSE(KeepsMirrorTarget(SyncState::kOff, 3, 3));
   EXPECT_FALSE(KeepsMirrorTarget(SyncState::kRemoved, 3, 3));
+  EXPECT_FALSE(KeepsMirrorTarget(SyncState::kGroupGone, 3, 3));
   // Forgotten and on again (a new group) meanwhile: the old answer is no group's.
   EXPECT_FALSE(KeepsMirrorTarget(SyncState::kOn, 3, 4));
+}
+
+// A device removed from its group, or whose group went while it was away for over a year, stopped
+// syncing and keeps its data; one that turned sync off, or still syncs, didn't stop.
+TEST(SyncRulesTest, SyncStoppedWhenRemovedOrItsGroupIsGone) {
+  EXPECT_TRUE(SyncStopped(SyncState::kRemoved));
+  EXPECT_TRUE(SyncStopped(SyncState::kGroupGone));
+  EXPECT_FALSE(SyncStopped(SyncState::kOff));
+  EXPECT_FALSE(SyncStopped(SyncState::kLoading));
+  EXPECT_FALSE(SyncStopped(SyncState::kOn));
 }
 
 }  // namespace

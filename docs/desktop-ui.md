@@ -413,13 +413,14 @@ sidebar switches space, once per gesture and without wrap-around.
   it opened from the saved tabs, so it is given the moved tabs again (`AddTabsMovedIn`).
   Menus name another profile's space with its profile (`lb::SpaceMenuLabel`).
 - **Send to device** (ux.md §15). The tab menu's "Send to ‹device›" items (`tab_custom_data.cc`,
-  command ids from 950, through the same hooks as Rename Tab…) and the command bar's commands of
-  the same name list `lb::SendTargets()` and call `lb::SendTabToDevice`, for a web page. A page
-  another device sent comes to `SidebarController::SentTabsHooks` (`sidebar_shared_space.cc`):
-  unless a tab has its sync id already, it is added asleep at the end of its space
-  (`AddImportedTabs`), and the last used window shows the notice with the sender's name
-  (`lb::ShowNotice` in `peek.cc`, the "Opened in a new tab" notice with other words), whose click
-  runs `ShowTabWithSyncId`.
+  command ids from 950, through the same hooks as Rename Tab…) and the command bar's commands of the
+  same name list `lb::SendTargets()` and call `lb::SendTabToDevice`, for a web page. A page another
+  device sent comes to `SidebarController::SentTabsHooks` (`sidebar_shared_space.cc`): unless the
+  tab with its sync id is here and shows that page already (`SentPageHasItsTab`), it is added asleep
+  at the end of its space (`AddImportedTabs`), and the last used window shows the notice with the
+  sender's name (`lb::ShowNotice` in `peek.cc`, the "Opened in a new tab" notice with other words),
+  whose click brings up the tab it opened in, or the sender's once that tab took it over
+  (`SentNoticeTabs`, `ShowTabWithSyncId`).
 - **Shared spaces** (ux.md §5). A window opened from another window of its profile opens on that
   window's space (lb-core's `choose_space_for_window` takes the space of the window used last,
   outside session restore), and `SwitchTo` a space another window of the profile shows shares it
@@ -488,9 +489,15 @@ sidebar switches space, once per gesture and without wrap-around.
 - Saved records keep each tab's active flag, tab group (including its saved-group id) and split
   view. `AddSavedTabs` rebuilds groups first, each under its saved id unless a window has a group
   with it, then splits with `RestoreSplit`, keeping layout and ratio. Session restore gives each
-  group it restores a new id (crbug.com/40055647); once Chromium's saved tab groups have
-  connected them, each takes back the id of the saved group it replaces (`KeepRestoredGroupIds`,
-  paired by `PairRestoredGroups`), since sync knows a today group by its id.
+  group it restores a new id (crbug.com/40055647); once Chromium's saved tab groups have connected
+  them, each takes back the id of the saved group it replaces (`KeepRestoredGroupIds`, paired by
+  `PairRestoredGroups`). Sync and the saved tabs know a group by one key (`group_keys.*`): its id,
+  or, where a window's group couldn't take the id back, the id it was saved under.
+- **What sync changed while no window had a space** (all windows closed, or before session restore)
+  is in its saved tabs, and Local State `lb.synced_unshown` says so, with the tabs sync closed. A
+  window that session restore brings back with the older session's tabs takes that before it saves
+  or reports its own: it closes those tabs, and adds, moves and pins what sync did
+  (`SidebarController::ClosedWhileUnshown`, `ShowSyncedTabs`).
 - Saved tabs open lazily, as in session restore: `chrome::AddRestoredTab` with one navigation
   entry per tab. Only the space's active tab loads; the others load when first shown. Inactive
   spaces' tabs come back as fresh pages, without back/forward history.

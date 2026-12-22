@@ -4,6 +4,8 @@
 
 #include "lb/browser/spaces/space_store.h"
 
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -140,6 +142,60 @@ TEST_F(SpaceStoreTest, RemoveTakesTheSpaceAndItsTabs) {
   EXPECT_EQ(Ids(), std::vector<std::string>{"a"});
   EXPECT_TRUE(ReadSpaceTabs(prefs_, "b").empty());
   EXPECT_FALSE(prefs_.GetDict(kSpaceTabsPref).contains("b"));
+}
+
+namespace {
+
+SavedTab WithSyncId(const char* url, const char* sync_id) {
+  SavedTab tab{GURL(url), u""};
+  tab.custom.sync_id = sync_id;
+  return tab;
+}
+
+}  // namespace
+
+// What sync closed while no window had the space is taken once, however often sync changed it; a
+// tab that came back since isn't closed.
+TEST_F(SpaceStoreTest, WhatSyncClosedUnshownIsTakenOnce) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  EXPECT_EQ(TakeSyncedUnshown(prefs_, "a"), std::nullopt);
+  const SavedTab one = WithSyncId("https://one.example/", "1");
+  const SavedTab two = WithSyncId("https://two.example/", "2");
+  const SavedTab three = WithSyncId("https://three.example/", "3");
+  WriteSpaceTabs(prefs_, "a", {three});
+  NoteSyncedUnshown(prefs_, "a", {one, two, three, {GURL("https://no-id.example/"), u""}});
+  WriteSpaceTabs(prefs_, "a", {two});
+  NoteSyncedUnshown(prefs_, "a", {three});
+  EXPECT_EQ(TakeSyncedUnshown(prefs_, "a"), (std::set<std::string>{"1", "3"}));
+  EXPECT_EQ(TakeSyncedUnshown(prefs_, "a"), std::nullopt);
+  // A change that closed nothing (a tab added, or moved) is one to show too.
+  NoteSyncedUnshown(prefs_, "a", {});
+  EXPECT_EQ(TakeSyncedUnshown(prefs_, "a"), std::set<std::string>());
+}
+
+TEST_F(SpaceStoreTest, WindowTabsAreKeptByChromiumsTabId) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  WriteWindowTabs(prefs_, "missing", {{1, "x"}});
+  EXPECT_TRUE(ReadWindowTabs(prefs_, "missing").empty());
+  const std::map<int, std::string> tabs = {{7, "seven"}, {12, "twelve"}};
+  WriteWindowTabs(prefs_, "a", tabs);
+  EXPECT_EQ(ReadWindowTabs(prefs_, "a"), tabs);
+  WriteWindowTabs(prefs_, "a", {{12, "twelve"}});
+  EXPECT_EQ(ReadWindowTabs(prefs_, "a"), (std::map<int, std::string>{{12, "twelve"}}));
+}
+
+// Both follow a space that takes another id, and go with one that is removed.
+TEST_F(SpaceStoreTest, WhatWindowsNeedOfASpaceFollowsIt) {
+  AppendSpace(prefs_, MakeSpace("a", "Personal"));
+  NoteSyncedUnshown(prefs_, "a", {WithSyncId("https://one.example/", "1")});
+  WriteWindowTabs(prefs_, "a", {{7, "seven"}});
+  ASSERT_TRUE(RenameSpace(prefs_, "a", "g"));
+  EXPECT_TRUE(ReadWindowTabs(prefs_, "a").empty());
+  EXPECT_EQ(ReadWindowTabs(prefs_, "g").size(), 1u);
+  EXPECT_TRUE(prefs_.GetDict(kSyncedUnshownPref).contains("g"));
+  RemoveSpace(prefs_, "g");
+  EXPECT_TRUE(prefs_.GetDict(kSyncedUnshownPref).empty());
+  EXPECT_TRUE(prefs_.GetDict(kWindowTabsPref).empty());
 }
 
 TEST_F(SpaceStoreTest, RenameGivesTheSpaceAndItsTabsTheNewId) {

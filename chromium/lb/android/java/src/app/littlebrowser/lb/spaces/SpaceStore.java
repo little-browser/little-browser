@@ -101,7 +101,7 @@ public final class SpaceStore {
         /** The title of the page at a pinned tab's link, which its row keeps. */
         public String pinnedTitle = "";
 
-        /** The id sync knows a today tab in a group by (lb-core's sync/today.rs); empty: none. */
+        /** The id sync knows the tab by, pinned or not (lb-core's sync/tabs.rs); empty: none. */
         public String syncId = "";
 
         /**
@@ -289,6 +289,22 @@ public final class SpaceStore {
         send(spaceId, tabs, /* moveIn= */ true);
     }
 
+    /**
+     * Notes which tabs a window saved for its space: {@code tabIds}, Chromium's ids, and their
+     * sync ids. Written with {@link #writeTabs}, so the two always go together.
+     */
+    public static void writeWindowTabs(String spaceId, int[] tabIds, String[] syncIds) {
+        SpaceStoreJni.get().writeWindowTabs(spaceId, tabIds, syncIds);
+    }
+
+    /**
+     * The sync id that Chromium's tab {@code tabId} had as a window last saved the space, or ""
+     * if it wasn't among its tabs then.
+     */
+    public static String windowTabSyncId(String spaceId, int tabId) {
+        return SpaceStoreJni.get().windowTabSyncId(spaceId, tabId);
+    }
+
     private static void send(String spaceId, List<SavedTab> tabs, boolean moveIn) {
         int n = tabs.size();
         String[] urls = new String[n];
@@ -361,8 +377,8 @@ public final class SpaceStore {
     }
 
     /**
-     * Which of a window's today tabs in groups (their sync ids, in order) need a new id: none, or
-     * an earlier tab's (lb-core's today::needs_new_ids).
+     * Which of a window's today tabs (their sync ids, in order) need a new id: those with none, or
+     * with an earlier tab's (lb-core's today::needs_new_ids).
      */
     public static boolean[] needsNewSyncIds(String[] ids) {
         return SpaceStoreJni.get().needsNewSyncIds(ids);
@@ -550,6 +566,14 @@ public final class SpaceStore {
                 @JniType("std::vector<std::string>") String[] pinnedTitles,
                 @JniType("std::vector<std::string>") String[] syncIds,
                 long[] lastUsed);
+
+        void writeWindowTabs(
+                @JniType("std::string") String spaceId,
+                int[] tabIds,
+                @JniType("std::vector<std::string>") String[] syncIds);
+
+        @JniType("std::string")
+        String windowTabSyncId(@JniType("std::string") String spaceId, int tabId);
 
         boolean isBlankUrl(@JniType("std::string") String url);
 

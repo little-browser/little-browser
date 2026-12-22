@@ -21,13 +21,21 @@ namespace lb {
 // sends and the answers it takes, its chain of checks, and the flows of joining a group and of
 // letting a device in. Plain code, unit tested in sync_rules_unittest.cc.
 
+// Android's Sync.java has the same numbers.
 enum class SyncState {
-  kOff,
-  kLoading,
-  kOn,
+  kOff = 0,
+  kLoading = 1,
+  kOn = 2,
   // Another device removed this one: sync stopped, and the data stays.
-  kRemoved,
+  kRemoved = 3,
+  // Its group is gone from the sync store and this device hadn't reached it for over a year
+  // (docs/design.md §8.8): sync stopped, and the data stays.
+  kGroupGone = 4,
 };
+
+// Whether sync stopped on this device without it turning sync off (removed, or its group gone):
+// the data stays, and sync can be turned on again, or a group joined, after it forgets the group.
+bool SyncStopped(SyncState state);
 
 // How joining a group, or letting a new device in, ended. Android's Sync.java has the same
 // numbers.
@@ -91,8 +99,24 @@ class RequestProgress {
 // is a load error.
 bool LoadableSyncState(std::string_view state);
 
-// What turning sync on does from `state`: a removed device forgets its old group first, so
-// nothing of it (what it replaced, when it last synced) carries into the new one.
+// The state sync starts in once its saved group loaded: stopped at once when the group was found
+// gone (it stays so across restarts), else on.
+SyncState LoadedSyncState(bool group_gone);
+
+// The state a check that stops sync (`stopped`: removed, or its group gone) leaves: none when sync
+// was being turned off meanwhile, as the group is forgotten anyway.
+std::optional<SyncState> StateAfterStopping(SyncState stopped, bool turning_off);
+
+// How the profiles mirror starts once this device's profiles met the group's: sending them up and
+// then applying the group's; or, when its first sync takes the group's copy (SendsOwnCopy false:
+// replacing this device's, or back after over a year), applying the group's names first and only
+// then sending up what the group didn't have, so old names don't overwrite newer ones.
+enum class ProfilesStart { kSendThenApply, kApplyThenSend };
+ProfilesStart ProfilesStartFor(bool sends_own_copy);
+
+// What turning sync on does from `state`: a removed device, or one whose group is gone, forgets its
+// old group first, so nothing of it (what it replaced, when it last synced) carries into the new
+// one.
 enum class TurnOnStep { kRefuse, kStart, kForgetFirst };
 TurnOnStep TurnOnFrom(SyncState state);
 
@@ -141,8 +165,8 @@ class SyncChecks {
   };
   Next Ended(int check, SyncCheckNote how);
 
-  // The group is forgotten, or this device was removed: a running check is dropped and nothing
-  // follows it, and nothing is known of how its checks went. Answers whether sync was being
+  // The group is forgotten or gone, or this device was removed: a running check is dropped and
+  // nothing follows it, and nothing is known of how its checks went. Answers whether sync was being
   // turned off.
   bool Reset();
 

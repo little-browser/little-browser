@@ -12,8 +12,9 @@
 
 namespace lb {
 
-// A sync session's secrets (the device's private key, its store token and every epoch's key) as
-// the plaintext sync_service.cc encrypts with Chromium's OS crypt: JSON with base64 values.
+// A sync session's secrets (the device's private key, its store token, every epoch's key and, for
+// a while, the key of a recovery phrase made here) as the plaintext sync_service.cc encrypts with
+// Chromium's OS crypt: JSON with base64 values.
 std::string SerializeSyncSecrets(const core::SyncSecrets& secrets);
 
 // The secrets back; nullopt for anything that isn't what SerializeSyncSecrets writes.

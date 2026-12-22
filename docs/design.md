@@ -570,47 +570,87 @@ URL; a setting has a value. Nobody types into the same field on two devices at o
 no general CRDT library (and Chromium vendors none); lb-core has its own small merge.
 
 - **Records.** Each has a random id, a type and fields: bookmark and bookmark folder (profile,
-  parent, position, title, URL), profile (name), space (name, icon, colour, profile), pinned tab
-  (space, parent, position, link, the title at it, name) and pinned group (space, parent,
-  position, title, colour), setting (key, value), address, history visit, device (name,
-  platform, public key), today tab and today group, archived tab, and sent tab. A field cleared
-  to null counts as absent. A pinned tab's id is the exception: it comes
-  from its space, its link and which tab with that link it is in the space (the first, the
-  second…), so no platform keeps an id of its own and two devices that pin the same link in a
-  space have one tab (`core/lb-core/src/sync/pinned.rs`). What a pinned tab shows now, whether it
-  sleeps, the active tab and whether a pinned group is collapsed stay on each device; a group new
-  to a device comes collapsed there, unless it holds the active tab, and one collapsed there stays
-  so as synced tabs join it (`SyncedGroupCollapsed`, applied by each window with the tab it shows
-  after the sync's closes).
+  parent, position, title, URL), profile (name), space (name, icon, colour, profile), tab (space,
+  parent, position, pinned, link, the title at it, name, last use) and tab group (space, parent,
+  position, pinned, title, colour), setting (key, value), address, history visit, device (name,
+  platform, public key), archived tab, and sent tab. A field cleared to null counts as absent.
+- **Tabs.** Pinned and today tabs are one kind of record, and so are their groups: `pinned` is a
+  field, so pinning or unpinning a tab, or moving it to another space, changes its one record. A
+  pinned tab's link is its pinned link, a today tab's the page it shows. A tab's id is saved with it
+  in its space's saved tabs (`TabCustom::sync_id`), and on desktop in the session too, so a tab
+  keeps it across restarts; a window gives a today tab one as it saves it, sync gives a pinned tab
+  its record's, and a tab from another device takes its record's id. Both parts of a space, pinned
+  and today, go up together, so a tab moved between them is never missing from both. When a space's
+  tabs go up, a tab whose id the records never had (made here since, one whose id was lost, every
+  tab of a device meeting the group) or that has none first takes over a record of its space and
+  part with its link that no tab there has (lb-core's `tabs::ids`), so two devices joining with the
+  same tabs, or a tab that lost its id, give one tab, not two; one no record is left for keeps its
+  own id, or gets a new one. While one part doesn't sync on a device, a tab pinned or unpinned there
+  gets a new id, so the others' tab stays as it is. A tab that goes to a blank page keeps its
+  record, with the link it had. A window applying the synced tabs, pinned or today, matches its tabs
+  by id, then a tab that no record is by id by its link, which takes the record's id
+  (`tabs::matching`), so a tab whose id sync replaced stays open, and a pinned link edited on
+  another device keeps its tab and takes the new link; a today tab with an id that no record has
+  closes, as does any pinned tab no record is. A copy of a tab, and one reopened after it was
+  closed, is another tab with a new id. Two devices that each pin the same link while both sync,
+  before either has the other's, have two pinned tabs. Each device's record says whether it knows
+  tab records; until every device of the group does, the group keeps its tabs in the older kinds
+  (`pinned_tab`, `pinned_group`, `today_tab`, `today_group`, a pinned tab's id coming from its space
+  and link, so a tab pinned or unpinned there takes a new id of the other kind), and the first check
+  after the last device says so turns each into a tab or tab group record under the same id, keeping
+  edits not merged yet; once a record of the new kinds exists, a device let in later doesn't turn
+  the group back. A report from before another device's move (a tab pinned, unpinned or moved to
+  another space there) leaves the move alone, and a tab moved here into a space that hasn't reported
+  yet keeps its record. What a pinned tab shows now, its own title for its link, whether a tab
+  sleeps, the active tab and whether a group is collapsed stay on each device; a group new to a
+  device comes collapsed there, unless it holds the active tab, and one collapsed there stays so as
+  synced tabs join it (`SyncedGroupCollapsed`, applied by each window with the tab it shows after
+  the sync's closes).
 - **Profiles.** A profile's record id is the one its bookmarks and spaces name in their `profile`
   field; each device keeps its profiles' ids (on Chromium platforms in Local State,
   `lb.sync_profiles`). A device that joins a group, or starts one, first reads the group's files
-  once; then each of its profiles that the group doesn't have takes the id of the group's profile
-  with the same name, so the "Personal" every device starts with is one profile, and the others go
-  up as new profiles (`core/lb-core/src/sync/profiles.rs`). Its spaces meet the group's the same
-  way: each one the records have never had takes the id of the group's space with its name in its
-  profile, its saved tabs and the windows showing it following, so the two are one space and their
-  pinned tabs merge (`core/lb-core/src/sync/spaces.rs`); one the records have had keeps its id.
-  Only then do the other mirrors run, so their records name the group's profiles and spaces.
-  A joining device with data of its own chooses to keep it or to replace it with the group's
-  (ux.md §15; `core/lb-core/src/sync/own_copy.rs`). Keeping is the meeting above: each mirror's
-  copy goes up, then the group's comes back. Replacing skips that once per mirror, in the profiles
-  the group had when the device joined: the mirror's first sync takes the group's copy as it is,
-  which removes what only this device had (Local State `lb.sync_replacing` keeps which mirrors
-  did, so a mirror that starts later replaces too). A profile the group didn't have is kept whole
-  and goes up. Settings meet the same way either way. A profile made, renamed or deleted on one device is
-  made, renamed or deleted on the others, its spaces with it; a device that can't delete one
-  (Android always keeps its first profile) keeps it and sends it up again under a new id.
+  once; then each of its profiles that the records have never had takes the id of the group's
+  profile with the same name, so the "Personal" every device starts with is one profile, and the
+  others go up as new profiles, one the group deleted before this device joined under a new id
+  (`core/lb-core/src/sync/profiles.rs`). Its spaces meet the group's the same way: each one the
+  records have never had takes the id of the group's space with its name in its profile, its saved
+  tabs and the windows showing it following, so the two are one space and their pinned tabs merge
+  (`core/lb-core/src/sync/spaces.rs`); one the records have had keeps its id. Only then do the other
+  mirrors run, so their records name the group's profiles and spaces. A joining device with data of
+  its own chooses to keep it or to replace it with the group's (ux.md §15;
+  `core/lb-core/src/sync/own_copy.rs`). Keeping is the meeting above: each tree's copy goes up, then
+  the group's comes back. Replacing skips that once per mirror, in the profiles the group had when
+  the device joined and the spaces the device had then: the mirror's first sync takes the group's
+  copy as it is, which removes what only this device had (Local State `lb.sync_replacing` keeps
+  which mirrors did, each once it really has the group's copy, so a mirror that starts later, or was
+  cut short, replaces too). A profile the group didn't have, and a space made since, are kept whole
+  and go up. Settings meet the same way either way. A profile made or renamed on one device is made
+  or renamed on the others. Deleting one writes only the delete of its record: nothing that names it
+  is deleted, and while its record is deleted no device's mirrors of it apply anything, so nothing
+  of it is removed on a device that still has it. Each device then deletes the profile (only ever
+  for its record's delete, never because the records don't have it: its passwords, cookies and
+  history are only there) and, once it no longer has it, confirms the delete on the record (a
+  `done:<device id>` field); a device that never had it, as one that joins later, confirms too. A
+  device that can't delete it (Android always keeps its first profile; a desktop where deleting
+  fails) keeps it under a new id derived from the old one, so two such devices keep one profile: in
+  one step it writes the new profile's record whole, moves every bookmark, folder and space of the
+  old one to it, and confirms; its settings and kinds kept by key then go up under the new id. Once
+  every device of the group (not removed, not left) has confirmed, every device drops the profile's
+  record and every record that names it or one of its spaces, at once. That waits for no clock: a
+  device of the group that hasn't synced since keeps them in the group until it has, or is removed.
 - **Settings.** Each profile's default search engine, whether sites can show ads, and the sites
   where the user allowed or blocked ads, and the same for auto-PiP (§7.10), on Chromium platforms
-  Chromium's own (`TemplateURLService`, the "ads" and auto-picture-in-picture content settings); one the policy or an extension sets stays
-  out. A setting's record id comes from its profile and its key, so every device writes the same
-  record (`core/lb-core/src/sync/settings.rs`). Each time sync starts, a setting the records have
-  takes their value and only the others go up, so a device that joins takes the group's search
-  engine; after that only a setting changed on this device since it last went up or came down
-  goes up, so one unchanged here never writes over a newer value that hasn't arrived yet. The
-  search engine, ads, auto-PiP and auto-archive records are never deleted; only a site's ads or
-  auto-PiP choice is, when it is removed. Other settings stay on each device.
+  Chromium's own (`TemplateURLService`, the "ads" and auto-picture-in-picture content settings); one
+  the policy or an extension sets stays out, and the group's isn't set over it; once it no longer
+  does, the setting meets the group's. A setting still at the browser's own default is one nobody
+  chose: it never goes up, nor does "No Search", ungoogled-chromium's stand-in for no engine. A
+  setting's record id comes from its profile and its key, so every device writes the same record
+  (`core/lb-core/src/sync/settings.rs`). When sync is turned on, a setting the records have takes
+  their value and only the others go up, so a device that joins takes the group's search engine;
+  after that only a setting chosen on this device since its mirror's base goes up (Mirrors, below),
+  so one unchanged here never writes over a newer value that hasn't arrived yet. The search engine,
+  ads, auto-PiP and auto-archive records are never deleted; only a site's ads or auto-PiP choice is,
+  when it is removed. Other settings stay on each device.
 - **Stamps.** Every field carries a hybrid logical clock stamp: wall-clock milliseconds, a
   counter, and the device id as the tie-break. Merging keeps, per field, the value with the
   higher stamp. The merge is commutative, associative and idempotent, so any delivery order and
@@ -618,47 +658,83 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Same field on two devices:** the later stamp wins. Different fields of one record both
   survive (rename on the phone, move on the laptop).
 - **Order** among siblings is a fractional position key, a string that sorts between its two
-  neighbours, so inserting never renumbers anything. Equal keys sort by record id. A key
-  appended after the last sibling stays short, however many are appended.
+  neighbours, so inserting never renumbers anything. An order made on a device writes only the keys
+  of what moved there: the rest stay in the order the records have, which another device may have
+  changed since. Equal keys sort by record id. A key appended after the last sibling stays short,
+  however many are appended.
 - **Moves.** The parent is a field like any other. If concurrent moves make a cycle (A into B on
   one device, B into A on another), reading the tree breaks it the same way on every device: the
   record in the cycle with the newest parent stamp goes to its profile's top-level bookmarks (for
-  pinned groups, the top of its space).
-- **Deletes** leave a tombstone with a stamp, and a delete beats every edit made without seeing
-  it, whatever the stamps. Only a re-creation after it brings the record back: it writes a
-  stamped `revived` field, and a record stays deleted only while its delete's stamp is later than
-  that field's (`core/lb-core/src/sync/records.rs`). Re-adding an item kept by key (an extension,
-  a site's ads choice, an archived tab) revives its record. Deleting a folder deletes what is inside it, except records created in it
-  or moved into it with a stamp later than the delete: those go to the nearest folder that still
-  exists, so nothing newly saved disappears.
+  tab groups, the top of its space). A tree is read over its scope's records alone (a profile's
+  bookmarks, a space's tabs): a record whose parent is outside it, such as a tab moved to another
+  space while another device put it in a group, is at the top level, never hidden.
+- **Deletes** leave a tombstone with a stamp, and a delete beats every edit made without seeing it,
+  whatever the stamps. Only a re-creation after it brings the record back: it writes a stamped
+  `revived` field, and a record stays deleted only while its delete's stamp is later than that
+  field's (`core/lb-core/src/sync/records.rs`). Re-adding an item kept by key (an extension, a
+  site's ads choice, an archived tab) revives its record. A record that is made, comes back or moves
+  to another profile goes up whole, every field with the new stamp, so a device that had dropped its
+  old fields gets all of it; an edit to a record the group no longer has is dropped, never kept as a
+  record with only that field. Deleting a folder deletes what is inside it, except records created
+  in it or moved into it with a stamp later than the delete: those go to the nearest folder that
+  still exists, so nothing newly saved disappears. A tab group that ended does the same for a tab
+  put into it elsewhere.
 - **Clocks.** A device's own stamps never run more than a day ahead of its wall clock, whatever
-  stamps it merges and even after its wall clock is set back (`sync/clock.rs`). A
-  device whose stamps are further ahead than that is shown in sync settings as having a wrong
-  clock.
-- **What mirrors.** Spaces, pinned tabs and pinned groups are shared records with a parent and a
-  position, so they sit in the same place on every device. Today tabs and today groups mirror the
-  same way (`today_tab` and `today_group` records, `sync/today.rs`: a tab's link, title, name and
-  last use, in the space's order, a grouped one under its group, and a group's name and colour).
-  Pinned and today tabs always carry `name`, empty for none. A mirror writes only what changed on
-  the platform since its tree last went up, so it never writes back what another device changed
-  meanwhile.
-  A group's record is under the group's id, which a group keeps on every device and across
-  restarts: saved tabs reopen in their group's id, and a group session restore brings back takes
-  its saved id back once Chromium's saved tab groups have connected it, since session restore
-  gives each group a new one. A tab's record is under the tab's own id, which a device gives it
-  when it first saves the tab (a copy of a tab gets a new one, and so does a tab unpinned or
-  reopened; a saved tab of a space no window shows gets one before it goes up) and keeps while the
-  tab is open, in the session and the
-  space's saved tabs (`TabCustom::sync_id`); a tab from another device takes its record's id.
-  Following a link changes the record's link, never which tab it is, so a tab stays open on
-  every device; the page it shows stays on each. Closing a tab deletes its record, and a device
-  whose record went closes the tab as a close of its own would; archiving one moves it to the
-  archive's records. A record's last use is the tab's on any device, rounded up to the hour (so
-  using tabs doesn't rewrite records all the time, and no device sees a use as older than it was), and each device goes by the later of its own and the
-  record's, so auto-archive doesn't take a tab another device uses. A window applies the synced
-  tabs a group at a time: a tab leaves a group it isn't in any more, joins its synced group, then
-  moves into place, each move to the left, so no move splits a group; a split view comes apart
-  only when its tabs stop being neighbours.
+  stamps it merges and even after its wall clock is set back (`sync/clock.rs`), but for an edit to a
+  field already stamped later than that, below. A device whose own newest read marker is further
+  ahead than that of when this device first saw it, or, for this device, of its wall clock, is shown
+  in sync settings as having a wrong clock; following another device's fast clock doesn't count. An
+  edit made on a device is stamped later than the stamp the field, or the record's delete, already
+  has there, whatever its clock says, so what the user just did here always wins over what the
+  device last saw.
+- **What mirrors.** Spaces, tabs and tab groups are shared records with a parent and a
+  position, so they sit in the same place on every device: a space's pinned tabs and groups, then
+  its today tabs and groups, each in the space's order, a grouped tab under its group. A tab's
+  record has its link, title, name and last use, and always carries `name`, empty for none; a
+  group's has its name and colour. A group's record is under the group's id, which a group keeps
+  on every device and across restarts: saved tabs reopen in their group's id, and a group session
+  restore brings back takes its saved id back once Chromium's saved tab groups have connected it,
+  since session restore gives each group a new one. Following a link changes a today tab's
+  record's link, never which tab it is, so a tab stays open on every device; the page it shows
+  stays on each. Closing a tab deletes its record, and a device whose record went closes the tab
+  as a close of its own would; archiving one moves it to the archive's records. A record's last
+  use is the tab's on any device, rounded up to the hour (so using tabs doesn't rewrite records
+  all the time, and no device sees a use as older than it was), and each device goes by the later
+  of its own and the record's, so auto-archive doesn't take a tab another device uses. A window
+  applies the synced tabs a group at a time: a tab leaves a group it isn't in any more, joins its
+  synced group, then moves into place, each move to the left, so no move splits a group; a split
+  view comes apart only when its tabs stop being neighbours.
+- **Ids.** Record ids are strings compared exactly. An id for something a platform makes (a profile,
+  a space, a bookmark, a tab) is a random UUID in lower case, from the platform's generator or
+  lb-core's (`sync/ids.rs`), so ids made by different platforms, or by an import, have one form; a
+  profile or tab id made before is kept as it is. A tab group's id is a UUID, or a token as
+  Chromium's tab groups have. A kept profile's new id is a UUID too, made from a hash of the old
+  one, so a platform that keys its own data by a profile's UUID (iOS's website data stores) can use
+  it as it is. Ids lb-core derives from content (a setting's, from its profile and key; an archived
+  tab's; a pinned tab's in the older kinds) are its own form.
+- **Mirrors.** Each model a platform syncs (the profiles, the spaces, a profile's bookmarks, a
+  space's tabs, a profile's settings and each kind kept by key) is a mirror, and lb-core keeps its
+  **base**, saved with the sync state: the tree the model and the records last agreed on. The shell
+  hands lb-core a tree whole after each change made on the device and after each time it applied the
+  records, saying which; of a kind kept by key, only the items that changed. After a change, what
+  differs from the base goes up: a field, parent or order changed here, a node new here, and a
+  delete for each node in the base that the model no longer has, so a tab closed just before the
+  browser quits, or is killed, is still closed everywhere at the next start. After applying, the
+  base becomes the tree as the model really has it, with anything the shell couldn't apply (a link
+  it refused, a window that was closing) as the model has it. So a change from another device never
+  looks like one made here, nothing applied here goes back up, and a node whose record is deleted
+  comes back only when the model has it and its base doesn't: it was made here since. A shell
+  applies the records only after its own last change went up: records worked out before that are
+  asked for again (`MirrorTargets`). A base is saved only once its model is surely on disk
+  (`Engine::settle_bases`: the shell calls it about every 30 seconds while a base waits, and as the
+  browser quits), since a browser killed before Chromium wrote the model starts with an older one,
+  whose missing nodes would look deleted here; until then the saved state has the base before it,
+  against which the same changes only go up again. A model with none of its base's nodes was lost or
+  reset, not emptied by the user, so it meets the group again, deleting nothing; so does every
+  mirror once Local State, which has their ids, was lost (`forget_bases`). History the user cleared
+  stays cleared. The base stays while a kind of data is switched off, so switched on again it
+  catches up as after being offline, deletes included, both ways; only turning sync on, joining a
+  group or a lost model meets the group's copy as a union (below).
 - **The archive** (auto-archive, ux.md §6) is one record per archived tab, kept by profile and tab
   id (`archived_tab`, `sync/keyed.rs`, as addresses are), under *Open tabs and groups*: a tab
   belongs to the profile of the space it was archived from, also once that space is deleted; one
@@ -679,69 +755,107 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   a device no longer in the group is deleted by the next device that takes its own. The shared
   layer (`sent_tabs.*`) keeps the group's other devices at hand for the menus and hands each page
   to the platform's shell, which opens it in its space, unless a tab there has that sync id
-  already and shows that page (`SentPageHasItsTab`), and shows the notice.
+  already and shows that page (`SentPageHasItsTab`), and shows the notice. The notice's Show
+  brings up the tab it opened, or, once that tab took over the sender's tab on the same page as
+  it synced here (§8.3, Tabs), the sender's.
 - **Addresses, history and the extensions list** are one record per item (`sync/keyed.rs`: an
-  address by its id, a visit by its time and link, an extension by its id), mirrored both ways
-  while their switch is on. Their first sync after turning on meets the records as a union;
-  after that an item removed on one device is removed on the others. Addresses mirror only while
-  the profile saves and fills them (off by default, §7.8). History keeps the last 30 days: older
-  visits are deleted from the records, and a device removes a visit only when it is well inside
-  the 30 days, so a device whose clock is behind never removes a newer one. An extension from
-  another device installs from the Chrome Web Store; one uninstalled there is uninstalled here.
+  address by its id, a visit by its time and link, an extension by its id), mirrored both ways while
+  their switch is on. When sync is turned on, an item the records have takes their value and the
+  others go up; after that an item removed on one device is removed on the others. An item from
+  another device that the model hasn't taken yet (an address on its way to its database, an
+  extension still installing or that couldn't be) is neither in the base nor taken for one removed
+  here. Two devices' equal addresses, of which Chromium keeps one, become one record, the one with
+  the smallest id. Addresses mirror only while the profile saves and fills them (off by default,
+  §7.8). History keeps the last 30 days: each device drops older visits' records by itself, writing
+  no delete, by the store's time when its own clock is ahead of it, and removes a visit for having
+  no record only when it is well inside the 30 days, so no device's clock takes visits from the
+  others. A visit is never edited: it keeps the title its page had when it went up. An extension
+  from another device installs from the Chrome Web Store; one uninstalled there is uninstalled here.
 - On desktop, Chromium stays the source of truth for its own models (§4.4): observers turn
-  `BookmarkModel`, prefs and each space's saved pinned tabs into records, and merged records
-  back into them; a window showing a space takes its synced pinned tabs at once, and one that
-  keeps the space's tabs while showing another takes them when it shows it again
+  `BookmarkModel`, prefs and each space's saved tabs into records, and merged records back into
+  them; a window showing a space takes its synced tabs at once, and one that keeps the space's tabs
+  while showing another, or that session restore brings back, takes them when it shows it (Local
+  State `lb.synced_unshown` says that sync changed a space's saved tabs while no window had it, and
+  which it closed, so a restored window shows that instead of sending its older tabs up)
   (`chromium/lb/browser/sync/pinned_sync.h`). Profiles mirror from Chromium's
   `ProfileAttributesStorage`, and each shell makes and deletes them as its Settings do
   (`chromium/lb/browser/sync/profile_sync.h`). A deleted profile's mirrors stop with its sync id
   (`SyncScope`, `sync_profiles.h`), though Chromium may keep it loaded, or load it to delete it:
-  nothing of it goes up again or comes back. Deleting it deletes its own record and its spaces'
-  and their tabs'; its other records stay in the group, encrypted, with no profile that shows
-  them. One Android couldn't make, though another device has it, stays listed and is made when it
-  is opened.
-  Each time sync turns on (the first time, again after it was off, or when joining a group), a
-  model's own copy goes up before the merged records come back, so what only this device had is
-  kept (`chromium/lb/browser/sync/sync_start.h`). The merged records a model takes always have
-  what its copy last sent up: ones worked out before that are asked for again, so a change made
-  here meanwhile, such as a tab a page sent here opened, isn't undone (`MirrorTargets`).
+  nothing of it goes up again or comes back. Deleting it writes only its own record's delete
+  (Profiles, above): removing its spaces and their tabs here deletes none of their records. One
+  Android couldn't make, though another device has it, stays listed and is made when it is opened. A
+  space whose profile isn't on this device yet waits, its records untouched, until the profile is
+  made. When sync is turned on (the first time, again after it was off, or when joining a group), a
+  tree's own copy goes up before the merged records come back, so what only this device had is kept
+  (`chromium/lb/browser/sync/sync_start.h`); its base then starts from what it applied.
 
 ### 8.4 Files
 - **Change files.** A device uploads the records it changed locally since its last upload. It
-  never uploads records it got from other devices.
-- **Read markers.** Each device keeps one small file saying, per device, up to which change file
-  it has merged, and when it wrote it. It renews it when what it merged changed (at most every 10
-  minutes) and at least daily, so the others see it is active.
-- **Snapshots.** Once every active device has merged a set of change files not yet in a
-  snapshot, at least 20 of them adding up to half the newest snapshot's size, or 500 of any
-  size, any device may write a snapshot of the merged state covering them. A snapshot is a copy
-  of everything, so it waits for enough changes to be worth a copy. Deletions go by the newest
-  snapshot at least an hour old (time for a device that listed the files to fetch them; one that
-  finds a file gone moves past it, and the snapshot has its records): the change files it covers
-  and the snapshots before it that it covers are deleted. So a group holds about two copies of
-  its records and the changes since. Snapshots and read markers are ordered by epoch, then by what they
-  cover, then by time, never by the writer's clock alone. A device reading the route merges the
-  snapshots there and then the change files after them.
-- **Epoch changes.** Once every active device writes in a new epoch and a snapshot of it is up,
-  the files of older epochs go: their change files once a snapshot covers them, and files
-  refused for being under a replaced key (§8.5). Key files are never deleted: they chain the
-  epochs together (§8.5).
-- **Inactive devices.** A device that hasn't synced for 90 days is inactive: the others stop
-  waiting for it before writing snapshots. When it comes back it merges the latest snapshot and
-  uploads its offline changes as usual.
-- **Tombstones** are kept for a year, then dropped from snapshots. An edit made on a device that
-  was away longer than that can bring the deleted record back. Dropping a folder's delete also
-  drops what it hid (records added to the folder before the delete was seen, which have no
-  tombstone of their own). Deletes of kinds kept by key, outside any tree (a history visit, an
-  address, an archived tab), keep no fields, and history visits, archived tabs and their deletes
-  go after 30 days.
+  doesn't upload again what it got from other devices, except where it changes it: turning older tab
+  records into new ones, or keeping a deleted profile (§8.3).
+- **Reading.** A device reads the files in the route's order. One that doesn't open is read again at
+  the next two checks, and then left alone: a download may have changed on the way, or its key may
+  still be to come. Meanwhile the device goes on to the files after it, but decides nothing for the
+  group (who is in it, a new epoch, what to drop).
+- **Read markers.** Each device keeps one small file saying, per device, up to which change file it
+  has merged, without gaps, and when it wrote it. It renews it when what it merged changed (at most
+  every 10 minutes) and at least daily, so the others see it is active.
+- **Snapshots.** Once the change files not yet in a snapshot are at least 20 adding up to half the
+  newest snapshot's size, or 500 of any size, a device that has merged them may write a snapshot of
+  the merged state covering them. A snapshot is a copy of everything, so it waits for enough changes
+  to be worth a copy, and for nothing else: a device that hasn't merged those change files reads the
+  snapshot instead and ends with the same records, so a device that is away holds nothing up.
+  Deletions go by the newest snapshot at least an hour old, counted from when the deleting device
+  first read it (time for a device that listed the files to fetch them; one that finds a file gone
+  moves past it, and the snapshot has its records): the change files it covers and the snapshots
+  before it that it covers are deleted. So a group holds about two copies of its records and the
+  changes since. Snapshots and read markers are ordered by epoch, then by what they cover, then by
+  time, never by the writer's clock alone. A device reading the route merges the snapshots there and
+  then the change files after them.
+- **Epoch changes.** Once every active device (one that synced in the last 90 days) writes in a new
+  epoch and a snapshot of it is up, the files of older epochs go: their change files once a snapshot
+  covers them, and files refused for being under a replaced key (§8.5). Key files are never deleted:
+  they chain the epochs together (§8.5).
+- **Devices away.** A device that hasn't synced for 90 days shows as away in the device list, by its
+  newest read marker's time, but no later than when this device first read it. One that comes back
+  within a year merges the latest snapshot and uploads its offline changes as usual. One that hasn't
+  merged the group's files for more than a year has missed deletes the group has since forgotten
+  (Tombstones), so it takes the group's records in place of its own, keeping only the records it
+  made meanwhile (those whose every field it set since its last upload) and its edits to records the
+  group still has, and forgets its mirrors' bases, so each mirror's next sync takes the group's copy
+  as it is, as joining to replace does (§8.3, Profiles), once its profiles have met the group's
+  again; its profiles take the group's names first, and only those the group didn't have go up.
+  Until it has read the whole group, which may take several checks, its shells go on with its own
+  records, what they report keeps no base and puts up only what it made, and it keeps the group's
+  tokens; a group that isn't whole on the route yet, as one just made again, replaces nothing. How
+  long a device has been away goes by the latest time it read the group, so a wall clock set back
+  for a while doesn't make it look away, nor a group look gone.
+- **Tombstones** are kept for a year, then dropped. Every device drops what sync no longer keeps by
+  the same rule after each merge, not only the one writing a snapshot, so every device's records are
+  the same. A device away for longer takes the group's records (Devices away), so no delete it
+  missed is undone. A deleted profile's records, its own tombstone included, go only once every
+  device has confirmed its delete (§8.3), however long that takes, with the mirror bases of what it
+  named. Dropping a folder's delete also drops what it hid (records added to the folder before the
+  delete was seen, which have no tombstone of their own). Deletes of kinds kept by key, outside any
+  tree (a history visit, an address, an archived tab), keep no fields, and history visits, archived
+  tabs and their deletes go after 30 days, by when the visit was or the tab was archived; dropping
+  one writes no delete. How old something is goes by the store's time (the `Date` header of its
+  answers) when that is earlier than the device's own clock.
 - File names are random, and whether a file is a change file, a snapshot or a read marker is
   inside its encryption. The route sees how many files there are, their padded sizes and when
   they change, nothing else. An epoch's key file starts with its own mark byte, so a device tells
   it apart before opening anything.
-- **A route that lost its files** (the sync store answers `no_group`): the device makes the group
-  again, uploads a snapshot first and reads the route from the start; every device does the same
-  when it notices.
+- **A group gone from the route** (the sync store answers `no_group`): a device that reached the
+  group within the last year makes it again, with the store token hashes of the group's devices and
+  its recovery phrase (as `tokens/keep` names them), so every device keeps its access, uploads a
+  snapshot first and reads the route from the start. The made-again group is another incarnation in
+  `head` (§8.8), so the other devices read it from the start too, upload a snapshot of their own and
+  carry on, and the keys and what replaced them stay as each device knew them. The key files the
+  route lost go back up, the oldest first, sealed to the group's devices as they are now, so one
+  that was an epoch behind still gets the current key. A device let in that never read the group
+  doesn't make it again, since it couldn't name the others; it waits for one that can. A device that
+  hasn't reached the group for more than a year (the store deletes a group no device used for a
+  year) stops syncing, keeps its data, and Settings → Sync asks for sync to be set up again.
 
 ### 8.5 Encryption
 - **Sync key.** The first device makes a random 256-bit sync key. It never leaves the group's
@@ -756,7 +870,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   is the sending device's id and sequence number and the records as JSON, compressed with
   deflate in format version 2, padded to the next size bucket (powers of two from 4 KB), so
   compression only moves a file down whole buckets. Each device's record says the newest format
-  version it reads (`reads`: 2, compressed files; 3, those and key files of version 3); a device
+  version it reads (`reads`: 2, compressed files; 3, those and key files of version 3; 4, key
+  files of version 4 too); a device
   writes a version only while every device of the group says it reads it, since an older one
   can't read it and would move past it. A device from before version 2 has no `reads` and keeps
   the group on version 1 until it is updated, and an updated device raises `reads` in its record
@@ -766,45 +881,61 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   change it (Rename), and the newest write wins. Names are cleaned before they are kept: control
   characters out, spaces collapsed and trimmed, at most 40 characters (lb-core's
   `engine::clean_device_name`).
-- **Key files.** A new epoch's key file (format version 3) names the device that wrote it (its
-  public key, in the header) and holds the epoch's sync key sealed to each remaining device and
-  to the recovery key if there is one. Each entry is sealed with X25519 twice, an ephemeral key's
-  and the writer's own device key's with the recipient's, then HKDF ("little-browser sync key
-  file entry") and ChaCha20-Poly1305, the header as associated data: only the writer could have
-  sealed it. The key file of the epoch a new recovery phrase starts has the recovery key itself as
-  its writer (§8.7). Entries don't say whom they are for, so a device tries each; after them comes the
-  list of every recipient's public key, sealed under a key HKDF derives from the new sync key
-  ("little-browser sync key file recipients"). The file ends with a MAC over everything before
-  it: HMAC-SHA256 (HKDF with the MAC key as salt) under a key HKDF derives from the previous
-  epoch's sync key ("little-browser sync key file mac"). So only a device holding epoch N−1's
-  key can write epoch N's key file, and key files exist only for epochs from 2 on: a group's
-  first epoch has none, its founder makes the key and other devices get it from a welcome
-  (§8.6). A device takes an epoch's key from a key file, or concludes from one that it was
-  removed (the epoch's first key file it knows of has no entry sealed to it), only when the MAC
-  verifies under an epoch N−1 key it holds: it moves one epoch at a time, and reading in cursor
-  order brings each epoch's key file before the next. A key file that doesn't verify is left
-  alone, never taken as removal, so whoever can upload a file (another token, the store) can
-  neither hand a device a key of their own nor make the group think it was removed.
-  The MAC alone doesn't keep out the device being removed, which holds epoch N−1's key. So a
-  second key file of an epoch counts only when the one before it on the route went to its
-  writer and to everyone it goes to (two remaining devices that started the epoch at once), and
-  the latest such key file's key is the one written with; a device whose own key file isn't
-  allowed after an earlier one drops its key. A device also never writes with a key whose file
-  a removed or departed device wrote or received: it starts the next epoch first. Key files of
-  version 2 (no writer, no list, entries sealed by an ephemeral key only) are still written while
-  a device of the group doesn't read version 3, and read until the group's key files have gone
-  to version 3; until then a removed device could still hand the others a key of its own
-  (`core/lb-core/src/sync/keys.rs`, `engine.rs`). Key files stay on the route, so a device that
-  was away for long still finds the chain to the current epoch. A key file sealed to no one is
-  refused as malformed.
+- **Key files.** Epochs from 2 on have a key file each; a group's first epoch has none: its founder
+  makes the key, and other devices get it from a welcome (§8.6). A key file (format version 4) names
+  in its header the device that wrote it (its public key) and the route's cursor up to which that
+  device had read when it chose the recipients. It holds:
+  - The epoch's sync key, sealed to each remaining device and to the recovery key if there is one.
+    Each entry is sealed with X25519 twice, an ephemeral key's and the writer's own device key's
+    with the recipient's, then HKDF ("little-browser sync key file entry") and ChaCha20-Poly1305,
+    the header as associated data: only the writer could have sealed it. Entries don't say whom they
+    are for, so a device tries each.
+  - The key's id (derived from the sync key and its epoch, so the same bytes in another epoch are
+    another key) and the list of every recipient's public key, both sealed so that every device of
+    the epoch before can read them, and nobody else. So a device the file doesn't go to still knows
+    which key the group goes by, and who has it.
+  - A MAC over everything before it: HMAC-SHA256 (HKDF with the MAC key as salt) under a key HKDF
+    derives from the previous epoch's sync key ("little-browser sync key file mac"). So only a
+    device holding a key of epoch N−1 can write epoch N's key file.
+
+  A key file sealed to no one is malformed. Key files stay on the route, so a device that was away
+  for long still finds the chain to the current epoch.
+- **Which key counts.** The MAC doesn't keep out the device being removed, which holds epoch N−1's
+  key, and two devices may start an epoch at once. So the order of an epoch's key files on the route
+  decides, by a rule that gives every device the same answer whatever it learned first
+  (`core/lb-core/src/sync/keyring.rs`): the first counts, and a later one replaces it only when its
+  writer was a recipient of the key in use and it goes to no one that key left out. A key file of an
+  epoch that is over never counts, and an epoch started on a key that doesn't count doesn't either.
+  A device whose own key loses writes again, under the group's, what it had written. A key file that
+  isn't authentic is left alone, never taken as removal, so whoever can upload a file (another
+  token, the store) can neither hand a device a key of their own nor make the group think it was
+  removed. A device also never writes with a key a removed or departed device wrote or received,
+  nor, for long, with one whose writer no device record names: it starts the next epoch first.
+- **Being left out.** A device that an epoch's key file doesn't go to was removed if the file's
+  writer knew of it: it had read another device's file with its record (its own files don't count,
+  since the group may refuse them). If not, the device was being let in as the epoch began. Its
+  device record names the device that let it in (`let_in_by`), and that device, seeing it lacks the
+  key, writes a key file of the epoch that seals the same key again, to such devices alone. The new
+  device takes the key only from the device that let it in, which its welcome named, and only the
+  key the group goes by. Until then it reads on as far as it can and writes nothing; it stops,
+  saying it was removed, once the device that let it in is no longer in the group, or after a week.
+  One let in by a version that names nobody has nobody to wait for, so it was removed.
+- **Older key files.** Version 3 has no cursor, and tells the key's recipients only whom it went to;
+  it is written while a device of the group doesn't read version 4, and read always. Version 2 has
+  no writer and no list, its entries sealed by an ephemeral key only; it is written while a device
+  doesn't read version 3, and read only until the group's key files have gone to version 3: until
+  then a removed device could still hand the others a key of its own. A new device says in its hello
+  what it reads (§8.6), so an epoch that starts before its record arrives has a key file it can read
+  (`core/lb-core/src/sync/keys.rs`, `engine.rs`).
 - **Replaced keys.** A sync file under a key that a key file before it on the route replaced (a
-  newer epoch's, or a later one of its epoch) is refused, whoever wrote it: a removed device
-  still holds the old key and could otherwise write records everyone merges. A device that
-  uploaded under a key before reading the key file that replaced it writes a snapshot under the
-  new key once it has, which brings what the others refused. Refused files go when the files of
-  older epochs go (§8.4). A device keeps, outside the keychain, where each of its keys came from
-  (its key file's place on the route, writer and recipients), so a replaced key stays replaced
-  across restarts and a route that lost its files.
+  newer epoch's, or a later one of its epoch), or under a key that never counted, is refused,
+  whoever wrote it: a removed device still holds the old key and could otherwise write records
+  everyone merges. A device that uploaded under a key before reading the key file that replaced it
+  writes a snapshot under the new key once it has, which brings what the others refused. Refused
+  files go when the files of older epochs go (§8.4). A device keeps, outside the keychain, what it
+  knows of each key (its key file's place on the route, writer and recipients), of those it doesn't
+  have too, so a replaced key stays replaced across restarts and a route that lost its files. A
+  welcome says where each of its keys was replaced, so a new device refuses the same files.
 - **Primitives:** ChaCha20-Poly1305 (IETF, 96-bit nonce), HKDF-SHA256, HMAC-SHA256, X25519,
   SHA-256 and the system's random generator, and for pairing CPace (§8.6). BoringSSL has all of
   them, CryptoKit all but CPace. XChaCha20 is avoided
@@ -816,7 +947,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   and the format's (the derived keys and a sealed file, `sync::crypto::format_vectors`), each
   run on every `Crypto` implementation (`core/lb-core/tests/crypto.rs` for RustCrypto's).
 - **What a route sees:** the group id, file count, padded sizes and times; our sync store also
-  sees IP addresses (§8.8). Never record contents, types or counts.
+  sees IP addresses and each device's platform and Little Browser release (§8.8). Never record
+  contents, types or counts.
 
 ### 8.6 Pairing
 - **Starting.** Turning sync on makes the group on that device: group id, sync key, device key.
@@ -825,33 +957,38 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   another device*). The code works once, for 10 minutes. The first 3 digits pick the group's
   **pairing slot**; all 8 are the password of CPace (CPACE-X25519-SHA512, in BoringSSL on both
   ends, through `Crypto::pake`), a password-authenticated key exchange.
-  1. The group's device puts its CPace message in the slot. The new device reads it and answers
-     with its own and its hello (its name, platform, public key and its own write token for the
-     sync store), sealed with a key derived from the key the two now share.
+  1. The group's device puts its CPace message in the slot. The new device reads it and answers with
+     its own and its hello (its name, platform, public key and its own write token for the sync
+     store, and the newest file version it reads), sealed with a key derived from the key the two
+     now share.
   2. The group's device opens the hello and asks "Add ‹device›?".
-  3. On yes, it lets the new device's write token in on the sync store and writes the welcome
-     (the group, its route and the current epoch's keys, also sealed to the new device's public
-     key) into the slot. The new device reads it and clears the slot, and the code is used up.
-     Until then it checks the slot every 2 seconds, and gives up when the code expires
-     (`core/lb-core/src/sync/join.rs`); the group's device's side is `typed.rs`, with the steps
-     after yes (the token, the welcome) in `pairing.rs`'s `LettingIn`.
-  The new device's answer and the welcome are each sealed once, and a retry sends the same bytes
-  again. After a write whose answer was lost, the new device reads the slot again before writing.
-  A wrong code gives the two devices different keys: the hello doesn't open, the group's device
-  says so in the slot and the code is spent, so each code allows one guess. CPace protects the
-  code: someone who watches the slot can't get the key or test a guess against its messages, only
-  take part in an exchange, which ends it; the welcome's keys are sealed to the new device as well
-  (`pairing.rs`). The group's device picks other digits when their slot is in use.
-  A device that already syncs refuses a code: it says it already syncs. iOS's CryptoKit has no
-  CPace, so an iPhone or iPad needs one of its own to pair.
+  3. On yes, it lets the new device's write token in on the sync store and writes the welcome (the
+     group, its route, its own public key, and the group's keys, the newest 40 at most, with where
+     on the route each was replaced and whom the current one went to; the keys are also sealed to
+     the new device's public key) into the slot. The new device reads it and clears the slot, and
+     the code is used up. Until then it checks the slot every 2 seconds, and gives up when the code
+     expires (`core/lb-core/src/sync/join.rs`); the group's device's side is `typed.rs`, with the
+     steps after yes (the token, the welcome) in `pairing.rs`'s `LettingIn`. The new device's answer
+     and the welcome are each sealed once, and a retry sends the same bytes again. After a write
+     whose answer was lost, the new device reads the slot again before writing; the group's device,
+     finding the slot gone when it writes a welcome again whose answer was lost, takes it that the
+     new device read it and counts it in, unless that is in the code's last minute, when the slot
+     may have run out unread: it takes the new device's token off again instead. A slot lost another
+     way (a standalone store that restarted) leaves a device in the list that never syncs, which any
+     device can remove. A wrong code gives the two devices different keys: the hello doesn't open,
+     the group's device says so in the slot and the code is spent, so each code allows one guess.
+     CPace protects the code: someone who watches the slot can't get the key or test a guess against
+     its messages, only take part in an exchange, which ends it; the welcome's keys are sealed to
+     the new device as well (`pairing.rs`). The group's device picks other digits when their slot is
+     in use. A device that already syncs refuses a code: it says it already syncs. iOS's CryptoKit
+     has no CPace, so an iPhone or iPad needs one of its own to pair.
 - **Where the pairing slot is.** With Little Browser's servers, on the sync store (§8.8), which
-  deletes it when pairing finishes. With own storage, a file in the shared folder by default, so the group never
-  touches our servers. The new device first asks for the folder. Each step then takes as long as
-  the provider takes to sync, often a few minutes, and the screen says so. The user can pick
-  *Pair through Little Browser's servers instead*. The screen explains exactly what that sends:
-  two encrypted messages of about 2 KB, deleted when pairing finishes (unreadable after 10
-  minutes if it doesn't). Our servers see the two
-  devices' IP addresses and never any sync data.
+  deletes it when pairing finishes. With own storage, a file in the shared folder by default, so the
+  group never touches our servers. The new device first asks for the folder. Each step then takes as
+  long as the provider takes to sync, often a few minutes, and the screen says so. The user can pick
+  *Pair through Little Browser's servers instead*. The screen explains exactly what that sends: two
+  encrypted messages of up to 4 KB, deleted when pairing finishes (unreadable after 10 minutes if it
+  doesn't). Our servers see the two devices' IP addresses and never any sync data.
 
 ### 8.7 Removing a device, recovery
 - **Leaving.** *Turn off sync on this device* stops syncing and keeps everything on the device.
@@ -859,12 +996,11 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   keys and state; a later Turn on sync starts or joins a group afresh), and the next remaining
   device to sync starts a new epoch, since the leaving device still knows the key. On the group's
   last device it also deletes the group from the sync store.
-- **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That
-  starts a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a
-  new snapshot under the new key; files of the old epoch are deleted once every active device has
-  moved on (their key files stay). The other devices keep their tokens and read the new key from
-  the epoch's key file. The removed device keeps what it already downloaded and can read nothing
-  newer.
+- **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That starts
+  a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a new
+  snapshot under the new key; files of the old epoch are deleted once every active device (§8.4) has
+  moved on (their key files stay). The other devices keep their tokens and read the new key from the
+  epoch's key file. The removed device keeps what it already downloaded and can read nothing newer.
 - **Shutting it out of the sync store.** The device that removes it takes its token, as its
   device record gives it, off the sync store, unless the record gives another device's token or
   the recovery phrase's (any device can write any record, so a stolen one could have). Then every
@@ -880,41 +1016,45 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   `tokens/keep`, or for that day when it was let in less than a day before its removal); what
   keeps it out then is the new epoch's key, which it can't replace with one of its own, and the
   old key, under which nothing it writes counts any more (§8.5).
-- **Who starts the epoch.** An epoch record lists the devices its key went to, one field each,
-  so two devices let in at the same time on two devices both count. The first remaining device
-  to sync after one of them left or was removed starts the next epoch. When two do it at once,
-  the epoch gets two keys: every device writes with the later key file's key (§8.5), and the
-  device whose key was replaced writes again under it what the others refused. A current epoch whose key file is on the route but whose epoch record isn't
-  (its device stopped in between) is started again. Epochs are numbered up to `u32::MAX`, and
-  none comes after it.
+- **Who starts the epoch.** An epoch record lists the devices its key went to, one field each, so
+  two devices let in at the same time on two devices both count. The first remaining device to sync
+  after one of them left or was removed starts the next epoch. When two do it at once, the epoch
+  gets two keys, of which every device goes by the same one (§8.5), and the device whose key it
+  isn't writes again what the others refused. A device decides this only once it has read everything
+  on the route and knows every device the current key went to. When the epoch record doesn't follow
+  an epoch's key file within 10 minutes (its device stopped in between), another device starts the
+  next one. The device that started an epoch puts a copy of everything up under its key at once.
+  Epochs are numbered up to `u32::MAX`, and none comes after it.
 - **Letting a device in** (§8.6) writes the new device's device record, from its hello, along
   with its place in the epoch record, so the others list it before it has synced.
-- **A removed device coming back** finds the sync store refusing its token, or an authentic key
-  file (§8.5) not sealed to it, so it knows it was removed. It says so, stops syncing and keeps its data. There is
-  no remote erase: a thief can keep the device offline, and the operating system's own erase
-  (Find My, Find My Device) wipes it reliably. Leaving and removing never delete anything on the
-  devices that still sync.
-- **Recovery phrase.** Optional: offered when sync is turned on, skippable, and available later
-  in Settings. It is 24 words from the BIP-39 English list, encoded as BIP-39 encodes 256 bits
-  with a checksum: the group's id (128 bits) and a random recovery secret (128 bits). The secret
-  derives a recovery X25519 key pair and, on the sync store, a write token of its own; devices
-  keep only the public half and the token's hash, and every epoch's key is also sealed to the
-  recovery key. So a stolen device can't use it, the phrase stays valid through every removal,
-  and a new device finds the group, reads its key files and joins with the phrase and the route
-  alone. The device that makes the phrase, while it still has it, writes the key file of the
-  epoch the phrase starts with the recovery key as its writer (§8.5), which nobody without the
-  phrase could; it goes up with the next check, or, if a device was let in or removed before
-  then, the epoch starts with an ordinary key file instead. Restoring reads the group's files as a
-  device holding the recovery key would, by the rules every device reads key files by (§8.5),
-  from that epoch on; the phrase counts as replaced or removed when an authentic key file of a
-  newer epoch isn't sealed to it. A phrase whose epoch has no such key file (made while a device
-  of the group read only version 2 key files, or by an earlier version) is restored from the
-  oldest epoch sealed to the recovery key, which a device that once held the group's keys could
-  fake: making a new phrase gives it one. Restoring adds the new device to the group and
-  never replaces its own data: what it has meets the group's as when joining (§8.3). A restore
-  that fails or is cancelled takes the token it put on the store off again. Making a new phrase,
-  or removing it, starts a new epoch and takes the old token off the store, so the old phrase
-  opens nothing newer; removing it sets the group's recovery fields to null
+- **A removed device coming back** finds the sync store refusing its token, or a key file that
+  leaves it out (§8.5), so it knows it was removed. It says so, stops syncing and keeps its data.
+  There is no remote erase: a thief can keep the device offline, and the operating system's own
+  erase (Find My, Find My Device) wipes it reliably. Leaving and removing never delete anything on
+  the devices that still sync.
+- **Recovery phrase.** Optional: offered when sync is turned on, skippable, and available later in
+  Settings. It is 24 words from the BIP-39 English list, encoded as BIP-39 encodes 256 bits with a
+  checksum: the group's id (128 bits) and a random recovery secret (128 bits). The secret derives a
+  recovery X25519 key pair and, on the sync store, a write token of its own; devices keep only the
+  public half and the token's hash, and every epoch's key is also sealed to the recovery key. So a
+  stolen device can't use it, the phrase stays valid through every removal, and a new device finds
+  the group, reads its key files and joins with the phrase and the route alone. The device that
+  makes the phrase writes the key file of the epoch the phrase starts with the recovery key as its
+  writer (§8.5), which nobody without the phrase could. It keeps the recovery key's private half
+  with its own secrets, and starts an epoch so again, for as long as an epoch another device started
+  meanwhile might not go to the phrase: until a copy of everything is up under a key the phrase
+  opens and every active device writes with it. Restoring reads the group's files as a device
+  holding the recovery key would, by the rules every device reads key files by (§8.5), from that
+  epoch on; the phrase counts as replaced or removed when an authentic key file of a newer epoch
+  isn't sealed to it. A phrase whose epoch has no such key file (made while a device of the group
+  read only version 2 key files, or by an earlier version) is restored from the oldest epoch sealed
+  to the recovery key, which a device that once held the group's keys could fake: making a new
+  phrase gives it one. Restoring adds the new device to the group and never replaces its own data:
+  what it has meets the group's as when joining (§8.3). A phrase that opens the keys of a group with
+  no records to read restores nothing: it fails, saying the servers couldn't be reached, rather than
+  join an empty group. A restore that fails or is cancelled takes the token it put on the store off
+  again. Making a new phrase, or removing it, starts a new epoch and takes the old token off the
+  store, so the old phrase opens nothing newer; removing it sets the group's recovery fields to null
   (`core/lb-core/src/sync/recovery.rs`).
 - **Losing devices.** Losing some devices loses nothing: each device holds the full data and the
   keys. Losing every device without a phrase loses the synced data; that's the price of us
@@ -937,13 +1077,18 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   `server/sync-store/README.md`):
   - `GET /v1/challenge`, then `POST /v1/groups`: a group is created by solving a proof-of-work
     puzzle the store issued (a few seconds on a phone, once per group). That makes creating
-    groups in bulk expensive without the store recording anything about who asks.
-  - `GET /v1/groups/{id}/head`: the group's latest cursor; the cheap check devices repeat.
+    groups in bulk expensive without the store recording anything about who asks. A device making
+    a group again after the store lost it (§8.4) also names the token hashes to let in with it.
+    Each creation is a new incarnation of the group, with an id of its own.
+  - `GET /v1/groups/{id}/head`: the group's latest cursor and its incarnation; the cheap check
+    devices repeat. A device that sees another incarnation than the one it read reads the group
+    from the start, whatever the cursor.
   - `GET /v1/groups/{id}/files?after={cursor}&bodies=1`: files added since a cursor, with the
     small ones' contents (up to 64 KB each, 1 MB a page), so a device reads hundreds of change
     files and read markers in a few requests rather than one each.
-  - Requests with a body carry its SHA-256 in `x-amz-content-sha256`, which Little Browser's
-    store needs (CloudFront signs requests to the function with it) and other stores ignore.
+  - Requests with a body carry its SHA-256 in `x-amz-content-sha256`, which Little Browser's store
+    needs (CloudFront signs requests to the function with it) and every store checks when it is
+    there.
   - `PUT /v1/groups/{id}/files/{file}` uploads a file of up to 4 MB in the request; a larger one
     first asks for an upload address (`POST …/files/{file}/upload`), sends it there and then
     commits it (`POST …/files/{file}/commit`). `GET …/files/{file}` answers with the file or
@@ -964,14 +1109,17 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
     after 10 minutes and is erased within two days.
 - **The client's side** (`core/lb-core/src/sync/store.rs`, `driver.rs`). A device refuses a
   challenge harder than 32 bits. An upload address's headers go with the upload except
-  `content-length` and `host`, which the network sets. `file_exists` on an upload, an upload
-  address or a commit means an earlier send of the same file landed, so it counts as sent.
-  `group_full` makes the device delete what it can (§8.4) and try again at a later check. After
-  a device was removed (§8.7), a check ends with `tokens/keep`, once, and again when its answer
-  says; a store without it (`not_found`, `method_not_allowed`) is taken as having nothing to do,
-  and a failure asks again at the next check. A
-  download is checked against the size the list gave. A request times out after 2 minutes without
-  progress, or after an hour in all, so a large snapshot on a slow link still finishes.
+  `content-length` and `host`, which the network sets. `file_exists` on an upload, an upload address
+  or a commit means an earlier send of the same file landed, so it counts as sent, at the cursor the
+  store gives with it (from a store that gives none: no later than what the device has read); one
+  that landed after a key file that replaced its key goes up again under the new key (§8.5). A file
+  the store refused in the request (`too_large`) goes through an upload address, and so does any as
+  large after it. `group_full` makes the device delete what it can (§8.4) and, if that made room,
+  try once more. After a device was removed (§8.7), a check ends with `tokens/keep`, once, and again
+  when its answer says; a store without it (`not_found`, `method_not_allowed`) is taken as having
+  nothing to do, and a failure asks again at the next check. A download is checked against the size
+  the list gave. A request times out after 2 minutes without progress, or after an hour in all, so a
+  large snapshot on a slow link still finishes.
 - **When devices check.** On opening, on coming to the front (a window of the browser taking
   focus, desktop or phone, unless a check ended in the last 30 seconds), on opening Settings →
   Sync, right after uploading, then every 2 minutes while the browser is in use and every 30
@@ -989,24 +1137,30 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   with it); a ceiling on requests
   for the whole service. Turning sync off on a group's last device deletes
   the group, and so does a year in which no device connects (30 days on the dev store).
-- **Spending cap.** Little Browser's store has a monthly cost ceiling. If it is reached, or
-  requests jump far above normal, the store stops answering until we have looked and restarted
-  it. Devices then say our servers can't be reached, try a few times and then every 30 minutes, and keep their data;
-  nothing is lost. A group that reaches its limit (200 MB) has its uploads refused with
+- **Spending cap.** Little Browser's store has a monthly cost ceiling. If it is reached, or requests
+  jump far above normal, the store stops answering until we have looked and restarted it. Devices
+  then say our servers can't be reached, try a few times and then every 30 minutes, and keep their
+  data; nothing is lost. A group that reaches its limit (200 MB) has its uploads refused with
   `group_full`, as is a file larger than a whole group: the device deletes what can go and, when
-  that made room, tries once more; otherwise it says the group's data has run out of room, keeps
-  its changes and checks again every 30 minutes.
-- **What it sees.** IP addresses, group ids, how many files, their padded sizes and when, and
-  when each device was let in and by which (as token hashes). **No
+  that made room, tries once more; otherwise it says the group's data has run out of room, keeps its
+  changes and checks again every 30 minutes.
+- **What it sees.** IP addresses, group ids, how many files, their padded sizes and when, when
+  each device was let in and by which (as token hashes), and the platform and Little Browser
+  release each request comes from (`x-sync-client`, `macos/159.0.8154.112-1`; sent on every
+  request to the store, never to an upload or download address elsewhere). **No
   request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
-  are off), only aggregate metrics (requests, bytes, groups, blocked requests), and once a day
+  are off), only aggregate metrics (requests, bytes, groups, blocked requests, and checks per
+  platform and release, which shows what releases devices run until an old one is gone; only
+  a release published for that platform counts as itself, so clients can't add counts: a
+  build that isn't a release counts as `dev`, anything else as `other`, and a check from
+  before the header as `legacy`), and once a day
   a report over all groups: how many there are, how many devices and recovery phrases they
   have, how many were used today or yesterday, in the last week and in the last month, how many
   hold half and 90% of a group's limit, and the bytes stored.
   Deleted files and groups are really deleted (no versioning). The
   privacy policy describes exactly this.
-- **Losing its data loses nothing.** Devices notice and upload a fresh snapshot, so the store
-  needs no backups.
+- **Losing its data loses nothing.** Devices notice, make the group again and upload a fresh
+  snapshot (§8.4), so the store needs no backups.
 - **Own store.** The standalone binary is the same code as Little Browser's store. Browsers sync
   through Little Browser's store; Settings have no other store's address, and only the
   `--lb-sync-store` switch, which the demos use, points a browser at another one.
@@ -1014,8 +1168,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 ### 8.9 What syncs
 
 Each kind has a switch in Settings → Sync, on each device (`chromium/lb/browser/sync/sync_data.h`):
-every kind is on until turned off; a kind turned off stops syncing on that device only, and its
-mirror starts again as when sync is turned on. Profiles have none, since every other kind is kept
+every kind is on until turned off; a kind turned off stops syncing on that device only, and
+turned on again it catches up from its base as after being offline, deletes included (§8.3,
+Mirrors). Profiles have none, since every other kind is kept
 by profile. A profile sync makes on a device was set up on another, so its first-run questions
 whose answers sync brings (the search engine with Settings, the password manager with
 Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_profiles`).
@@ -1044,7 +1199,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Safe Browsing | Google's update API (hash prefixes only) | Hash prefixes, IP |
 | Extensions (desktop) | The Chrome Web Store: its pages, the extension download, update checks to `update.googleapis.com` every few hours while extensions are installed, and `chromewebstore.googleapis.com` for the details of an extension being installed from the first-run password manager choice or an import, one another program installed, or one being repaired | IP, the update check's contents (§5): installed extensions' ids, versions, state and install dates, browser version, OS, language; the store page also sees which extensions are installed |
 | Crash reports | **Opt-in** only, self-hosted | Crash dump |
-| Sync store, for groups that sync through Little Browser's servers (§8.8): `sync.littlebrowser.app`, data in the EU (AWS, Ireland), reached through CloudFront and AWS WAF | Each group's end-to-end-encrypted files and pairing slots; a group unused for a year is deleted; no request logs | IP, group id, number, padded size and timing of files |
+| Sync store, for groups that sync through Little Browser's servers (§8.8): `sync.littlebrowser.app`, data in the EU (AWS, Ireland), reached through CloudFront and AWS WAF | Each group's end-to-end-encrypted files and pairing slots; a group unused for a year is deleted; no request logs | IP, group id, number, padded size and timing of files, each device's platform and Little Browser release |
 
 ---
 
@@ -1070,7 +1225,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine, ads and auto-PiP settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
 | iOS | Not started |
 
-The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS and sync.
+The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS.
 Android comes first because it shares the engine and the Chromium layer with desktop, so each
 desktop feature costs it a shell, not a rewrite. From then on a feature is built for every
 platform supported at the time (AGENTS.md).

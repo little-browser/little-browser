@@ -47,6 +47,9 @@ std::string SerializeSyncSecrets(const core::SyncSecrets& secrets) {
   dict.Set("device_private_key", Encode(secrets.device_private_key));
   dict.Set("token", Encode(secrets.token));
   dict.Set("keys", std::move(keys));
+  if (!secrets.phrase_key.empty()) {
+    dict.Set("phrase_key", Encode(secrets.phrase_key));
+  }
   return base::WriteJson(dict).value_or(std::string());
 }
 
@@ -66,6 +69,14 @@ std::optional<core::SyncSecrets> ParseSyncSecrets(const std::string& text) {
   core::SyncSecrets secrets;
   secrets.device_private_key = std::move(*device_private_key);
   secrets.token = std::move(*token);
+  // Only while a recovery phrase made here still needs it.
+  if (const base::Value* phrase = dict.Find("phrase_key")) {
+    std::optional<rust::Vec<uint8_t>> phrase_key = Decode(phrase->GetIfString());
+    if (!phrase_key) {
+      return std::nullopt;
+    }
+    secrets.phrase_key = std::move(*phrase_key);
+  }
   for (const base::Value& key : *keys) {
     const base::ListValue* pair = key.GetIfList();
     if (!pair || pair->size() != 2 || !(*pair)[0].is_int() || (*pair)[0].GetInt() < 0) {

@@ -53,13 +53,18 @@ pub struct Group {
     pub seen_day: u64,
     /// When the group is deleted (Unix seconds), unless a device connects first.
     pub expires: u64,
+    /// Random per creation of the group: a group made again under the same id (after it was
+    /// lost or deleted) is another incarnation, which devices read from the start. `None` for a
+    /// group made before the store kept it.
+    pub incarnation: Option<[u8; 16]>,
 }
 
 impl Group {
-    /// A new group whose first device has the token with this hash.
+    /// A new group whose first device has the token with this hash, as a new incarnation.
     pub fn new(id: GroupId, token_sha256: [u8; 32], now: u64, expires: u64) -> Self {
         Self {
             id,
+            incarnation: Some(crate::ids::random()),
             tokens: vec![token_sha256],
             minted: BTreeMap::new(),
             cursor: 0,

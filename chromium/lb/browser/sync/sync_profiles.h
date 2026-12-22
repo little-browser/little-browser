@@ -29,9 +29,6 @@ std::optional<std::string> FindSyncProfileId(const PrefService& local_state, std
 // Gives the profile in directory `dir` the sync id `id`.
 void SetSyncProfileId(PrefService& local_state, std::string_view dir, std::string_view id);
 
-// Gives the profile in directory `dir` a new sync id, and returns it.
-std::string NewSyncProfileId(PrefService& local_state, std::string_view dir);
-
 // Forgets the sync id of the profile in directory `dir` (it was deleted).
 void ForgetSyncProfileId(PrefService& local_state, std::string_view dir);
 

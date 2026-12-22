@@ -91,6 +91,9 @@ inline constexpr char kWindowSpaceKey[] = "lb_space";
 // A private (incognito) window has one unsaved "Private" space.
 //
 // Storage is C++ prefs (Local State and profile prefs).
+// Leaves `tab` without a sync id: a tab of its own, which takes a new one as it is saved.
+void ForgetSyncId(tabs::TabInterface* tab);
+
 class SidebarController : public TabStripModelObserver, public ProfileAttributesStorageObserver {
  public:
   class Observer : public base::CheckedObserver {
@@ -282,16 +285,23 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   // Send to device: pages other devices send open in their space here (sent_tabs.h).
   class SentTabsHooks;
   static void ConnectSentTabs();
-  // Sync changed the saved pinned tabs of this window's space: its pinned tabs become those, in
-  // their order, a new one asleep at its link; the windows sharing the space follow.
-  void ShowSyncedPinnedTabs();
-  // Sync changed the saved today tabs of this window's space: its today tabs and groups become
-  // those, in their order, a new tab asleep at its address, one gone closed; a blank tab stays.
-  // The windows sharing the space follow.
-  void ShowSyncedTodayTabs();
-  // The same once this window shows a space again whose pinned tabs or today tabs sync changed
-  // while it was parked.
-  void ShowPinnedTabsSyncedWhileParked();
+  // Sync changed the saved tabs of this window's space: its tabs become those. One pinned or
+  // unpinned moves, then the pinned tabs take their order, a new one asleep at its link, and the
+  // today tabs and groups theirs, a new tab asleep at its address, one gone closed; a blank tab
+  // stays. The windows sharing the space follow. With `closed`, only the tabs with those sync ids
+  // close: those a session restore brought back, though sync had closed them (the others here may
+  // be newer than the saved tabs).
+  void ShowSyncedTabs(const std::set<std::string>* closed = nullptr);
+  void ShowSyncedPinnedTabs(const std::set<std::string>* closed);
+  void ShowSyncedTodayTabs(const std::set<std::string>* closed);
+  // The sync ids of the tabs sync closed in space `space_id` while no window had it, for a window
+  // that comes back with the tabs of an older session; null if sync changed nothing meanwhile.
+  static const std::set<std::string>* ClosedWhileUnshown(PrefService& local_state,
+                                                         const std::string& space_id);
+  // Such a space's restored tabs were parked: they take what sync changed when it is shown.
+  static void ParkedWhileUnshown(const std::string& space_id, const std::set<std::string>& closed);
+  // The same once this window shows a space again whose tabs sync changed while it was parked.
+  void ShowTabsSyncedWhileParked();
   // Space `id` took the id `new_id` (it met another device's space): this window shows or keeps
   // it under the new id.
   void FollowSpace(const std::string& id, const std::string& new_id);
@@ -405,12 +415,14 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   std::vector<RestoredGroup> RestoredGroupsOf(const std::vector<tabs::TabInterface*>& tabs) const;
   // The today groups of space `space_id`'s saved tabs, in order, with their saved ids.
   std::vector<RestoredGroup> SavedGroupsOf(const std::string& space_id) const;
+  static std::vector<std::u16string> TitlesOf(const std::vector<RestoredGroup>& groups);
   // Session restore gave the groups of `restored` new ids: each takes back the id of the group it
   // replaces (a copy closed now, or the saved one), as PairRestoredGroups pairs them, so sync
   // still knows it.
   void KeepRestoredGroupIds(const std::vector<RestoredGroup>& copies,
                             const std::vector<tabs::TabInterface*>& restored);
-  // The same, once Chromium's saved tab groups have loaded and connected the restored groups.
+  // The same, once Chromium's saved tab groups have loaded and connected the restored groups; until
+  // then the groups are saved by those ids (group_keys.h).
   void KeepRestoredGroupIdsSoon(std::vector<RestoredGroup> copies,
                                 const std::vector<tabs::TabInterface*>& restored);
   // Gives each today tab here without a sync id (or with an earlier tab's) a new one
@@ -441,6 +453,8 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   std::unique_ptr<PinnedGroupTracker> pinned_groups_;
   const bool is_private_;
   bool restored_ = false;
+  // The space's saved tabs are in (LoadSavedTabs): the strip is saved from then on.
+  bool loaded_ = false;
   // ParkTabs is detaching a space's tabs: they stay in this window, parked, with their pinned
   // groups (other tabs leaving for another window leave their groups).
   bool parking_ = false;

@@ -121,6 +121,23 @@ async fn groups<S: Storage>(storage: &S) {
     let touched = storage.group(&group.id, NOW).await.unwrap().unwrap();
     assert_eq!(touched.seen_day, NOW / 86_400 + 3);
     assert_eq!(touched.expires, NOW + 9_000);
+
+    // A group made again with its other tokens keeps them all, and its incarnation; one from
+    // before incarnations has none.
+    assert!(group.incarnation.is_some());
+    let mut several = Group::new(GroupId::random(), [7; 32], NOW, NOW + 1_000);
+    several.tokens = vec![[1; 32], [7; 32], [9; 32]];
+    assert!(storage.create_group(&several, NOW).await.unwrap());
+    assert_eq!(
+        storage.group(&several.id, NOW).await.unwrap(),
+        Some(several)
+    );
+    let old = Group {
+        incarnation: None,
+        ..Group::new(GroupId::random(), [7; 32], NOW, NOW + 1_000)
+    };
+    assert!(storage.create_group(&old, NOW).await.unwrap());
+    assert_eq!(storage.group(&old.id, NOW).await.unwrap(), Some(old));
 }
 
 async fn expiry<S: Storage>(storage: &S) {
@@ -180,7 +197,8 @@ async fn expiry<S: Storage>(storage: &S) {
         (still.expires, still.tokens, still.cursor),
         (NOW + 1_000, vec![[7; 32]], 1)
     );
-    // An expired group's id can be used again, and nothing of the old group shows.
+    // An expired group's id can be used again, and nothing of the old group shows: it is another
+    // incarnation, which devices read from the start.
     let later = NOW + 2_000;
     let new = Group::new(group.id, [9; 32], later, later + 1_000);
     assert!(storage.create_group(&new, later).await.unwrap());
@@ -189,6 +207,8 @@ async fn expiry<S: Storage>(storage: &S) {
         (read.tokens, read.cursor, read.bytes),
         (vec![[9; 32]], 0, 0)
     );
+    assert!(read.incarnation.is_some());
+    assert_ne!(read.incarnation, still.incarnation);
     assert!(
         storage
             .list_files(&group.id, 0, 10)

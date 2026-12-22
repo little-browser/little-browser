@@ -6,13 +6,11 @@
 
 #include <algorithm>
 #include <map>
-#include <optional>
-#include <set>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/time/time.h"
@@ -28,42 +26,23 @@
 #include "lb/browser/sync/sync_data.h"
 #include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/sync/sync_service.h"
-#include "lb/browser/sync/sync_start.h"
 
 namespace lb {
 namespace {
 
-constexpr char kSpaceField[] = "space";
-
-// What one part of a space's tabs that syncs is: its switch, its records' kinds, its nodes, its
-// tabs with the records', and how the shell shows them.
-struct Part {
-  SyncData data;
-  const char* kinds;
-  std::string (*nodes)(std::string_view space_id, const std::vector<SavedTab>& tabs);
-  std::vector<SavedTab> (*with_synced)(const std::vector<SavedTab>& tabs,
-                                       std::string_view target_nodes_json);
-  void (PinnedSyncShell::*show)(const std::string& space_id);
-  // The saved tabs with what they need to sync (their ids), or null for nothing.
-  std::vector<SavedTab> (*prepare)(std::vector<SavedTab> tabs);
-};
-
-constexpr Part kPinned = {SyncData::kSpaces, "pinned_tab,pinned_group", &PinnedNodesJson, &WithSyncedPinnedTabs,
-                          &PinnedSyncShell::ShowSyncedPinnedTabs, nullptr};
-constexpr Part kToday = {SyncData::kOpenTabs, "today_tab,today_group", &TodayNodesJson, &WithSyncedTodayTabs,
-                         &PinnedSyncShell::ShowSyncedTodayTabs, &WithTodaySyncIds};
 constexpr base::TimeDelta kExportAfter = base::Seconds(1);
 
 PinnedSyncShell* g_shell = nullptr;
 
-std::string ScopeValue(const std::string& space_id) {
-  return "\"" + space_id + "\"";  // space ids are UUIDs: nothing to escape
+// The mirror's name while a joining device's copy is replaced (SendsOwnCopy).
+std::string ReplacingName(const std::string& space, bool pinned) {
+  return (pinned ? "pinned_tab,pinned_group:" : "today_tab,today_group:") + space;
 }
 
+// Both parts of a space's tabs go up and come down together: a tab pinned or unpinned goes from
+// one to the other, and is one tab all along.
 class SpaceTabsSync : public SyncObserver {
  public:
-  explicit SpaceTabsSync(const Part& part) : part_(part) {}
-
   void Start() {
     if (started_) {
       return;
@@ -92,27 +71,40 @@ class SpaceTabsSync : public SyncObserver {
     return ids;
   }
 
-  // Sync is on for the part's switch and this device's profiles met the group's.
-  bool On() const { return SyncService::Get().ready(part_.data); }
+  bool On() const { return on_.pinned || on_.today; }
 
   // SyncObserver:
   void OnSyncStateChanged() override { Sync(); }
   void OnSyncRecordsChanged() override { Apply(); }
 
+  // Sync is on for a part's switch and this device's profiles met the group's: that part starts.
   void Sync() {
-    if (!start_.Update(On())) {
+    const SyncTabParts was = on_;
+    on_ = {SyncService::Get().ready(SyncData::kSpaces),
+           SyncService::Get().ready(SyncData::kOpenTabs)};
+    if (on_ == was) {
       return;
     }
-    exported_.clear();  // a new group has seen none of them
+    if (!On()) {
+      reported_.clear();  // it went up for this group
+      replacing_.clear();
+      return;
+    }
     // After joining a group to replace this device's copy, each space of a profile the group had
     // takes the group's tabs without sending its own.
-    replacing_.clear();
     for (const Space& space : ReadSpacesWithProfiles(local_state())) {
-      if (!space.profile.empty() &&
-          !SyncService::Get().SendsOwnCopy(std::string(part_.kinds) + ":" + space.id,
-                                           SyncProfileId(local_state(), space.profile))) {
-        replacing_.insert(space.id);
+      if (space.profile.empty()) {
+        continue;
       }
+      const std::string profile = SyncProfileId(local_state(), space.profile);
+      const auto takes = [&](bool pinned) {
+        return !SyncService::Get().SendsOwnCopy(ReplacingName(space.id, pinned), profile,
+                                                space.id);
+      };
+      SyncTabParts replacing = replacing_[space.id];
+      replacing.pinned = on_.pinned && (was.pinned ? replacing.pinned : takes(true));
+      replacing.today = on_.today && (was.today ? replacing.today : takes(false));
+      replacing_[space.id] = replacing;
     }
     Export();
     Apply();
@@ -131,56 +123,110 @@ class SpaceTabsSync : public SyncObserver {
     }
   }
 
-  // Each space whose part changed since it last went up or came down.
+  SyncTabParts Replacing(const std::string& space) const {
+    const auto it = replacing_.find(space);
+    return it == replacing_.end() ? SyncTabParts() : it->second;
+  }
+
+  // The parts of `space` that go up: those that sync, but for one the group's tabs replace first.
+  SyncTabParts GoingUp(const std::string& space) const {
+    const SyncTabParts replacing = Replacing(space);
+    return {on_.pinned && !replacing.pinned, on_.today && !replacing.today};
+  }
+
+  static SyncSpaceTabs JsonOf(const std::vector<SavedTab>& tabs, SyncTabParts parts) {
+    return {parts.pinned ? PinnedTabsJson(tabs) : std::string(),
+            parts.today ? TodayTabsJson(tabs) : std::string()};
+  }
+
+  // The sync ids of this device's other tabs: `space`'s part that isn't among `parts`, and every
+  // other space's.
+  std::vector<std::string> OtherIds(const std::string& space,
+                                    const std::vector<SavedTab>& tabs,
+                                    SyncTabParts parts) {
+    std::vector<std::string> ids;
+    const auto add = [&](const std::vector<SavedTab>& of, bool pinned) {
+      for (std::string& id : SyncIdsOf(of, pinned)) {
+        ids.push_back(std::move(id));
+      }
+    };
+    if (!parts.pinned) {
+      add(tabs, /*pinned=*/true);
+    }
+    if (!parts.today) {
+      add(tabs, /*pinned=*/false);
+    }
+    for (const Space& other : ReadSpacesWithProfiles(local_state())) {
+      if (other.id != space) {
+        const std::vector<SavedTab> saved = ReadSpaceTabs(local_state(), other.id);
+        add(saved, /*pinned=*/true);
+        add(saved, /*pinned=*/false);
+      }
+    }
+    return ids;
+  }
+
+  // Reports each space whose tabs changed since it last did: lb-core sends what changed since its
+  // base, a closed tab's delete included (a space removed here takes its tabs' records with it in
+  // lb-core), and gives each tab its sync id.
   void Export() {
     SaveShownSpaces();
     export_timer_.Stop();
     if (!On()) {
       return;
     }
-    // Every space's nodes first: a tab that moved from one space to another keeps its record,
-    // which deleting it from the first would make a tombstone (GoneRecords).
-    std::map<std::string, std::string> now;
-    std::vector<std::string> changed;
-    for (const std::string& space : SpaceIds()) {
-      std::vector<SavedTab> tabs = ReadSpaceTabs(local_state(), space);
-      if (part_.prepare) {
-        // Tabs saved before they synced, of a space no window shows, get their ids here.
-        tabs = part_.prepare(std::move(tabs));
-        applying_ = true;
-        WriteSpaceTabs(local_state(), space, tabs);
-        applying_ = false;
+    const std::vector<std::string> spaces = SpaceIds();
+    // A space that went, and came back since (its profile's delete was undone), goes up afresh.
+    std::erase_if(reported_,
+                  [&](const auto& entry) { return !std::ranges::contains(spaces, entry.first); });
+    for (const std::string& space : spaces) {
+      const SyncTabParts parts = GoingUp(space);
+      if (!parts.pinned && !parts.today) {
+        continue;  // the group's tabs come first, and replace these
       }
-      const auto it = exported_.find(space);
-      if (replacing_.contains(space)) {
-        // The group's tabs come first, and replace these: nothing of it goes, nor is deleted.
-        if (it != exported_.end()) {
-          now[space] = it->second;
-        }
+      const std::vector<SavedTab> tabs = ReadSpaceTabs(local_state(), space);
+      const SyncSpaceTabs json = JsonOf(tabs, parts);
+      const auto it = reported_.find(space);
+      if (it != reported_.end() && it->second == json) {
         continue;
       }
-      now[space] = part_.nodes(space, tabs);
-      if (it == exported_.end() || it->second != now[space]) {
-        changed.push_back(space);
-      }
-    }
-    // What no space has any more, a space removed here taking its tabs along.
-    for (const auto& [id, kind] : GoneRecords(exported_, now)) {
-      SyncService::Get().DeleteRecord(id, kind);
-    }
-    std::erase_if(exported_, [&](const auto& entry) { return !now.contains(entry.first); });
-    for (const std::string& space : changed) {
-      const bool is_new = !exported_.contains(space);
-      SyncService::Get().MirrorLocal(part_.kinds, kSpaceField, ScopeValue(space), now[space]);
-      exported_[space] = now[space];
-      if (is_new && start_.started()) {
+      const bool is_new = it == reported_.end();
+      reported_[space] = json;
+      SyncService::Get().MirrorTabs(
+          space, json, OtherIds(space, tabs, parts), /*applied=*/false,
+          base::BindOnce(&SpaceTabsSync::OnIds, weak_.GetWeakPtr(), space, json));
+      if (is_new) {
         RequestTarget(space);  // a space new here, from sync maybe: its tabs come too
       }
     }
   }
 
+  // The tabs of `space` lb-core gave sync ids to (`answer` to `sent`): saved with them, and the
+  // windows showing the space take them. What the windows show is saved first: a tab pinned or
+  // opened since the report isn't closed by showing the saved tabs, and the next report has it.
+  void OnIds(const std::string& space, const SyncSpaceTabs& sent, SyncSpaceTabs answer) {
+    SaveShownSpaces();
+    const std::vector<SavedTab> saved = ReadSpaceTabs(local_state(), space);
+    const std::vector<SavedTab> with_ids = WithSyncIds(saved, sent, answer);
+    applying_ = true;
+    const bool changed = WriteSpaceTabs(local_state(), space, with_ids);
+    applying_ = false;
+    if (!changed) {
+      return;
+    }
+    // Only when they are still the tabs that went up: a change since then goes up next.
+    const SyncTabParts parts{!sent.pinned.empty(), !sent.today.empty()};
+    const auto it = reported_.find(space);
+    if (it != reported_.end() && it->second == sent && JsonOf(saved, parts) == sent) {
+      it->second = JsonOf(with_ids, parts);
+    }
+    if (g_shell) {
+      g_shell->ShowSyncedTabs(space);
+    }
+  }
+
   void Apply() {
-    if (!start_.started()) {
+    if (!On()) {
       return;
     }
     for (const std::string& space : SpaceIds()) {
@@ -189,42 +235,62 @@ class SpaceTabsSync : public SyncObserver {
   }
 
   void RequestTarget(const std::string& space) {
-    SyncService::Get().MirrorTarget(
-        part_.kinds, kSpaceField, ScopeValue(space),
-        base::BindOnce(&SpaceTabsSync::OnTarget, weak_.GetWeakPtr(), space));
+    SyncService::Get().TabsTarget(
+        space, base::BindOnce(&SpaceTabsSync::OnTarget, weak_.GetWeakPtr(), space));
   }
 
-  void OnTarget(const std::string& space, std::string json) {
+  void OnTarget(const std::string& space, SyncSpaceTabs target) {
     if (!On() || !std::ranges::contains(SpaceIds(), space)) {
       return;  // sync went off, or the space is gone
     }
     // What the windows show goes up first: the records then have it, and applying them keeps it.
     SaveShownSpaces();
-    if (export_timer_.IsRunning() || (!exported_.contains(space) && !replacing_.contains(space))) {
+    const SyncTabParts replacing = Replacing(space);
+    const SyncTabParts going_up = GoingUp(space);
+    if (export_timer_.IsRunning() ||
+        ((going_up.pinned || going_up.today) && !reported_.contains(space))) {
       Export();
       RequestTarget(space);
       return;
     }
-    const std::vector<SavedTab> saved = ReadSpaceTabs(local_state(), space);
-    const std::vector<SavedTab> synced = part_.with_synced(saved, json);
+    if (!on_.pinned) {
+      target.pinned.clear();
+    }
+    if (!on_.today) {
+      target.today.clear();
+    }
+    const std::vector<SavedTab> before = ReadSpaceTabs(local_state(), space);
+    const std::vector<SavedTab> synced = WithSyncedTabs(before, target, replacing);
     applying_ = true;
     const bool changed = WriteSpaceTabs(local_state(), space, synced);
     applying_ = false;
-    exported_[space] = part_.nodes(space, synced);
+    // What the space has now becomes the base: what came from elsewhere never goes back up.
+    const SyncSpaceTabs now = JsonOf(synced, on_);
+    reported_[space] = now;
+    SyncService::Get().MirrorTabs(space, now, OtherIds(space, synced, on_), /*applied=*/true,
+                                  base::DoNothing());
+    if (replacing.pinned) {
+      SyncService::Get().TookGroupsCopy(ReplacingName(space, /*pinned=*/true));
+    }
+    if (replacing.today) {
+      SyncService::Get().TookGroupsCopy(ReplacingName(space, /*pinned=*/false));
+    }
     replacing_.erase(space);
-    if (changed && g_shell) {
-      (g_shell->*part_.show)(space);
+    if (changed && !(g_shell && g_shell->ShowSyncedTabs(space))) {
+      NoteSyncedUnshown(local_state(), space, before);
     }
   }
 
-  const Part& part_;
   bool started_ = false;
-  SyncStart start_;
+  // The parts that sync now.
+  SyncTabParts on_;
   bool applying_ = false;
-  // What last went up or came down for each space: its nodes.
-  std::map<std::string, std::string> exported_;
-  // The spaces whose first sync takes the group's tabs in place of theirs (SendsOwnCopy).
-  std::set<std::string> replacing_;
+  // What each space's tabs were when they were last reported (their JSON), so unchanged ones
+  // aren't reported again.
+  std::map<std::string, SyncSpaceTabs> reported_;
+  // The spaces with a part whose first sync takes the group's tabs in place of theirs
+  // (SendsOwnCopy).
+  std::map<std::string, SyncTabParts> replacing_;
   PrefChangeRegistrar registrar_;
   base::OneShotTimer export_timer_;
   base::WeakPtrFactory<SpaceTabsSync> weak_{this};
@@ -249,10 +315,8 @@ void FollowSpaceForSync(const std::string& space_id, const std::string& new_id) 
 }
 
 void StartPinnedSync() {
-  static base::NoDestructor<SpaceTabsSync> pinned(kPinned);
-  static base::NoDestructor<SpaceTabsSync> today(kToday);
-  pinned->Start();
-  today->Start();
+  static base::NoDestructor<SpaceTabsSync> sync;
+  sync->Start();
 }
 
 }  // namespace lb

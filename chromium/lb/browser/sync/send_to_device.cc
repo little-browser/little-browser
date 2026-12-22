@@ -20,6 +20,17 @@ bool SentPageHasItsTab(const std::optional<GURL>& mirror, const GURL& sent) {
   return mirror.has_value() && *mirror == sent;
 }
 
+std::vector<std::string> SentNoticeTabs(std::string_view opened_in,
+                                        std::string_view sender,
+                                        const std::optional<GURL>& sender_mirror,
+                                        const GURL& sent) {
+  std::vector<std::string> tabs = {std::string(opened_in)};
+  if (!sender.empty() && sender != opened_in && SentPageHasItsTab(sender_mirror, sent)) {
+    tabs.emplace_back(sender);
+  }
+  return tabs;
+}
+
 std::u16string SendToDeviceLabel(std::string_view name) {
   return u"Send to " + base::UTF8ToUTF16(name);
 }

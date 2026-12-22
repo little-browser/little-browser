@@ -203,8 +203,9 @@ TEST_F(ArchiveStoreTest, ATabArchivesWithItsIdAndComesBackUnderANewOne) {
   EXPECT_EQ(archived.archived, now_);
   const SavedTab back = RestoredTabOf(archived);
   EXPECT_EQ(back.url, tab.url);
-  // Its record was deleted, and a deleted record never comes back: a new id, and a new group's.
-  EXPECT_EQ(back.custom.sync_id.size(), 32u);
+  // Its record was deleted as it was archived: it comes back as a new tab, with a new id and a
+  // new group id.
+  EXPECT_EQ(back.custom.sync_id.size(), 36u);
   EXPECT_NE(back.custom.sync_id, "id1");
   EXPECT_EQ(back.custom.name, u"Mine");
   EXPECT_FALSE(back.group_id.empty());

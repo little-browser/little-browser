@@ -13,9 +13,9 @@ namespace lb {
 // it. Chromium's model stays the source of truth: the bookmarks bar on desktop and the mobile
 // bookmarks on Android are the top level; a bookmark's record id is the node's UUID.
 //
-// - A local change exports the profile's tree a second later: adds, moves and edits only.
-// - A node the user removes deletes its records (and its folder's), and nothing else does, so a
-//   device that just doesn't have another device's bookmarks yet never deletes them.
+// - A local change exports the profile's tree a second later: what differs from the tree last
+//   exported or applied (lb-core's Engine::mirror_local) goes up, a node gone since as a delete, so
+//   a device that just doesn't have another device's bookmarks yet never deletes them.
 // - Records from other devices are applied as the tree lb-core's mirror describes, without
 //   echoing back.
 //

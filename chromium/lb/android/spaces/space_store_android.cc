@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/spaces/space_model.h"
 #include "lb/browser/spaces/space_store.h"
+#include "lb/browser/sync/profile_sync.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -161,6 +163,7 @@ static void JNI_SpaceStore_Remove(JNIEnv* env, const std::string& id) {
 }
 
 static void JNI_SpaceStore_RemoveOfProfile(JNIEnv* env, const std::string& dir) {
+  DeleteSyncedProfile(dir);  // first: removing its spaces then deletes none of their records
   RemoveSpacesOfProfile(LocalState(), dir);
 }
 
@@ -315,6 +318,27 @@ static void JNI_SpaceStore_WriteTabs(JNIEnv* env,
                  TabsFromJava(env, urls, titles, java_pinned, java_active, group_ids, group_titles,
                               java_group_colors, java_group_collapsed, names, pinned_urls,
                               java_wakes_at_link, pinned_titles, sync_ids, java_last_used));
+}
+
+static void JNI_SpaceStore_WriteWindowTabs(JNIEnv* env,
+                                           const std::string& id,
+                                           const JavaRef<jintArray>& java_tab_ids,
+                                           const std::vector<std::string>& sync_ids) {
+  std::vector<int> tab_ids;
+  base::android::JavaIntArrayToIntVector(env, java_tab_ids, &tab_ids);
+  std::map<int, std::string> tabs;
+  for (size_t i = 0; i < tab_ids.size() && i < sync_ids.size(); ++i) {
+    tabs[tab_ids[i]] = sync_ids[i];
+  }
+  WriteWindowTabs(LocalState(), id, tabs);
+}
+
+static std::string JNI_SpaceStore_WindowTabSyncId(JNIEnv* env,
+                                                  const std::string& id,
+                                                  jint tab_id) {
+  const std::map<int, std::string> tabs = ReadWindowTabs(LocalState(), id);
+  const auto it = tabs.find(tab_id);
+  return it == tabs.end() ? std::string() : it->second;
 }
 
 static void JNI_SpaceStore_MoveTabsIn(JNIEnv* env,

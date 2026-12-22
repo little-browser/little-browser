@@ -252,8 +252,8 @@ pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
     use super::clock::Stamp;
     use super::file::{seal_file, Content, SyncFile};
     use super::keys::{
-        key_file, key_file_authentic, legacy_key_file, open_key_file, read_key_file, DeviceKey,
-        EpochKeys,
+        key_file, key_file_authentic, key_file_v3, legacy_key_file, open_key_file, read_key_file,
+        DeviceKey, EpochKeys,
     };
     use super::records::{Kind, RecordSet};
     use serde_json::json;
@@ -308,19 +308,43 @@ pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
     }
     // The same in version 3, written by another device and sealed to both.
     let writer = DeviceKey::from_private(&c, [0x45; 32]);
-    let bytes = key_file(&c, &keys, &next, &writer, &[writer.public, device.public]);
+    let bytes = key_file_v3(&c, &keys, &next, &writer, &[writer.public, device.public]);
     expect(
         "key file v3",
         &c.sha256(&bytes),
         &hex("cdd8436085599224f42f56ed08bd6685a2b5ef893615ce06a32752c47f36e711"),
     )?;
-    let read = read_key_file(&c, &device, &bytes).map_err(|e| format!("key file v3: {e:?}"))?;
+    let read =
+        read_key_file(&c, &device, None, &bytes).map_err(|e| format!("key file v3: {e:?}"))?;
     if !key_file_authentic(&c, &keys, &bytes)
-        || read.keys != next
+        || read.keys.as_ref() != Some(&next)
         || read.writer != Some(writer.public)
         || read.recipients != Some(vec![writer.public, device.public])
     {
         return Err("key file v3: doesn't open or authenticate".into());
+    }
+    // And in version 4, with what its writer had read.
+    let bytes = key_file(
+        &c,
+        &keys,
+        &next,
+        &writer,
+        &[writer.public, device.public],
+        42,
+    );
+    expect(
+        "key file v4",
+        &c.sha256(&bytes),
+        &hex("6112f3ddec0bd2c025850bfbd29a86cb1b5d9b7520a2b78b04a85cd14fc0590b"),
+    )?;
+    let read =
+        read_key_file(&c, &device, None, &bytes).map_err(|e| format!("key file v4: {e:?}"))?;
+    if !key_file_authentic(&c, &keys, &bytes)
+        || read.keys.as_ref() != Some(&next)
+        || read.writer != Some(writer.public)
+        || read.read_to != Some(42)
+    {
+        return Err("key file v4: doesn't open or authenticate".into());
     }
     Ok(())
 }

@@ -4,7 +4,6 @@
 
 #include "lb/browser/sync/pinned_records.h"
 
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,32 +16,37 @@
 namespace lb {
 namespace {
 
-SavedTab Pinned(const std::string& url, const std::string& group = std::string()) {
+// A pinned tab, with its sync id ("id <url>" unless given; "-" for none).
+SavedTab Pinned(const std::string& url,
+                const std::string& group = std::string(),
+                const std::string& sync_id = std::string()) {
   SavedTab tab{GURL(url), u"Title of " + std::u16string(url.begin(), url.end()), /*pinned=*/true};
   if (!group.empty()) {
     tab.group_id = group;
     tab.group_title = u"Work";
     tab.group_color = 3;
   }
+  tab.custom.sync_id = sync_id == "-" ? std::string() : sync_id.empty() ? "id " + url : sync_id;
   return tab;
 }
 
+// A today tab without its sync id yet.
 SavedTab Today(const std::string& url) {
   return SavedTab{GURL(url), u"Today", /*pinned=*/false};
 }
 
-base::ListValue Nodes(const std::string& json) {
+base::ListValue List(const std::string& json) {
   std::optional<base::Value> value = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
   EXPECT_TRUE(value && value->is_list()) << json;
   return value ? std::move(*value).TakeList() : base::ListValue();
 }
 
-// The nodes another device would send for `tabs`, with an edit.
+// The target another device's pinned `tabs` would make, with an edit.
 std::string Edited(const std::vector<SavedTab>& tabs,
                    void (*edit)(base::ListValue&) = [](base::ListValue&) {}) {
-  base::ListValue nodes = Nodes(PinnedNodesJson("s1", tabs));
-  edit(nodes);
-  return base::WriteJson(nodes).value_or("");
+  base::ListValue list = List(PinnedTabsJson(tabs));
+  edit(list);
+  return base::WriteJson(list).value_or("");
 }
 
 std::vector<std::string> Urls(const std::vector<SavedTab>& tabs) {
@@ -53,29 +57,35 @@ std::vector<std::string> Urls(const std::vector<SavedTab>& tabs) {
   return urls;
 }
 
-TEST(PinnedRecordsTest, PinnedTabsBecomeNodesWithIdsAndTheirGroups) {
-  SavedTab mail = Pinned("https://mail.example/inbox");
+// The target of one part, the other part not syncing here.
+std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
+                                           const std::string& target) {
+  return WithSyncedTabs(tabs, {.pinned = target});
+}
+std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
+                                          const std::string& target) {
+  return WithSyncedTabs(tabs, {.today = target});
+}
+
+TEST(PinnedRecordsTest, PinnedTabsAreReportedWithTheirIdsAndGroups) {
+  SavedTab mail = Pinned("https://mail.example/inbox", "", "-");
   mail.custom.pinned_url = GURL("https://mail.example/");
   mail.custom.pinned_title = u"Mail";
   mail.custom.name = u"Work mail";
-  const base::ListValue nodes = Nodes(PinnedNodesJson(
-      "s1", {mail, Pinned("https://a.example/", "g1"), Today("https://today.example/")}));
-  ASSERT_EQ(nodes.size(), 3u);  // the tab, the group, its tab; no today tab
-  const base::DictValue& first = nodes[0].GetDict();
-  EXPECT_EQ(*first.FindString("kind"), "pinned_tab");
-  EXPECT_TRUE(first.FindString("id")->starts_with("pin-"));
-  const base::DictValue* fields = first.FindDict("fields");
-  EXPECT_EQ(*fields->FindString("link"), "https://mail.example/");
-  EXPECT_EQ(*fields->FindString("title"), "Mail");
-  EXPECT_EQ(*fields->FindString("name"), "Work mail");
-  EXPECT_EQ(*fields->FindString("space"), "s1");
-  EXPECT_EQ(*nodes[1].GetDict().FindString("kind"), "pinned_group");
-  EXPECT_EQ(*nodes[1].GetDict().FindString("id"), "g1");
-  EXPECT_EQ(*nodes[1].GetDict().FindDict("fields")->FindString("title"), "Work");
-  EXPECT_EQ(*nodes[2].GetDict().FindString("parent"), "g1");
-  // The same tab in another space is another record.
-  EXPECT_NE(*Nodes(PinnedNodesJson("s2", {mail}))[0].GetDict().FindString("id"),
-            *first.FindString("id"));
+  const base::ListValue tabs = List(PinnedTabsJson(
+      {mail, Pinned("https://a.example/", "g1"), Today("https://today.example/")}));
+  ASSERT_EQ(tabs.size(), 2u);  // no today tab
+  const base::DictValue& first = tabs[0].GetDict();
+  EXPECT_EQ(*first.FindString("id"), "");  // none yet: lb-core gives it one
+  EXPECT_EQ(*first.FindString("link"), "https://mail.example/");
+  EXPECT_EQ(*first.FindString("title"), "Mail");
+  EXPECT_EQ(*first.FindString("name"), "Work mail");
+  EXPECT_TRUE(first.Find("group")->is_none());
+  const base::DictValue& second = tabs[1].GetDict();
+  EXPECT_EQ(*second.FindString("id"), "id https://a.example/");
+  EXPECT_EQ(*second.FindDict("group")->FindString("id"), "g1");
+  EXPECT_EQ(*second.FindDict("group")->FindString("title"), "Work");
+  EXPECT_EQ(second.FindDict("group")->FindInt("color"), 3);
 }
 
 TEST(PinnedRecordsTest, TheSameTargetChangesNothing) {
@@ -91,23 +101,23 @@ TEST(PinnedRecordsTest, TheSameTargetChangesNothing) {
   EXPECT_TRUE(applied[0].group_collapsed);
   EXPECT_EQ(applied[0].group_id, "g1");
   // And what goes up again is what came down.
-  EXPECT_EQ(PinnedNodesJson("s1", applied), PinnedNodesJson("s1", tabs));
+  EXPECT_EQ(PinnedTabsJson(applied), PinnedTabsJson(tabs));
 }
 
 TEST(PinnedRecordsTest, SyncedTabsComeInTheirOrderAndKeepWhatStaysHere) {
-  SavedTab a = Pinned("https://a.example/page");
+  SavedTab a = Pinned("https://a.example/page", "", "a");
   a.custom.pinned_url = GURL("https://a.example/");
   a.custom.wakes_at_link = true;
   a.active = true;
   const std::vector<SavedTab> here = {a, Pinned("https://b.example/"), Pinned("https://c.example/"),
                                       Today("https://today.example/")};
   // Another device has b, then a renamed, then a new d; c is gone.
-  SavedTab theirs_a = Pinned("https://a.example/");
+  SavedTab theirs_a = Pinned("https://a.example/", "", "a");
   theirs_a.custom.name = u"Renamed";
   SavedTab d = Pinned("https://d.example/");
   d.custom.name = u"D";
-  const std::vector<SavedTab> applied = WithSyncedPinnedTabs(
-      here, PinnedNodesJson("s1", {Pinned("https://b.example/"), theirs_a, d}));
+  const std::vector<SavedTab> applied =
+      WithSyncedPinnedTabs(here, PinnedTabsJson({Pinned("https://b.example/"), theirs_a, d}));
   EXPECT_EQ(Urls(applied),
             (std::vector<std::string>{"https://b.example/", "https://a.example/page",
                                       "https://d.example/", "https://today.example/"}));
@@ -115,13 +125,39 @@ TEST(PinnedRecordsTest, SyncedTabsComeInTheirOrderAndKeepWhatStaysHere) {
   EXPECT_TRUE(applied[1].active);
   EXPECT_TRUE(applied[1].custom.wakes_at_link);
   EXPECT_EQ(applied[1].custom.name, u"Renamed");
-  // d: new, asleep at its link, with its name and title, not active.
+  // d: new, asleep at its link, with its name, title and id, not active.
   EXPECT_TRUE(applied[2].pinned);
   EXPECT_FALSE(applied[2].active);
   EXPECT_EQ(applied[2].custom.pinned_url, GURL("https://d.example/"));
   EXPECT_EQ(applied[2].custom.name, u"D");
+  EXPECT_EQ(applied[2].custom.sync_id, "id https://d.example/");
   EXPECT_EQ(applied[2].title, u"Title of https://d.example/");
   EXPECT_FALSE(applied[3].pinned);
+}
+
+TEST(PinnedRecordsTest, APinnedLinkEditedElsewhereReachesTheSameTab) {
+  SavedTab a = Pinned("https://a.example/page", "", "a");
+  a.custom.pinned_url = GURL("https://a.example/");
+  const std::vector<SavedTab> applied =
+      WithSyncedPinnedTabs({a}, PinnedTabsJson({Pinned("https://new.example/", "", "a")}));
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].url, GURL("https://a.example/page"));
+  EXPECT_EQ(applied[0].custom.pinned_url, GURL("https://new.example/"));
+  // What goes up next is the record's link, so the edit isn't undone.
+  EXPECT_EQ(List(PinnedTabsJson(applied))[0].GetDict().FindString("link")->c_str(),
+            std::string("https://new.example/"));
+}
+
+TEST(PinnedRecordsTest, APinnedTabSavedBeforeItHadAnIdIsTheSyncedOneWithItsLink) {
+  // Two tabs on one link, saved before sync gave them ids: each takes one record, none is added.
+  const std::vector<SavedTab> here = {Pinned("https://a.example/", "", "-"),
+                                      Pinned("https://a.example/", "", "-")};
+  const std::vector<SavedTab> applied = WithSyncedPinnedTabs(
+      here, PinnedTabsJson({Pinned("https://a.example/", "", "r1"),
+                            Pinned("https://a.example/", "", "r2")}));
+  ASSERT_EQ(applied.size(), 2u);
+  EXPECT_EQ(applied[0].custom.sync_id, "r1");
+  EXPECT_EQ(applied[1].custom.sync_id, "r2");
 }
 
 TEST(PinnedRecordsTest, GroupsTakeTheSyncedTitleAndColourKeepCollapsedHereAndComeCollapsed) {
@@ -130,12 +166,14 @@ TEST(PinnedRecordsTest, GroupsTakeTheSyncedTitleAndColourKeepCollapsedHereAndCom
   const std::string target =
       Edited({Pinned("https://a.example/", "g1"), Pinned("https://b.example/", "g1"),
               Pinned("https://c.example/", "g2")},
-             [](base::ListValue& nodes) {
-               nodes[0].GetDict().FindDict("fields")->Set("title", "Renamed");
-               nodes[0].GetDict().FindDict("fields")->Set("color", 5);
+             [](base::ListValue& tabs) {
+               for (size_t i : {0u, 1u}) {
+                 tabs[i].GetDict().FindDict("group")->Set("title", "Renamed");
+                 tabs[i].GetDict().FindDict("group")->Set("color", 5);
+               }
              });
-  const std::vector<SavedTab> applied = WithSyncedPinnedTabs({a, Pinned("https://c.example/")},
-                                                             target);
+  const std::vector<SavedTab> applied =
+      WithSyncedPinnedTabs({a, Pinned("https://c.example/")}, target);
   ASSERT_EQ(applied.size(), 3u);
   for (size_t i : {0u, 1u}) {
     EXPECT_EQ(applied[i].group_id, "g1");
@@ -161,7 +199,7 @@ TEST(PinnedRecordsTest, AGroupOpenHereStaysOpen) {
 
 TEST(PinnedRecordsTest, ATabOutOfItsGroupLosesIt) {
   const std::vector<SavedTab> applied = WithSyncedPinnedTabs(
-      {Pinned("https://a.example/", "g1")}, PinnedNodesJson("s1", {Pinned("https://a.example/")}));
+      {Pinned("https://a.example/", "g1")}, PinnedTabsJson({Pinned("https://a.example/")}));
   ASSERT_EQ(applied.size(), 1u);
   EXPECT_TRUE(applied[0].group_id.empty());
   EXPECT_TRUE(applied[0].group_title.empty());
@@ -175,12 +213,6 @@ TEST(PinnedRecordsTest, AnEmptyTargetLeavesOnlyTheTodayTabsAndABadOneNothingChan
   for (const char* bad : {"", "{}", "not json"}) {
     EXPECT_EQ(Urls(WithSyncedPinnedTabs(tabs, bad)), Urls(tabs)) << bad;
   }
-}
-
-TEST(PinnedRecordsTest, TabsMatchByLinkAndWhichWithItTheyAre) {
-  const GURL a("https://a.example/"), b("https://b.example/"), c("https://c.example/");
-  EXPECT_EQ(MatchPinnedTabs({a, b, a}, {b, a, c, a, a}), (std::vector<int>{1, 0, -1, 2, -1}));
-  EXPECT_TRUE(MatchPinnedTabs({a}, {}).empty());
 }
 
 SavedTab Grouped(const std::string& url,
@@ -218,42 +250,173 @@ std::vector<std::string> SyncIds(const std::vector<SavedTab>& tabs) {
   return ids;
 }
 
-TEST(PinnedRecordsTest, EveryTodayTabWithAnIdBecomesATodayNodeInOrder) {
+TEST(PinnedRecordsTest, TodayTabsAreReportedInOrderWithTheirIdsGroupsAndLastUse) {
   SavedTab loose = Loose("https://loose.example/");
   loose.last_used = base::Time::FromMillisecondsSinceUnixEpoch(5 * 3600000.0 + 1234);
-  const base::ListValue nodes = Nodes(TodayNodesJson(
-      "s1", {Pinned("https://pin.example/", "p1"), loose, Grouped("https://a.example/", "G1"),
-             Grouped("https://b.example/", "G1")}));
-  ASSERT_EQ(nodes.size(), 4u);  // the loose tab, the group, then its two tabs
-  EXPECT_EQ(*nodes[0].GetDict().FindString("kind"), "today_tab");
-  EXPECT_EQ(*nodes[0].GetDict().FindString("id"), "id https://loose.example/");
-  const base::Value* parent = nodes[0].GetDict().Find("parent");
-  EXPECT_TRUE(!parent || parent->is_none());
-  // When it was last used, up to the hour.
-  EXPECT_EQ(nodes[0].GetDict().FindDict("fields")->FindDouble("used"), 6 * 3600000.0);
-  EXPECT_EQ(*nodes[1].GetDict().FindString("kind"), "today_group");
-  EXPECT_EQ(*nodes[1].GetDict().FindString("id"), "G1");
-  EXPECT_EQ(*nodes[1].GetDict().FindDict("fields")->FindString("title"), "Trip");
-  EXPECT_EQ(*nodes[2].GetDict().FindString("kind"), "today_tab");
-  EXPECT_EQ(*nodes[2].GetDict().FindString("parent"), "G1");
-  EXPECT_EQ(*nodes[2].GetDict().FindString("id"), "id https://a.example/");
-  EXPECT_EQ(*nodes[2].GetDict().FindDict("fields")->FindString("link"), "https://a.example/");
-  // A tab without its id yet isn't synced until it has one.
-  EXPECT_EQ(Nodes(TodayNodesJson("s1", {Today("https://no-id.example/")})).size(), 0u);
+  const base::ListValue tabs = List(TodayTabsJson(
+      {Pinned("https://pin.example/", "p1"), loose, Grouped("https://a.example/", "G1"),
+       Today("https://no-id.example/")}));
+  ASSERT_EQ(tabs.size(), 3u);  // no pinned tab
+  EXPECT_EQ(*tabs[0].GetDict().FindString("id"), "id https://loose.example/");
+  EXPECT_TRUE(tabs[0].GetDict().Find("group")->is_none());
+  // To the next hour, so a tab in use doesn't change its record each time it is shown.
+  EXPECT_EQ(tabs[0].GetDict().FindDouble("used"), 6 * 3600000.0);
+  EXPECT_EQ(*tabs[1].GetDict().FindDict("group")->FindString("id"), "G1");
+  EXPECT_EQ(*tabs[1].GetDict().FindDict("group")->FindString("title"), "Trip");
+  EXPECT_EQ(*tabs[1].GetDict().FindString("link"), "https://a.example/");
+  // A tab without its id yet goes up too: lb-core gives it one.
+  EXPECT_EQ(*tabs[2].GetDict().FindString("id"), "");
 }
 
-TEST(PinnedRecordsTest, TodayTabsWithoutAnIdOrWithAnEarlierTabsGetANewOne) {
-  const std::vector<SavedTab> given = WithTodaySyncIds(
-      {Pinned("https://pin.example/"), Today("https://new.example/"), Loose("https://a.example/"),
-       Loose("https://copy.example/", "id https://a.example/")});
-  EXPECT_TRUE(given[0].custom.sync_id.empty());  // a pinned tab's id comes from lb-core
-  EXPECT_FALSE(given[1].custom.sync_id.empty());
-  EXPECT_EQ(given[2].custom.sync_id, "id https://a.example/");
-  EXPECT_FALSE(given[3].custom.sync_id.empty());
-  EXPECT_NE(given[3].custom.sync_id, "id https://a.example/");
-  EXPECT_NE(given[3].custom.sync_id, given[1].custom.sync_id);
-  EXPECT_EQ(Urls(given), Urls({Pinned("https://pin.example/"), Today("https://new.example/"),
-                               Today("https://a.example/"), Today("https://copy.example/")}));
+SyncSpaceTabs Json(const std::vector<SavedTab>& tabs) {
+  return {PinnedTabsJson(tabs), TodayTabsJson(tabs)};
+}
+
+TEST(PinnedRecordsTest, TheIdsSyncGaveTheReportedTabsAreSaved) {
+  const std::vector<SavedTab> tabs = {Pinned("https://pin.example/", "", "-"),
+                                      Today("https://a.example/"), Loose("https://b.example/")};
+  const SyncSpaceTabs answer =
+      Json({Pinned("https://pin.example/", "", "p"), Loose("https://a.example/", "new"),
+            Loose("https://b.example/", "other")});
+  const std::vector<SavedTab> with_ids = WithSyncIds(tabs, Json(tabs), answer);
+  EXPECT_EQ(SyncIds(with_ids), (std::vector<std::string>{"p", "new", "other"}));
+  EXPECT_EQ(SyncIdsOf(with_ids, /*pinned=*/false), (std::vector<std::string>{"new", "other"}));
+  EXPECT_EQ(SyncIdsOf(with_ids, /*pinned=*/true), (std::vector<std::string>{"p"}));
+  // A part that didn't sync, or no answer: its tabs stay as they are.
+  EXPECT_EQ(SyncIds(WithSyncIds(tabs, {"", TodayTabsJson(tabs)}, {"", answer.today})),
+            (std::vector<std::string>{"", "new", "other"}));
+  EXPECT_EQ(SyncIds(WithSyncIds(tabs, Json(tabs), {"not json", "[]"})), SyncIds(tabs));
+}
+
+TEST(PinnedRecordsTest, ATabThatChangedSinceTheReportDoesntKeepTheOthersFromTheirIds) {
+  const std::vector<SavedTab> sent = {Today("https://a.example/"), Today("https://b.example/"),
+                                      Loose("https://c.example/", "c"),
+                                      Loose("https://same.example/", "copy"),
+                                      Loose("https://same.example/", "copy")};
+  const SyncSpaceTabs answer =
+      Json({Loose("https://a.example/", "a"), Loose("https://b.example/", "b"),
+            Loose("https://c.example/", "taken over"), Loose("https://same.example/", "copy"),
+            Loose("https://same.example/", "second")});
+  // Meanwhile one tab closed, one followed a link, one opened, and one went first.
+  const std::vector<SavedTab> now = {Today("https://opened.example/"), Today("https://b.example/"),
+                                     Loose("https://c.example/next", "c"),
+                                     Loose("https://same.example/", "copy"),
+                                     Loose("https://same.example/", "copy")};
+  EXPECT_EQ(SyncIds(WithSyncIds(now, Json(sent), answer)),
+            (std::vector<std::string>{"", "b", "taken over", "copy", "second"}));
+}
+
+TEST(PinnedRecordsTest, ABlankTabGoesUpWithoutALinkOnceItSyncsAndNotBefore) {
+  // One that never synced has no record.
+  EXPECT_EQ(TodayTabsJson({Today("about:blank"), Today("chrome://newtab/")}), "[]");
+  // One that does keeps its record: lb-core gives it the link it has.
+  const base::ListValue tabs = List(TodayTabsJson({Loose("chrome://newtab/", "t")}));
+  ASSERT_EQ(tabs.size(), 1u);
+  EXPECT_EQ(*tabs[0].GetDict().FindString("id"), "t");
+  EXPECT_EQ(*tabs[0].GetDict().FindString("link"), "");
+  EXPECT_EQ(*tabs[0].GetDict().FindString("title"), "");
+  // It stays the tab it is, on its blank page.
+  EXPECT_EQ(Urls(WithSyncedTodayTabs({Loose("chrome://newtab/", "t")},
+                                     TodayTabsJson({Loose("https://a.example/", "t")}))),
+            (std::vector<std::string>{"chrome://newtab/"}));
+  // Its id goes when the group doesn't know it.
+  const SyncSpaceTabs unknown{"[]", R"([{"id": "", "link": ""}])"};
+  EXPECT_EQ(SyncIds(WithSyncIds({Loose("about:blank", "t")}, Json({Loose("about:blank", "t")}),
+                                unknown)),
+            (std::vector<std::string>{""}));
+}
+
+TEST(PinnedRecordsTest, ABlankRecordOpensNothingButClosesNoTabItIs) {
+  base::ListValue list = List(TodayTabsJson({Loose("https://x.example/", "t")}));
+  list[0].GetDict().Set("link", "about:blank");
+  const std::string target = base::WriteJson(list).value_or("");
+  EXPECT_TRUE(WithSyncedTodayTabs({}, target).empty());
+  EXPECT_EQ(Urls(WithSyncedTodayTabs({Loose("https://a.example/", "t")}, target)),
+            (std::vector<std::string>{"https://a.example/"}));
+  // Nor does a pinned one's take the tab's link.
+  SavedTab pinned = Pinned("https://a.example/", "", "t");
+  pinned.custom.pinned_url = GURL("https://a.example/");
+  const std::vector<SavedTab> applied = WithSyncedPinnedTabs({pinned}, target);
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].custom.pinned_url, GURL("https://a.example/"));
+  EXPECT_TRUE(WithSyncedPinnedTabs({}, target).empty());
+}
+
+TEST(PinnedRecordsTest, ATabPinnedOrUnpinnedElsewhereMovesAsItIs) {
+  SavedTab reading = Loose("https://a.example/article", "a");
+  reading.active = true;
+  SavedTab mail = Pinned("https://mail.example/inbox", "g", "m");
+  mail.custom.pinned_url = GURL("https://mail.example/");
+  mail.custom.pinned_title = u"Mail";
+  const std::vector<SavedTab> here = {mail, reading, Loose("https://b.example/", "b")};
+  // Another device pinned the article and unpinned the mail.
+  const std::vector<SavedTab> applied = WithSyncedTabs(
+      here, Json({Pinned("https://a.example/", "", "a"), Loose("https://b.example/", "b"),
+                  Loose("https://mail.example/", "m")}));
+  EXPECT_EQ(SyncIds(applied), (std::vector<std::string>{"a", "b", "m"}));
+  // Each shows the page it showed: it wasn't closed and opened again.
+  EXPECT_EQ(Urls(applied),
+            (std::vector<std::string>{"https://a.example/article", "https://b.example/",
+                                      "https://mail.example/inbox"}));
+  EXPECT_TRUE(applied[0].pinned);
+  EXPECT_TRUE(applied[0].active);
+  EXPECT_EQ(applied[0].custom.pinned_url, GURL("https://a.example/"));
+  EXPECT_FALSE(applied[2].pinned);
+  EXPECT_TRUE(applied[2].custom.pinned_url.is_empty());
+  EXPECT_TRUE(applied[2].custom.pinned_title.empty());
+  EXPECT_TRUE(applied[2].group_id.empty());
+}
+
+TEST(PinnedRecordsTest, ATabOfThePartThatDoesntSyncStaysThereAndIsntDoubled) {
+  // Only pinned tabs sync here. Another device pinned a tab this one has among its today tabs.
+  const std::vector<SavedTab> here = {Pinned("https://p.example/", "", "p"),
+                                      Loose("https://a.example/", "a")};
+  EXPECT_EQ(SyncIds(WithSyncedPinnedTabs(here, PinnedTabsJson({Pinned("https://a.example/", "", "a"),
+                                                               Pinned("https://p.example/", "", "p")}))),
+            (std::vector<std::string>{"p", "a"}));
+  // And only today tabs: one unpinned elsewhere stays pinned.
+  const std::vector<SavedTab> applied = WithSyncedTodayTabs(
+      here, TodayTabsJson({Loose("https://a.example/", "a"), Loose("https://p.example/", "p")}));
+  EXPECT_EQ(SyncIds(applied), (std::vector<std::string>{"p", "a"}));
+  EXPECT_TRUE(applied[0].pinned);
+}
+
+TEST(PinnedRecordsTest, APinnedTabKeepsItsOwnTitleForItsLink) {
+  // Two devices show other titles for one page (an unread count): neither takes the other's, or
+  // each would send its own up again, for ever.
+  SavedTab here = Pinned("https://mail.example/", "", "m");
+  here.custom.pinned_url = GURL("https://mail.example/");
+  here.custom.pinned_title = u"Inbox (3)";
+  SavedTab theirs = here;
+  theirs.custom.pinned_title = u"Inbox (4)";
+  EXPECT_EQ(WithSyncedPinnedTabs({here}, PinnedTabsJson({theirs}))[0].custom.pinned_title,
+            u"Inbox (3)");
+  // One without a title for its link, or whose link was edited there, takes the record's.
+  here.custom.pinned_title.clear();
+  EXPECT_EQ(WithSyncedPinnedTabs({here}, PinnedTabsJson({theirs}))[0].custom.pinned_title,
+            u"Inbox (4)");
+  here.custom.pinned_title = u"Inbox (3)";
+  theirs.custom.pinned_url = GURL("https://calendar.example/");
+  theirs.custom.pinned_title = u"Calendar";
+  EXPECT_EQ(WithSyncedPinnedTabs({here}, PinnedTabsJson({theirs}))[0].custom.pinned_title,
+            u"Calendar");
+}
+
+TEST(PinnedRecordsTest, ATabWithoutItsIdYetStaysUnlessTheGroupsTabsReplaceThese) {
+  const std::vector<SavedTab> here = {Pinned("https://p.example/", "", "-"),
+                                      Pinned("chrome://welcome/", "", "-"),
+                                      Today("https://t.example/")};
+  const SyncSpaceTabs target =
+      Json({Pinned("https://q.example/", "", "q"), Loose("https://u.example/", "u")});
+  EXPECT_EQ(Urls(WithSyncedTabs(here, target)),
+            (std::vector<std::string>{"https://q.example/", "https://p.example/",
+                                      "chrome://welcome/", "https://u.example/",
+                                      "https://t.example/"}));
+  EXPECT_EQ(Urls(WithSyncedTabs(here, target, {.pinned = true, .today = true})),
+            (std::vector<std::string>{"https://q.example/", "chrome://welcome/",
+                                      "https://u.example/"}));
+  // The pinned welcome page doesn't go up, as an unpinned one doesn't.
+  EXPECT_EQ(List(PinnedTabsJson(here)).size(), 1u);
 }
 
 TEST(PinnedRecordsTest, ASyncedGroupNewHereComesCollapsed) {
@@ -277,7 +440,7 @@ TEST(PinnedRecordsTest, ANewGroupHoldingTheActiveTabComesExpanded) {
   shown.active = true;
   const std::vector<SavedTab> here = {shown, Loose("https://b.example/")};
   const std::vector<SavedTab> applied = WithSyncedTodayTabs(
-      here, TodayNodesJson("s1", {Grouped("https://a.example/", "G1"),
+      here, TodayTabsJson({Grouped("https://a.example/", "G1"),
                                   Grouped("https://new.example/", "G1"),
                                   Grouped("https://b.example/", "G2")}));
   ASSERT_EQ(applied.size(), 3u);
@@ -298,8 +461,8 @@ TEST(PinnedRecordsTest, SyncedTodayTabsReplaceTheTodayTabsHereInTheirOrder) {
       Grouped("https://x.example/", "G2"), Today("https://unsynced.example/")};
   // Another device: G1 renamed with a tab added, loose2 moved first, loose1 into G1, G2 gone,
   // a new G3.
-  const std::string target = TodayNodesJson(
-      "s1", {Loose("https://loose2.example/"), Grouped("https://a.example/", "G1", u"Holiday"),
+  const std::string target = TodayTabsJson({Loose("https://loose2.example/"),
+             Grouped("https://a.example/", "G1", u"Holiday"),
              Grouped("https://new.example/", "G1", u"Holiday"),
              Grouped("https://loose1.example/", "G1", u"Holiday"),
              Grouped("https://c.example/", "G3", u"Shop")});
@@ -344,28 +507,27 @@ TEST(PinnedRecordsTest, AnEmptyTodayTargetClosesTheSyncedTabsAndABadOneNothing) 
 // The welcome page is the desktop's own page, which Android can't open: it stays on the device
 // that opened it, never a today tab's record.
 TEST(PinnedRecordsTest, TheWelcomePageStaysOnItsDevice) {
-  // It doesn't go up, nor get an id to go up with, and an old id of its own is cleared.
-  EXPECT_EQ(Nodes(TodayNodesJson("s1", {Loose("chrome://welcome/"), Loose("https://a.example/")}))
-                .size(),
+  // It gets no sync id, and a window applying the records leaves it.
+  EXPECT_FALSE(SyncsTodayTabAt(GURL("chrome://welcome/")));
+  EXPECT_TRUE(SyncsTodayTabAt(GURL("https://a.example/")));
+  // It doesn't go up.
+  EXPECT_EQ(List(TodayTabsJson({Loose("chrome://welcome/"), Loose("https://a.example/")})).size(),
             1u);
-  const std::vector<SavedTab> given =
-      WithTodaySyncIds({Today("chrome://welcome/"), Loose("chrome://welcome", "old")});
-  EXPECT_EQ(SyncIds(given), (std::vector<std::string>{"", ""}));
 
   // A synced target doesn't close it here: it stays, after the synced tabs.
   SavedTab welcome = Loose("chrome://welcome/", "old");
   welcome.active = true;
   const std::vector<SavedTab> applied = WithSyncedTodayTabs(
-      {welcome}, TodayNodesJson("s1", {Loose("https://a.example/")}));
+      {welcome}, TodayTabsJson({Loose("https://a.example/")}));
   ASSERT_EQ(Urls(applied),
             (std::vector<std::string>{"https://a.example/", "chrome://welcome/"}));
   EXPECT_TRUE(applied[1].active);
 
   // A welcome page record an older device sent opens nothing.
-  base::ListValue nodes = Nodes(TodayNodesJson(
-      "s1", {Loose("https://a.example/"), Loose("https://welcome.example/", "w")}));
+  base::ListValue nodes =
+      List(TodayTabsJson({Loose("https://a.example/"), Loose("https://welcome.example/", "w")}));
   ASSERT_EQ(nodes.size(), 2u);
-  nodes[1].GetDict().FindDict("fields")->Set("link", "chrome://welcome/");
+  nodes[1].GetDict().Set("link", "chrome://welcome/");
   EXPECT_EQ(Urls(WithSyncedTodayTabs({}, base::WriteJson(nodes).value_or(""))),
             (std::vector<std::string>{"https://a.example/"}));
 }
@@ -386,10 +548,10 @@ TEST(PinnedRecordsTest, ATabKeepsTheLaterOfItsOwnLastUseAndTheRecords) {
   SavedTab new_tab = Loose("https://new.example/");
   new_tab.last_used = hour9;
   const std::vector<SavedTab> applied = WithSyncedTodayTabs(
-      here, TodayNodesJson("s1", {here_elsewhere, there_elsewhere, new_tab}));
+      here, TodayTabsJson({here_elsewhere, there_elsewhere, new_tab}));
   ASSERT_EQ(applied.size(), 3u);
   EXPECT_EQ(applied[0].last_used, hour9 + base::Minutes(3));
-  EXPECT_EQ(applied[1].last_used, hour9 + base::Hours(1));  // the record's, up to the hour
+  EXPECT_EQ(applied[1].last_used, hour9 + base::Hours(1));  // the record's, to the hour
   EXPECT_EQ(applied[2].last_used, hour9);
   EXPECT_EQ(LaterUse(base::Time(), hour5), hour5);
   EXPECT_EQ(LaterUse(hour9, hour5), hour9);
@@ -403,7 +565,7 @@ TEST(PinnedRecordsTest, ASplitViewStaysWhileItsTabsStayNeighbours) {
   const std::vector<SavedTab> here = {a, b, c, d};
   // Elsewhere a tab came between c and d.
   const std::vector<SavedTab> applied = WithSyncedTodayTabs(
-      here, TodayNodesJson("s1", {a, b, c, Loose("https://new.example/"), d}));
+      here, TodayTabsJson({a, b, c, Loose("https://new.example/"), d}));
   ASSERT_EQ(applied.size(), 5u);
   EXPECT_EQ(applied[0].split_id, "split1");
   EXPECT_EQ(applied[1].split_id, "split1");
@@ -411,9 +573,17 @@ TEST(PinnedRecordsTest, ASplitViewStaysWhileItsTabsStayNeighbours) {
   EXPECT_TRUE(applied[4].split_id.empty());
 }
 
-TEST(PinnedRecordsTest, TodayTabsMatchByTheirSyncIds) {
-  EXPECT_EQ(MatchTodayTabs({"t1", "t2", "t3"}, {"t3", "t1", "t4", ""}),
-            (std::vector<int>{2, 0, -1, -1}));
+TEST(PinnedRecordsTest, TabsMatchByTheirSyncIdsThenATabWithoutOneByItsLink) {
+  const GURL a("https://a.example/"), b("https://b.example/"), c("https://c.example/");
+  EXPECT_EQ(MatchSyncedTabs({"t1", "t2", "t3"}, {a, a, a}, {"t3", "t1", "t4"}, {a, a, b}),
+            (std::vector<int>{2, 0, -1}));
+  // A tab here that no synced tab is by id (without its id yet, or one sync replaced) is the
+  // synced one on its link.
+  EXPECT_EQ(MatchSyncedTabs({"t1", "x", ""}, {a, b, a}, {"r1", "r2", "t1"}, {b, a, c}),
+            (std::vector<int>{1, 2, 0}));
+  // A pinned link edited on another device: the same tab, by its id.
+  EXPECT_EQ(MatchSyncedTabs({"p1", "p2"}, {a, b}, {"p1", "p2"}, {c, b}), (std::vector<int>{0, 1}));
+  EXPECT_TRUE(MatchSyncedTabs({"p1"}, {a}, {}, {}).empty());
 }
 
 // The bug this fixes: following a link in a grouped tab on one device closed that tab on the
@@ -422,8 +592,7 @@ TEST(PinnedRecordsTest, ATodayTabThatFollowedALinkElsewhereStaysTheSameTabHere) 
   const std::vector<SavedTab> here = {
       Grouped("https://a.example/", "G1", u"Trip", "t1"),
       Grouped("https://b.example/", "G1", u"Trip", "t2")};
-  const std::string target = TodayNodesJson(
-      "s1", {Grouped("https://a.example/next", "G1", u"Trip", "t1"),
+  const std::string target = TodayTabsJson({Grouped("https://a.example/next", "G1", u"Trip", "t1"),
              Grouped("https://b.example/", "G1", u"Trip", "t2"),
              Grouped("https://c.example/", "G1", u"Trip", "t3")});
   const std::vector<SavedTab> applied = WithSyncedTodayTabs(here, target);
@@ -434,27 +603,23 @@ TEST(PinnedRecordsTest, ATodayTabThatFollowedALinkElsewhereStaysTheSameTabHere) 
   EXPECT_EQ(SyncIds(applied), (std::vector<std::string>{"t1", "t2", "t3"}));
 }
 
-TEST(PinnedRecordsTest, ATabMovedToAnotherSpaceKeepsItsRecord) {
-  // Deleting it from the space it left would make its record a tombstone, and the other space's
-  // copy would vanish at the next sync.
-  const std::string a_before =
-      TodayNodesJson("a", {Loose("https://x.example/", "x"), Loose("https://y.example/", "y")});
-  const std::string a_now = TodayNodesJson("a", {Loose("https://y.example/", "y")});
-  const std::string b_now = TodayNodesJson("b", {Loose("https://x.example/", "x")});
-  EXPECT_TRUE(GoneRecords({{"a", a_before}, {"b", "[]"}}, {{"a", a_now}, {"b", b_now}}).empty());
-  // Closed for good: its record goes.
-  EXPECT_EQ(GoneRecords({{"a", a_before}}, {{"a", a_now}}),
-            (std::map<std::string, std::string>{{"x", "today_tab"}}));
+TEST(PinnedRecordsTest, ATodayTabSavedBeforeItHadAnIdIsTheSyncedOneWithItsLink) {
+  // The tab here never had an id (saved by an older version, or before its first report): it is
+  // the synced tab on its link, not doubled by a new one.
+  SavedTab here = Today("https://a.example/");
+  here.active = true;
+  const std::vector<SavedTab> applied =
+      WithSyncedTodayTabs({here}, TodayTabsJson({Loose("https://a.example/", "r1")}));
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].custom.sync_id, "r1");
+  EXPECT_TRUE(applied[0].active);
 }
 
-TEST(PinnedRecordsTest, ARemovedSpacesTabsGoUnlessAnotherSpaceHasThem) {
-  const std::string a = TodayNodesJson("a", {Loose("https://x.example/", "x")});
-  const std::string b = TodayNodesJson("b", {Loose("https://y.example/", "y")});
-  EXPECT_EQ(GoneRecords({{"a", a}, {"b", b}}, {{"b", b}}),
-            (std::map<std::string, std::string>{{"x", "today_tab"}}));
-  const std::string b_with_x =
-      TodayNodesJson("b", {Loose("https://y.example/", "y"), Loose("https://x.example/", "x")});
-  EXPECT_TRUE(GoneRecords({{"a", a}, {"b", b}}, {{"b", b_with_x}}).empty());
+TEST(PinnedRecordsTest, ATodayTabClosedElsewhereClosesHere) {
+  const std::vector<SavedTab> applied = WithSyncedTodayTabs(
+      {Loose("https://a.example/", "a"), Loose("https://b.example/", "b")},
+      TodayTabsJson({Loose("https://b.example/", "b")}));
+  EXPECT_EQ(Urls(applied), (std::vector<std::string>{"https://b.example/"}));
 }
 
 }  // namespace

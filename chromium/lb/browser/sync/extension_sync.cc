@@ -6,6 +6,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "base/timer/timer.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/crx_file/id_util.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
@@ -88,9 +90,19 @@ class ExtensionMirror : public KeyedMirror, public extensions::ExtensionRegistry
   }
 
   // KeyedMirror:
-  bool Loaded() const override { return ready_ && registry_; }
+  // With extensions off (--disable-extensions), none is loaded: that is none of the user's
+  // removing them.
+  bool Loaded() const override {
+    return ready_ && registry_ &&
+           extensions::ExtensionRegistrar::Get(profile())->extensions_enabled();
+  }
 
-  base::DictValue Local() override {
+  // One still installed whose files couldn't be loaded this time wasn't removed.
+  bool Removed(const std::string& id) override {
+    return !extensions::ExtensionPrefs::Get(profile())->GetInstalledExtensionInfo(id);
+  }
+
+  std::optional<base::DictValue> Model() override {
     base::DictValue items;
     for (const scoped_refptr<const Extension>& extension :
          registry_->GenerateInstalledExtensionsSet()) {
@@ -98,6 +110,11 @@ class ExtensionMirror : public KeyedMirror, public extensions::ExtensionRegistry
         items.Set(extension->id(), base::DictValue().Set("name", extension->name()));
       }
     }
+    return items;
+  }
+
+  base::DictValue Local() override {
+    base::DictValue items = *Model();
     // One being installed, or whose install failed, is on the list already: it doesn't go as
     // gone (every other device would remove it).
     for (const auto& [id, name] : installs_.listed()) {

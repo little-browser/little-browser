@@ -12,9 +12,10 @@ namespace lb {
 // default search engine (Chromium's TemplateURLService), whether sites can show ads and whether
 // playing videos pop out when the user switches away, with the sites where the user allowed or
 // blocked each (the "ads" and "auto-picture-in-picture" content settings' defaults and the user's
-// own exceptions). One the policy or an extension sets isn't synced.
+// own exceptions). One the policy or an extension sets isn't synced, and one nobody chose doesn't
+// go up.
 //
-// Each time sync starts, a setting the records have takes their value here and the others go up;
+// When sync is turned on, a setting the records have takes their value here and the others go up;
 // after that a change here goes up a second later and one from another device is applied, a
 // site's ads choice removed elsewhere being removed here.
 //

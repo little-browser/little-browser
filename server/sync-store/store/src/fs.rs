@@ -78,6 +78,8 @@ struct StoredGroup {
     day: u64,
     seen_day: u64,
     expires: u64,
+    #[serde(default)]
+    incarnation: Option<String>,
     files: Vec<StoredFile>,
 }
 
@@ -103,6 +105,7 @@ impl GroupState {
             day: g.day,
             seen_day: g.seen_day,
             expires: g.expires,
+            incarnation: g.incarnation.map(|i| hex(&i)),
             files: self
                 .files
                 .values()
@@ -143,6 +146,10 @@ impl GroupState {
             day: stored.day,
             seen_day: stored.seen_day,
             expires: stored.expires,
+            incarnation: match &stored.incarnation {
+                None => None,
+                Some(i) => Some(unhex(i)?),
+            },
         };
         let mut state = Self {
             group,
@@ -170,7 +177,10 @@ pub struct FsStorage {
 
 impl FsStorage {
     /// Opens (or starts) the folder and reads every group in it. A group folder without a
-    /// readable `meta.json` is the remains of a deleted group and is removed.
+    /// `meta.json` is the remains of a deleted group and is removed, as is anything that isn't a
+    /// group's. A `meta.json` that can't be read stops the store from opening: the group is there.
+    /// One that isn't what the store writes is left alone, and logged: the store has no such
+    /// group until the group's devices make it again.
     pub async fn open(root: &Path) -> Result<Self> {
         let groups = root.join("groups");
         tokio::fs::create_dir_all(&groups)
@@ -186,14 +196,27 @@ impl FsStorage {
             .map_err(|e| io_error("read folder", e))?
         {
             let name = entry.file_name();
-            let loaded = name.to_str().and_then(GroupId::parse).and_then(|id| {
-                let text = std::fs::read(entry.path().join("meta.json")).ok()?;
-                let stored: StoredGroup = serde_json::from_slice(&text).ok()?;
-                GroupState::load(id, stored).map(|s| (id, s))
-            });
-            match loaded {
-                Some((id, group)) => {
-                    state.groups.insert(id, group);
+            let meta = match name.to_str().and_then(GroupId::parse) {
+                Some(id) => match tokio::fs::read(entry.path().join("meta.json")).await {
+                    Ok(text) => Some((id, text)),
+                    Err(e)
+                        if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&e.kind()) =>
+                    {
+                        None
+                    }
+                    Err(e) => return Err(io_error("read meta.json", e)),
+                },
+                None => None,
+            };
+            match meta {
+                Some((id, text)) => {
+                    let stored = serde_json::from_slice::<StoredGroup>(&text).ok();
+                    match stored.and_then(|s| GroupState::load(id, s)) {
+                        Some(group) => {
+                            state.groups.insert(id, group);
+                        }
+                        None => eprintln!("sync-store: a group's meta.json is damaged: left out"),
+                    }
                 }
                 None if entry.file_type().await.is_ok_and(|t| t.is_dir()) => {
                     remove_dir(&entry.path()).await?
@@ -209,6 +232,25 @@ impl FsStorage {
 
     fn dir(&self, id: &GroupId) -> PathBuf {
         self.groups.join(id.to_string())
+    }
+
+    /// Takes a group's folder away: moved aside at once, so whatever stops the removing of its
+    /// files, the group is gone as a whole and never comes back at the next start (what is left
+    /// then goes: it is no group's). An error leaves the group as it was.
+    async fn remove_group(&self, id: &GroupId) -> Result<()> {
+        let aside = self.groups.join(format!(
+            ".gone-{}",
+            crate::ids::b64(&crate::ids::random::<8>())
+        ));
+        match tokio::fs::rename(self.dir(id), &aside).await {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_error("remove folder", e)),
+            Ok(()) => {}
+        }
+        if let Err(err) = remove_dir(&aside).await {
+            eprintln!("sync-store: {err}");
+        }
+        Ok(())
     }
 
     async fn save(&self, state: &GroupState) -> Result<()> {
@@ -244,8 +286,8 @@ impl FsStorage {
             // Removed under the lock, so a group created again with the same id meanwhile
             // can't lose its new folder.
             for id in &expired {
+                self.remove_group(id).await?;
                 state.groups.remove(id);
-                remove_dir(&self.dir(id)).await?;
             }
         }
         let live: Vec<GroupId> = self.state.lock().await.groups.keys().copied().collect();
@@ -336,8 +378,8 @@ impl Storage for FsStorage {
         if live(&state, &group.id, now) {
             return Ok(false);
         }
+        self.remove_group(&group.id).await?;
         state.groups.remove(&group.id);
-        remove_dir(&self.dir(&group.id)).await?;
         let new = GroupState {
             group: group.clone(),
             files: BTreeMap::new(),
@@ -431,8 +473,9 @@ impl Storage for FsStorage {
 
     async fn delete_group(&self, id: &GroupId) -> Result<()> {
         let mut state = self.state.lock().await;
+        self.remove_group(id).await?;
         state.groups.remove(id);
-        remove_dir(&self.dir(id)).await
+        Ok(())
     }
 
     async fn list_files(&self, id: &GroupId, after: u64, limit: usize) -> Result<Vec<FileEntry>> {
@@ -652,14 +695,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let id = GroupId::random();
         let key = BlobKey::random();
+        let made = Group::new(id, [1; 32], 0, 1_000);
         {
             let storage = FsStorage::open(dir.path()).await.unwrap();
-            assert!(
-                storage
-                    .create_group(&Group::new(id, [1; 32], 0, 1_000), 0)
-                    .await
-                    .unwrap()
-            );
+            assert!(storage.create_group(&made, 0).await.unwrap());
             assert!(
                 storage
                     .add_token(&id, &[2; 32], &[1; 32], 16, 7)
@@ -691,6 +730,9 @@ mod tests {
             (group.cursor, group.bytes, group.tokens),
             (1, 4, vec![[1; 32], [2; 32]])
         );
+        // The same incarnation: its devices go on from where they were.
+        assert!(made.incarnation.is_some());
+        assert_eq!(group.incarnation, made.incarnation);
         let minted = Minted { by: [1; 32], at: 7 };
         assert_eq!(group.minted, BTreeMap::from([([2; 32], minted)]));
         let file = storage
@@ -709,17 +751,54 @@ mod tests {
     async fn leftovers_are_removed_on_open() {
         let dir = tempfile::tempdir().unwrap();
         let groups = dir.path().join("groups");
-        // A deleted group's folder that a late blob write recreated, a broken meta.json and
-        // a folder that isn't a group id.
+        // A deleted group's folder that a late blob write recreated, one moved aside whose
+        // removing was cut off, and what isn't a group's.
         let orphan = groups.join(GroupId::random().to_string()).join("blobs");
         std::fs::create_dir_all(&orphan).unwrap();
-        let broken = groups.join(GroupId::random().to_string());
-        std::fs::create_dir_all(&broken).unwrap();
-        std::fs::write(broken.join("meta.json"), b"{").unwrap();
+        std::fs::create_dir_all(groups.join(".gone-x").join("blobs")).unwrap();
+        std::fs::write(groups.join(".gone-x").join("meta.json"), b"{}").unwrap();
         std::fs::create_dir_all(groups.join("not-a-group")).unwrap();
         std::fs::write(groups.join(".DS_Store"), b"").unwrap();
         FsStorage::open(dir.path()).await.unwrap();
         assert_eq!(std::fs::read_dir(&groups).unwrap().count(), 0);
+    }
+
+    // Damaged or unreadable, a group's files aren't thrown away: only a group without a
+    // meta.json was deleted.
+    #[tokio::test]
+    async fn a_group_that_cant_be_read_isnt_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = FsStorage::open(dir.path()).await.unwrap();
+        let group = Group::new(GroupId::random(), [1; 32], 0, 1_000);
+        assert!(storage.create_group(&group, 0).await.unwrap());
+        let folder = storage.dir(&group.id);
+        let meta = folder.join("meta.json");
+        std::fs::write(&meta, b"{").unwrap();
+        let storage = FsStorage::open(dir.path()).await.unwrap();
+        assert!(storage.group(&group.id, 0).await.unwrap().is_none());
+        assert!(meta.exists());
+        // Its devices make it again.
+        assert!(storage.create_group(&group, 0).await.unwrap());
+        assert!(storage.group(&group.id, 0).await.unwrap().is_some());
+        // A folder can't be read as a file, whoever runs the test.
+        std::fs::remove_file(&meta).unwrap();
+        std::fs::create_dir(&meta).unwrap();
+        assert!(FsStorage::open(dir.path()).await.is_err());
+        assert!(folder.exists());
+    }
+
+    // A group whose folder can't be moved aside is still there, not gone until the next start.
+    #[tokio::test]
+    async fn a_group_goes_whole_or_not_at_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = FsStorage::open(dir.path()).await.unwrap();
+        let group = Group::new(GroupId::random(), [1; 32], 0, 1_000);
+        assert!(storage.create_group(&group, 0).await.unwrap());
+        storage.delete_group(&group.id).await.unwrap();
+        assert!(storage.group(&group.id, 0).await.unwrap().is_none());
+        assert_eq!(std::fs::read_dir(&storage.groups).unwrap().count(), 0);
+        // Deleting it again changes nothing.
+        storage.delete_group(&group.id).await.unwrap();
     }
 
     #[tokio::test]
@@ -831,6 +910,9 @@ mod tests {
             .await
             .unwrap_err();
         assert!(!err.0.contains(&id.to_string()), "{err}");
+        // And one where every group's would be.
+        std::fs::remove_dir_all(&storage.groups).unwrap();
+        std::fs::write(&storage.groups, b"").unwrap();
         let err = storage
             .create_group(&Group::new(id, [0; 32], 0, 100), 0)
             .await

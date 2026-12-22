@@ -486,6 +486,19 @@ TEST(CoreBridgeTest, SyncCryptoGivesTheKnownAnswers) {
   EXPECT_EQ(std::string(core::sync_crypto_known_answers()), "");
 }
 
+// Requests to the store name the client; those to an upload or download address elsewhere
+// don't.
+TEST(CoreBridgeTest, SyncClientHeaderGoesToTheStoreOnly) {
+  const core::SyncHeader to_store =
+      core::sync_client_header("v1/groups/g/head", "macos", "159.0.8154.112-1");
+  EXPECT_EQ(std::string(to_store.name), "x-sync-client");
+  EXPECT_EQ(std::string(to_store.value), "macos/159.0.8154.112-1");
+  EXPECT_TRUE(
+      std::string(core::sync_client_header("https://s3.example/x", "macos", "159.0").name)
+          .empty());
+  EXPECT_TRUE(std::string(core::sync_client_header("v1/head", "macos", "1 2").name).empty());
+}
+
 // A store with no room for the group: the check ends as full, not as unreachable, so the Sync
 // page says why its changes wait.
 TEST(CoreBridgeTest, SyncSessionSaysWhenTheGroupIsFull) {
@@ -661,6 +674,226 @@ TEST(CoreBridgeTest, SyncSessionStartsAGroupAndSavesWithoutSecrets) {
   broken.token.clear();
   EXPECT_EQ(std::string(core::sync_load(saved, broken)->load_error()), "secrets");
   EXPECT_EQ(std::string(core::sync_load("nope", session->secrets())->load_error()), "not JSON");
+}
+
+TEST(CoreBridgeTest, SyncSessionSavesABaseOnceItsModelIsWritten) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  static constexpr char kKinds[] = "bookmark,bookmark_folder";
+  constexpr char kNodes[] =
+      R"([{"id":"b1","kind":"bookmark","parent":null,"fields":{"title":"One"}}])";
+  const auto saved_base = [&session] {
+    return std::string(
+        core::sync_load(session->save(), session->secrets())->mirror_base(kKinds, "", ""));
+  };
+  EXPECT_TRUE(session->mirror_local(kKinds, "", "", kNodes, /*applied=*/false, kNow));
+  // Applied as it is: nothing to save now.
+  EXPECT_FALSE(session->mirror_local(kKinds, "", "", kNodes, /*applied=*/true, kNow));
+  EXPECT_EQ(saved_base(), "null");
+  core::SyncSettled settled = session->settle_bases(/*written=*/false);
+  EXPECT_FALSE(settled.save);
+  EXPECT_TRUE(settled.again);
+  settled = session->settle_bases(/*written=*/false);
+  EXPECT_TRUE(settled.save);
+  EXPECT_FALSE(settled.again);
+  EXPECT_EQ(saved_base(), std::string(session->mirror_base(kKinds, "", "")));
+  EXPECT_NE(saved_base(), "null");
+  // Forgotten, from the saved state too.
+  EXPECT_TRUE(session->forget_base(kKinds, "", ""));
+  EXPECT_FALSE(session->forget_base(kKinds, "", ""));
+  EXPECT_EQ(saved_base(), "null");
+  // Quitting writes every model.
+  session->mirror_local(kKinds, "", "", kNodes, /*applied=*/true, kNow);
+  EXPECT_TRUE(session->settle_bases(/*written=*/true).save);
+  EXPECT_NE(saved_base(), "null");
+  EXPECT_TRUE(session->forget_bases());
+  EXPECT_EQ(saved_base(), "null");
+}
+
+TEST(CoreBridgeTest, SyncItemsAModelTakesLaterAreNotGone) {
+  const std::string known = R"({"a":{"name":"A"},"new":{"name":"N"}})";
+  const std::string model = R"({"a":{"name":"A"}})";
+  EXPECT_EQ(std::string(core::sync_keyed_in_model(known, model)), model);
+  const std::string awaited(core::sync_keyed_awaited(known, model));
+  EXPECT_EQ(awaited, R"({"new":null})");
+  // It never came: nothing is gone. It came: it joins the base.
+  core::SyncSettingsChanged changed =
+      core::sync_keyed_changed("extension", known, model, model, awaited, /*now_ms=*/0);
+  EXPECT_EQ(std::string(changed.set_json), "{}");
+  EXPECT_TRUE(changed.gone.empty());
+  changed = core::sync_keyed_changed("extension", known, known, known, awaited, /*now_ms=*/0);
+  EXPECT_EQ(std::string(changed.set_json), R"({"new":{"name":"N"}})");
+  EXPECT_TRUE(changed.gone.empty());
+  // Removed here once it was there: gone.
+  changed = core::sync_keyed_changed("extension", known, model, model, "{}", /*now_ms=*/0);
+  ASSERT_EQ(changed.gone.size(), 1u);
+  EXPECT_EQ(std::string(changed.gone[0]), "new");
+}
+
+TEST(CoreBridgeTest, SyncVisitsPastTheirTimeAreNotGone) {
+  constexpr int64_t kDayMs = 24 * 3'600'000;
+  constexpr int64_t kNow = 1'800'000'000'000;
+  const std::string old_key(core::sync_history_key("https://a.example/", kNow - 31 * kDayMs));
+  const std::string new_key(core::sync_history_key("https://a.example/", kNow - kDayMs));
+  const auto visit = [](const std::string& key, int64_t time) {
+    return "\"" + key + "\":{\"url\":\"https://a.example/\",\"time\":" + std::to_string(time) +
+           "}";
+  };
+  const std::string known = "{" + visit(old_key, kNow - 31 * kDayMs) + "," +
+                            visit(new_key, kNow - kDayMs) + "}";
+  const core::SyncSettingsChanged changed =
+      core::sync_keyed_changed("history_visit", known, "{}", "{}", "{}", kNow);
+  ASSERT_EQ(changed.gone.size(), 1u);
+  EXPECT_EQ(std::string(changed.gone[0]), new_key);
+}
+
+TEST(CoreBridgeTest, SyncItemsOfALostStoreAndEqualAddresses) {
+  EXPECT_TRUE(core::sync_keyed_lost("extension", R"({"a":1})", "{}"));
+  EXPECT_TRUE(core::sync_keyed_lost("history_visit", R"({"a":1})", "{}"));
+  EXPECT_FALSE(core::sync_keyed_lost("archived_tab", R"({"a":1})", "{}"));
+  // This device's own address takes the id the group has it under.
+  const std::string node(core::sync_keyed_nodes("address", "p", R"({"a1":{"NAME_FULL":["Ann",4]}})"));
+  const core::SyncKeyedPlan plan = core::sync_keyed_plan(
+      "address", R"({"b1":{"NAME_FULL":["Ann",4]}})", node, /*meeting=*/true, /*now_ms=*/0);
+  EXPECT_EQ(std::string(plan.apply_json), R"({"a1":{"NAME_FULL":["Ann",4]}})");
+  ASSERT_EQ(plan.remove.size(), 1u);
+  EXPECT_EQ(std::string(plan.remove[0]), "b1");
+  EXPECT_EQ(std::string(plan.upload_json), "{}");
+  EXPECT_TRUE(plan.twins.empty());
+}
+
+namespace {
+
+rust::Vec<rust::String> Strings(std::initializer_list<const char*> strings) {
+  rust::Vec<rust::String> list;
+  for (const char* s : strings) {
+    list.push_back(s);
+  }
+  return list;
+}
+
+}  // namespace
+
+TEST(CoreBridgeTest, SyncSessionMirrorsATreeBothWays) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  static constexpr char kKinds[] = "bookmark,bookmark_folder";
+  constexpr char kScope[] = "\"p1\"";
+  constexpr char kNodes[] =
+      R"([{"id":"b1","kind":"bookmark","parent":null,"fields":{"profile":"p1","title":"One"}}])";
+  EXPECT_TRUE(session->mirror_local(kKinds, "profile", kScope, kNodes, /*applied=*/false, kNow));
+  EXPECT_NE(std::string(session->mirror_target(kKinds, "profile", kScope)).find("\"One\""),
+            std::string::npos);
+  // Another profile's tree is its own.
+  EXPECT_EQ(std::string(session->mirror_target(kKinds, "profile", "\"p2\"")), "[]");
+  // Reported without it, it is deleted.
+  EXPECT_TRUE(session->mirror_local(kKinds, "profile", kScope, "[]", /*applied=*/false, kNow + 1));
+  EXPECT_EQ(std::string(session->mirror_target(kKinds, "profile", kScope)), "[]");
+  EXPECT_EQ(std::string(session->records_json("bookmark")), "[]");
+}
+
+TEST(CoreBridgeTest, SyncSessionMirrorsBothTabPartsAtOnce) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  constexpr char kTab[] = R"([{"id":"","link":"https://a.example/","title":"A"}])";
+  core::SyncTabsMirrored sent =
+      session->mirror_tabs("s1", "[]", kTab, Strings({}), /*applied=*/false, kNow);
+  EXPECT_TRUE(sent.changed);
+  EXPECT_EQ(std::string(sent.pinned_json), "[]");
+  const std::string today(sent.today_json);
+  EXPECT_EQ(today.find("\"id\":\"\""), std::string::npos);  // it got its id
+  EXPECT_EQ(std::string(session->tabs_target("s1", /*pinned=*/true)), "[]");
+  EXPECT_NE(std::string(session->tabs_target("s1", /*pinned=*/false)).find("https://a.example/"),
+            std::string::npos);
+  // Pinned: the same tab, in the other part, under the same id.
+  sent = session->mirror_tabs("s1", today, "[]", Strings({}), /*applied=*/false, kNow + 1);
+  EXPECT_TRUE(sent.changed);
+  EXPECT_EQ(std::string(session->tabs_target("s1", /*pinned=*/false)), "[]");
+  const std::string pinned(session->tabs_target("s1", /*pinned=*/true));
+  const size_t id = today.find("\"id\":\"") + 6;
+  EXPECT_NE(pinned.find(today.substr(id, 20)), std::string::npos);
+  // A part that is off says nothing, and its tabs stay.
+  sent = session->mirror_tabs("s1", "", "[]", Strings({}), /*applied=*/false, kNow + 2);
+  EXPECT_FALSE(sent.changed);
+  EXPECT_EQ(std::string(sent.pinned_json), "");
+  EXPECT_EQ(std::string(session->tabs_target("s1", /*pinned=*/true)), pinned);
+}
+
+TEST(CoreBridgeTest, SyncSessionConfirmsOrRenewsADeletedProfile) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  const rust::Vec<rust::String> ids = Strings({"p1", "p2"});
+  const rust::Vec<rust::String> names = Strings({"Personal", "Work"});
+  const core::SyncProfilesMet met = session->meet_profiles(ids, names, kNow);
+  ASSERT_EQ(met.ids.size(), 2u);
+  EXPECT_EQ(std::string(met.ids[0]), "p1");
+  EXPECT_EQ(std::string(met.ids[1]), "p2");
+  EXPECT_TRUE(session->mirror_local("profile", "", "", core::sync_profile_nodes(ids, names),
+                                    /*applied=*/false, kNow));
+  EXPECT_TRUE(session->unconfirmed_profiles().empty());
+  EXPECT_EQ(std::string(session->renew_profile("p2", kNow)), "");  // it isn't deleted
+  ASSERT_TRUE(session->delete_record("p2", "profile", kNow + 1));
+  ASSERT_EQ(session->unconfirmed_profiles().size(), 1u);
+  EXPECT_EQ(std::string(session->unconfirmed_profiles()[0]), "p2");
+  // Kept here: under a new id, the same whichever way it is asked for.
+  const std::string renewed(session->renew_profile("p2", kNow + 2));
+  EXPECT_FALSE(renewed.empty());
+  EXPECT_NE(renewed, "p2");
+  EXPECT_TRUE(session->unconfirmed_profiles().empty());
+  // Deleted here too: confirmed.
+  ASSERT_TRUE(session->delete_record("p1", "profile", kNow + 3));
+  EXPECT_TRUE(session->confirm_profile_gone("p1", kNow + 4));
+  EXPECT_TRUE(session->unconfirmed_profiles().empty());
+}
+
+TEST(CoreBridgeTest, SyncSessionOfANewGroupReplacesNothing) {
+  rust::Box<core::SyncSession> session =
+      core::sync_start_group("laptop", "MacBook", "macos", 1'800'000'000'000);
+  EXPECT_FALSE(session->group_gone());
+  EXPECT_FALSE(session->replaced_after_away());
+  EXPECT_FALSE(session->replacement_noted());
+}
+
+TEST(CoreBridgeTest, SyncReplacingThisDevicesCopy) {
+  // Not replacing: every mirror sends its copy, and there is nothing to keep.
+  EXPECT_TRUE(core::sync_own_copy_sends("", "bookmark:p1", "p1", ""));
+  EXPECT_EQ(std::string(core::sync_own_copy_took("", "bookmark:p1")), "");
+  EXPECT_EQ(std::string(core::sync_own_copy_met_spaces("", Strings({"s1"}))), "");
+  // Replacing: not in a profile the group had, until the mirror has taken the group's copy.
+  std::string state(core::sync_own_copy_met_profiles(
+      "{}", core::sync_profile_nodes(Strings({"p1"}), Strings({"Personal"}))));
+  state = std::string(core::sync_own_copy_met_spaces(state, Strings({"s1"})));
+  EXPECT_FALSE(core::sync_own_copy_sends(state, "bookmark:p1", "p1", ""));
+  EXPECT_TRUE(core::sync_own_copy_sends(state, "bookmark:p2", "p2", ""));
+  EXPECT_FALSE(core::sync_own_copy_sends(state, "tabs:s1", "p1", "s1"));
+  EXPECT_TRUE(core::sync_own_copy_sends(state, "tabs:s2", "p1", "s2"));  // made since
+  EXPECT_FALSE(core::sync_own_copy_sends(state, "bookmark:p1", "p1", ""));  // only asked before
+  state = std::string(core::sync_own_copy_took(state, "bookmark:p1"));
+  EXPECT_TRUE(core::sync_own_copy_sends(state, "bookmark:p1", "p1", ""));
+  EXPECT_FALSE(core::sync_own_copy_sends(state, "tabs:s1", "p1", "s1"));
+}
+
+TEST(CoreBridgeTest, SyncSettingsNobodyChose) {
+  const std::string node(core::sync_setting_nodes("p1", R"({"ads":"block"})"));
+  // The group has none: a setting nobody chose here stays here, a chosen one goes up.
+  core::SyncSettingsPlan plan = core::sync_settings_plan(R"({"ads":"allow"})", "[]",
+                                                         /*meeting=*/true, Strings({"ads"}));
+  EXPECT_EQ(std::string(plan.upload_json), "{}");
+  plan = core::sync_settings_plan(R"({"ads":"allow"})", "[]", /*meeting=*/true, Strings({}));
+  EXPECT_EQ(std::string(plan.upload_json), R"({"ads":"allow"})");
+  // The group's value comes here either way.
+  plan = core::sync_settings_plan(R"({"ads":"allow"})", node, /*meeting=*/true, Strings({"ads"}));
+  EXPECT_EQ(std::string(plan.apply_json), R"({"ads":"block"})");
+  // A search engine an extension or a policy sets isn't the user's: it never goes up, and the
+  // user's meets the group's once it shows again.
+  const std::string held = "{\"search_engine\":" + std::string(core::sync_setting_held()) + "}";
+  constexpr char kEngine[] = R"({"search_engine":{"keyword":"k","name":"K","url":"https://k.example/?q=%s"}})";
+  const core::SyncSettingsChanged changed =
+      core::sync_settings_changed(kEngine, held, Strings({}));
+  EXPECT_EQ(std::string(changed.set_json), "{}");
+  EXPECT_TRUE(changed.gone.empty());
+  EXPECT_TRUE(core::sync_settings_show_again(held, kEngine));
+  EXPECT_FALSE(core::sync_settings_show_again(kEngine, kEngine));
 }
 
 TEST(CoreBridgeTest, SyncSessionRemovesTokens) {

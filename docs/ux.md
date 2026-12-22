@@ -977,7 +977,7 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   6), which is the browser's: a change on one device changes every device's; a device that joins takes the others'
   search engine. Other settings stay on each device. What a tab shows now, whether it
   sleeps, which tab is shown, split views and whether a group is collapsed stay on each device: a
-  tab that follows a link on one device takes the new link on another only where it is asleep
+  tab that follows a link on one device stays the same tab on another, on the page it shows
   there, and a link never closes or moves a tab. A tab new from another device comes asleep at
   its link, and a group new from another device comes collapsed, as an imported one does
   (expanded if it holds the shown tab), and a collapsed group a synced tab joins stays collapsed
@@ -1084,8 +1084,9 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   (today tabs, today groups and the archive), *Settings*, *Addresses*, *History (the last 30
   days)* and, on computers, *Extensions* ("Profiles always sync. What you turn off
   stays as it is, here and on your other devices."). Profiles have none: every other kind is kept
-  by profile. A kind turned off stops syncing on this device only; turned on again, this device's
-  copy meets the group's, as when sync is turned on. A device with *Open tabs and groups* off,
+  by profile. A kind turned off stops syncing on this device only; turned on again, it catches up
+  as if this device had been offline: what was changed, closed or deleted here meanwhile goes to
+  the others, and what they changed, closed or deleted comes here. A device with *Open tabs and groups* off,
   such as a work laptop, keeps its today tabs and its archive to itself and sees none of the
   others'; its spaces, pinned tabs, bookmarks and settings still sync.
 - **Joining from a phone**: with sync off, Settings → Sync says to choose *Add a device* on the
@@ -1127,6 +1128,12 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   page says to type the other group's code.
 - **A removed device** says "This device was removed from sync", keeps its data and can turn
   sync on again as a new device.
+- **A device whose group is gone** (it hadn't synced for over a year, and the group's files were
+  deleted meanwhile, design.md §8.8) says "This device hadn't synced for over a year, and its sync
+  group is gone. It keeps what it synced. Turn sync on to start again, then add your other devices."
+  It keeps its data and turns sync on as a removed device does. A device back after more than a year
+  in a group that still exists takes the group's copy of everything in place of its own, as joining
+  to replace does, and keeps what was made on it meanwhile.
 - **When it syncs**: every 2 minutes while the browser is in use, every 30 minutes when idle, soon
   after a change, on coming to the front, and on opening Settings → Sync. When the servers can't
   be reached it tries again after 15 seconds, a minute and 5 minutes, then every 30 minutes. After
@@ -1171,7 +1178,7 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
     Drive, Google Drive, Dropbox, OneDrive, WebDAV or any synced folder; "We hold nothing.
     Changes can take a few minutes to arrive."), then offers the recovery phrase as it does now.
   - *Pairing with own storage*: through the folder, with *Pair through Little Browser's
-    servers instead* explained (two encrypted messages of about 2 KB, deleted when pairing
+    servers instead* explained (two encrypted messages of up to 4 KB, deleted when pairing
     finishes and unreadable after 10 minutes in any case; our servers see the two devices'
     addresses, none of your data).
   - *Settings → Sync*: *Change where devices meet*.

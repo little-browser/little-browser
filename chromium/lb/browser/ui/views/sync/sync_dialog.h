@@ -14,8 +14,8 @@ namespace lb {
 // this group's devices (remove one), when this device last synced, adding a device with a code to
 // type ("Add ‹device›?" once it typed it), a switch for each kind of data, the recovery
 // phrase (offered when sync is turned on; made, made again or removed later), turning sync off on
-// this device, and a removed device's notice. If it is already open,
-// it comes to the front.
+// this device, and the notice of a removed device or one whose group is gone. If it is already
+// open, it comes to the front.
 void ShowSyncDialog(BrowserWindowInterface* browser);
 // Whether the sync dialog is open (the settings-sync demo).
 bool IsSyncDialogOpen();

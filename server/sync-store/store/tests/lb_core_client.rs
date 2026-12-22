@@ -122,9 +122,9 @@ async fn created(store: &Store) -> Group {
     let group = new_group();
     let (challenge, nonce) = store.solved(Purpose::Group).await;
     let answer = store
-        .send(group.create(C, &challenge.challenge, nonce))
+        .send(group.create(C, &challenge.challenge, nonce, &[]))
         .await;
-    store::read_done(&answer).unwrap();
+    assert!(store::read_created(&answer).unwrap().is_some());
     group
 }
 
@@ -159,15 +159,30 @@ async fn a_group_syncs_through_the_browsers_client() {
         .send(group.commit(C, &snapshot, &address.upload))
         .await;
     assert_eq!(store::read_cursor(&committed), Ok(2));
+    // Asking for an address again (the commit's answer was lost): the store says where it is.
+    let exists = store
+        .send(group.upload_address(C, &snapshot, big.len() as u64))
+        .await;
+    assert_eq!(
+        store::read_upload_address(&exists).unwrap_err().code(),
+        Some(&Code::FileExists)
+    );
+    assert_eq!(store::existing_cursor(&exists), Some(2));
+    assert_eq!(store::existing_cursor(&committed), None);
 
     // Another device catches up, a page at a time.
     let head = store::read_head(&store.send(group.head()).await).unwrap();
     assert_eq!(head.cursor, 2);
-    let page = store::read_list(&store.send(group.list(0, Some(1))).await).unwrap();
+    let page = store::read_list(&store.send(group.list(0, Some(1), true)).await).unwrap();
     assert!(page.more);
     assert_eq!(page.files[0].name, change);
     assert_eq!(page.files[0].size, body.len() as u64);
-    let page = store::read_list(&store.send(group.list(page.files[0].cursor, None)).await).unwrap();
+    let page = store::read_list(
+        &store
+            .send(group.list(page.files[0].cursor, None, true))
+            .await,
+    )
+    .unwrap();
     assert!(!page.more);
     assert_eq!(page.files.len(), 1);
     assert_eq!(page.files[0].name, snapshot);
@@ -217,9 +232,28 @@ async fn a_group_syncs_through_the_browsers_client() {
     );
 
     // The last device turns sync off.
+    let first = store::read_head(&store.send(group.head()).await)
+        .unwrap()
+        .incarnation;
     store::read_done(&store.send(group.delete()).await).unwrap();
     let missing = store::read_head(&store.send(group.head()).await).unwrap_err();
     assert_eq!(missing.code(), Some(&Code::NoGroup));
+
+    // Made again by another device of the group, with this one's token hash: it is let in, to
+    // another incarnation.
+    let laptop = Group {
+        token: store::new_token(C),
+        ..group.clone()
+    };
+    let (challenge, nonce) = store.solved(Purpose::Group).await;
+    let hashes = [store::token_hash(C, &group.token)];
+    let made = store
+        .send(laptop.create(C, &challenge.challenge, nonce, &hashes))
+        .await;
+    let again = store::read_created(&made).unwrap();
+    assert!(again.is_some() && again != first);
+    let head = store::read_head(&store.send(group.head()).await).unwrap();
+    assert_eq!((head.cursor, head.incarnation), (0, again));
 }
 
 #[tokio::test]
@@ -323,10 +357,10 @@ async fn refusals_the_browser_acts_on() {
     // The same group again.
     let (challenge, nonce) = store.solved(Purpose::Group).await;
     let again = store
-        .send(group.create(C, &challenge.challenge, nonce))
+        .send(group.create(C, &challenge.challenge, nonce, &[]))
         .await;
     assert_eq!(
-        store::read_done(&again).unwrap_err().code(),
+        store::read_created(&again).unwrap_err().code(),
         Some(&Code::GroupExists)
     );
 
@@ -367,4 +401,29 @@ async fn refusals_the_browser_acts_on() {
     let stranger = new_group();
     let missing = store::read_head(&store.send(stranger.head()).await).unwrap_err();
     assert_eq!(missing.code(), Some(&Code::NoGroup));
+}
+
+/// The client header Little Browser sends is one the store counts as its release, once that is
+/// published, and as a build that isn't a release otherwise.
+#[test]
+fn the_client_header_lb_core_makes_is_one_the_store_reads() {
+    use sync_store::releases::Releases;
+    use sync_store::service::{CLIENT_HEADER, Client};
+    let releases = Releases::from_json(
+        br#"{"releases": [{"version": "159.0.8154.112-1", "files": [{"platform": "macos"}]}]}"#,
+    )
+    .unwrap();
+    for (platform, release, counted) in [
+        ("macos", "159.0.8154.112-1", "159.0.8154.112-1"),
+        ("android", "159.0.8154.112", "dev"),
+    ] {
+        let (name, value) =
+            lb_core::sync::store::client_header("v1/groups/g/head", platform, release).unwrap();
+        assert_eq!(name, CLIENT_HEADER);
+        let client = Client::from_header(Some(&value));
+        assert_eq!(
+            releases.counted_as(&client),
+            (platform.to_string(), counted.to_string())
+        );
+    }
 }

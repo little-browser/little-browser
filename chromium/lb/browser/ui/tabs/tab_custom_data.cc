@@ -160,11 +160,9 @@ std::u16string CommittedTitleOf(const tabs::TabInterface* tab) {
 // The tab's link settles, and a pinned tab on its link takes its page's title as the link's.
 void SettleLink(tabs::TabInterface* tab) {
   const GURL committed = CommittedUrlOf(tab);
-  // A pinned tab holds no today sync id, so one unpinned gets a new one (TabCustomForSync).
-  SetTabCustom(tab, TabCustomForSync(TakePinnedTitle(SettleTabLink(GetTabCustom(tab),
-                                                                   tab->IsPinned(), committed),
-                                                     committed, CommittedTitleOf(tab)),
-                                     tab->IsPinned(), /*reopened=*/false));
+  // Pinned or not, a tab keeps its sync id: pinning changes its one record (TabCustomForSync).
+  SetTabCustom(tab, TakePinnedTitle(SettleTabLink(GetTabCustom(tab), tab->IsPinned(), committed),
+                                    committed, CommittedTitleOf(tab)));
 }
 
 }  // namespace
@@ -366,7 +364,7 @@ void RestoreTabCustom(tabs::TabInterface* tab,
         Profile::FromBrowserContext(tab->GetContents()->GetBrowserContext()));
     SetTabCustom(tab, TabCustomForSync(RestoredTabCustom(std::move(*custom), tab->IsPinned(),
                                                          CommittedUrlOf(tab), tab->IsActivated()),
-                                       tab->IsPinned(), reopened));
+                                       reopened));
   }
 }
 

@@ -67,9 +67,13 @@ const std::vector<SearchChoiceEngine>& SearchChoiceEngines() {
   return *engines;
 }
 
+bool IsNoSearchEngine(const TemplateURL& engine) {
+  return engine.keyword() == kNoSearchKeyword;
+}
+
 bool NoSearchEngineChosen(const TemplateURLService& service) {
   const TemplateURL* dse = service.GetDefaultSearchProvider();
-  return !dse || dse->keyword() == kNoSearchKeyword ||
+  return !dse || IsNoSearchEngine(*dse) ||
          service.default_search_provider_source() == DefaultSearchManager::FROM_FALLBACK;
 }
 

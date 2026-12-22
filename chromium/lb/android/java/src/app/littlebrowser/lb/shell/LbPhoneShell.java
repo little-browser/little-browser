@@ -5,8 +5,10 @@
 package app.littlebrowser.lb.shell;
 
 import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -278,7 +280,8 @@ public class LbPhoneShell {
         boolean pinnedGroupCollapsed;
         boolean asleep;
         boolean hidden;
-        // The id sync knows a today tab by (giveTodayTabsSyncIds).
+        // The id sync knows the tab by: a today tab's from giveTodayTabsSyncIds, a pinned tab's
+        // from sync (its record's); kept as the tab is pinned or unpinned.
         String syncId = "";
         // When it was last shown (auto-archive): Chromium's timestamp once it is shown; until
         // then, for a tab made from a saved one, the saved tab's, or the later one its sync
@@ -388,10 +391,8 @@ public class LbPhoneShell {
                     extra.custom =
                             TabNames.settle(extra.custom, tab.getIsPinned(), tab.getUrl().getSpec());
                     // Pinning or unpinning a tab alone takes it out of its group (docs/ux.md §6.1).
+                    // It keeps its sync id: pinning changes its one record.
                     extra.pinnedGroupId = "";
-                    // Pinned, its today tab record was deleted, and a deleted record never comes
-                    // back: unpinned, it is a new today tab, with a new sync id at the next save.
-                    extra.syncId = "";
                     normalizePinnedGroups();
                     scheduleSave();
                 }
@@ -545,6 +546,34 @@ public class LbPhoneShell {
                 }
             };
 
+    // A save that is due is made before the app goes to the background: Chromium writes its prefs
+    // and its own list of tabs to disk then, and Android may end the app any time after.
+    private final Application.ActivityLifecycleCallbacks mLifecycle =
+            new Application.ActivityLifecycleCallbacks() {
+                @Override
+                public void onActivityPaused(Activity activity) {
+                    if (mHandler.hasCallbacks(mSave)) saveNow();
+                }
+
+                @Override
+                public void onActivityCreated(Activity activity, @Nullable Bundle state) {}
+
+                @Override
+                public void onActivityStarted(Activity activity) {}
+
+                @Override
+                public void onActivityResumed(Activity activity) {}
+
+                @Override
+                public void onActivityStopped(Activity activity) {}
+
+                @Override
+                public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+
+                @Override
+                public void onActivityDestroyed(Activity activity) {}
+            };
+
     private LbPhoneShell(
             Activity activity,
             TabModelSelector selector,
@@ -619,6 +648,7 @@ public class LbPhoneShell {
         // Peek's sheet on a tablet is laid out over the page area (peek-sheet-span.patch).
         BottomSheetContent.LbSpan.sProvider = LbPhoneShell::peekSpan;
         if (mSelector.isTabStateInitialized()) onRestored();
+        mActivity.registerActivityLifecycleCallbacks(mLifecycle);
         View decor = mActivity.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnWindowFocusChangeListener(mFocusListener);
         decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
@@ -753,6 +783,7 @@ public class LbPhoneShell {
         regularModel().removeObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).removeObserver(mIncognitoObserver);
         mSelector.removeObserver(mSelectorObserver);
+        mActivity.unregisterActivityLifecycleCallbacks(mLifecycle);
         var models = mSelector.getCurrentTabModelSupplier();
         if (models != null) models.removeObserver(mModelSelected);
         for (Tab tab : new ArrayList<>(mObservedTabs)) unobserve(tab);
@@ -1118,6 +1149,7 @@ public class LbPhoneShell {
         List<Tab> restored = new ArrayList<>();
         List<Tab> launched = new ArrayList<>();
         List<String> urls = new ArrayList<>();
+        List<String> syncIds = new ArrayList<>();
         for (int i = 0; i < model.getCount(); i++) {
             Tab tab = model.getTabAt(i);
             if (tab == null) continue;
@@ -1126,21 +1158,34 @@ public class LbPhoneShell {
             if (tab.getLaunchType() == TabLaunchType.FROM_RESTORE) {
                 restored.add(tab);
                 urls.add(tab.getUrl().getSpec());
+                syncIds.add(SpaceStore.windowTabSyncId(from, tab.getId()));
             } else if (!SpaceStore.isBlankUrl(tab.getUrl().getSpec())) {
                 launched.add(tab);
             }
         }
         List<SpaceStore.SavedTab> records = SpaceStore.tabs(from);
-        int[] match = SpaceTabs.matchRestored(records, urls);
+        int[] match = SpaceTabs.matchRestored(records, urls, syncIds);
         boolean opens = SpaceTabs.opensSavedTabs(match, records.size());
+        // One the window had saved that no saved tab is any more: sync closed it (another device
+        // did) while no window showed the space.
+        List<Tab> closed = new ArrayList<>();
+        for (int i = 0; i < match.length; i++) {
+            if (match[i] < 0 && !syncIds.get(i).isEmpty()) closed.add(restored.get(i));
+        }
         if (!from.equals(initial)) {
-            // Opened for another space: the restored tabs go back to their own space first.
-            if (!opens && !restored.isEmpty()) {
-                applyRecords(restored, match, records);
-                List<TabInfo> infos = new ArrayList<>();
-                Tab current = shownTab();
-                for (Tab tab : restored) infos.add(info(tab, tab == current));
-                SpaceStore.writeTabs(from, SpaceTabs.toSaved(infos));
+            // Opened for another space: the restored tabs its own space doesn't have saved yet go
+            // there first, after those it has.
+            List<TabInfo> infos = new ArrayList<>();
+            Tab current = shownTab();
+            for (int i = 0; i < match.length && !opens; i++) {
+                Tab tab = restored.get(i);
+                if (match[i] < 0 && !closed.contains(tab)) infos.add(info(tab, tab == current));
+            }
+            List<SpaceStore.SavedTab> unsaved = SpaceTabs.toSaved(infos);
+            if (!unsaved.isEmpty()) {
+                List<SpaceStore.SavedTab> all = new ArrayList<>(records);
+                all.addAll(unsaved);
+                SpaceStore.writeTabs(from, all);
             }
             opens = true;
         }
@@ -1151,6 +1196,7 @@ public class LbPhoneShell {
             showSavedTabs(initial, launched);
         } else {
             applyRecords(restored, match, records);
+            closeForSync(closed);
             normalizePinnedGroups();
             if (!records.isEmpty()) takeSavedRecords(restored, match, records);
         }
@@ -1215,8 +1261,7 @@ public class LbPhoneShell {
      */
     private void takeSavedRecords(
             List<Tab> restored, int[] match, List<SpaceStore.SavedTab> records) {
-        takeSyncedPinnedTabs(records);
-        takeSyncedTodayTabs(records);
+        takeSyncedTabs(records);
         TabModel model = regularModel();
         Tab current = shownTab();
         for (int i = 0; i < restored.size(); i++) {
@@ -1296,7 +1341,17 @@ public class LbPhoneShell {
         mHandler.removeCallbacks(mSave);
         if (!mRestored || mModelsGone || mSpaceId.isEmpty()) return;
         giveTodayTabsSyncIds();
-        SpaceStore.writeTabs(mSpaceId, SpaceTabs.toSaved(snapshot()));
+        List<TabInfo> tabs = snapshot();
+        SpaceStore.writeTabs(mSpaceId, SpaceTabs.toSaved(tabs));
+        // The same tabs by Chromium's ids, for when it restores them (onRestored).
+        tabs.removeIf(tab -> tab.syncId.isEmpty());
+        int[] tabIds = new int[tabs.size()];
+        String[] syncIds = new String[tabs.size()];
+        for (int i = 0; i < tabIds.length; i++) {
+            tabIds[i] = tabs.get(i).id;
+            syncIds[i] = tabs.get(i).syncId;
+        }
+        SpaceStore.writeWindowTabs(mSpaceId, tabIds, syncIds);
         if (mAllTabs != null) mAllTabs.refresh();
     }
 
@@ -2181,9 +2236,10 @@ public class LbPhoneShell {
 
     /**
      * A page the device named {@code from} sent (docs/ux.md §15): if a tab of this device mirrors
-     * the one it was sent from (sync id {@code tabSyncId}), only the "From ‹device›" notice shows,
-     * bringing it up; otherwise it opens as a background today tab at the end of space {@code
-     * spaceId} (the shown space, if this device doesn't have that one), asleep, with the notice.
+     * the one it was sent from (sync id {@code tabSyncId}) and shows that page, only the "From
+     * ‹device›" notice shows, bringing it up; otherwise it opens as a background today tab at the
+     * end of space {@code spaceId} (the shown space, if this device doesn't have that one), asleep,
+     * with the notice.
      */
     void openSentTab(String from, String url, String title, String spaceId, String tabSyncId) {
         if (!Sync.canSend(url)) return;
@@ -2195,7 +2251,7 @@ public class LbPhoneShell {
         String syncId = tabSyncId;
         if (syncId.isEmpty() || !Sync.sentPageHasItsTab(mirrorUrl(syncId), url)) {
             TabInfo info = new TabInfo(-1, url, title, false);
-            info.syncId = syncId = Token.createRandom().toString();
+            info.syncId = syncId = UUID.randomUUID().toString();
             String space = Sync.sentTabSpace(spaceId, mSpaceId);
             List<TabInfo> sent = new ArrayList<>();
             sent.add(info);
@@ -2210,7 +2266,16 @@ public class LbPhoneShell {
             }
         }
         String shown = syncId;
-        BackgroundTabNotice.showSent(mActivity, from, () -> showTabWithSyncId(shown));
+        // The tab it opened in, or the sender's that tab took over (lb::SentNoticeTabs).
+        BackgroundTabNotice.showSent(
+                mActivity,
+                from,
+                () -> {
+                    for (String id :
+                            Sync.sentNoticeTabs(shown, tabSyncId, mirrorUrl(tabSyncId), url)) {
+                        if (showTabWithSyncId(id)) return;
+                    }
+                });
     }
 
     /** Adds sent page {@code info} at the end of space {@code space}'s saved tabs, if any. */
@@ -2234,7 +2299,7 @@ public class LbPhoneShell {
                 continue;
             }
             TabInfo info = new TabInfo(-1, page.url, page.title, false);
-            info.syncId = Token.createRandom().toString();
+            info.syncId = UUID.randomUUID().toString();
             keepSentInSavedTabs(Sync.sentTabSpace(page.spaceId, ""), info);
         }
     }
@@ -2267,15 +2332,16 @@ public class LbPhoneShell {
 
     /**
      * Brings up the tab with sync id {@code syncId} (a sent page's notice): in the window that
-     * has it, or, when no window shows its space, in this one switched to that space.
+     * has it, or, when no window shows its space, in this one switched to that space. False when
+     * no tab has that id.
      */
-    void showTabWithSyncId(String syncId) {
+    boolean showTabWithSyncId(String syncId) {
         for (LbPhoneShell shell : sShells.values()) {
             Tab tab = shell.liveTabWithSyncId(syncId);
             if (tab == null) continue;
             if (shell != this) bringToFront(shell);
             shell.showAddedTab(tab);
-            return;
+            return true;
         }
         for (Space space : SpaceStore.spaces()) {
             for (SpaceStore.SavedTab saved : SpaceStore.tabs(space.id)) {
@@ -2283,9 +2349,10 @@ public class LbPhoneShell {
                 switchTo(space.id);
                 Tab tab = liveTabWithSyncId(syncId);
                 if (tab != null) showAddedTab(tab);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /**
@@ -2335,16 +2402,9 @@ public class LbPhoneShell {
                 }
 
                 @Override
-                public void showSyncedPinnedTabs(String spaceId) {
+                public void showSyncedTabs(String spaceId) {
                     for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
-                        if (shell.mSpaceId.equals(spaceId)) shell.showSyncedPinnedTabs();
-                    }
-                }
-
-                @Override
-                public void showSyncedTodayTabs(String spaceId) {
-                    for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
-                        if (shell.mSpaceId.equals(spaceId)) shell.showSyncedTodayTabs();
+                        if (shell.mSpaceId.equals(spaceId)) shell.showSyncedTabs();
                     }
                 }
 
@@ -2368,34 +2428,92 @@ public class LbPhoneShell {
     }
 
     /**
-     * Sync changed the saved pinned tabs of the shown space: the window's pinned tabs become
-     * those, in their order, a new one asleep at its link (docs/ux.md §15). What stays on this
-     * device (the page a tab shows, whether it sleeps, a group collapsed) stays.
+     * Sync changed the saved tabs of the shown space: the window's tabs become those (docs/ux.md
+     * §15). One pinned or unpinned moves; then the pinned tabs take their order, a new one asleep
+     * at its link, and the today tabs and groups theirs, a new tab asleep at its address and one
+     * gone closed. What stays on this device (the page a tab shows, whether it sleeps, a group
+     * collapsed) stays, and a tab keeps the later of its own last use and the record's. A blank
+     * tab, or one without its sync id yet, isn't synced and stays.
      */
-    void showSyncedPinnedTabs() {
+    void showSyncedTabs() {
         if (!mRestored || mModelsGone || mSwitching) return;
-        takeSyncedPinnedTabs(SpaceStore.tabs(mSpaceId));
+        takeSyncedTabs(SpaceStore.tabs(mSpaceId));
         saveNow();
     }
 
-    /** {@link #showSyncedPinnedTabs} from the space's saved tabs {@code records}, unsaved. */
+    /** {@link #showSyncedTabs} from the space's saved tabs {@code records}, unsaved. */
+    private void takeSyncedTabs(List<SpaceStore.SavedTab> records) {
+        Map<String, Boolean> pinned = new HashMap<>();
+        for (SpaceStore.SavedTab tab : records) {
+            if (!tab.syncId.isEmpty()) pinned.put(tab.syncId, tab.pinned);
+        }
+        TabModel model = regularModel();
+        List<Tab> tabs = new ArrayList<>();
+        for (int i = 0; i < model.getCount(); i++) {
+            Tab tab = model.getTabAt(i);
+            if (tab != null) tabs.add(tab);
+        }
+        mSwitching = true;
+        try {
+            // One pinned or unpinned on another device is still this tab: it moves, as it is.
+            for (Tab tab : tabs) {
+                Boolean pin = pinned.get(extra(tab).syncId);
+                if (pin == null || pin == tab.getIsPinned()) continue;
+                if (pin) {
+                    model.pinTab(tab.getId(), /* showUngroupDialog= */ false);
+                } else {
+                    model.unpinTab(tab.getId());
+                }
+            }
+        } finally {
+            mSwitching = false;
+        }
+        takeSyncedPinnedTabs(records);
+        takeSyncedTodayTabs(records);
+    }
+
+    /** Closes {@code closing}, which sync closed; a new tab opens first if they are all. */
+    private void closeForSync(List<Tab> closing) {
+        if (closing.isEmpty()) return;
+        TabModel model = regularModel();
+        if (closing.size() == model.getCount()) {
+            model.getTabCreator()
+                    .createNewTab(
+                            new LoadUrlParams("chrome-native://newtab/"),
+                            TabLaunchType.FROM_CHROME_UI,
+                            null);
+        }
+        model.getTabRemover()
+                .forceCloseTabs(
+                        TabClosureParams.closeTabs(closing)
+                                .allowUndo(false)
+                                .saveToTabRestoreService(false)
+                                .build());
+    }
+
+    /** {@link #takeSyncedTabs}' pinned tabs. */
     private void takeSyncedPinnedTabs(List<SpaceStore.SavedTab> records) {
         TabModel model = regularModel();
         List<SpaceStore.SavedTab> wanted = new ArrayList<>();
         for (SpaceStore.SavedTab tab : records) {
             if (tab.pinned) wanted.add(tab);
         }
+        // By their sync ids, then their links: a link edited elsewhere keeps the tab.
         List<Tab> live = pinnedTabs();
+        String[] liveIds = new String[live.size()];
         String[] liveLinks = new String[live.size()];
         for (int i = 0; i < liveLinks.length; i++) {
             Tab tab = live.get(i);
+            liveIds[i] = extra(tab).syncId;
             liveLinks[i] = SpaceTabs.pinnedLink(tab.getUrl().getSpec(), extra(tab).custom);
         }
+        String[] wantedIds = new String[wanted.size()];
         String[] wantedLinks = new String[wanted.size()];
         for (int i = 0; i < wantedLinks.length; i++) {
+            wantedIds[i] = wanted.get(i).syncId;
             wantedLinks[i] = SpaceTabs.pinnedLink(wanted.get(i));
         }
-        int[] match = Sync.matchPinnedTabs(liveLinks, wantedLinks);
+        int[] match = Sync.matchSyncedTabs(liveIds, liveLinks, wantedIds, wantedLinks);
         mSwitching = true;
         try {
             // New tabs first, so the window never runs out of tabs.
@@ -2420,21 +2538,7 @@ public class LbPhoneShell {
             }
             List<Tab> closing = new ArrayList<>();
             for (int i : SpaceTabs.closedBySync(live.size(), match)) closing.add(live.get(i));
-            if (!closing.isEmpty() && closing.size() == model.getCount()) {
-                model.getTabCreator()
-                        .createNewTab(
-                                new LoadUrlParams("chrome-native://newtab/"),
-                                TabLaunchType.FROM_CHROME_UI,
-                                null);
-            }
-            if (!closing.isEmpty()) {
-                model.getTabRemover()
-                        .forceCloseTabs(
-                                TabClosureParams.closeTabs(closing)
-                                        .allowUndo(false)
-                                        .saveToTabRestoreService(false)
-                                        .build());
-            }
+            closeForSync(closing);
             // In the synced order, with the synced names, links and groups.
             for (int i = 0; i < slots.size(); i++) {
                 Tab tab = slots.get(i);
@@ -2447,6 +2551,7 @@ public class LbPhoneShell {
                                 record.pinnedUrl,
                                 record.wakesAtLink,
                                 record.pinnedTitle);
+                extra.syncId = record.syncId;
                 extra.pinnedGroupId = record.groupId;
                 extra.pinnedGroupTitle = record.groupTitle;
                 extra.pinnedGroupColor = record.groupColor;
@@ -2479,7 +2584,7 @@ public class LbPhoneShell {
         for (int i = 0; i < ids.length; i++) ids[i] = extra(grouped.get(i)).syncId;
         boolean[] needs = SpaceStore.needsNewSyncIds(ids);
         for (int i = 0; i < ids.length && i < needs.length; i++) {
-            if (needs[i]) extra(grouped.get(i)).syncId = Token.createRandom().toString();
+            if (needs[i]) extra(grouped.get(i)).syncId = UUID.randomUUID().toString();
         }
     }
 
@@ -2493,42 +2598,40 @@ public class LbPhoneShell {
         return false;
     }
 
-    /**
-     * Sync changed the saved today tabs of the shown space: the window's today tabs and groups
-     * become those, in their order, a new tab asleep at its address and one gone closed
-     * (docs/ux.md §15). What stays on this device (the page a tab shows, whether it sleeps, a
-     * group collapsed) stays, and a tab keeps the later of its own last use and the record's. A
-     * blank tab, or one without its sync id yet, isn't synced and stays.
-     */
-    void showSyncedTodayTabs() {
-        if (!mRestored || mModelsGone || mSwitching) return;
-        takeSyncedTodayTabs(SpaceStore.tabs(mSpaceId));
-        saveNow();
-    }
-
-    /** {@link #showSyncedTodayTabs} from the space's saved tabs {@code records}, unsaved. */
+    /** {@link #takeSyncedTabs}' today tabs. */
     private void takeSyncedTodayTabs(List<SpaceStore.SavedTab> records) {
         TabModel model = regularModel();
         List<SpaceStore.SavedTab> wanted = new ArrayList<>();
         for (SpaceStore.SavedTab tab : records) {
             if (!tab.pinned && !tab.syncId.isEmpty()) wanted.add(tab);
         }
+        // By the ids sync knows them by: whatever page a tab shows, it is the same tab. One that no
+        // synced tab is by id (none yet, or one sync replaced as the tab took over a record) is a
+        // free synced tab on its address, if there is one, and takes its id. A blank tab is synced
+        // only if it has an id (it went to a blank page), and stays.
         List<Tab> live = new ArrayList<>();
         for (int i = 0; i < model.getCount(); i++) {
             Tab tab = model.getTabAt(i);
             if (tab != null
                     && !tab.getIsPinned()
-                    && !extra(tab).syncId.isEmpty()
-                    && !SpaceStore.isBlankUrl(tab.getUrl().getSpec())) {
+                    && (!extra(tab).syncId.isEmpty()
+                            || !SpaceStore.isBlankUrl(tab.getUrl().getSpec()))) {
                 live.add(tab);
             }
         }
-        // By the ids sync knows them by: whatever page a tab shows, it is the same tab.
         String[] liveIds = new String[live.size()];
-        for (int i = 0; i < live.size(); i++) liveIds[i] = extra(live.get(i)).syncId;
+        String[] liveLinks = new String[live.size()];
+        for (int i = 0; i < live.size(); i++) {
+            liveIds[i] = extra(live.get(i)).syncId;
+            liveLinks[i] = live.get(i).getUrl().getSpec();
+        }
         String[] wantedIds = new String[wanted.size()];
-        for (int i = 0; i < wanted.size(); i++) wantedIds[i] = wanted.get(i).syncId;
-        int[] match = Sync.matchTodayTabs(liveIds, wantedIds);
+        String[] wantedLinks = new String[wanted.size()];
+        for (int i = 0; i < wanted.size(); i++) {
+            wantedIds[i] = wanted.get(i).syncId;
+            wantedLinks[i] = wanted.get(i).url;
+        }
+        int[] match = Sync.matchSyncedTabs(liveIds, liveLinks, wantedIds, wantedLinks);
         mSwitching = true;
         try {
             // New tabs first, so the window never runs out of tabs: asleep, in no group yet.
@@ -2556,22 +2659,15 @@ public class LbPhoneShell {
                 wantedOf.add(wanted.get(i));
             }
             List<Tab> closing = new ArrayList<>();
-            for (int i : SpaceTabs.closedBySync(live.size(), match)) closing.add(live.get(i));
-            if (!closing.isEmpty() && closing.size() == model.getCount()) {
-                model.getTabCreator()
-                        .createNewTab(
-                                new LoadUrlParams("chrome-native://newtab/"),
-                                TabLaunchType.FROM_CHROME_UI,
-                                null);
+            // One with an id that no record has was closed elsewhere.
+            for (int i : SpaceTabs.closedBySync(live.size(), match)) {
+                if (SpaceStore.isBlankUrl(liveLinks[i])) {
+                    extra(live.get(i)).syncId = "";  // a tab of its own now
+                } else if (!liveIds[i].isEmpty()) {
+                    closing.add(live.get(i));
+                }
             }
-            if (!closing.isEmpty()) {
-                model.getTabRemover()
-                        .forceCloseTabs(
-                                TabClosureParams.closeTabs(closing)
-                                        .allowUndo(false)
-                                        .saveToTabRestoreService(false)
-                                        .build());
-            }
+            closeForSync(closing);
             // Groups: a tab in another group than its record's leaves it first, then each synced
             // group takes its tabs. A group keeps its id on every device, as long as no other
             // window of the app has a group with it; while one does, its tabs stay in none.
@@ -2652,6 +2748,7 @@ public class LbPhoneShell {
                                 record.pinnedUrl,
                                 record.wakesAtLink,
                                 record.pinnedTitle);
+                extra.syncId = record.syncId;
                 extra.lastUsedMs = Math.max(lastUsedMs(tab), record.lastUsedMs);
             }
             // Whether a group the sync made or joined is collapsed goes by the tab Chromium shows now

@@ -5,7 +5,6 @@
 #ifndef LB_BROWSER_SYNC_PINNED_RECORDS_H_
 #define LB_BROWSER_SYNC_PINNED_RECORDS_H_
 
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,81 +12,83 @@
 
 #include "base/time/time.h"
 #include "lb/browser/spaces/space_model.h"
+#include "lb/browser/sync/sync_data.h"
 #include "url/gurl.h"
 
 namespace lb {
 
-// A space's saved pinned tabs and pinned groups, and its today tabs and today groups, as sync
-// records and back (docs/design.md §8.3, lb-core's sync/pinned.rs and sync/today.rs), the same on
-// every Chromium platform. A pinned tab's record has its link, its title at the link and its
-// name; a today tab's has its address as its link and when it was last used; a group's record
-// has its title and colour. What a tab shows now, whether it sleeps, which tab is active, split
-// views and whether a group is collapsed stay on each device (a group new to one comes collapsed,
-// unless it holds the active tab), and so does a tab on the welcome page (the desktop's own
-// page): it has no record, and a record of one opens nothing. Unit tested in
+// A space's saved pinned tabs and pinned groups, and its today tabs and today groups, as the tabs
+// sync reports and back (docs/design.md §8.3, lb-core's sync/tabs.rs), the same on every Chromium
+// platform. Each tab is known by its sync id (TabCustom::sync_id), saved with it; lb-core gives
+// one to a tab without (tabs::ids). A pinned tab's record has its link, its title at the link
+// and its name; a today tab's has its address as its link and when it was last used (to the
+// hour); a group's record has its title and colour. What a tab shows now, whether it sleeps, which
+// tab is active, split views and whether a group is collapsed stay on each device (a group new to
+// one comes collapsed, unless it holds the active tab), and so does a tab on the welcome page (the
+// desktop's own page) or a blank one: it has no record, and a record of one opens nothing. A synced
+// tab that goes to a blank page keeps its record, with the link it had. Unit tested in
 // pinned_records_unittest.cc.
 
 // The link a pinned tab is synced by: its pinned link, else its address.
 GURL PinnedLinkOf(const SavedTab& tab);
 
-// The mirror's nodes (lb-core's mirror::nodes_to_json format) for the pinned tabs among `tabs`,
-// the saved tabs of space `space_id`, each with its record id: what goes up.
-std::string PinnedNodesJson(std::string_view space_id, const std::vector<SavedTab>& tabs);
+// The pinned tabs that sync among `tabs`, a space's saved tabs, in pinned::tabs_to_json's format,
+// each with its sync id (empty for none yet): what sync reports (SyncService::MirrorTabs).
+std::string PinnedTabsJson(const std::vector<SavedTab>& tabs);
 
-// `tabs` with their pinned tabs made the ones `target_nodes_json` (the mirror's target for the
-// space) describes, in its order, before the today tabs, which stay as they are. A pinned tab
-// that was already here (the same link, as often before it: lb-core's pinned::matching) keeps
-// what stays on this device; a new one comes asleep at its link. `tabs` unchanged when the
-// target isn't a list of nodes.
-std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
-                                           std::string_view target_nodes_json);
+// Whether a today tab showing `url` syncs: not the welcome page, the desktop's own, which stays on
+// its device; so it has no sync id, and a window applying the records leaves it as it is.
+bool SyncsTodayTabAt(const GURL& url);
 
-// For each of `wanted` (synced pinned tabs' links, in order), the index of the one among `live`
-// (a window's pinned tabs' links) that it is, or -1 for a tab to add. A live tab that none of
-// them is closes.
-std::vector<int> MatchPinnedTabs(const std::vector<GURL>& live, const std::vector<GURL>& wanted);
+// The today tabs that sync among `tabs`, in pinned::tabs_to_json's format, each with
+// its sync id (empty for none yet) and last use: what sync reports.
+std::string TodayTabsJson(const std::vector<SavedTab>& tabs);
 
-// The mirror's nodes for the today tabs among `tabs`, the saved tabs of space `space_id`, each
-// under its own id (TabCustom::sync_id; one without isn't synced yet): what goes up.
-std::string TodayNodesJson(std::string_view space_id, const std::vector<SavedTab>& tabs);
+// `tabs` with the sync ids that sync gave the tabs it was sent (`answer` to `sent`, their
+// report): each tab that is still the one sent, by its id then, or without one by its link. The
+// next report gives the others theirs. A blank tab the group doesn't know loses its id.
+std::vector<SavedTab> WithSyncIds(std::vector<SavedTab> tabs,
+                                  const SyncSpaceTabs& sent,
+                                  const SyncSpaceTabs& answer);
 
-// `tabs` with each today tab without a sync id, or with an earlier tab's (a copy), given a new
-// one (lb-core's today::needs_new_ids), so it syncs.
-std::vector<SavedTab> WithTodaySyncIds(std::vector<SavedTab> tabs);
+// The sync ids of the pinned (or today) tabs among `tabs` that have one.
+std::vector<std::string> SyncIdsOf(const std::vector<SavedTab>& tabs, bool pinned);
 
-// `tabs` with their today tabs made the ones `target_nodes_json` (the mirror's target for the
-// space) describes, in its order, after the pinned tabs, which stay as they are: each in its
-// group, a new one asleep at its link, one gone from the records closed. A tab that was already
-// here (its sync id) keeps what stays on this device (the page it shows, whether its group is
-// collapsed, its split view while its tabs stay neighbours) and the later of its own last use
-// and the record's. A today tab without a sync id yet stays, after the synced ones; if the
-// active tab went, the first tab is. `tabs` unchanged when the target isn't a list of nodes.
-std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
-                                          std::string_view target_nodes_json);
+// `tabs` made the ones `target` describes (the records' tabs of the space, each part in
+// pinned::tabs_to_json's format), in its order, pinned tabs first. A tab that was already here (its
+// sync id, whether pinned or not, or, saved before it had one, its link: lb-core's tabs::matching)
+// keeps what stays on this device: the page it shows, whether its group is collapsed, its split
+// view while its tabs stay neighbours, a pinned tab's own title for its link, and the later of its
+// own last use and the record's. A new one comes asleep at its link; one gone from the records
+// closes. A tab that doesn't sync, or has no id yet, stays after the synced ones of its part; in a
+// part the records are `replacing`, one without an id closes too. If the active tab went, the first
+// tab is. A part whose target isn't a list ("" for one that doesn't sync here) stays as it is, and
+// a record of the other part doesn't open a tab this one has.
+std::vector<SavedTab> WithSyncedTabs(const std::vector<SavedTab>& tabs,
+                                     const SyncSpaceTabs& target,
+                                     SyncTabParts replacing = {});
 
 // Whether a synced group shows collapsed in a window: as it is on this device (`collapsed_here`),
 // or, new here, collapsed, as imported groups come, so tabs from another device don't fill the
-// sidebar; but never while it holds the shown tab, which it would hide. Both WithSynced*Tabs and
+// sidebar; but never while it holds the shown tab, which it would hide. Both WithSyncedTabs and
 // the windows that apply the records (which know the tab Chromium shows after the sync's closes)
 // go by it.
 bool SyncedGroupCollapsed(std::optional<bool> collapsed_here, bool holds_shown_tab);
 
-// The later of a tab's own last use and the one its record has (TodayNodesJson's, to the hour):
+// The later of a tab's own last use and the one its record has (TodayTabsJson's):
 // what auto-archive goes by, so a tab another device uses isn't taken.
 base::Time LaterUse(base::Time own, base::Time synced);
 
-// The records to delete when the spaces' nodes (space id to PinnedNodesJson's or TodayNodesJson's
-// nodes) go from `before` to `now`: record id to kind, for those no space has any more. A tab or
-// group that moved to another space keeps its record (deleting it would make it a tombstone that
-// the other space's copy can't come back from); a space missing from `now` has none.
-std::map<std::string, std::string> GoneRecords(const std::map<std::string, std::string>& before,
-                                               const std::map<std::string, std::string>& now);
-
-// For each of `wanted` (the sync ids of synced today tabs, in order), the index of the tab with
-// that id among `live` (a window's today tabs), or -1 for a tab to add. A live tab that none of
-// them is closes.
-std::vector<int> MatchTodayTabs(const std::vector<std::string>& live,
-                                const std::vector<std::string>& wanted);
+// For each synced pinned (or today) tab (`wanted_ids` and `wanted_links`, in order), the index of
+// the one it is among a window's pinned (or today) tabs (`live_ids`, empty for none yet, and
+// `live_links`: a pinned tab's pinned link), or -1 for a tab to add: the tab with its id, so a link
+// edited elsewhere keeps the tab, else one with its link that no synced tab is by id (without an id
+// yet, or one sync replaced), which takes the record's id (lb-core's tabs::matching). A live pinned
+// tab that none of them is closes; a today tab only if it has an id.
+std::vector<int> MatchSyncedTabs(const std::vector<std::string>& live_ids,
+                                const std::vector<GURL>& live_links,
+                                const std::vector<std::string>& wanted_ids,
+                                const std::vector<GURL>& wanted_links);
 
 }  // namespace lb
 

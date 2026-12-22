@@ -31,6 +31,9 @@ base::span<const SyncedContentSetting> SyncedContentSettings();
 // unless blocked: Ask, Chromium's default, counts as Allow (auto_pip.h).
 void AddSyncedContentSettings(HostContentSettingsMap& map, base::DictValue& settings);
 
+// The keys of the defaults that are still the browser's own, which nobody chose.
+std::vector<std::string> UnchosenContentSettings(HostContentSettingsMap& map);
+
 // Sets what the record `key` holds, if it is a synced content setting's. Returns whether it is.
 bool SetSyncedContentSetting(HostContentSettingsMap& map,
                              std::string_view key,

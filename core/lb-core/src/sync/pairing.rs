@@ -9,11 +9,11 @@
 //! ([`super::typed`]); CPace gives both the same key, and with it the same [`Pairing`]. The new
 //! device writes a [`Hello`] (its id, name, platform, public key and its own write token for the
 //! sync store) to the slot. The group's device asks "Add ‹device›?"; on yes it lets the token in
-//! on the store and writes a [`Welcome`] (the group, its route and its epoch keys) back
+//! on the store and writes a [`Welcome`] (the group, its route, its keys and who writes it) back
 //! ([`LettingIn`]).
 //!
 //! The message keys derive from the pairing's secret, so the route only sees a slot id and two
-//! encrypted messages of about 1 KB. The welcome's keys are also sealed to the new device's
+//! encrypted messages of up to 4 KB. The welcome's keys are also sealed to the new device's
 //! public key. A code works for 10 minutes; the new device clears the slot when it has read the
 //! welcome.
 
@@ -23,10 +23,14 @@ use super::crypto::{Crypto, Key};
 use super::driver::Driver;
 use super::join::{JoinFailure, POLL_MS};
 use super::keys::{self, DeviceKey, EpochKeys, ZERO_NONCE};
-use super::store::{self, b64, unb64, GroupId, Request, Response, StoreError};
+use super::store::{self, b64, unb64, Code, GroupId, Request, Response, StoreError};
 
 /// How long a pairing code works.
 pub const CODE_SECONDS: u64 = 10 * 60;
+/// How long before the code runs out a slot found gone, after a welcome whose answer was lost,
+/// still means the new device read the welcome and cleared it: nearer the end, the slot may
+/// have run out, and the new device may never have read it.
+const CLEARED_BEFORE_SECONDS: u64 = 60;
 /// The route value for the user's own storage; any other is a sync store's address.
 pub const OWN_STORAGE: &str = "folder";
 
@@ -53,6 +57,9 @@ pub struct Hello {
     pub public_key: Key,
     /// Its own write token for the sync store; `None` for own storage.
     pub token: Option<Key>,
+    /// The newest file version it reads (`file::READS_FILE_VERSION`), so the group doesn't write
+    /// older ones for it until its own record says so. `None` from a version that doesn't say.
+    pub reads: Option<u8>,
 }
 
 /// A pairing both devices agreed on: the secret its messages are sealed with, the slot they go
@@ -64,13 +71,45 @@ pub struct Pairing {
     pub expires: u64,
 }
 
+/// The most keys a welcome brings, the newest: it has to fit in a slot on the sync store. A
+/// group's older epochs have no files on the route by then.
+pub const WELCOME_KEYS_MAX: usize = 40;
+
+/// A key of the group, as a welcome gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupKey {
+    pub keys: EpochKeys,
+    /// The route's cursor from which files under it are refused, as a key file there replaced it;
+    /// `None` for the key in use, and from a version that doesn't say.
+    pub retired: Option<u64>,
+    /// The public keys of the devices the key in use went to, where its key file says: a later key
+    /// file of its epoch counts only from one of them, and only when it goes to no other
+    /// (`keyring` module). A new device can't tell that from a route that lost the key file.
+    pub to: Option<Vec<Key>>,
+}
+
+impl GroupKey {
+    /// A key nothing is known to have replaced.
+    pub fn new(keys: EpochKeys) -> Self {
+        GroupKey {
+            keys,
+            retired: None,
+            to: None,
+        }
+    }
+}
+
 /// The group's answer: everything the new device needs to sync.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Welcome {
     pub group: GroupId,
     pub route: String,
-    /// Every epoch's keys the group's device has, so the new one can read what is on the route.
-    pub keys: Vec<EpochKeys>,
+    /// The keys the group's device has, so the new one can read what is on the route.
+    pub keys: Vec<GroupKey>,
+    /// The public key of the group's device that wrote it: the one whose key file the new
+    /// device takes for an epoch started while it was being let in (`Engine::welcomed`).
+    /// `None` from a version that doesn't say.
+    pub by: Option<Key>,
 }
 
 fn key_from(text: Option<&str>) -> Option<Key> {
@@ -82,6 +121,9 @@ fn hello_json(h: &Hello) -> Value {
                        "public_key": b64(&h.public_key)});
     if let Some(token) = &h.token {
         v["token"] = json!(b64(token));
+    }
+    if let Some(reads) = h.reads {
+        v["reads"] = json!(reads);
     }
     v
 }
@@ -96,6 +138,7 @@ fn parse_hello(v: &Value) -> Option<Hello> {
             None => None,
             Some(t) => Some(key_from(t.as_str())?),
         },
+        reads: v["reads"].as_u64().and_then(|n| u8::try_from(n).ok()),
     })
 }
 
@@ -138,9 +181,20 @@ impl Pairing {
         let keys: Vec<Value> = welcome
             .keys
             .iter()
-            .map(|k| json!([k.epoch, b64(&k.sync_key)]))
+            .map(|k| {
+                let to = k.to.iter().flatten().map(|key| b64(key));
+                let to: Vec<String> = to.collect();
+                match k.retired {
+                    None if to.is_empty() => json!([k.keys.epoch, b64(&k.keys.sync_key)]),
+                    None => json!([k.keys.epoch, b64(&k.keys.sync_key), null, to]),
+                    Some(at) => json!([k.keys.epoch, b64(&k.keys.sync_key), at]),
+                }
+            })
             .collect();
-        let v = json!({"group": b64(&welcome.group), "route": welcome.route, "keys": keys});
+        let mut v = json!({"group": b64(&welcome.group), "route": welcome.route, "keys": keys});
+        if let Some(by) = welcome.by {
+            v["by"] = json!(b64(&by));
+        }
         let inner = keys::seal(crypto, recipient, &[WELCOME_MARK], v.to_string().as_bytes())?;
         let key = derive(crypto, &self.secret, WELCOME_INFO);
         let mut out = vec![WELCOME_MARK];
@@ -167,7 +221,17 @@ impl Pairing {
                 .iter()
                 .map(|k| {
                     let epoch = u32::try_from(k[0].as_u64()?).ok()?;
-                    Some(EpochKeys::derive(crypto, epoch, key_from(k[1].as_str())?))
+                    Some(GroupKey {
+                        keys: EpochKeys::derive(crypto, epoch, key_from(k[1].as_str())?),
+                        retired: k[2].as_u64(),
+                        to: match k.get(3) {
+                            None => None,
+                            Some(to) => {
+                                let to = to.as_array()?.iter().map(|key| key_from(key.as_str()));
+                                Some(to.collect::<Option<Vec<_>>>()?)
+                            }
+                        },
+                    })
                 })
                 .collect::<Option<Vec<_>>>()?;
             if keys.is_empty() {
@@ -177,6 +241,10 @@ impl Pairing {
                 group: unb64(v["group"].as_str()?)?.try_into().ok()?,
                 route: v["route"].as_str()?.to_string(),
                 keys,
+                by: match v.get("by") {
+                    None => None,
+                    by => Some(key_from(by.and_then(Value::as_str))?),
+                },
             })
         };
         crypto
@@ -228,6 +296,9 @@ pub(super) struct LettingIn {
     welcome: Option<Vec<u8>>,
     /// The hash of the new device's token, once sent: it may be in.
     token_sent: Option<String>,
+    /// A welcome went out and no answer said what became of it: it may be in the slot, and
+    /// the new device may have read it and cleared the slot.
+    welcome_unknown: bool,
 }
 
 impl LettingIn {
@@ -239,6 +310,7 @@ impl LettingIn {
             waiting: Letting::Token,
             welcome: None,
             token_sent: None,
+            welcome_unknown: false,
         }
     }
 
@@ -261,16 +333,29 @@ impl LettingIn {
         match (waiting, answer) {
             (Letting::Token, _) => self.add_token(crypto, driver),
             (Letting::Welcome, _) => self.put_welcome(crypto, driver),
-            (waiting, None) => self.retry(waiting),
+            (waiting, None) => self.unknown(waiting),
             (Letting::TokenSent, Some(answer)) => match store::read_done(&answer) {
                 Ok(()) => self.put_welcome(crypto, driver),
                 Err(e) => self.failed(driver, waiting, e),
             },
             (Letting::WelcomeSent, Some(answer)) => match store::read_done(&answer) {
-                Ok(()) => {
-                    driver.engine_mut().admit(crypto, &self.hello, now);
-                    AdmitStep::Added
+                Ok(()) => self.added(crypto, driver, now),
+                // No slot to write it into again, after a send that may have landed, while the
+                // slot couldn't have run out: the new device read the welcome and cleared the
+                // slot, so it is in.
+                Err(StoreError::Refused {
+                    code: Code::ChallengeRequired | Code::NoSlot,
+                    ..
+                }) if self.welcome_unknown
+                    && now / 1000 + CLEARED_BEFORE_SECONDS < self.pairing.expires =>
+                {
+                    self.added(crypto, driver, now)
                 }
+                // Near the end, it may have run out unread: take the token off again.
+                Err(StoreError::Refused {
+                    code: Code::ChallengeRequired | Code::NoSlot,
+                    ..
+                }) if self.welcome_unknown => self.give_up(driver, JoinFailure::Expired),
                 Err(e) => self.failed(driver, waiting, e),
             },
             (Letting::Revoke(_), _) => unreachable!("handled above"),
@@ -280,6 +365,11 @@ impl LettingIn {
     fn send(&mut self, waiting: Letting, request: Request) -> AdmitStep {
         self.waiting = waiting;
         AdmitStep::Send(request)
+    }
+
+    fn added(&mut self, crypto: &dyn Crypto, driver: &mut Driver, now: u64) -> AdmitStep {
+        driver.engine_mut().admit(crypto, &self.hello, now);
+        AdmitStep::Added
     }
 
     /// No answer, or one from something in front of the store: the same request in a moment.
@@ -299,12 +389,13 @@ impl LettingIn {
         self.send(Letting::TokenSent, driver.group().add_token(crypto, &token))
     }
 
-    fn put_welcome(&mut self, crypto: &dyn Crypto, driver: &Driver) -> AdmitStep {
+    fn put_welcome(&mut self, crypto: &dyn Crypto, driver: &mut Driver) -> AdmitStep {
         if self.welcome.is_none() {
             let welcome = Welcome {
                 group: driver.group().id,
                 route: self.route.clone(),
-                keys: driver.engine().all_keys(),
+                keys: driver.engine_mut().give_keys(&self.hello.public_key),
+                by: Some(driver.engine().device_key().public),
             };
             self.welcome = self
                 .pairing
@@ -327,8 +418,14 @@ impl LettingIn {
                 self.retry(waiting)
             }
             StoreError::Refused { .. } => self.give_up(driver, JoinFailure::Refused),
-            _ => self.retry(waiting),
+            _ => self.unknown(waiting),
         }
+    }
+
+    /// No answer from the store itself: the request may have landed. The same one in a moment.
+    fn unknown(&mut self, waiting: Letting) -> AdmitStep {
+        self.welcome_unknown |= waiting == Letting::WelcomeSent;
+        self.retry(waiting)
     }
 
     /// Fails, first taking the new device's token off the store if it may have gone in.
@@ -361,6 +458,7 @@ mod tests {
             platform: "android".into(),
             public_key: key.public,
             token,
+            reads: Some(4),
         }
     }
 
@@ -369,9 +467,13 @@ mod tests {
             group: [4; 16],
             route: STORE.into(),
             keys: vec![
-                EpochKeys::derive(c, 1, [1; 32]),
-                EpochKeys::derive(c, 2, [2; 32]),
+                GroupKey {
+                    retired: Some(7),
+                    ..GroupKey::new(EpochKeys::derive(c, 1, [1; 32]))
+                },
+                GroupKey::new(EpochKeys::derive(c, 2, [2; 32])),
             ],
+            by: Some([6; 32]),
         }
     }
 

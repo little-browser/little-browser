@@ -411,14 +411,15 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * Turns sync on here, as a new group; once it is on, a recovery phrase is offered. A removed
-     * device first forgets the group it was removed from, as Turn off does there.
+     * Turns sync on here, as a new group; once it is on, a recovery phrase is offered. A device
+     * that was removed, or whose group is gone, first forgets its old group, as Turn off does
+     * there.
      */
     static void turnOn(String deviceName) {
         sJoin = JOIN_NONE;
         sRestore = JOIN_NONE;
         sOfferPhrase = true;
-        if (Sync.state() == Sync.REMOVED) Sync.turnOff();
+        if (Sync.stopped(Sync.state())) Sync.turnOff();
         Sync.turnOn(deviceName);
     }
 
@@ -559,6 +560,9 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         if (restored != 0) screen.addPreference(note("restore", context.getString(restored)));
         if (state == Sync.REMOVED) {
             screen.addPreference(note("removed", context.getString(R.string.lb_sync_removed)));
+        } else if (state == Sync.GROUP_GONE) {
+            screen.addPreference(
+                    note("group_gone", context.getString(R.string.lb_sync_group_gone)));
         }
         screen.addPreference(note("intro", context.getString(R.string.lb_sync_intro)));
         screen.addPreference(

@@ -42,7 +42,7 @@ const char* SyncPlatformName();
 
 class SyncObserver : public base::CheckedObserver {
  public:
-  // Sync was turned on or off, a check ended, or this device was removed.
+  // Sync was turned on or off, a check ended, or this device was removed or its group is gone.
   virtual void OnSyncStateChanged() {}
   // Records came from other devices: the models update from them.
   virtual void OnSyncRecordsChanged() {}
@@ -197,14 +197,20 @@ class SyncService {
   // nothing was asked). Restoring from a recovery phrase always keeps it.
   bool AsksAboutOwnData() const;
   void SetReplaceOnJoin(bool replace);
-  // For the mirrors, after a join that replaces: whether `mirror` (its kinds and scope) of
-  // profile `profile_id` ("" for a mirror of every profile) sends this device's copy up at its
-  // first sync, or takes the group's in its place (once per mirror). Always true otherwise.
-  bool SendsOwnCopy(const std::string& mirror, const std::string& profile_id);
+  // For the mirrors, after a join that replaces, or being away for over a year: whether `mirror`
+  // (its kinds and scope) of profile `profile_id` ("" for a mirror of every profile), and of space
+  // `space_id` ("" for one of no space), sends this device's copy up at its first sync, or takes
+  // the group's in its place; that is until it says it did (TookGroupsCopy). Always true otherwise.
+  bool SendsOwnCopy(const std::string& mirror,
+                    const std::string& profile_id,
+                    const std::string& space_id = std::string()) const;
+  void TookGroupsCopy(const std::string& mirror);
   // Profile sync met the group's profiles (`target_json`, the profile mirror's target); a device
-  // replacing its copy keeps its other profiles whole.
+  // replacing its copy keeps its other profiles whole. And this device's spaces then: one made
+  // later is new, and sends its tabs up.
   void MetGroupProfiles(const std::string& target_json);
-  // Whether the group had profile `profile_id` when this device joined to replace its copy.
+  void MetGroupSpaces(const std::vector<std::string>& space_ids);
+  // Whether the group had profile `profile_id` when this device began to replace its copy.
   bool GroupHadProfile(const std::string& profile_id) const;
 
   // Whether the group has a recovery phrase, made on any of its devices.
@@ -230,9 +236,10 @@ class SyncService {
             const std::string& field,
             const std::string& value_json);
   void DeleteRecord(const std::string& id, const std::string& kind);
-  // A record of a kind kept by key made again here after it was deleted (on any device): it
-  // comes back. Nothing for one that isn't deleted. Called before the item goes up.
-  void Revive(const std::string& id, const std::string& kind);
+  void DeleteRecords(std::vector<std::string> ids, const std::string& kind);
+  // Records of a kind kept by key made again here after they were deleted (on any device): they
+  // come back. Nothing for one that isn't deleted. Called before the items go up.
+  void Revive(std::vector<std::string> ids, const std::string& kind);
   // The live records of `kind` as JSON (see core_bridge/sync.rs `records_json`).
   void RecordsJson(const std::string& kind, base::OnceCallback<void(std::string)> done);
   void Devices(base::OnceCallback<void(std::vector<SyncDeviceInfo>)> done);
@@ -242,14 +249,48 @@ class SyncService {
   // The pages sent to this device, oldest first, taking them: their records are deleted.
   void TakeSentTabs(base::OnceCallback<void(std::vector<SyncSentTab>)> done);
 
-  // A platform tree's adds, moves and edits (core_bridge/sync.rs `mirror_local`), and the tree
-  // the records describe (`mirror_target`). `kinds` is comma-separated; the scope is the records
-  // whose `scope_field` is the JSON value `scope_value_json`. A target always has what the scope's
-  // MirrorLocal last sent up: one worked out before that is asked for again (MirrorTargets).
+  // A platform tree's report (core_bridge/sync.rs `mirror_local`), and the tree the records
+  // describe (`mirror_target`). `kinds` is comma-separated; the scope is the records whose
+  // `scope_field` is the JSON value `scope_value_json`. A report is the whole tree after a change
+  // here, or, `applied`, after the shell applied a target (docs/design.md §8.3, Mirrors). A target
+  // always has what the scope's last change report sent up: one worked out before that is asked
+  // for again (MirrorTargets).
   void MirrorLocal(const std::string& kinds,
                    const std::string& scope_field,
                    const std::string& scope_value_json,
-                   const std::string& nodes_json);
+                   const std::string& nodes_json,
+                   bool applied = false);
+  // The mirror's base (`mirror_base`): its nodes, or "null" before its first report.
+  void MirrorBase(const std::string& kinds,
+                  const std::string& scope_field,
+                  const std::string& scope_value_json,
+                  base::OnceCallback<void(std::string)> done);
+  // Drops the mirror's base: the model isn't the one it is of (the file it is in was lost or
+  // reset), so it meets the group again, deleting nothing there.
+  void ForgetBase(const std::string& kinds,
+                  const std::string& scope_field,
+                  const std::string& scope_value_json);
+  // A space's tabs reported (`mirror_tabs`), both parts at once, with their saved sync ids;
+  // `others` the sync ids of the device's other tabs: a part that doesn't sync, and other spaces'.
+  // `done` gets them with their ids. And the tabs the records describe (`tabs_target`), asked
+  // again when worked out before the tabs' last report went up.
+  void MirrorTabs(const std::string& space,
+                  SyncSpaceTabs tabs,
+                  std::vector<std::string> others,
+                  bool applied,
+                  base::OnceCallback<void(SyncSpaceTabs)> done);
+  void TabsTarget(const std::string& space, base::OnceCallback<void(SyncSpaceTabs)> done);
+  // Deleted profiles (docs/design.md §8.3, Profiles): those this device hasn't confirmed yet, its
+  // confirmation that it no longer has one, and keeping one under its derived new id (`done`
+  // gets it; "" for none).
+  void UnconfirmedProfiles(base::OnceCallback<void(std::vector<std::string>)> done);
+  void ConfirmProfileGone(const std::string& id);
+  void RenewProfile(const std::string& id, base::OnceCallback<void(std::string)> done);
+  // The id each of this device's profiles (ids and names, in order) takes on meeting the group's
+  // (`meet_profiles`), to save with the profile at once.
+  void MeetProfiles(std::vector<std::string> ids,
+                    std::vector<std::string> names,
+                    base::OnceCallback<void(std::vector<std::string>)> done);
   void MirrorTarget(const std::string& kinds,
                     const std::string& scope_field,
                     const std::string& scope_value_json,
@@ -283,6 +324,12 @@ class SyncService {
                       int asked_group,
                       base::OnceCallback<void(std::string)> done,
                       std::string json);
+
+  void OnTabsTarget(const std::string& space,
+                    int asked,
+                    int asked_group,
+                    base::OnceCallback<void(SyncSpaceTabs)> done,
+                    SyncSpaceTabs tabs);
 
   SyncState state_ = SyncState::kOff;
   bool has_read_ = false;

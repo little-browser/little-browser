@@ -149,8 +149,8 @@ pub fn new_phrase(crypto: &dyn Crypto, driver: &Driver) -> (RecoveryPhrase, Requ
 
 /// The store let the phrase's token in: the group's next epoch, which starts with the next
 /// check, is sealed to it, its key file written with the phrase's own key
-/// ([`Engine::anchor_recovery`](super::engine::Engine::anchor_recovery)). Answers what takes the old phrase's token off the store, when there
-/// was one, so the old phrase opens nothing newer.
+/// ([`Engine::keep_phrase`](super::engine::Engine::keep_phrase)). Answers what takes the old
+/// phrase's token off the store, when there was one, so the old phrase opens nothing newer.
 pub fn use_phrase(
     crypto: &dyn Crypto,
     driver: &mut Driver,
@@ -161,8 +161,7 @@ pub fn use_phrase(
     let key = phrase.key(crypto);
     let engine = driver.engine_mut();
     let old = engine.set_recovery(&key.public, &hash, now);
-    // While this device has the phrase: the key file restoring from it trusts.
-    engine.anchor_recovery(crypto, &key);
+    engine.keep_phrase(&key);
     Some(driver.group().remove_token(&old?))
 }
 

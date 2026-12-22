@@ -4,6 +4,9 @@
 
 #include "lb/browser/sync/synced_content_settings.h"
 
+#include <string>
+#include <vector>
+
 #include "base/memory/scoped_refptr.h"
 #include "base/test/task_environment.h"
 #include "base/values.h"
@@ -12,6 +15,7 @@
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_pattern.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -106,6 +110,20 @@ TEST_F(SyncedContentSettingsTest, OtherKeysSetNothing) {
   EXPECT_FALSE(SetSyncedContentSetting(*map_, "auto_pip_site:*", base::Value("block")));
   EXPECT_FALSE(SetSyncedContentSetting(*map_, "auto_pip_site:[*.", base::Value("block")));
   EXPECT_NE(map_->GetDefaultContentSetting(kAutoPip), CONTENT_SETTING_BLOCK);
+}
+
+// A default still as the browser ships it is one nobody chose: a device that joins takes the
+// group's. A site's choice says nothing about it.
+TEST_F(SyncedContentSettingsTest, ADefaultIsUnchosenUntilItIsChanged) {
+  const std::vector<std::string> all = {"ads", "auto_pip"};
+  EXPECT_THAT(UnchosenContentSettings(*map_), testing::UnorderedElementsAreArray(all));
+  SetSite("https://a.example", kAds, CONTENT_SETTING_ALLOW);
+  EXPECT_THAT(UnchosenContentSettings(*map_), testing::UnorderedElementsAreArray(all));
+  map_->SetDefaultContentSetting(kAutoPip, CONTENT_SETTING_BLOCK);
+  EXPECT_THAT(UnchosenContentSettings(*map_), testing::ElementsAre("ads"));
+  const bool blocked = map_->GetDefaultContentSetting(kAds) == CONTENT_SETTING_BLOCK;
+  map_->SetDefaultContentSetting(kAds, blocked ? CONTENT_SETTING_ALLOW : CONTENT_SETTING_BLOCK);
+  EXPECT_TRUE(UnchosenContentSettings(*map_).empty());
 }
 
 // A profile with no site choices sends only the two defaults.

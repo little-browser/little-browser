@@ -31,6 +31,16 @@ public final class Sync {
     public static final int ON = 2;
     /** Another device removed this one: sync stopped, and the data stays. */
     public static final int REMOVED = 3;
+    /**
+     * Its group is gone from the sync store and this device hadn't reached it for over a year:
+     * sync stopped, and the data stays.
+     */
+    public static final int GROUP_GONE = 4;
+
+    /** Whether sync stopped here without this device turning it off (lb::SyncStopped). */
+    public static boolean stopped(int state) {
+        return state == REMOVED || state == GROUP_GONE;
+    }
 
     /**
      * Settings → Sync's status card (lb-core's sync::status, through the shared
@@ -423,16 +433,10 @@ public final class Sync {
         void saveShownSpaces();
 
         /**
-         * Sync changed the pinned tabs among space {@code spaceId}'s saved tabs: a window showing
-         * it takes them.
+         * Sync changed space {@code spaceId}'s saved tabs: a window showing it takes them, the
+         * pinned tabs and the today tabs, in their order and groups.
          */
-        void showSyncedPinnedTabs(String spaceId);
-
-        /**
-         * Sync changed the today tabs among space {@code spaceId}'s saved tabs: a window showing
-         * it takes them, in their order and groups.
-         */
-        void showSyncedTodayTabs(String spaceId);
+        void showSyncedTabs(String spaceId);
 
         /**
          * Space {@code spaceId} took the id {@code newId} (it met another device's space): a
@@ -485,6 +489,17 @@ public final class Sync {
      */
     public static String sentTabSpace(String sentSpace, String shownSpace) {
         return SyncJni.get().sentTabSpace(sentSpace, shownSpace);
+    }
+
+    /**
+     * The tabs the notice of a page sent here shows, in order, the first this device has
+     * (lb::SentNoticeTabs): the tab it opened in ({@code openedIn}), then the sender's ({@code
+     * sender}) if it shows the page ({@code senderMirror}, null if this device doesn't have it).
+     */
+    public static String[] sentNoticeTabs(
+            String openedIn, String sender, @Nullable String senderMirror, String url) {
+        return SyncJni.get()
+                .sentNoticeTabs(openedIn, sender, senderMirror == null ? "" : senderMirror, url);
     }
 
     /** Whether a tab showing {@code url} can be sent: a web page (http or https). */
@@ -548,13 +563,8 @@ public final class Sync {
     }
 
     @CalledByNative
-    static void showSyncedPinnedTabs(@JniType("std::string") String spaceId) {
-        if (sPinnedTabsShell != null) sPinnedTabsShell.showSyncedPinnedTabs(spaceId);
-    }
-
-    @CalledByNative
-    static void showSyncedTodayTabs(@JniType("std::string") String spaceId) {
-        if (sPinnedTabsShell != null) sPinnedTabsShell.showSyncedTodayTabs(spaceId);
+    static void showSyncedTabs(@JniType("std::string") String spaceId) {
+        if (sPinnedTabsShell != null) sPinnedTabsShell.showSyncedTabs(spaceId);
     }
 
     @CalledByNative
@@ -597,20 +607,14 @@ public final class Sync {
     }
 
     /**
-     * For each synced pinned tab's link ({@code wanted}), the index of the window's pinned tab it
-     * is among {@code live} (their links), or -1 for one to add (lb-core's pinned::matching).
+     * For each synced pinned (or today) tab ({@code wantedIds} and {@code wantedLinks}), the index
+     * of the one it is among the window's pinned (or today) tabs ({@code liveIds}, empty for none
+     * yet, and {@code liveLinks}), or -1 for one to add: the tab with its id, else one with its
+     * link that no synced tab is by id (lb::MatchSyncedTabs, lb-core's tabs::matching).
      */
-    public static int[] matchPinnedTabs(String[] live, String[] wanted) {
-        return SyncJni.get().matchPinnedTabs(live, wanted);
-    }
-
-    /**
-     * For each synced today tab's sync id ({@code wanted}), the index of the window's grouped
-     * today tab with that id among {@code live} (their ids), or -1 for one to add (lb-core's
-     * today::matching).
-     */
-    public static int[] matchTodayTabs(String[] live, String[] wanted) {
-        return SyncJni.get().matchTodayTabs(live, wanted);
+    public static int[] matchSyncedTabs(
+            String[] liveIds, String[] liveLinks, String[] wantedIds, String[] wantedLinks) {
+        return SyncJni.get().matchSyncedTabs(liveIds, liveLinks, wantedIds, wantedLinks);
     }
 
     /**
@@ -642,6 +646,13 @@ public final class Sync {
                 @JniType("std::string") String sentSpace,
                 @JniType("std::string") String shownSpace);
 
+        @JniType("std::vector<std::string>")
+        String[] sentNoticeTabs(
+                @JniType("std::string") String openedIn,
+                @JniType("std::string") String sender,
+                @JniType("std::string") String senderMirror,
+                @JniType("std::string") String url);
+
         void sendTab(
                 @JniType("std::string") String deviceId,
                 @JniType("std::string") String url,
@@ -649,13 +660,11 @@ public final class Sync {
                 @JniType("std::string") String spaceId,
                 @JniType("std::string") String tabSyncId);
 
-        int[] matchPinnedTabs(
-                @JniType("std::vector<std::string>") String[] live,
-                @JniType("std::vector<std::string>") String[] wanted);
-
-        int[] matchTodayTabs(
-                @JniType("std::vector<std::string>") String[] live,
-                @JniType("std::vector<std::string>") String[] wanted);
+        int[] matchSyncedTabs(
+                @JniType("std::vector<std::string>") String[] liveIds,
+                @JniType("std::vector<std::string>") String[] liveLinks,
+                @JniType("std::vector<std::string>") String[] wantedIds,
+                @JniType("std::vector<std::string>") String[] wantedLinks);
 
         boolean syncedGroupCollapsed(
                 boolean knownHere, boolean collapsedHere, boolean holdsShownTab);

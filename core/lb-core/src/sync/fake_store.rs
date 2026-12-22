@@ -35,15 +35,24 @@ pub(crate) struct FakeStore {
     pub(crate) no_keep: bool,
     /// … or answered with this `again_after`.
     pub(crate) keep_again_after: Option<u64>,
+    /// Answers as a store from before `file_exists` said where the file is.
+    pub(crate) old: bool,
     pub(crate) uploads: BTreeMap<String, Vec<u8>>,
     pub(crate) requests: Vec<String>,
+    /// The bodies of `POST /v1/groups`, in order.
+    pub(crate) created: Vec<Value>,
+    /// How many groups were made: each one's incarnation.
+    pub(crate) made: u64,
 }
 
 #[derive(Default)]
 pub(crate) struct FakeGroup {
     pub(crate) tokens: BTreeSet<String>,
+    /// Tokens let in by hash, with the group made again.
+    pub(crate) hashes: BTreeSet<String>,
     pub(crate) files: Vec<(String, u64, Vec<u8>)>,
     pub(crate) cursor: u64,
+    pub(crate) incarnation: u64,
 }
 
 pub(crate) fn json_answer(status: u16, v: Value) -> Response {
@@ -56,6 +65,25 @@ pub(crate) fn json_answer(status: u16, v: Value) -> Response {
 
 pub(crate) fn refuse(status: u16, code: &str) -> Response {
     json_answer(status, json!({"error": code}))
+}
+
+/// The most tokens a group has, and the most `tokens/keep` lists, as the store's defaults.
+const GROUP_TOKENS: usize = 16;
+const KEEP_TOKENS: usize = 64;
+
+/// Whether every item of `body`'s list `name` (none when missing) is a hash as the store reads
+/// them: one that isn't refuses the whole call.
+fn all_hashes(body: &Value, name: &str) -> bool {
+    body[name].as_array().into_iter().flatten().all(|h| {
+        h.as_str()
+            .and_then(super::store::unb64)
+            .is_some_and(|hash| hash.len() == 32)
+    })
+}
+
+/// A group's incarnation as the store gives it.
+fn g_incarnation(n: u64) -> String {
+    b64(&n.to_be_bytes())
 }
 
 impl FakeStore {
@@ -98,14 +126,38 @@ impl FakeStore {
                 json!({"challenge": b64(&[7; 43]), "difficulty": 2, "expires": 1}),
             ),
             (Method::Post, ["v1", "groups"]) => {
+                self.created.push(body.clone());
                 let id = body["group"].as_str().unwrap().to_string();
+                if !all_hashes(&body, "tokens") {
+                    return refuse(400, "bad_token");
+                }
                 if self.groups.contains_key(&id) {
                     return refuse(409, "group_exists");
                 }
-                let mut g = FakeGroup::default();
+                self.made += 1;
+                let mut g = FakeGroup {
+                    incarnation: self.made,
+                    ..FakeGroup::default()
+                };
                 g.tokens.insert(body["token"].as_str().unwrap().to_string());
+                let own: Key = super::store::unb64(body["token"].as_str().unwrap())
+                    .and_then(|t| t.try_into().ok())
+                    .unwrap();
+                let own = token_hash(&FakeCrypto::default(), &own);
+                for hash in body["tokens"].as_array().into_iter().flatten() {
+                    let hash = hash.as_str().unwrap();
+                    if hash != own {
+                        g.hashes.insert(hash.to_string());
+                    }
+                }
+                if g.hashes.len() >= GROUP_TOKENS {
+                    return refuse(409, "too_many_tokens");
+                }
                 self.groups.insert(id, g);
-                json_answer(201, json!({}))
+                if self.old {
+                    return json_answer(201, json!({}));
+                }
+                json_answer(201, json!({"incarnation": g_incarnation(self.made)}))
             }
             (Method::Put, ["uploads", id]) => {
                 // Chromium's network stack refuses to send these: no answer.
@@ -135,7 +187,15 @@ impl FakeStore {
                     self.max_bytes,
                     self.bodies,
                 );
-                let (no_keep, keep_again_after) = (self.no_keep, self.keep_again_after);
+                let (no_keep, keep_again_after, old) =
+                    (self.no_keep, self.keep_again_after, self.old);
+                let exists = |cursor: u64| {
+                    let mut answer = json!({"error": "file_exists"});
+                    if !old {
+                        answer["cursor"] = json!(cursor);
+                    }
+                    json_answer(409, answer)
+                };
                 let address_headers: serde_json::Map<String, Value> = self
                     .address_headers
                     .iter()
@@ -144,12 +204,22 @@ impl FakeStore {
                 let Some(g) = self.groups.get_mut(*group) else {
                     return refuse(404, "no_group");
                 };
-                if !g.tokens.contains(&token) {
+                let hash = |t: &str| {
+                    let key: Option<Key> =
+                        crate::sync::store::unb64(t).and_then(|k| k.try_into().ok());
+                    key.map(|k| token_hash(&FakeCrypto::default(), &k))
+                        .unwrap_or_default()
+                };
+                if !g.tokens.contains(&token) && !g.hashes.contains(&hash(&token)) {
                     return refuse(403, "wrong_token");
                 }
                 match (method, rest) {
                     (Method::Get, ["head"]) => {
-                        json_answer(200, json!({"cursor": g.cursor, "bytes": 0, "max_bytes": 1}))
+                        let mut head = json!({"cursor": g.cursor, "bytes": 0, "max_bytes": 1});
+                        if !old {
+                            head["incarnation"] = json!(g_incarnation(g.incarnation));
+                        }
+                        json_answer(200, head)
                     }
                     (Method::Get, ["files"]) => {
                         let after: u64 = query
@@ -188,7 +258,7 @@ impl FakeStore {
                             Some((_, cursor, b)) if b.len() == r.body.len() => {
                                 return json_answer(200, json!({"cursor": cursor}));
                             }
-                            Some(_) => return refuse(409, "file_exists"),
+                            Some((_, cursor, _)) => return exists(*cursor),
                             None => {}
                         }
                         if Self::full(g, max_bytes, r.body.len()) {
@@ -200,8 +270,8 @@ impl FakeStore {
                     (Method::Post, ["files", name, "upload"]) => {
                         // A name listed already, even by this same file: the real store gives
                         // no second address.
-                        if g.files.iter().any(|(n, _, _)| n == name) {
-                            return refuse(409, "file_exists");
+                        if let Some((_, cursor, _)) = g.files.iter().find(|(n, _, _)| n == name) {
+                            return exists(*cursor);
                         }
                         let size = body["size"].as_u64().unwrap() as usize;
                         if Self::full(g, max_bytes, size) {
@@ -248,6 +318,9 @@ impl FakeStore {
                         json_answer(204, json!({}))
                     }
                     (Method::Post, ["tokens"]) => {
+                        if g.tokens.len() + g.hashes.len() >= GROUP_TOKENS {
+                            return refuse(409, "too_many_tokens");
+                        }
                         g.tokens.insert(body["token"].as_str().unwrap().to_string());
                         json_answer(204, json!({}))
                     }
@@ -255,6 +328,12 @@ impl FakeStore {
                     // named ones and the caller's stay.
                     (Method::Post, ["tokens", "keep"]) if no_keep => {
                         refuse(405, "method_not_allowed")
+                    }
+                    (Method::Post, ["tokens", "keep"])
+                        if !all_hashes(&body, "tokens")
+                            || body["tokens"].as_array().unwrap().len() > KEEP_TOKENS =>
+                    {
+                        refuse(400, "bad_token")
                     }
                     (Method::Post, ["tokens", "keep"]) => {
                         let c = FakeCrypto::default();
@@ -264,24 +343,28 @@ impl FakeStore {
                             .iter()
                             .map(|h| h.as_str().unwrap())
                             .collect();
-                        let before = g.tokens.len();
+                        let before = g.tokens.len() + g.hashes.len();
+                        let own = hash(&token);
                         g.tokens.retain(|t| {
                             let key: Key =
                                 crate::sync::store::unb64(t).unwrap().try_into().unwrap();
                             *t == token || keep.contains(&token_hash(&c, &key).as_str())
                         });
-                        let mut answer = json!({"removed": before - g.tokens.len()});
+                        g.hashes.retain(|h| *h == own || keep.contains(&h.as_str()));
+                        let after = g.tokens.len() + g.hashes.len();
+                        let mut answer = json!({"removed": before - after});
                         if let Some(again) = keep_again_after {
                             answer["again_after"] = json!(again);
                         }
                         json_answer(200, answer)
                     }
-                    (Method::Delete, ["tokens", hash]) => {
+                    (Method::Delete, ["tokens", gone]) => {
                         let c = FakeCrypto::default();
                         g.tokens.retain(|t| {
                             let t: Key = crate::sync::store::unb64(t).unwrap().try_into().unwrap();
-                            token_hash(&c, &t) != *hash
+                            token_hash(&c, &t) != *gone
                         });
+                        g.hashes.remove(*gone);
                         json_answer(204, json!({}))
                     }
                     other => panic!("fake store: {other:?}"),

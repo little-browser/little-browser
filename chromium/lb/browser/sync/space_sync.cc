@@ -4,9 +4,11 @@
 
 #include "lb/browser/sync/space_sync.h"
 
+#include <algorithm>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
@@ -51,7 +53,6 @@ class SpaceSync : public SyncObserver {
     // A profile that came from sync, or took the group's id: its spaces apply now.
     registrar_.Add(kSyncProfilesPref,
                    base::BindRepeating(&SpaceSync::Apply, base::Unretained(this)));
-    known_ = Ids();
     SyncService::Get().AddObserver(this);
     Sync();
   }
@@ -60,14 +61,6 @@ class SpaceSync : public SyncObserver {
   PrefService& local_state() { return *g_browser_process->local_state(); }
 
   std::vector<Space> Spaces() { return ReadSpacesWithProfiles(local_state()); }
-
-  std::set<std::string> Ids() {
-    std::set<std::string> ids;
-    for (const Space& s : Spaces()) {
-      ids.insert(s.id);
-    }
-    return ids;
-  }
 
   // Sync is on and this device's profiles met the group's.
   bool On() const { return SyncService::Get().ready(SyncData::kSpaces); }
@@ -80,44 +73,46 @@ class SpaceSync : public SyncObserver {
     if (!start_.Update(On())) {
       return;
     }
-    // After joining a group to replace this device's copy, its spaces in the group's profiles
+    // After joining a group to replace this device's copy, or being away for over a year, its
+    // spaces in the group's profiles
     // go unless the group has them (by name, as SpaceIds matched them).
     replacing_ = !SyncService::Get().SendsOwnCopy(kKind, std::string());
-    if (!replacing_) {
-      Export();
-    }
+    Export();
     Apply();
   }
 
   void OnSpacesChanged() {
-    const std::set<std::string> now = Ids();
+    // A space removed here is deleted when the spaces are next reported without it (lb-core
+    // deletes what the base has and the spaces don't), its tabs with it.
     if (!applying_ && On()) {
-      for (const std::string& id : known_) {
-        if (!now.contains(id)) {
-          SyncService::Get().DeleteRecord(id, kKind);
-        }
-      }
       export_timer_.Start(FROM_HERE, kExportAfter,
                           base::BindOnce(&SpaceSync::Export, base::Unretained(this)));
     }
-    known_ = now;
   }
 
   void Export() {
     export_timer_.Stop();
-    if (!On()) {
-      return;
+    if (!On() || replacing_) {
+      return;  // replacing, the group's spaces come first
     }
+    Report(/*applied=*/false);
+  }
+
+  // The spaces of profiles that sync, after a change here or after applying the records. A
+  // space of a profile without a sync id (one being deleted, which forgot it) isn't one.
+  void Report(bool applied) {
     base::ListValue nodes;
     for (const Space& space : Spaces()) {
-      if (space.profile.empty()) {
+      const std::optional<std::string> profile =
+          space.profile.empty() ? std::nullopt : FindSyncProfileId(local_state(), space.profile);
+      if (!profile) {
         continue;
       }
       base::DictValue fields;
       fields.Set("name", space.name);
       fields.Set("icon", space.icon);
       fields.Set("hue", space.hue);
-      fields.Set("profile", SyncProfileId(local_state(), space.profile));
+      fields.Set("profile", *profile);
       base::DictValue node;
       node.Set("id", space.id);
       node.Set("kind", kKind);
@@ -125,7 +120,8 @@ class SpaceSync : public SyncObserver {
       node.Set("fields", std::move(fields));
       nodes.Append(std::move(node));
     }
-    SyncService::Get().MirrorLocal(kKind, "", "", base::WriteJson(nodes).value_or("[]"));
+    SyncService::Get().MirrorLocal(kKind, "", "", base::WriteJson(nodes).value_or("[]"),
+                                   applied);
   }
 
   void Apply() {
@@ -165,15 +161,16 @@ class SpaceSync : public SyncObserver {
         continue;
       }
       std::optional<std::string> profile = ProfileDirForSyncId(local_state(), *profile_id);
+      const auto here = std::ranges::find(local, *id, &Space::id);
       if (!profile) {
-        continue;  // a profile only other devices have
-      }
-      Space space;
-      for (const Space& s : local) {
-        if (s.id == *id) {
-          space = s;
+        // A profile only other devices have; or one not here yet, of a space that is: it stays as
+        // it is, with its tabs, until its profile comes.
+        if (here != local.end()) {
+          spaces.Append(SpaceToDict(*here));
         }
+        continue;
       }
+      Space space = here != local.end() ? *here : Space();
       space.id = *id;
       space.profile = *profile;
       if (const std::string* name = fields->FindString("name")) {
@@ -195,8 +192,7 @@ class SpaceSync : public SyncObserver {
         kept.insert(*id);
       }
     }
-    const bool replacing = replacing_;
-    replacing_ = false;
+    const bool replacing = std::exchange(replacing_, false);
     for (const Space& s : local) {
       if (kept.contains(s.id)) {
         continue;
@@ -213,9 +209,12 @@ class SpaceSync : public SyncObserver {
       local_state().SetList(kSpacesPref, std::move(spaces));
     }
     applying_ = false;
-    known_ = Ids();
     if (replacing) {
+      SyncService::Get().TookGroupsCopy(kKind);
       Export();
+    } else {
+      // What the spaces are now becomes the base: what came from elsewhere never goes back up.
+      Report(/*applied=*/true);
     }
   }
 
@@ -224,7 +223,6 @@ class SpaceSync : public SyncObserver {
   // This first sync takes the group's spaces in place of this device's (SendsOwnCopy).
   bool replacing_ = false;
   bool applying_ = false;
-  std::set<std::string> known_;
   PrefChangeRegistrar registrar_;
   base::OneShotTimer export_timer_;
   base::WeakPtrFactory<SpaceSync> weak_{this};

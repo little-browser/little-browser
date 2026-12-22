@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -26,6 +27,10 @@ constexpr char kScopeField[] = "profile";
 
 std::string JsonString(const std::string& s) {
   return base::WriteJson(base::Value(s)).value_or("\"\"");
+}
+
+std::string ItemsJson(const base::DictValue& items) {
+  return base::WriteJson(items).value_or("{}");
 }
 
 int64_t NowMs() {
@@ -93,11 +98,23 @@ bool KeyedMirror::TakeNewScope() {
 }
 
 std::string KeyedMirror::LocalJson() {
-  return base::WriteJson(Local()).value_or("{}");
+  return ItemsJson(Local());
 }
 
 std::string KeyedMirror::NodesOf(const std::string& items_json) const {
   return std::string(core::sync_keyed_nodes(kind_, scope_.id(), items_json));
+}
+
+std::string KeyedMirror::Know(const std::string& local_json) {
+  known_ = local_json;
+  awaited_ = "{}";
+  const std::optional<base::DictValue> model = Model();
+  if (!model) {
+    return known_;
+  }
+  const std::string model_json = ItemsJson(*model);
+  awaited_ = std::string(core::sync_keyed_awaited(known_, model_json));
+  return std::string(core::sync_keyed_in_model(known_, model_json));
 }
 
 void KeyedMirror::Changed() {
@@ -109,18 +126,68 @@ void KeyedMirror::Changed() {
 
 // The first sync of this profile each time sync is on: the records' items come here, and the
 // others go up.
+std::optional<base::DictValue> KeyedMirror::Model() {
+  return std::nullopt;
+}
+
+bool KeyedMirror::Removed(const std::string& key) {
+  return true;
+}
+
+bool KeyedMirror::RemovedSinceExport() {
+  return false;
+}
+
 void KeyedMirror::Sync() {
   TakeNewScope();
   if (!start_.Update(Ready())) {
     return;
   }
+  // Waits for the base: nothing goes up or comes down meanwhile.
   meeting_ = true;
+  SyncService::Get().MirrorBase(
+      kind_, kScopeField, JsonString(scope_.id()),
+      base::BindOnce(&KeyedMirror::OnBase, weak_.GetWeakPtr(), scope_.id()));
+}
+
+// With a base (sync was on since, the kind maybe switched off meanwhile), the items go on from
+// it as after being offline: what changed here since goes up, deletes included, and the records'
+// come. Without one (sync turned on, or a group joined), they meet the records as a union.
+void KeyedMirror::OnBase(const std::string& asked, std::string base_json) {
+  if (asked != scope_.id() || !start_.started()) {
+    return;
+  }
+  const bool first = !std::exchange(had_base_, true);
+  if (base_json != "null") {
+    const std::string known(core::sync_keyed_items(kind_, base_json));
+    if (!first || RemovedSinceExport() || !core::sync_keyed_lost(kind_, known, LocalJson())) {
+      meeting_ = false;
+      known_ = known;
+      awaited_ = "{}";
+      Export();
+      Apply();
+      return;
+    }
+    // What the model had is gone from it, though nobody removed it: it comes back.
+    SyncService::Get().ForgetBase(kind_, kScopeField, JsonString(scope_.id()));
+  }
   // After joining a group to replace this device's copy, the records' items are all there is.
-  replacing_ =
-      !SyncService::Get().SendsOwnCopy(std::string(kind_) + ":" + scope_.id(), scope_.id());
+  replacing_ = !SyncService::Get().SendsOwnCopy(ReplacingName(), scope_.id());
   SyncService::Get().MirrorTarget(
       kind_, kScopeField, JsonString(scope_.id()),
       base::BindOnce(&KeyedMirror::OnTarget, weak_.GetWeakPtr(), scope_.id(), /*meeting=*/true));
+}
+
+std::string KeyedMirror::ReplacingName() const {
+  return std::string(kind_) + ":" + scope_.id();
+}
+
+std::vector<std::string> KeyedMirror::RecordIds(const std::vector<std::string>& keys) const {
+  std::vector<std::string> ids;
+  for (const std::string& key : keys) {
+    ids.push_back(std::string(core::sync_keyed_id(kind_, scope_.id(), key)));
+  }
+  return ids;
 }
 
 void KeyedMirror::Export() {
@@ -135,16 +202,21 @@ void KeyedMirror::Export() {
   // Only what changed here: an item unchanged here never writes over a newer one from another
   // device that hasn't arrived yet.
   const std::string local = LocalJson();
-  const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local);
+  const std::optional<base::DictValue> model = Model();
+  const core::SyncSettingsChanged changed =
+      core::sync_keyed_changed(kind_, known_, local, model ? ItemsJson(*model) : local, awaited_,
+                               NowMs());
+  std::vector<std::string> gone;
   for (const rust::String& key : changed.gone) {
-    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_.id(), key)),
-                                    kind_);
+    if (Removed(std::string(key))) {
+      gone.push_back(std::string(key));
+    }
   }
+  SyncService::Get().DeleteRecords(RecordIds(gone), kind_);
   // An item added here may be one deleted before, here or elsewhere: it comes back.
-  for (const std::string& key : AddedKeys(known_, local)) {
-    SyncService::Get().Revive(std::string(core::sync_keyed_id(kind_, scope_.id(), key)), kind_);
-  }
-  known_ = local;
+  SyncService::Get().Revive(RecordIds(AddedKeys(known_, local)), kind_);
+  Know(local);
+  Exported();
   SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_.id()),
                                  NodesOf(std::string(changed.set_json)));
 }
@@ -186,31 +258,35 @@ void KeyedMirror::OnTarget(const std::string& asked, bool meeting, std::string j
   const std::string local = LocalJson();
   // Replacing meets the records as any later sync does: what they don't have goes here.
   const bool keeps = meeting && !replacing_;
-  replacing_ = false;
   const core::SyncKeyedPlan plan = core::sync_keyed_plan(kind_, local, json, keeps, NowMs());
   VLOG(1) << kind_ << " " << scope_.id() << (meeting ? " meet" : " apply") << ": set "
           << std::string(plan.apply_json).size() << " bytes; remove " << plan.remove.size()
-          << "; up " << std::string(plan.upload_json).size() << " bytes; expired "
-          << plan.expired.size();
+          << "; up " << std::string(plan.upload_json).size() << " bytes; twins "
+          << plan.twins.size();
   if (keeps) {
     SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_.id()),
                                    NodesOf(std::string(plan.upload_json)));
   }
-  for (const rust::String& key : plan.expired) {
-    SyncService::Get().DeleteRecord(std::string(core::sync_keyed_id(kind_, scope_.id(), key)),
-                                    kind_);
-  }
+  SyncService::Get().DeleteRecords(
+      RecordIds(std::vector<std::string>(plan.twins.begin(), plan.twins.end())), kind_);
   applying_ = true;
+  // First what goes: Chromium adds no address equal to one it still has.
+  for (const rust::String& key : plan.remove) {
+    Remove(std::string(key));
+  }
   std::optional<base::Value> apply =
       base::JSONReader::Read(std::string(plan.apply_json), base::JSON_PARSE_RFC);
   if (apply && apply->is_dict()) {
     SetAll(apply->GetDict());
   }
-  for (const rust::String& key : plan.remove) {
-    Remove(std::string(key));
-  }
   applying_ = false;
-  known_ = LocalJson();
+  // What the model has now becomes the base: what came from elsewhere never goes back up.
+  const std::string base = Know(LocalJson());
+  SyncService::Get().MirrorLocal(kind_, kScopeField, JsonString(scope_.id()), NodesOf(base),
+                                 /*applied=*/true);
+  if (std::exchange(replacing_, false)) {
+    SyncService::Get().TookGroupsCopy(ReplacingName());
+  }
 }
 
 KeyedMirrors::KeyedMirrors(Make make) : make_(std::move(make)) {}

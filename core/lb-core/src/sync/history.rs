@@ -5,13 +5,14 @@
 //! History, for a profile whose devices sync it (on until turned off; docs/design.md §8.3, §8.9):
 //! visits of the last 30 days. Each visit is a record kept by key ([`super::keyed`]), its key
 //! the visit's time and link ([`key`]) and its value `{"url", "title", "time"}`. A visit is never
-//! edited, so history merges as a union; one deleted on a device is deleted on the others.
+//! edited, so history merges as a union; one deleted on a device is deleted on the others. Its
+//! title is the page's when it went up: a browser keeps one title per page, and a page that
+//! changes it (an unread count) would send each of its visits again.
 //!
-//! Visits older than 30 days are dropped: they never come to a device, and whichever device
-//! finds their records first deletes them ([`Plan::expired`]). A visit a device has is removed
-//! there for being gone from the records only if it is a day younger than that, so a device
-//! whose clock runs ahead, which drops a visit sooner, never takes it from one whose clock
-//! doesn't.
+//! Visits older than 30 days are dropped: they never come to a device, and each device drops
+//! their records by itself (`RecordSet::prune`), deleting none, so one whose clock runs ahead
+//! never takes a visit from the others. A visit a device has is removed there for being gone from
+//! the records only if it is a day younger than that: its record may go a little sooner than it.
 
 use serde_json::{json, Value};
 
@@ -45,52 +46,27 @@ fn within(key: &str, from_ms: i64) -> bool {
     time_of(key).is_some_and(|t| t >= from_ms)
 }
 
-/// What a device does to a profile's history and its records: [`keyed::Plan`]'s, with the
-/// records of visits too old to sync.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Plan {
-    /// Visits to add here.
-    pub apply: Items,
-    /// Visits to remove here (deleted on another device).
-    pub remove: Vec<String>,
-    /// Visits to send up.
-    pub upload: Items,
-    /// Visits whose records go: older than the window.
-    pub expired: Vec<String>,
-}
-
-/// What makes `local` (the visits here in the window) and `target` (the records') agree at
-/// `now_ms`, as [`keyed::plan`] does for every kind kept by key.
-pub fn plan(local: &Items, target: &Items, meeting: bool, now_ms: i64) -> Plan {
+/// What makes `local` (the visits here) and `target` (the records') agree at `now_ms`, as
+/// [`keyed::plan`] does for every kind kept by key: only visits in the window.
+pub fn plan(local: &Items, target: &Items, meeting: bool, now_ms: i64) -> keyed::Plan {
     let start = window_start(now_ms);
-    let (fresh, expired): (Items, Items) = target
-        .clone()
-        .into_iter()
-        .partition(|(key, _)| within(key, start));
-    let local: Items = local
-        .iter()
-        .filter(|(key, _)| within(key, start))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    let keyed::Plan {
-        apply,
-        remove,
-        upload,
-    } = keyed::plan(&local, &fresh, meeting);
-    Plan {
-        apply,
-        remove: remove
-            .into_iter()
-            .filter(|key| within(key, start + DAY_MS))
-            .collect(),
-        upload,
-        expired: expired.into_keys().collect(),
-    }
+    let in_window = |items: &Items| -> Items {
+        items
+            .iter()
+            .filter(|(key, _)| within(key, start))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    };
+    let mut plan = keyed::plan(&in_window(local), &in_window(target), meeting);
+    plan.remove.retain(|key| within(key, start + DAY_MS));
+    plan.apply.retain(|key, _| !local.contains_key(key));
+    plan
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::records::Kind;
 
     const NOW: i64 = 1_800_000_000_000;
 
@@ -123,7 +99,21 @@ mod tests {
         assert_eq!(p.apply, visits(&[("https://c/", NOW - 3_000)]));
         assert_eq!(p.upload, visits(&[("https://b/", NOW - 2_000)]));
         assert!(p.remove.is_empty());
-        assert!(p.expired.is_empty());
+    }
+
+    #[test]
+    fn a_page_that_changes_its_title_sends_and_sets_no_visit_again() {
+        let k = key("https://mail/", NOW - 1_000);
+        let with = |title: &str| Items::from([(k.clone(), value("https://mail/", title, NOW))]);
+        let (was, is) = (with("Inbox (3)"), with("Inbox (4)"));
+        for meeting in [true, false] {
+            assert_eq!(plan(&is, &was, meeting, NOW), keyed::Plan::default());
+        }
+        let changed = |kind: Kind| {
+            keyed::changed_awaiting(&kind, &was, &is, &is, &Items::new(), NOW as u64).set
+        };
+        assert!(changed(Kind::HistoryVisit).is_empty());
+        assert_eq!(changed(Kind::ArchivedTab), is);
     }
 
     #[test]
@@ -146,8 +136,7 @@ mod tests {
         let local = visits(&[("https://edge/", edge), ("https://old/", old)]);
         let target = visits(&[("https://older/", old - 1), ("https://new/", NOW - 5)]);
         let p = plan(&local, &target, false, NOW);
-        // The old record comes nowhere and goes.
-        assert_eq!(p.expired, vec![key("https://older/", old - 1)]);
+        // The old record comes nowhere: every device drops it itself.
         assert_eq!(p.apply, visits(&[("https://new/", NOW - 5)]));
         // The visit at the edge stays: its record may have gone on a device a little ahead.
         // The old one here isn't this plan's: it is out of the window.
@@ -158,9 +147,6 @@ mod tests {
         // A record without a time in its key isn't a visit that syncs.
         let mut odd = Items::new();
         odd.insert("x".into(), json!(1));
-        assert_eq!(
-            plan(&Items::new(), &odd, false, NOW).expired,
-            vec!["x".to_string()]
-        );
+        assert_eq!(plan(&Items::new(), &odd, false, NOW), Default::default());
     }
 }

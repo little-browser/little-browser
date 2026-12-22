@@ -157,8 +157,8 @@ lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window cha
 lb/browser/tabs/tab_drop_split.*    a tab dropped onto another tab's middle: the zones of a row (split,
                                     stay, reorder; over the dragged tab's own place), which tabs can split, the hold's timer, the
                                     split's order (unit tested)
-lb/browser/tabs/tab_sync_ids.*      the id sync knows a today tab by, as the tab changes (pinned,
-                                    reopened: a new one) (unit tested)
+lb/browser/tabs/tab_sync_ids.*      the id sync knows a tab by, as the tab changes (pinned or
+                                    unpinned: the same; reopened: a new one) (unit tested)
 lb/browser/tabs/load_progress.*     the load progress line's state: grows, never shrinks during a load,
                                     fills and fades when it ends (unit tested)
 lb/browser/tabs/tab_names.*         tab names and pinned links: saved form, and over lb-core's tabs.rs:

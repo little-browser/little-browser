@@ -11,6 +11,7 @@
 
 #include "lb/core_bridge/rules.rs.h"
 
+class TemplateURL;
 class TemplateURLService;
 
 namespace lb {
@@ -29,6 +30,10 @@ struct SearchChoiceEngine {
 
 // The engines offered, in lb-core's order.
 const std::vector<SearchChoiceEngine>& SearchChoiceEngines();
+
+// Whether `engine` is ungoogled-chromium's "No Search", its stand-in for no engine (in the place
+// of Chromium's first prepopulated one).
+bool IsNoSearchEngine(const TemplateURL& engine);
 
 // Whether the profile still has no engine the user chose: none at all, ungoogled-chromium's
 // "No Search" placeholder (the desktop's default), or Chromium's own fallback default (Android's,

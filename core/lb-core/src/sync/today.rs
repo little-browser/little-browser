@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A space's today tabs and today groups as records (docs/design.md §8.3, docs/ux.md §15), the
-//! same on every device, as its pinned tabs are ([`super::pinned`]): each group a record whose
+//! A space's today tabs and today groups in the kinds they have while a device of the group doesn't
+//! know tab records yet ([`super::tabs`]; docs/design.md §8.3, docs/ux.md §15), the same on every
+//! device, as its pinned tabs are ([`super::pinned`]): each group a record whose
 //! `space` field names its space, with its name and colour, and each today tab a record with its
 //! link, its title, the name the user gave it and when it was last used, its group (if any) as
 //! its `parent`, all in the space's order.
@@ -71,20 +72,6 @@ pub fn needs_new_ids(ids: &[String]) -> Vec<bool> {
     let mut seen = BTreeSet::new();
     ids.iter()
         .map(|id| id.is_empty() || !seen.insert(id.as_str()))
-        .collect()
-}
-
-/// For each synced tab's id (`wanted`), the index of the device's tab with that id among `live`
-/// (the ids of its today tabs), or `None` for a tab to add. Only the first live tab with
-/// an id is that tab, and an empty id is no tab's. A live tab that no wanted one is closes.
-pub fn matching(live: &[String], wanted: &[String]) -> Vec<Option<usize>> {
-    let mut used = BTreeSet::new();
-    wanted
-        .iter()
-        .map(|id| {
-            let at = live.iter().position(|l| !id.is_empty() && l == id)?;
-            used.insert(at).then_some(at)
-        })
         .collect()
 }
 
@@ -168,6 +155,7 @@ mod tests {
         let mut set = RecordSet::new();
         for (i, edit) in mirror::local_edits(&nodes, &set, &kinds, scope)
             .into_iter()
+            .filter(|e| !matches!(e, mirror::Edit::Whole { .. }))
             .enumerate()
         {
             let mirror::Edit::Set {
@@ -244,20 +232,6 @@ mod tests {
         }];
         let just_before = (used.used + day - 60 * 1000) as u64;
         assert_eq!(to_archive(&seen, just_before, AutoArchive::Day), [false]);
-    }
-
-    #[test]
-    fn synced_tabs_match_the_live_ones_by_id_whatever_they_show() {
-        let ids = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
-        let live = ids(&["t1", "t2", "t1", ""]);
-        let wanted = ids(&["t2", "t1", "t1", "t3", ""]);
-        // The second live t1 (a copy not saved yet) is no synced tab: it closes, as one more t1
-        // is added; an empty id matches nothing.
-        assert_eq!(
-            matching(&live, &wanted),
-            vec![Some(1), Some(0), None, None, None]
-        );
-        assert!(matching(&[], &ids(&["t1"])) == vec![None]);
     }
 
     #[test]

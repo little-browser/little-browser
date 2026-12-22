@@ -54,6 +54,16 @@ TEST(MirrorTargetsTest, ATargetAskedForBeforeTheCopyWentUpIsNot) {
   EXPECT_FALSE(targets.Current(kTabsOfA, asked));
 }
 
+TEST(MirrorTargetsTest, ATargetAskedForBeforeADeleteIsNot) {
+  // Asked for, then a profile was deleted here: the target still has it, and applying it would
+  // make the profile again.
+  MirrorTargets targets;
+  const int asked = targets.Asked("profile||");
+  targets.Deleted();
+  EXPECT_FALSE(targets.Current("profile||", asked));
+  EXPECT_TRUE(targets.Current("profile||", targets.Asked("profile||")));
+}
+
 TEST(MirrorTargetsTest, AnotherMirrorsCopyGoingUpLeavesATargetCurrent) {
   MirrorTargets targets;
   const int asked = targets.Asked(kTabsOfA);

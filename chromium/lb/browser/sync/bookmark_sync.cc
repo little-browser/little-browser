@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
@@ -106,9 +107,8 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
                            const BookmarkNode* node,
                            const std::set<GURL>&,
                            const base::Location&) override {
-    if (!applying_ && Ready() && IsUnder(parent, TopNode(model_))) {
-      DeleteSubtree(node);
-    }
+    // Its record goes when the tree is next reported without it (lb-core deletes what the base
+    // has and the tree doesn't), as does one moved out of the synced folder.
     BookmarkModelChanged();
   }
 
@@ -139,25 +139,21 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
   }
 
   // The first sync of this profile each time sync is on: its tree goes up, then the merged tree
-  // comes back. After joining a group to replace this device's copy, only the group's comes.
+  // comes back. After joining a group to replace this device's copy, or being away for over a year,
+  // only the group's comes.
   void Sync() {
     TakeNewScope();
     if (!start_.Update(model_observation_.IsObserving() && model_->loaded() && Ready())) {
       return;
     }
-    if (SyncService::Get().SendsOwnCopy(std::string(kKinds) + ":" + JsonString(scope_.id()),
-                                        scope_.id())) {
-      Export();
-    }
+    replacing_ = !SyncService::Get().SendsOwnCopy(ReplacingName(), scope_.id());
+    Export();
     Apply();
   }
 
-  void DeleteSubtree(const BookmarkNode* node) {
-    SyncService::Get().DeleteRecord(node->uuid().AsLowercaseString(),
-                                    node->is_folder() ? kFolder : kBookmark);
-    for (const auto& child : node->children()) {
-      DeleteSubtree(child.get());
-    }
+  // The mirror's name while a joining device's copy is replaced (SendsOwnCopy).
+  std::string ReplacingName() const {
+    return std::string(kKinds) + ":" + JsonString(scope_.id());
   }
 
   void AddNodes(const BookmarkNode* parent, const BookmarkNode* top, base::ListValue& out) {
@@ -197,11 +193,19 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
       Sync();
       return;
     }
+    if (replacing_) {
+      return;  // the group's tree comes first, and replaces this one
+    }
+    Report(/*applied=*/false);
+  }
+
+  // The tree under the top node, after a change here or after applying the records.
+  void Report(bool applied) {
     const BookmarkNode* top = TopNode(model_);
     base::ListValue nodes;
     AddNodes(top, top, nodes);
     SyncService::Get().MirrorLocal(kKinds, kScopeField, JsonString(scope_.id()),
-                                   base::WriteJson(nodes).value_or("[]"));
+                                   base::WriteJson(nodes).value_or("[]"), applied);
   }
 
   void Apply() {
@@ -247,6 +251,11 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
     applying_ = true;
     ApplyTarget(value->GetList());
     applying_ = false;
+    // What the tree has now becomes the base: what came from elsewhere never goes back up.
+    Report(/*applied=*/true);
+    if (std::exchange(replacing_, false)) {
+      SyncService::Get().TookGroupsCopy(ReplacingName());
+    }
   }
 
   const BookmarkNode* ByUuid(const std::string& id) {
@@ -343,6 +352,8 @@ class ProfileBookmarks : public bookmarks::BaseBookmarkModelObserver,
   base::OnceCallback<void(Profile*)> gone_;
   SyncStart start_;
   bool applying_ = false;
+  // This first sync takes the group's tree in place of this device's (SendsOwnCopy).
+  bool replacing_ = false;
   base::OneShotTimer export_timer_;
   base::ScopedObservation<BookmarkModel, bookmarks::BookmarkModelObserver> model_observation_{this};
   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};

@@ -77,6 +77,8 @@
 #include "url/gurl.h"
 
 #if !BUILDFLAG(IS_ANDROID)
+#include "base/callback_list.h"
+#include "chrome/browser/lifetime/termination_notification.h"
 #include "ui/base/idle/idle.h"
 #endif
 
@@ -94,6 +96,10 @@ constexpr char kSecretsFile[] = "secrets";
 constexpr base::TimeDelta kFirstCheckAfter = base::Seconds(10);
 // A local change goes up this soon, gathering the edits made meanwhile.
 constexpr base::TimeDelta kCheckAfterChange = base::Seconds(3);
+// A mirror's base is saved with the sync state only once its model is surely on disk (lb-core's
+// Engine::settle_bases): well after Chromium's longest wait before it writes one (prefs and
+// history, 10 seconds).
+constexpr base::TimeDelta kSettleBasesAfter = base::Seconds(30);
 // How often a running request is checked for having stalled (RequestProgress).
 constexpr base::TimeDelta kStallCheckEvery = base::Seconds(10);
 // A whole snapshot within the store's 200 MB per group, and then some.
@@ -107,16 +113,17 @@ constexpr net::NetworkTrafficAnnotationTag kSyncAnnotation =
       semantics {
         sender: "Little Browser sync"
         description:
-          "Syncs this browser's bookmarks, spaces, pinned tabs and settings with the user's other "
-          "devices through Little Browser's sync store, which keeps only end-to-end-encrypted "
-          "files it can't read."
+          "Syncs this browser's profiles, bookmarks, spaces, tabs, settings, addresses, history and "
+          "list of extensions with the user's other devices through Little Browser's sync store, "
+          "which keeps only end-to-end-encrypted files it can't read."
         trigger:
           "When sync is on: at startup, every 2 minutes while the browser is used and every 30 "
           "minutes while idle, and right after a change."
         data:
-          "The group's id, this device's write token, and encrypted files of padded sizes."
+          "The group's id, this device's write token, encrypted files of padded sizes, and "
+          "this device's platform and Little Browser version."
         destination: OTHER
-        destination_other: "Little Browser's sync store, or the store the user chose."
+        destination_other: "Little Browser's sync store."
       }
       policy {
         cookies_allowed: NO
@@ -258,9 +265,42 @@ class SyncWorker {
     return step;
   }
 
-  bool TakeChanged() { return session_ && (*session_)->take_changed(); }
+  // How a check ended for the mirrors: whether it changed the records, and whether it took the
+  // group's records in place of this device's (back after over a year away).
+  struct CheckEnd {
+    bool changed = false;
+    bool replaced = false;
+  };
+
+  CheckEnd TakeChanged() {
+    if (!session_) {
+      return {};
+    }
+    return {(*session_)->take_changed(), (*session_)->replaced_after_away()};
+  }
+
+  // The shell has it on disk that the mirrors take the group's copy.
+  void ReplacementNoted() {
+    if (session_ && (*session_)->replacement_noted()) {
+      Save();
+    }
+  }
 
   bool HasRead() { return session_ && (*session_)->has_read(); }
+
+  // What the loaded session says: whether this device has read the group, whether its group was
+  // found gone, and whether it took the group's records in place of its own (CheckEnd::replaced)
+  // and stopped before that was noted.
+  struct Loaded {
+    bool has_read = false;
+    bool gone = false;
+    bool replaced = false;
+  };
+
+  Loaded LoadedState() {
+    return {HasRead(), session_ && (*session_)->group_gone(),
+            session_ && (*session_)->replaced_after_away()};
+  }
 
   void Leave() {
     if (session_) {
@@ -449,14 +489,28 @@ class SyncWorker {
     }
   }
 
-  void DeleteRecord(const std::string& id, const std::string& kind) {
-    if (session_ && (*session_)->delete_record(id, kind, NowMs())) {
+  void DeleteRecords(const std::vector<std::string>& ids, const std::string& kind) {
+    if (!session_) {
+      return;
+    }
+    bool changed = false;
+    for (const std::string& id : ids) {
+      changed |= (*session_)->delete_record(id, kind, NowMs());
+    }
+    if (changed) {
       Save();
     }
   }
 
-  void Revive(const std::string& id, const std::string& kind) {
-    if (session_ && (*session_)->revive(id, kind, NowMs())) {
+  void Revive(const std::vector<std::string>& ids, const std::string& kind) {
+    if (!session_) {
+      return;
+    }
+    bool changed = false;
+    for (const std::string& id : ids) {
+      changed |= (*session_)->revive(id, kind, NowMs());
+    }
+    if (changed) {
       Save();
     }
   }
@@ -464,11 +518,113 @@ class SyncWorker {
   void MirrorLocal(const std::string& kinds,
                    const std::string& scope_field,
                    const std::string& scope_value_json,
-                   const std::string& nodes_json) {
-    if (session_ &&
-        (*session_)->mirror_local(kinds, scope_field, scope_value_json, nodes_json, NowMs())) {
+                   const std::string& nodes_json,
+                   bool applied) {
+    if (session_ && (*session_)->mirror_local(kinds, scope_field, scope_value_json, nodes_json,
+                                              applied, NowMs())) {
       Save();
     }
+  }
+
+  // Saves the mirrors' bases whose models are on disk by now, or all of them when every model is
+  // `written`. Answers whether to ask again later.
+  bool SettleBases(bool written) {
+    if (!session_) {
+      return false;
+    }
+    const core::SyncSettled settled = (*session_)->settle_bases(written);
+    if (settled.save) {
+      Save();
+    }
+    return settled.again;
+  }
+
+  void ForgetBase(const std::string& kinds,
+                  const std::string& scope_field,
+                  const std::string& scope_value_json) {
+    if (session_ && (*session_)->forget_base(kinds, scope_field, scope_value_json)) {
+      Save();
+    }
+  }
+
+  void ForgetBases() {
+    if (session_ && (*session_)->forget_bases()) {
+      Save();
+    }
+  }
+
+  std::string MirrorBase(const std::string& kinds,
+                         const std::string& scope_field,
+                         const std::string& scope_value_json) {
+    return session_ ? ToString((*session_)->mirror_base(kinds, scope_field, scope_value_json))
+                    : "null";
+  }
+
+  SyncSpaceTabs MirrorTabs(const std::string& space,
+                           const SyncSpaceTabs& tabs,
+                           const std::vector<std::string>& others,
+                           bool applied) {
+    if (!session_) {
+      return tabs;
+    }
+    const core::SyncTabsMirrored mirrored = (*session_)->mirror_tabs(
+        space, tabs.pinned, tabs.today, ToRustStrings(others), applied, NowMs());
+    if (mirrored.changed) {
+      Save();
+    }
+    return {ToString(mirrored.pinned_json), ToString(mirrored.today_json)};
+  }
+
+  SyncSpaceTabs TabsTarget(const std::string& space) {
+    if (!session_) {
+      return {"null", "null"};
+    }
+    return {ToString((*session_)->tabs_target(space, /*pinned=*/true)),
+            ToString((*session_)->tabs_target(space, /*pinned=*/false))};
+  }
+
+  std::vector<std::string> UnconfirmedProfiles() {
+    std::vector<std::string> ids;
+    if (session_) {
+      for (const rust::String& id : (*session_)->unconfirmed_profiles()) {
+        ids.push_back(std::string(id));
+      }
+    }
+    return ids;
+  }
+
+  void ConfirmProfileGone(const std::string& id) {
+    if (session_ && (*session_)->confirm_profile_gone(id, NowMs())) {
+      Save();
+    }
+  }
+
+  std::string RenewProfile(const std::string& id) {
+    if (!session_) {
+      return std::string();
+    }
+    std::string renewed = ToString((*session_)->renew_profile(id, NowMs()));
+    if (!renewed.empty()) {
+      Save();
+    }
+    return renewed;
+  }
+
+  std::vector<std::string> MeetProfiles(const std::vector<std::string>& ids,
+                                        const std::vector<std::string>& names) {
+    if (!session_) {
+      return ids;
+    }
+    const core::SyncProfilesMet met =
+        (*session_)->meet_profiles(ToRustStrings(ids), ToRustStrings(names), NowMs());
+    if (met.changed) {
+      Save();
+    }
+    std::vector<std::string> adopted;
+    for (const rust::String& id : met.ids) {
+      adopted.push_back(std::string(id));
+    }
+    return adopted;
   }
 
   std::string MirrorTarget(const std::string& kinds,
@@ -582,6 +738,12 @@ class SyncService::Impl {
 
   void Start() {
     owner_->state_ = SyncState::kLoading;
+#if !BUILDFLAG(IS_ANDROID)
+    // Quitting writes every model, so the bases are saved as they are. Android has no quit: the
+    // browser is killed some time after it went to the background.
+    quitting_ = browser_shutdown::AddAppTerminatingCallback(
+        base::BindOnce(&Impl::SettleBases, base::Unretained(this), /*written=*/true));
+#endif
     g_browser_process->os_crypt_async()->GetInstance(
         base::BindOnce(&Impl::OnEncryptor, weak_.GetWeakPtr()));
   }
@@ -595,6 +757,8 @@ class SyncService::Impl {
       Forget();  // the old group's files go before the new group's are written
     }
     ResetChecks();
+    // A join that was to replace this device's copy never came about: a new group has only it.
+    SetReplacingOwnCopy(*g_browser_process->local_state(), false);
     worker_.AsyncCall(&SyncWorker::StartGroup).WithArgs(name, platform);
     SetState(SyncState::kOn);
     CheckNow();
@@ -641,10 +805,10 @@ class SyncService::Impl {
   // Turns sync off on this device: it marks itself as left and uploads that, then takes its token
   // off the store (on the group's last device that deletes the group) and forgets the group.
   void TurnOff() {
-    if (owner_->state_ != SyncState::kOn && owner_->state_ != SyncState::kRemoved) {
+    if (owner_->state_ != SyncState::kOn && !SyncStopped(owner_->state_)) {
       return;
     }
-    if (owner_->state_ == SyncState::kRemoved) {
+    if (SyncStopped(owner_->state_)) {
       Forget();
       return;
     }
@@ -681,7 +845,7 @@ class SyncService::Impl {
                     const std::string& platform,
                     base::OnceCallback<void(SyncJoinResult)> done) {
     if (!encryptor_ || !join_done_.is_null() ||
-        (owner_->state_ != SyncState::kOff && owner_->state_ != SyncState::kRemoved)) {
+        (owner_->state_ != SyncState::kOff && !SyncStopped(owner_->state_))) {
       std::move(done).Run(SyncJoinResult::kRefused);
       return;
     }
@@ -701,7 +865,7 @@ class SyncService::Impl {
                          const std::string& platform,
                          base::OnceCallback<void(SyncJoinResult)> done) {
     if (!encryptor_ || !join_done_.is_null() ||
-        (owner_->state_ != SyncState::kOff && owner_->state_ != SyncState::kRemoved)) {
+        (owner_->state_ != SyncState::kOff && !SyncStopped(owner_->state_))) {
       std::move(done).Run(SyncJoinResult::kRefused);
       return;
     }
@@ -820,6 +984,15 @@ class SyncService::Impl {
     }
   }
 
+  // A mirror reported its model: its base is saved later.
+  void Reported() {
+    if (!settle_timer_.IsRunning()) {
+      settle_timer_.Start(FROM_HERE, kSettleBasesAfter,
+                          base::BindOnce(&Impl::SettleBases, base::Unretained(this),
+                                         /*written=*/false));
+    }
+  }
+
   void Changed() {
     for (SyncObserver& o : observers_) {
       o.OnSyncRecordsChanged();
@@ -831,6 +1004,18 @@ class SyncService::Impl {
   PendingPhrase pending_phrase_;
 
  private:
+  void SettleBases(bool written) {
+    worker_.AsyncCall(&SyncWorker::SettleBases)
+        .WithArgs(written)
+        .Then(base::BindOnce(&Impl::OnSettled, weak_.GetWeakPtr()));
+  }
+
+  void OnSettled(bool again) {
+    if (again) {
+      Reported();
+    }
+  }
+
   void OnEncryptor(scoped_refptr<os_crypt_async::Encryptor> encryptor) {
     encryptor_ = encryptor;
     worker_.AsyncCall(&SyncWorker::Load)
@@ -843,15 +1028,47 @@ class SyncService::Impl {
       SetState(SyncState::kOff);
       return;
     }
-    worker_.AsyncCall(&SyncWorker::HasRead)
+    // Local State has the profiles, the spaces and their tabs, and the ids every mirror goes by.
+    if (PrefsLost(*g_browser_process->local_state())) {
+      worker_.AsyncCall(&SyncWorker::ForgetBases);
+    }
+    worker_.AsyncCall(&SyncWorker::LoadedState)
         .Then(base::BindOnce(&Impl::OnLoadedOn, weak_.GetWeakPtr()));
   }
 
-  void OnLoadedOn(bool has_read) {
-    owner_->has_read_ = has_read;
+  void OnLoadedOn(SyncWorker::Loaded loaded) {
+    const SyncState state = LoadedSyncState(loaded.gone);
+    if (state != SyncState::kOn) {
+      SetState(state);
+      return;
+    }
+    owner_->has_read_ = loaded.has_read;
+    if (loaded.replaced) {
+      TakeGroupsCopy();
+    }
     SetState(SyncState::kOn);
     timer_.Start(FROM_HERE, kFirstCheckAfter,
                  base::BindOnce(&Impl::CheckNow, base::Unretained(this)));
+  }
+
+  // Back after over a year away, this device took the group's records: each mirror's next sync
+  // takes the group's copy as it is (SendsOwnCopy), as joining to replace this device's does, once
+  // the profiles have met the group's again. The session says so until that is on disk: a browser
+  // that quits before would send its own copy up at the next start.
+  void TakeGroupsCopy() {
+    if (std::exchange(noting_replacement_, true)) {
+      return;
+    }
+    PrefService& local_state = *g_browser_process->local_state();
+    SetReplacingOwnCopy(local_state, true);
+    owner_->profiles_matched_ = false;
+    local_state.CommitPendingWrite(
+        base::BindOnce(&Impl::OnReplacementOnDisk, weak_.GetWeakPtr()));
+  }
+
+  void OnReplacementOnDisk() {
+    noting_replacement_ = false;
+    worker_.AsyncCall(&SyncWorker::ReplacementNoted);
   }
 
   void SetState(SyncState state) {
@@ -889,12 +1106,11 @@ class SyncService::Impl {
         Send(check, step.request);
         return;
       case core::SyncStepKind::Removed:
-        // Removed while turning off: it was leaving anyway.
-        if (ResetChecks()) {
-          Forget();
-        } else {
-          SetState(SyncState::kRemoved);
-        }
+        Stop(SyncState::kRemoved);
+        return;
+      case core::SyncStepKind::GroupGone:
+        // Gone from the store while this device was away for over a year: it keeps its data.
+        Stop(SyncState::kGroupGone);
         return;
       case core::SyncStepKind::Done:
       default:
@@ -904,6 +1120,15 @@ class SyncService::Impl {
     worker_.AsyncCall(&SyncWorker::HasRead)
         .Then(base::BindOnce(&Impl::OnRead, weak_.GetWeakPtr(), check,
                              base::Milliseconds(step.next_check_ms)));
+  }
+
+  // A check stopped sync: removed, or its group gone. While turning off, it was leaving anyway.
+  void Stop(SyncState stopped) {
+    if (std::optional<SyncState> state = StateAfterStopping(stopped, ResetChecks())) {
+      SetState(*state);
+    } else {
+      Forget();
+    }
   }
 
   void OnRead(int check, base::TimeDelta next, bool has_read) {
@@ -917,7 +1142,8 @@ class SyncService::Impl {
         .Then(base::BindOnce(&Impl::OnChecked, weak_.GetWeakPtr(), check, next));
   }
 
-  void OnChecked(int check, base::TimeDelta next, bool changed) {
+  void OnChecked(int check, base::TimeDelta next, SyncWorker::CheckEnd end) {
+    const bool changed = end.changed || end.replaced;
     const SyncChecks::Next then = checks_.Ended(check, ended_how_);
     if (then == SyncChecks::Next::kDropped) {
       return;
@@ -953,6 +1179,9 @@ class SyncService::Impl {
     timer_.Start(FROM_HERE, next, base::BindOnce(&Impl::CheckNow, base::Unretained(this)));
     if (checks_.last() != SyncCheckNote::kUnreachable) {
       SetLastSynced(*g_browser_process->local_state(), base::Time::Now());
+    }
+    if (end.replaced) {
+      TakeGroupsCopy();
     }
     SetState(SyncState::kOn);
     if (changed) {
@@ -1233,11 +1462,9 @@ class SyncService::Impl {
     // A check of a group before is no longer this one's.
     ResetChecks();
     // Replacing this device's copy: each mirror's first sync takes the group's (SendsOwnCopy).
-    if (replace) {
-      local_state->SetString(kSyncReplacingPref, "{}");
-    } else {
-      local_state->ClearPref(kSyncReplacingPref);
-    }
+    SetReplacingOwnCopy(*local_state, replace);
+    // The group's records are on disk by now: how this device meets them has to be too.
+    local_state->CommitPendingWrite();
     SetState(SyncState::kOn);
     CheckNow();
     if (reports) {
@@ -1286,6 +1513,11 @@ class SyncService::Impl {
       } else {
         request->headers.SetHeader(name, value);
       }
+    }
+    const core::SyncHeader client =
+        core::sync_client_header(r.path, SyncPlatformName(), ReleaseVersion());
+    if (!client.name.empty()) {
+      request->headers.SetHeader(ToString(client.name), ToString(client.value));
     }
     if (!sendable || !net::HttpUtil::IsValidHeaderValue(content_type)) {
       // A request the network stack can't send: answered as unreachable, after this call.
@@ -1402,6 +1634,10 @@ class SyncService::Impl {
   std::optional<RequestProgress> progress_;
   base::RepeatingTimer stall_timer_;
   base::OneShotTimer timer_;
+  base::OneShotTimer settle_timer_;
+#if !BUILDFLAG(IS_ANDROID)
+  base::CallbackListSubscription quitting_;
+#endif
   SyncChecks checks_;
   // How the running check ended, from lb-core's last step, until the chain of checks hears of it.
   SyncCheckNote ended_how_ = SyncCheckNote::kNone;
@@ -1414,6 +1650,8 @@ class SyncService::Impl {
   // A recovery phrase being made, and whether it waits for a check to put the group on the store.
   base::OnceCallback<void(std::vector<std::string>)> phrase_done_;
   bool phrase_after_check_ = false;
+  // The mirrors' taking the group's copy is on its way to the disk (TakeGroupsCopy).
+  bool noting_replacement_ = false;
   base::OnceCallback<void(SyncJoinResult)> join_done_;
   SyncFlow join_flow_;
   // The running join's answer to SetReplaceOnJoin.
@@ -1659,15 +1897,20 @@ void SyncService::SetReplaceOnJoin(bool replace) {
   replace_on_join_.Set(replace);
 }
 
-bool SyncService::SendsOwnCopy(const std::string& mirror, const std::string& profile_id) {
+bool SyncService::SendsOwnCopy(const std::string& mirror,
+                               const std::string& profile_id,
+                               const std::string& space_id) const {
+  return core::sync_own_copy_sends(g_browser_process->local_state()->GetString(kSyncReplacingPref),
+                                   mirror, profile_id, space_id);
+}
+
+void SyncService::TookGroupsCopy(const std::string& mirror) {
   PrefService& local_state = *g_browser_process->local_state();
   const std::string state = local_state.GetString(kSyncReplacingPref);
-  if (state.empty()) {
-    return true;
+  if (!state.empty()) {
+    local_state.SetString(kSyncReplacingPref,
+                          std::string(core::sync_own_copy_took(state, mirror)));
   }
-  const core::SyncOwnCopySends answer = core::sync_own_copy_sends(state, mirror, profile_id);
-  local_state.SetString(kSyncReplacingPref, std::string(answer.state));
-  return answer.sends;
 }
 
 void SyncService::MetGroupProfiles(const std::string& target_json) {
@@ -1676,6 +1919,16 @@ void SyncService::MetGroupProfiles(const std::string& target_json) {
   if (!state.empty()) {
     local_state.SetString(kSyncReplacingPref,
                           std::string(core::sync_own_copy_met_profiles(state, target_json)));
+  }
+}
+
+void SyncService::MetGroupSpaces(const std::vector<std::string>& space_ids) {
+  PrefService& local_state = *g_browser_process->local_state();
+  const std::string state = local_state.GetString(kSyncReplacingPref);
+  if (!state.empty()) {
+    local_state.SetString(
+        kSyncReplacingPref,
+        std::string(core::sync_own_copy_met_spaces(state, ToRustStrings(space_ids))));
   }
 }
 
@@ -1693,12 +1946,24 @@ void SyncService::Edit(const std::string& id,
 }
 
 void SyncService::DeleteRecord(const std::string& id, const std::string& kind) {
-  impl().worker().AsyncCall(&SyncWorker::DeleteRecord).WithArgs(id, kind);
+  DeleteRecords({id}, kind);
+}
+
+void SyncService::DeleteRecords(std::vector<std::string> ids, const std::string& kind) {
+  if (ids.empty()) {
+    return;
+  }
+  // A target asked for before this still has them: applying it would bring them back.
+  impl().mirror_targets_.Deleted();
+  impl().worker().AsyncCall(&SyncWorker::DeleteRecords).WithArgs(std::move(ids), kind);
   impl().LocalChanged();
 }
 
-void SyncService::Revive(const std::string& id, const std::string& kind) {
-  impl().worker().AsyncCall(&SyncWorker::Revive).WithArgs(id, kind);
+void SyncService::Revive(std::vector<std::string> ids, const std::string& kind) {
+  if (ids.empty()) {
+    return;
+  }
+  impl().worker().AsyncCall(&SyncWorker::Revive).WithArgs(std::move(ids), kind);
   impl().LocalChanged();
 }
 
@@ -1758,13 +2023,114 @@ std::string MirrorOf(const std::string& kinds,
 void SyncService::MirrorLocal(const std::string& kinds,
                               const std::string& scope_field,
                               const std::string& scope_value_json,
-                              const std::string& nodes_json) {
-  impl().mirror_targets_.Exported(MirrorOf(kinds, scope_field, scope_value_json));
+                              const std::string& nodes_json,
+                              bool applied) {
+  if (!applied) {
+    impl().mirror_targets_.Exported(MirrorOf(kinds, scope_field, scope_value_json));
+  }
   impl()
       .worker()
       .AsyncCall(&SyncWorker::MirrorLocal)
-      .WithArgs(kinds, scope_field, scope_value_json, nodes_json);
+      .WithArgs(kinds, scope_field, scope_value_json, nodes_json, applied);
+  impl().Reported();
+  if (!applied) {
+    impl().LocalChanged();
+  }
+}
+
+void SyncService::ForgetBase(const std::string& kinds,
+                             const std::string& scope_field,
+                             const std::string& scope_value_json) {
+  impl().worker().AsyncCall(&SyncWorker::ForgetBase).WithArgs(kinds, scope_field, scope_value_json);
+}
+
+void SyncService::MirrorBase(const std::string& kinds,
+                             const std::string& scope_field,
+                             const std::string& scope_value_json,
+                             base::OnceCallback<void(std::string)> done) {
+  impl()
+      .worker()
+      .AsyncCall(&SyncWorker::MirrorBase)
+      .WithArgs(kinds, scope_field, scope_value_json)
+      .Then(std::move(done));
+}
+
+namespace {
+// The name MirrorTargets knows a space's tabs by.
+std::string TabsMirrorOf(const std::string& space) {
+  return "tabs|" + space;
+}
+}  // namespace
+
+void SyncService::MirrorTabs(const std::string& space,
+                             SyncSpaceTabs tabs,
+                             std::vector<std::string> others,
+                             bool applied,
+                             base::OnceCallback<void(SyncSpaceTabs)> done) {
+  if (!applied) {
+    impl().mirror_targets_.Exported(TabsMirrorOf(space));
+  }
+  impl()
+      .worker()
+      .AsyncCall(&SyncWorker::MirrorTabs)
+      .WithArgs(space, std::move(tabs), std::move(others), applied)
+      .Then(std::move(done));
+  impl().Reported();
+  if (!applied) {
+    impl().LocalChanged();
+  }
+}
+
+void SyncService::TabsTarget(const std::string& space,
+                             base::OnceCallback<void(SyncSpaceTabs)> done) {
+  const int asked = impl().mirror_targets_.Asked(TabsMirrorOf(space));
+  impl()
+      .worker()
+      .AsyncCall(&SyncWorker::TabsTarget)
+      .WithArgs(space)
+      .Then(base::BindOnce(&SyncService::OnTabsTarget, base::Unretained(this), space, asked,
+                           impl().group(), std::move(done)));
+}
+
+void SyncService::OnTabsTarget(const std::string& space,
+                               int asked,
+                               int asked_group,
+                               base::OnceCallback<void(SyncSpaceTabs)> done,
+                               SyncSpaceTabs tabs) {
+  if (!KeepsMirrorTarget(state_, asked_group, impl().group())) {
+    return;
+  }
+  if (!impl().mirror_targets_.Current(TabsMirrorOf(space), asked)) {
+    TabsTarget(space, std::move(done));
+    return;
+  }
+  std::move(done).Run(std::move(tabs));
+}
+
+void SyncService::UnconfirmedProfiles(
+    base::OnceCallback<void(std::vector<std::string>)> done) {
+  impl().worker().AsyncCall(&SyncWorker::UnconfirmedProfiles).Then(std::move(done));
+}
+
+void SyncService::ConfirmProfileGone(const std::string& id) {
+  impl().worker().AsyncCall(&SyncWorker::ConfirmProfileGone).WithArgs(id);
   impl().LocalChanged();
+}
+
+void SyncService::RenewProfile(const std::string& id,
+                               base::OnceCallback<void(std::string)> done) {
+  impl().worker().AsyncCall(&SyncWorker::RenewProfile).WithArgs(id).Then(std::move(done));
+  impl().LocalChanged();
+}
+
+void SyncService::MeetProfiles(std::vector<std::string> ids,
+                               std::vector<std::string> names,
+                               base::OnceCallback<void(std::vector<std::string>)> done) {
+  impl()
+      .worker()
+      .AsyncCall(&SyncWorker::MeetProfiles)
+      .WithArgs(std::move(ids), std::move(names))
+      .Then(std::move(done));
 }
 
 void SyncService::MirrorTarget(const std::string& kinds,

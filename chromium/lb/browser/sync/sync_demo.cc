@@ -97,6 +97,9 @@ class SyncDemo : public SyncObserver {
       case SyncState::kRemoved:
         Finish(false, "this device was removed");
         return;
+      case SyncState::kGroupGone:
+        Finish(false, "the group is gone");
+        return;
       case SyncState::kOn:
         break;
     }
@@ -264,6 +267,11 @@ class ProfileSyncDemo {
     if (!SyncService::Get().ready()) {
       return;
     }
+    // The other device's profile comes at a check: ask for one every few seconds, as the device
+    // that sent its profile up first would otherwise see the other's only at its next check.
+    if (++steps_ % 10 == 0) {
+      SyncService::Get().CheckNow();
+    }
     if (!made_) {
       made_ = true;
       if (!make_.empty() && !Has(make_)) {
@@ -314,6 +322,7 @@ class ProfileSyncDemo {
   std::u16string make_;
   std::u16string expect_;
   bool made_ = false;
+  int steps_ = 0;
   base::RepeatingTimer timer_;
 };
 

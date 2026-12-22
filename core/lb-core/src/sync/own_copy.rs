@@ -12,8 +12,9 @@
 //! what only this device had. Profiles stay (they hold passwords and site logins, which sync
 //! doesn't carry); what sync carries inside them is replaced. [`Replacing`] remembers which
 //! mirrors have taken the group's copy, so a mirror that starts later (a profile opened later)
-//! replaces too, and one that starts again doesn't replace twice. Settings meet the same way
-//! either way: the group's value wins where it has one.
+//! replaces too, and one that starts again doesn't replace twice. A space made after joining has
+//! nothing to replace. Settings meet the same way either way: the group's value wins where it has
+//! one.
 
 use std::collections::BTreeSet;
 
@@ -51,6 +52,8 @@ pub fn asks(data: &OwnData) -> bool {
 pub struct Replacing {
     /// The group's profile ids, once this device's profiles met them (`None` before).
     profiles: Option<BTreeSet<String>>,
+    /// The spaces this device had then, under the ids they took.
+    spaces: Option<BTreeSet<String>>,
     taken: BTreeSet<String>,
 }
 
@@ -63,26 +66,46 @@ impl Replacing {
         }
     }
 
+    /// This device's spaces met the group's: it has `spaces` (their ids). Noted once: a space
+    /// made here afterwards is its own.
+    pub fn met_spaces(&mut self, spaces: &[String]) {
+        if self.spaces.is_none() {
+            self.spaces = Some(spaces.iter().cloned().collect());
+        }
+    }
+
     /// Whether the group had profile `id` when this device joined.
     pub fn group_had(&self, id: &str) -> bool {
         self.profiles.as_ref().is_some_and(|p| p.contains(id))
     }
 
     /// Whether `mirror` (its kinds and scope, as the shell names it), of profile `profile` (its
-    /// id; `None` for a mirror of every profile), sends this device's copy up at its first sync.
-    /// While replacing, the first sync of a mirror in a profile the group had takes the group's
-    /// copy instead, once: that is marked here, so a later start sends up as usual. A profile of
-    /// this device's own is kept whole, so its mirrors send up.
-    pub fn sends_own_copy(&mut self, mirror: &str, profile: Option<&str>) -> bool {
-        if profile.is_some_and(|p| !self.group_had(p)) {
-            return true;
-        }
-        !self.taken.insert(mirror.to_owned())
+    /// id; `None` for a mirror of every profile) and space `space` (`None` for a mirror of no one
+    /// space), sends this device's copy up at its first sync. While replacing, the first sync of
+    /// a mirror in a profile the group had takes the group's copy instead, until it has
+    /// ([`Replacing::took_groups_copy`]). A profile of this device's own is kept whole, and a
+    /// space made here since is its own, so their mirrors send up.
+    pub fn sends_own_copy(&self, mirror: &str, profile: Option<&str>, space: Option<&str>) -> bool {
+        let own_space = |id: &str| {
+            self.spaces
+                .as_ref()
+                .is_some_and(|spaces| !spaces.contains(id))
+        };
+        profile.is_some_and(|p| !self.group_had(p))
+            || space.is_some_and(own_space)
+            || self.taken.contains(mirror)
     }
 
-    /// As the shell keeps it: `{"profiles": null | [ids], "taken": [mirrors]}`.
+    /// `mirror` has taken the group's copy: from now on it sends up as usual. Not before it has,
+    /// as the browser may end in between.
+    pub fn took_groups_copy(&mut self, mirror: &str) {
+        self.taken.insert(mirror.to_owned());
+    }
+
+    /// As the shell keeps it: `{"profiles": null | [ids], "spaces": null | [ids], "taken":
+    /// [mirrors]}`.
     pub fn to_json(&self) -> String {
-        json!({"profiles": self.profiles, "taken": self.taken}).to_string()
+        json!({"profiles": self.profiles, "spaces": self.spaces, "taken": self.taken}).to_string()
     }
 
     /// Reads [`Replacing::to_json`]'s format; `None` for anything else.
@@ -94,12 +117,15 @@ impl Replacing {
                 .map(|s| s.as_str().map(str::to_owned))
                 .collect()
         };
-        let profiles = match value.get("profiles") {
-            None | Some(Value::Null) => None,
-            Some(v) => Some(strings(v)?),
+        let noted = |name: &str| match value.get(name) {
+            None | Some(Value::Null) => Some(None),
+            Some(v) => strings(v).map(Some),
         };
-        let taken = strings(value.get("taken")?)?;
-        Some(Replacing { profiles, taken })
+        Some(Replacing {
+            profiles: noted("profiles")?,
+            spaces: noted("spaces")?,
+            taken: strings(value.get("taken")?)?,
+        })
     }
 }
 
@@ -117,11 +143,19 @@ pub fn sends_own_copy(
     state: Option<&str>,
     mirror: &str,
     profile: Option<&str>,
-) -> (bool, Option<String>) {
-    match with_state(state, |r| r.sends_own_copy(mirror, profile)) {
-        Some((sends, kept)) => (sends, Some(kept)),
-        None => (true, None),
-    }
+    space: Option<&str>,
+) -> bool {
+    with_state(state, |r| r.sends_own_copy(mirror, profile, space)).is_none_or(|(sends, _)| sends)
+}
+
+/// [`Replacing::took_groups_copy`].
+pub fn took_groups_copy(state: Option<&str>, mirror: &str) -> Option<String> {
+    with_state(state, |r| r.took_groups_copy(mirror)).map(|((), kept)| kept)
+}
+
+/// [`Replacing::met_spaces`].
+pub fn met_spaces(state: Option<&str>, spaces: &[String]) -> Option<String> {
+    with_state(state, |r| r.met_spaces(spaces)).map(|((), kept)| kept)
 }
 
 /// [`Replacing::met_profiles`].
@@ -200,12 +234,30 @@ mod tests {
     #[test]
     fn replacing_takes_the_groups_copy_once_per_mirror() {
         let mut r = met(&["p1", "p2"]);
-        assert!(!r.sends_own_copy("bookmark,folder:p1", Some("p1")));
-        assert!(r.sends_own_copy("bookmark,folder:p1", Some("p1")));
+        let bookmarks = |r: &Replacing, p: &str| {
+            r.sends_own_copy(&format!("bookmark,folder:{p}"), Some(p), None)
+        };
+        // Asked again before it took the group's copy (the browser ended in between), it still
+        // replaces.
+        assert!(!bookmarks(&r, "p1"));
+        assert!(!bookmarks(&r, "p1"));
+        r.took_groups_copy("bookmark,folder:p1");
+        assert!(bookmarks(&r, "p1"));
         // Another mirror, or the same kinds in another profile the group had, replaces too.
-        assert!(!r.sends_own_copy("bookmark,folder:p2", Some("p2")));
-        assert!(!r.sends_own_copy("space", None));
-        assert!(r.sends_own_copy("space", None));
+        assert!(!bookmarks(&r, "p2"));
+        assert!(!r.sends_own_copy("space", None, None));
+    }
+
+    #[test]
+    fn a_space_made_after_joining_keeps_its_tabs() {
+        let mut r = met(&["p1"]);
+        // Kept by a version that didn't note the spaces: as if each was there.
+        assert!(!r.sends_own_copy("tabs:new", Some("p1"), Some("new")));
+        r.met_spaces(&["s".to_owned()]);
+        assert!(!r.sends_own_copy("tabs:s", Some("p1"), Some("s")));
+        assert!(r.sends_own_copy("tabs:new", Some("p1"), Some("new")));
+        r.met_spaces(&["s".to_owned(), "new".to_owned()]);
+        assert!(r.sends_own_copy("tabs:new", Some("p1"), Some("new")));
     }
 
     #[test]
@@ -213,8 +265,7 @@ mod tests {
         let mut r = met(&["p1"]);
         assert!(r.group_had("p1"));
         assert!(!r.group_had("mine"));
-        assert!(r.sends_own_copy("bookmark,folder:mine", Some("mine")));
-        assert!(r.sends_own_copy("bookmark,folder:mine", Some("mine")));
+        assert!(r.sends_own_copy("bookmark,folder:mine", Some("mine"), None));
         // The group's profiles are the ones it had on meeting, not ones that went up since.
         r.met_profiles(&["p1".to_owned(), "mine".to_owned()]);
         assert!(!r.group_had("mine"));
@@ -225,10 +276,15 @@ mod tests {
     #[test]
     fn the_state_survives_the_shell_keeping_it() {
         let mut r = met(&["p1"]);
-        r.sends_own_copy("space", None);
-        let mut back = Replacing::from_json(&r.to_json()).unwrap();
+        r.took_groups_copy("space");
+        r.met_spaces(&["s".to_owned()]);
+        let back = Replacing::from_json(&r.to_json()).unwrap();
         assert_eq!(back, r);
-        assert!(back.sends_own_copy("space", None));
+        assert!(back.sends_own_copy("space", None, None));
+        // As a version kept it that noted no spaces.
+        let old = Replacing::from_json(r#"{"profiles": ["p1"], "taken": ["space"]}"#).unwrap();
+        assert_eq!((old.spaces, old.taken), (None, r.taken));
+        assert_eq!(Replacing::from_json(r#"{"spaces": 1, "taken": []}"#), None);
         assert_eq!(Replacing::from_json("not json"), None);
     }
 
@@ -245,21 +301,25 @@ mod tests {
 
     #[test]
     fn keeping_always_sends_and_replacing_marks_what_it_took() {
-        assert_eq!(sends_own_copy(None, "space", None), (true, None));
+        assert!(sends_own_copy(None, "space", None, None));
         assert_eq!(met_profiles(None, &["p1".to_owned()]), None);
+        assert_eq!(met_spaces(None, &["s".to_owned()]), None);
+        assert_eq!(took_groups_copy(None, "space"), None);
         assert!(!group_had(None, "p1"));
 
         let state = met_profiles(Some("{}"), &["p1".to_owned()]).unwrap();
         assert!(group_had(Some(&state), "p1"));
-        let (sends, state) = sends_own_copy(Some(&state), "space", None);
-        assert!(!sends);
-        let state = state.unwrap();
-        assert_eq!(
-            sends_own_copy(Some(&state), "space", None),
-            (true, Some(state.clone()))
-        );
-        // A state that can't be read starts over: the first mirror replaces.
-        let (sends, _) = sends_own_copy(Some("garbage"), "space", None);
-        assert!(!sends);
+        assert!(!sends_own_copy(Some(&state), "space", None, None));
+        let state = took_groups_copy(Some(&state), "space").unwrap();
+        assert!(sends_own_copy(Some(&state), "space", None, None));
+        let state = met_spaces(Some(&state), &["s".to_owned()]).unwrap();
+        assert!(sends_own_copy(
+            Some(&state),
+            "tabs:t",
+            Some("p1"),
+            Some("t")
+        ));
+        // A state that can't be read starts over.
+        assert!(!sends_own_copy(Some("not json"), "space", None, None));
     }
 }

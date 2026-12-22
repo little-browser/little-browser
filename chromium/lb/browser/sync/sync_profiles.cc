@@ -10,8 +10,7 @@
 #include <string_view>
 #include <utility>
 
-#include "base/rand_util.h"
-#include "base/strings/string_number_conversions.h"
+#include "base/uuid.h"
 #include "base/values.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -21,8 +20,12 @@
 namespace lb {
 
 std::string SyncProfileId(PrefService& local_state, std::string_view dir) {
-  std::optional<std::string> id = FindSyncProfileId(local_state, dir);
-  return id ? *std::move(id) : NewSyncProfileId(local_state, dir);
+  if (std::optional<std::string> id = FindSyncProfileId(local_state, dir)) {
+    return *std::move(id);
+  }
+  const std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  SetSyncProfileId(local_state, dir, id);
+  return id;
 }
 
 std::optional<std::string> FindSyncProfileId(const PrefService& local_state, std::string_view dir) {
@@ -32,12 +35,6 @@ std::optional<std::string> FindSyncProfileId(const PrefService& local_state, std
 
 void SetSyncProfileId(PrefService& local_state, std::string_view dir, std::string_view id) {
   ScopedDictPrefUpdate(&local_state, kSyncProfilesPref)->Set(dir, id);
-}
-
-std::string NewSyncProfileId(PrefService& local_state, std::string_view dir) {
-  const std::string id = base::HexEncodeLower(base::RandBytesAsVector(16));
-  SetSyncProfileId(local_state, dir, id);
-  return id;
 }
 
 void ForgetSyncProfileId(PrefService& local_state, std::string_view dir) {
