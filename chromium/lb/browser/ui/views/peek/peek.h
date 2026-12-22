@@ -128,7 +128,10 @@ gfx::Rect GetPeekPageBoundsForTesting(BrowserWindowInterface* browser);
 gfx::Rect GetPeekWindowBoundsForTesting(BrowserWindowInterface* browser);
 bool IsPeekAnimatingForTesting(BrowserWindowInterface* browser);
 bool IsPeekControlShownForTesting(BrowserWindowInterface* browser, PeekControl control);
-// Whether the Peek has the keyboard (its window is the key window).
+// What a screen reader calls `control`.
+std::u16string GetPeekControlNameForTesting(BrowserWindowInterface* browser, PeekControl control);
+// Whether the Peek has the keyboard (its window is the key window): only then does the keyboard
+// move with the Peek.
 bool IsPeekActiveForTesting(BrowserWindowInterface* browser);
 // The Peek's find bar (Cmd+F): whether it is open, whether it is on screen (hidden with its Peek),
 // whether it has the keyboard, its text, its match count ("1/3"), its name for screen readers and
@@ -146,10 +149,10 @@ PeekFindShown GetPeekFindForTesting(BrowserWindowInterface* browser);
 // Searches for `text` in the Peek's open find bar, without changing the find text macOS shares
 // between apps. False if it isn't open.
 bool SetPeekFindTextForTesting(BrowserWindowInterface* browser, const std::u16string& text);
-// Whether the Peek's window is the active one: only then does the keyboard move with the Peek.
-bool GetPeekWindowIsActiveForTesting(BrowserWindowInterface* browser);
 // Whether the Peek's page has the keyboard, in its window.
 bool PeekPageHasKeyboardForTesting(BrowserWindowInterface* browser);
+// Whether it has the keyboard, or gets it once the Peek's window is in front again.
+bool PeekPageGetsKeyboardForTesting(BrowserWindowInterface* browser);
 // Esc, pressed while the page leaves the key alone or the find bar has the keyboard. False if
 // nothing took it.
 bool PressEscInPeekForTesting(BrowserWindowInterface* browser);

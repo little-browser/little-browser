@@ -654,7 +654,9 @@ class PeekView : public views::View {
           views::CreateRoundedRectBorder(1, kPeekControlSize / 2, ui::kColorSysDivider));
       views::InstallCircleHighlightPathGenerator(button.get());
       button->SetTooltipText(Label(control));
-      button->GetViewAccessibility().SetName(Label(control));
+      // Its shortcut is only for the tooltip.
+      button->GetViewAccessibility().SetName(
+          control == PeekControl::kReload ? PeekReloadTooltip(std::u16string()) : Label(control));
       button->SetPaintToLayer();
       button->layer()->SetFillsBoundsOpaquely(false);
       buttons_[static_cast<size_t>(control)] = AddChildView(std::move(button));
@@ -1119,6 +1121,8 @@ class Peek : public content::WebContentsDelegate,
     // The keyboard passes from the page before, or its find bar, to this one: taking that page away
     // would leave it nowhere.
     const bool has_keyboard = view_->web_view()->HasFocus() || (find_ && find_->bar()->HasFocus());
+    // Or it waits in the find bar for the Peek's window to be in front again.
+    const bool find_waits_for_keyboard = !has_keyboard && find_ && find_->HasKeyboard();
     DeleteContentsSoon();
     contents_ = std::move(contents);
     PreviewTab::Adopt(contents_.get());
@@ -1129,6 +1133,9 @@ class Peek : public content::WebContentsDelegate,
     find_.reset();  // off the page before; the next search makes one for this page
     if (has_keyboard) {
       view_->web_view()->RequestFocus();
+    } else if (find_waits_for_keyboard) {
+      // Not RequestFocus(), which would bring the window forward.
+      widget_->GetFocusManager()->SetStoredFocusView(view_->web_view());
     }
     UpdateSite();
   }
@@ -1542,6 +1549,9 @@ class Peek : public content::WebContentsDelegate,
       return;
     }
     hidden_ = false;
+    if (find_) {
+      find_->bar()->StopAnimation();  // no frames while hidden: a closing find bar would show again
+    }
     Relayout();
     if (!browser_ || !browser_->GetWindow()->IsActive()) {
       widget_->ShowInactive();
@@ -2260,14 +2270,25 @@ PeekFindShown GetPeekFindForTesting(BrowserWindowInterface* browser) {
           widget->GetWindowBoundsInScreen()};
 }
 
-bool GetPeekWindowIsActiveForTesting(BrowserWindowInterface* browser) {
+std::u16string GetPeekControlNameForTesting(BrowserWindowInterface* browser, PeekControl control) {
   Peek* peek = PeekFor(browser);
-  return peek && peek->widget() && peek->widget()->IsActive();
+  return peek && peek->view() ? std::u16string(peek->view()
+                                                   ->button(control)
+                                                   ->GetViewAccessibility()
+                                                   .GetCachedName())
+                              : std::u16string();
 }
 
 bool PeekPageHasKeyboardForTesting(BrowserWindowInterface* browser) {
   Peek* peek = PeekFor(browser);
   return peek && peek->view() && peek->view()->web_view()->HasFocus();
+}
+
+bool PeekPageGetsKeyboardForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return PeekPageHasKeyboardForTesting(browser) ||
+         (peek && peek->view() && peek->widget() &&
+          peek->widget()->GetFocusManager()->GetStoredFocusView() == peek->view()->web_view());
 }
 
 bool PressEscInPeekForTesting(BrowserWindowInterface* browser) {

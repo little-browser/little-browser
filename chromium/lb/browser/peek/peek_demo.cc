@@ -633,6 +633,8 @@ class PeekDemo {
     AskToResend(&PeekDemo::DeclineResend);
   }
   void AskToResend(Step next) {
+    Check("reload_name", GetPeekControlNameForTesting(browser_.get(), PeekControl::kReload) ==
+                             std::u16string(u"Reload"));
     peek()->GetController().GetLastCommittedEntry()->SetHasPostData(true);
     ClickPeekControlForTesting(browser_.get(), PeekControl::kReload);
     WaitFor("the question before a form is sent again", Is(&PeekDemo::ResendQuestionUp), next);
@@ -689,7 +691,7 @@ class PeekDemo {
   void AcceptResend() {
     const bool question_active = ResendQuestion()->GetWidget()->IsActive();
     if (question_active || browser_->GetWindow()->IsActive() ||
-        GetPeekWindowIsActiveForTesting(browser_.get())) {
+        IsPeekActiveForTesting(browser_.get())) {
       Check("question_keeps_the_keyboard",
             question_active && !PeekPageHasKeyboardForTesting(browser_.get()));
     } else {
@@ -868,12 +870,46 @@ class PeekDemo {
   }
   void PeekForReplace() {
     Check("two_escs_close_peek", model()->count() == tabs_);
-    PeekB(&PeekDemo::FindWhileLoading);
+    PeekB(&PeekDemo::ReplaceWithoutFind);
   }
 
   // 4. Shift+click inside the Peek replaces its page (the find bar closes with the old one, and
   // opens for the new one); the Close button closes it. A find bar opened while a page loads is
   // for that page: it stays.
+  void ReplaceWithoutFind() {
+    page_had_keyboard_ = PeekPageHasKeyboardForTesting(browser_.get());
+    SendClickInPeek(&PeekDemo::CheckPlainReplace);
+  }
+  void CheckPlainReplace() {
+    if (IsPeekActiveForTesting(browser_.get())) {
+      Check("page_gets_keyboard_after_plain_replace",
+            page_had_keyboard_ && PeekPageHasKeyboardForTesting(browser_.get()));
+    } else {
+      detail_ += " page_gets_keyboard_after_plain_replace=not-checked(the window isn't active)";
+    }
+    ClosePeek(browser_.get());
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekToReplaceBehind);
+  }
+  // Replaced with another window in front, its find bar having had the keyboard: the new page gets
+  // it when the Peek's window is in front again.
+  void PeekToReplaceBehind() { PeekB(&PeekDemo::FindBeforeReplaceBehind); }
+  void FindBeforeReplaceBehind() { OpenFind(&PeekDemo::BringWindowForward); }
+  void BringWindowForward() {
+    browser_->GetWindow()->Activate();
+    After(base::Milliseconds(300), &PeekDemo::ReplaceBehind);
+  }
+  void ReplaceBehind() {
+    peek_was_active_ = IsPeekActiveForTesting(browser_.get());
+    SendClickInPeek(&PeekDemo::CheckReplacedBehind);
+  }
+  void CheckReplacedBehind() {
+    Check("page_replaced_behind_gets_keyboard", PeekPageGetsKeyboardForTesting(browser_.get()));
+    Check("peek_replaced_behind_stays_behind",
+          peek_was_active_ || !IsPeekActiveForTesting(browser_.get()));
+    ClosePeek(browser_.get());
+    WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekToFindWhileLoading);
+  }
+  void PeekToFindWhileLoading() { PeekB(&PeekDemo::FindWhileLoading); }
   void FindWhileLoading() {
     chrome::ExecuteCommand(browser_.get(), IDC_RELOAD);
     chrome::ExecuteCommand(browser_.get(), IDC_FIND);
@@ -885,13 +921,13 @@ class PeekDemo {
   }
   void CheckFindStayed() {
     Check("find_opened_while_loading_stays", FindOpen());
-    SendClickInPeek();
+    SendClickInPeek(&PeekDemo::FindAfterReplace);
   }
-  void SendClickInPeek() {
+  // Shift+click on the link in the Peek's page, then `next` once the page it opens is there.
+  void SendClickInPeek(Step next) {
     replaced_ = peek()->GetWeakPtr();
     next_click_ = base::TimeTicks();
-    WaitFor("the Peek's page to be replaced", Is(&PeekDemo::ClickedPeekShowsC),
-            &PeekDemo::FindAfterReplace);
+    WaitFor("the Peek's page to be replaced", Is(&PeekDemo::ClickedPeekShowsC), next);
   }
   // Clicks until the page takes it: a page that has just appeared may miss the first one.
   bool ClickedPeekShowsC() {
@@ -906,7 +942,7 @@ class PeekDemo {
   }
   void FindAfterReplace() {
     Check("find_closes_with_its_page", FindClosed());
-    if (GetPeekWindowIsActiveForTesting(browser_.get())) {
+    if (IsPeekActiveForTesting(browser_.get())) {
       Check("page_gets_keyboard_after_replace", PeekPageHasKeyboardForTesting(browser_.get()));
     } else {
       detail_ += " page_gets_keyboard_after_replace=not-checked(the window isn't active)";
@@ -1446,11 +1482,20 @@ class PeekDemo {
     Check("tab_back_shows", PeekShowsB() && model()->count() == tabs_);
     Check("tab_back_shows_find", FindOverCard() && !FindOffScreen());
     // It takes the keyboard back only in the window in front (see SlideSidebarIn).
-    if (GetPeekWindowIsActiveForTesting(browser_.get())) {
+    if (IsPeekActiveForTesting(browser_.get())) {
       Check("find_keeps_the_keyboard", GetPeekFindForTesting(browser_.get()).has_keyboard);
     } else {
       detail_ += " find_keeps_the_keyboard=not-checked(the window isn't active)";
     }
+    // Closed as its tab is left: it doesn't show again for a moment as the Peek does.
+    PressEscInPeekForTesting(browser_.get());
+    model()->ActivateTabAt(model()->GetIndexOfWebContents(moved_.get()));
+    Check("closing_find_hides_with_peek", PeekHidden());
+    After(base::Milliseconds(500), &PeekDemo::BackWithFindClosed);
+  }
+  void BackWithFindClosed() {
+    ShowPageA();
+    Check("closed_find_stays_away", PeekShownAgain() && FindOffScreen());
     ClosePeek(browser_.get());
     WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForLeave);
   }
@@ -1765,6 +1810,8 @@ class PeekDemo {
   std::optional<bool> in_history_;
   base::CancelableTaskTracker history_tracker_;
   bool peek_was_active_ = false;
+  bool question_was_active_ = false;
+  bool page_had_keyboard_ = false;
   base::TimeTicks deadline_;
   base::TimeTicks next_click_;
   bool pass_ = true;
