@@ -9,9 +9,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
+import android.graphics.Color;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -31,6 +34,7 @@ import org.chromium.chrome.browser.browser_controls.TopControlsStacker;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.ScrollBehavior;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.TopControlType;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.TopControlVisibility;
+import org.chromium.content_public.browser.WebContents;
 
 /** The page's frame on a tablet: margins above and below as controls, and left and right. */
 @RunWith(BaseRobolectricTestRunner.class)
@@ -65,6 +69,44 @@ public class PageFrameTest {
                 LayerScrollBehavior.NEVER_SCROLL_OFF, frame.bottomForTesting().getScrollBehavior());
         assertEquals(mMargin, frame.topForTesting().getTopControlHeight());
         assertEquals(mMargin, frame.bottomForTesting().getHeight());
+    }
+
+    // The scene draws the frame again when it differs from the last one drawn, the page's size
+    // included: the frame clips the page to it (the sidebar dragged wider or narrower).
+    @Test
+    public void aFrameIsDrawnAgainWhenItOrThePagesSizeChanges() {
+        WebContents page = mock(WebContents.class);
+        doReturn(900).when(page).getWidth();
+        doReturn(700).when(page).getHeight();
+        PageFrame.Drawn drawn = new PageFrame.Drawn();
+        assertTrue(drawn.changes(16f, Color.BLUE, page));
+        assertFalse(drawn.changes(16f, Color.BLUE, page));
+        doReturn(1100).when(page).getWidth();
+        assertTrue(drawn.changes(16f, Color.BLUE, page));
+        assertFalse(drawn.changes(16f, Color.BLUE, page));
+        doReturn(500).when(page).getHeight();
+        assertTrue(drawn.changes(16f, Color.BLUE, page));
+        assertTrue(drawn.changes(16f, Color.RED, page));
+        assertTrue(drawn.changes(8f, Color.RED, page));
+        assertFalse(drawn.changes(8f, Color.RED, page));
+    }
+
+    // An unframed page isn't clipped, so its size says nothing; a page with no contents, or whose
+    // contents are gone, has none.
+    @Test
+    public void onlyAFramedLivePagesSizeCounts() {
+        WebContents page = mock(WebContents.class);
+        doReturn(900).when(page).getWidth();
+        PageFrame.Drawn drawn = new PageFrame.Drawn();
+        assertTrue(drawn.changes(0f, Color.BLUE, page));
+        doReturn(1100).when(page).getWidth();
+        assertFalse(drawn.changes(0f, Color.BLUE, page));
+        assertFalse(drawn.changes(0f, Color.BLUE, null));
+
+        assertTrue(drawn.changes(16f, Color.BLUE, null));
+        assertFalse(drawn.changes(16f, Color.BLUE, null));
+        doReturn(true).when(page).isDestroyed();
+        assertFalse(drawn.changes(16f, Color.BLUE, page));
     }
 
     @Test

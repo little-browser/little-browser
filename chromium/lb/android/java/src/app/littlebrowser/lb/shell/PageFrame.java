@@ -19,6 +19,7 @@ import org.chromium.chrome.browser.browser_controls.TopControlsStacker;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.ScrollBehavior;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.TopControlType;
 import org.chromium.chrome.browser.browser_controls.TopControlsStacker.TopControlVisibility;
+import org.chromium.content_public.browser.WebContents;
 
 /**
  * The page's frame on a tablet with the sidebar (docs/ux.md §2 and §10, Tablets): the page is
@@ -40,6 +41,38 @@ public final class PageFrame {
 
     /** How far the page's soft shadow reaches on the window, as on the desktop. */
     public static final int SHADOW_DP = 3;
+
+    /**
+     * The frame as the page's scene last drew it (StaticLayout, page-frame.patch), to draw it again
+     * only when it differs.
+     */
+    public static final class Drawn {
+        private float mCorner;
+        private int mColor;
+        private int mWidth;
+        private int mHeight;
+
+        /**
+         * Whether the frame differs from the last one drawn, and takes it as drawn: other corners
+         * ({@code corner}, 0 unframed) or window colour, or, framed, another size of {@code page}.
+         * The frame clips the page to its size (page-frame-native.patch), which changes with the
+         * sidebar's width and the window's. The size is in dp, rounded, as its contents give it:
+         * the clip may be a pixel off.
+         */
+        public boolean changes(float corner, int color, @Nullable WebContents page) {
+            boolean sized = corner > 0 && page != null && !page.isDestroyed();
+            int width = sized ? page.getWidth() : 0;
+            int height = sized ? page.getHeight() : 0;
+            if (corner == mCorner && color == mColor && width == mWidth && height == mHeight) {
+                return false;
+            }
+            mCorner = corner;
+            mColor = color;
+            mWidth = width;
+            mHeight = height;
+            return true;
+        }
+    }
 
     private final Activity mActivity;
     private final TopControlsStacker mTop;

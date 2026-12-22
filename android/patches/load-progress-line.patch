@@ -23,8 +23,8 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layo
      }
  
      // Little Browser: the page's frame last drawn.
-     private float mLbCorner;
-     private int mLbColor;
+     private final app.littlebrowser.lb.shell.PageFrame.Drawn mLbFrame =
+             new app.littlebrowser.lb.shell.PageFrame.Drawn();
  
 +    /**
 +     * Little Browser: the load progress line (LoadProgressLine), drawn with the page: above a

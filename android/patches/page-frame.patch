@@ -101,20 +101,22 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/Comp
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-@@ -493,8 +493,28 @@
+@@ -493,8 +493,30 @@
          super.updateSceneLayer(
                  viewport, contentViewport, tabContentManager, resourceManager, browserControls);
          assert mSceneLayer != null;
 +        // Little Browser: the page's frame on a tablet (PageFrame): rounded corners and a shadow
-+        // on the window's colour, drawn again when the sidebar shows or hides or its space's
-+        // colour changes.
++        // on the window's colour, drawn again when the sidebar shows or hides, its space's colour
++        // changes or the page, which the frame clips, gets another size.
 +        android.app.Activity lbActivity =
 +                org.chromium.base.ContextUtils.activityFromContext(getContext());
 +        float lbCorner = app.littlebrowser.lb.shell.PageFrame.cornerRadiusPx(lbActivity);
 +        int lbColor = app.littlebrowser.lb.shell.PageFrame.colorOf(lbActivity);
-+        if (lbCorner != mLbCorner || lbColor != mLbColor) {
-+            mLbCorner = lbCorner;
-+            mLbColor = lbColor;
++        Tab lbTab =
++                mTabModelSelector == null
++                        ? null
++                        : mTabModelSelector.getTabById(mModel.get(LayoutTab.TAB_ID));
++        if (mLbFrame.changes(lbCorner, lbColor, lbTab == null ? null : lbTab.getWebContents())) {
 +            mSceneLayer.setFrame(
 +                    lbCorner,
 +                    lbColor,
@@ -124,8 +126,8 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layo
      }
  
 +    // Little Browser: the page's frame last drawn.
-+    private float mLbCorner;
-+    private int mLbColor;
++    private final app.littlebrowser.lb.shell.PageFrame.Drawn mLbFrame =
++            new app.littlebrowser.lb.shell.PageFrame.Drawn();
 +
      @Override
      public int getLayoutType() {
