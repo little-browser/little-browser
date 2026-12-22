@@ -6,6 +6,7 @@
 
 #include "lb/browser/adblock/ad_blocker.h"
 #include "lb/browser/adblock/site_ads.h"
+#include "lb/browser/command_bar/command_bar_bounds.h"
 #include "lb/browser/command_bar/command_matching.h"
 #include "lb/browser/command_bar/new_tab_rules.h"
 #include "lb/browser/spaces/archive_rules.h"
@@ -42,8 +43,8 @@
 #include "base/task/single_thread_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
-#include "chrome/browser/browser_process.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
@@ -74,6 +75,8 @@
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/color/color_id.h"
+#include "ui/display/display.h"
+#include "ui/display/screen.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/font.h"
@@ -95,10 +98,10 @@ namespace lb {
 
 namespace {
 
-constexpr int kWidth = 640;
 constexpr float kRadius = 14.0f;
 constexpr int kRowHeight = 40;
 constexpr size_t kMaxRows = 9;
+constexpr gfx::Insets kPadding = gfx::Insets::TLBR(4, 8, 8, 8);
 
 struct Item {
   std::u16string title;
@@ -135,7 +138,7 @@ void OpenUrlIn(BrowserWindowInterface* browser, CommandBarMode mode, const GURL&
 }
 
 // Opens `url` in the tab whose address the bar edits (a little window's), in its window, which
-// comes to the front; nothing if that tab has gone.
+// comes to the front (a search may have asked for an engine first); nothing if that tab has gone.
 void OpenUrlInTab(tabs::TabHandle handle, const GURL& url) {
   tabs::TabInterface* tab = handle.Get();
   BrowserWindowInterface* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
@@ -188,10 +191,10 @@ class RowButton : public views::Button {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(0, 12), 12));
     layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
-    SetPreferredSize(gfx::Size(kWidth - 16, kRowHeight));
+    SetPreferredSize(gfx::Size(kCommandBarWidth - 16, kRowHeight));
     auto* title = AddChildView(std::make_unique<views::Label>(item.title));
     title->SetElideBehavior(gfx::ELIDE_TAIL);
-    title->SetMaximumWidthSingleLine(kWidth / 2);
+    title->SetMaximumWidthSingleLine(kCommandBarWidth / 2);
     auto* subtitle = AddChildView(std::make_unique<views::Label>(item.subtitle));
     subtitle->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
     subtitle->SetElideBehavior(gfx::ELIDE_TAIL);
@@ -222,10 +225,18 @@ class CommandBarView : public views::View, public views::TextfieldController {
   METADATA_HEADER(CommandBarView, views::View)
 
  public:
-  CommandBarView(CommandBar* bar, SidebarController* controller, CommandBarMode mode)
-      : bar_(bar), controller_(controller), mode_(mode) {
-    SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical,
-                                                        gfx::Insets::TLBR(4, 8, 8, 8), 0));
+  CommandBarView(CommandBar* bar,
+                 BrowserWindowInterface* browser,
+                 SidebarController* controller,
+                 CommandBarMode mode,
+                 tabs::TabInterface* tab)
+      : bar_(bar),
+        browser_(browser),
+        controller_(controller),
+        mode_(mode),
+        tab_(tab ? tab->GetHandle() : tabs::TabHandle()) {
+    SetLayoutManager(
+        std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical, kPadding, 0));
     SetBackground(views::CreateRoundedRectBackground(ui::kColorSysSurface, kRadius));
     SetBorder(views::CreateRoundedRectBorder(1, kRadius, ui::kColorSysDivider));
 
@@ -240,8 +251,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
     results_->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical, gfx::Insets(), 0));
 
-    BrowserWindowInterface* browser = controller_->browser();
-    tabs::TabInterface* const target = controller_->command_bar_tab();
+    tabs::TabInterface* const target = tab_.Get();
     if (mode_ == CommandBarMode::kRenameTab) {
       // The tab's own name, or the title it shows unnamed (a pinned tab's link's title) to start
       // from.
@@ -260,7 +270,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
           base::UTF8ToUTF16(controller_->GetSpaces()[controller_->GetActiveIndex()].name));
     } else if (mode_ == CommandBarMode::kEditAddress) {
       field_->SetPlaceholderText(u"Edit the address, or search");
-      if (content::WebContents* contents = browser->GetTabStripModel()->GetActiveWebContents()) {
+      if (content::WebContents* contents = browser_->GetTabStripModel()->GetActiveWebContents()) {
         field_->SetText(base::UTF8ToUTF16(contents->GetVisibleURL().spec()));
       }
     } else if (mode_ == CommandBarMode::kLittleWindow && target) {
@@ -283,6 +293,12 @@ class CommandBarView : public views::View, public views::TextfieldController {
   void FocusField() {
     field_->RequestFocus();
     field_->SelectAll(false);
+  }
+
+  // Its height with as many results as it lists.
+  int FullHeight() const {
+    return field_->GetPreferredSize().height() + static_cast<int>(kMaxRows) * kRowHeight +
+           GetInsets().height() + kPadding.height();
   }
 
   std::u16string TextForTesting() const { return std::u16string(field_->GetText()); }
@@ -340,7 +356,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
   }
 
  private:
-  BrowserWindowInterface* browser() { return controller_->browser(); }
+  BrowserWindowInterface* browser() { return browser_; }
 
   // What the address result says it does.
   const char16_t* GoLabel() const {
@@ -348,7 +364,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
       case CommandBarMode::kNewTab:
         return u"Open in new tab";
       case CommandBarMode::kLittleWindow:
-        return controller_->command_bar_tab() ? u"Go" : u"Open in a little window";
+        return tab_.Get() ? u"Go" : u"Open in a little window";
       default:
         return u"Go";
     }
@@ -356,7 +372,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
 
   // The tab whose address the bar edits: a little window's (its pages open there), if any.
   std::optional<tabs::TabHandle> EditedTab() {
-    tabs::TabInterface* const target = controller_->command_bar_tab();
+    tabs::TabInterface* const target = tab_.Get();
     if (mode_ == CommandBarMode::kLittleWindow && target) {
       return target->GetHandle();
     }
@@ -399,7 +415,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
 
   // The one result of a bar renaming a tab or editing a pinned tab's link (docs/ux.md §6).
   void AddTabEditItem(const std::u16string& query) {
-    tabs::TabInterface* const target = controller_->command_bar_tab();
+    tabs::TabInterface* const target = tab_.Get();
     if (!target) {
       return;
     }
@@ -647,7 +663,8 @@ class CommandBarView : public views::View, public views::TextfieldController {
       return;
     }
 
-    const auto spaces = controller_->GetSpaces();
+    // A little window's bar has no controller, and lists no tabs (OffersResult).
+    const auto spaces = controller_ ? controller_->GetSpaces() : std::vector<Space>();
     const auto tab_item = [&](const TabEntry& tab, double score) {
       const Space& space = spaces[tab.space_index];
       return Item{tab.title.empty() ? DisplayHost(tab.url) : tab.title,
@@ -656,7 +673,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
                   base::BindRepeating(&SidebarController::GoToTab, controller_->GetWeakPtr(), tab)};
     };
 
-    const bool tabs = OffersResult(mode_, CommandBarResult::kOpenTab);
+    const bool tabs = controller_ && OffersResult(mode_, CommandBarResult::kOpenTab);
     if (query.empty()) {
       // Recent: this space's tabs, then other spaces'.
       for (const TabEntry& tab : tabs ? controller_->GetAllTabs() : std::vector<TabEntry>()) {
@@ -674,8 +691,8 @@ class CommandBarView : public views::View, public views::TextfieldController {
         items_.push_back(tab_item(tab, s + ResultBoost(CommandBarResult::kOpenTab)));
       }
     }
-    for (Item& command :
-         OffersResult(mode_, CommandBarResult::kCommand) ? Commands() : std::vector<Item>()) {
+    const bool commands = controller_ && OffersResult(mode_, CommandBarResult::kCommand);
+    for (Item& command : commands ? Commands() : std::vector<Item>()) {
       if (double s = MatchScore(query, command.title); s > 0) {
         command.score = s + ResultBoost(CommandBarResult::kCommand);
         items_.push_back(std::move(command));
@@ -687,7 +704,7 @@ class CommandBarView : public views::View, public views::TextfieldController {
         items_.push_back(std::move(bookmark));
       }
     }
-    if (OffersResult(mode_, CommandBarResult::kArchivedTab)) {
+    if (controller_ && OffersResult(mode_, CommandBarResult::kArchivedTab)) {
       for (Item& tab : MatchingArchivedTabs(query)) {
         items_.push_back(std::move(tab));
       }
@@ -867,8 +884,10 @@ class CommandBarView : public views::View, public views::TextfieldController {
   }
 
   raw_ptr<CommandBar> bar_;
-  raw_ptr<SidebarController> controller_;
+  raw_ptr<BrowserWindowInterface> browser_;
+  raw_ptr<SidebarController> controller_;  // null in a little window
   const CommandBarMode mode_;
+  const tabs::TabHandle tab_;  // the tab the bar acts on (CommandBar::Show), if any
   raw_ptr<views::Textfield> field_ = nullptr;
   raw_ptr<views::View> results_ = nullptr;
   std::vector<raw_ptr<RowButton>> rows_;
@@ -884,8 +903,10 @@ class CommandBarView : public views::View, public views::TextfieldController {
 BEGIN_METADATA(CommandBarView)
 END_METADATA
 
-CommandBar::CommandBar(SidebarController* controller, views::Widget* browser_widget)
-    : controller_(controller), browser_widget_(browser_widget) {}
+CommandBar::CommandBar(BrowserWindowInterface* browser,
+                       SidebarController* controller,
+                       views::Widget* browser_widget)
+    : browser_(browser), controller_(controller), browser_widget_(browser_widget) {}
 
 namespace {
 
@@ -895,7 +916,6 @@ CommandBar* g_open_bar = nullptr;
 }  // namespace
 
 CommandBar::~CommandBar() {
-  returns_to_ = nullptr;
   Close();
 }
 
@@ -923,6 +943,20 @@ std::optional<std::u16string> CommandBarTextForTesting() {
   return g_open_bar ? g_open_bar->TextForTesting() : std::nullopt;
 }
 
+BrowserWindowInterface* CommandBar::WindowForTesting() const {
+  // Not only the window it was made for: `browser_`'s own, in case the two aren't the same.
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  return widget_ && view && widget_->parent() == view->GetWidget() &&
+                 view->GetWidget()->GetWindowBoundsInScreen().Intersects(
+                     widget_->GetWindowBoundsInScreen())
+             ? browser_.get()
+             : nullptr;
+}
+
+BrowserWindowInterface* CommandBarWindowForTesting() {
+  return g_open_bar ? g_open_bar->WindowForTesting() : nullptr;
+}
+
 bool CloseCommandBarForTesting() {
   if (!g_open_bar) {
     return false;
@@ -931,14 +965,9 @@ bool CloseCommandBarForTesting() {
   return true;
 }
 
-void CommandBar::Show(CommandBarMode mode) {
-  returns_to_ = nullptr;  // this bar takes the front
+void CommandBar::Show(CommandBarMode mode, tabs::TabInterface* tab) {
+  CHECK(controller_ || mode == CommandBarMode::kLittleWindow);
   Close();
-  tabs::TabInterface* tab = controller_->command_bar_tab();
-  BrowserWindowInterface* tab_window = tab ? tab->GetBrowserWindowInterface() : nullptr;
-  if (tab_window && tab_window != controller_->browser()) {
-    returns_to_ = tab_window->GetWeakPtr();
-  }
   widget_ = std::make_unique<views::Widget>();
   // TYPE_POPUP: no non-client view, so the contents view can be set directly.
   views::Widget::InitParams params(views::Widget::InitParams::CLIENT_OWNS_WIDGET,
@@ -950,7 +979,8 @@ void CommandBar::Show(CommandBarMode mode) {
   params.rounded_corners = gfx::RoundedCornersF(kRadius);
   params.name = "LittleBrowserCommandBar";
   widget_->Init(std::move(params));
-  view_ = widget_->SetContentsView(std::make_unique<CommandBarView>(this, controller_, mode));
+  view_ = widget_->SetContentsView(
+      std::make_unique<CommandBarView>(this, browser_, controller_, mode, tab));
   observation_.Observe(widget_.get());
   UpdateBounds();
   widget_->Show();
@@ -973,31 +1003,17 @@ void CommandBar::Close() {
   // (e.g. activation changes during destruction) see the bar as closed.
   std::unique_ptr<views::Widget> widget = std::move(widget_);
   widget.reset();
-  // Closed with Esc or a click away, or a result picked (which brings it up too): the window the
-  // bar was for comes back up, after the activation changes of the bar's closing.
-  base::WeakPtr<BrowserWindowInterface> window = returns_to_;
-  returns_to_ = nullptr;
-  if (window) {
-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(
-                       [](base::WeakPtr<BrowserWindowInterface> window) {
-                         if (window) {
-                           window->GetWindow()->Activate();
-                         }
-                       },
-                       window));
-  }
 }
 
 void CommandBar::UpdateBounds() {
   if (!widget_ || !view_) {
     return;
   }
-  const gfx::Rect parent = browser_widget_->GetWindowBoundsInScreen();
-  const int width = std::min(kWidth, std::max(320, parent.width() - 80));
+  const gfx::Rect window = browser_widget_->GetWindowBoundsInScreen();
+  const gfx::Rect work_area = display::Screen::Get()->GetDisplayMatching(window).work_area();
+  const int width = CommandBarWidth(window.width(), work_area.width());
   const int height = view_->GetPreferredSize(views::SizeBounds(width, {})).height();
-  widget_->SetBounds(gfx::Rect(parent.x() + (parent.width() - width) / 2,
-                               parent.y() + parent.height() * 14 / 100, width, height));
+  widget_->SetBounds(CommandBarBounds(window, work_area, height, view_->FullHeight()));
 }
 
 void CommandBar::OnWidgetActivationChanged(views::Widget* widget, bool active) {

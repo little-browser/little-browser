@@ -458,6 +458,8 @@ if (!is_android) {
   source_set("model") {
     configs += [ ":unsafe_buffers" ]
     sources = [
+      "browser/command_bar/command_bar_bounds.cc",
+      "browser/command_bar/command_bar_bounds.h",
       "browser/command_bar/new_tab_rules.cc",  # ⌘T on a window's blank tab
       "browser/command_bar/new_tab_rules.h",
       "browser/demo/demo_log.cc",  # the demos' result log, for the updater's demo too
@@ -632,6 +634,7 @@ if (!is_android) {
       "browser/bookmarks/bookmark_merge_unittest.cc",
       "browser/demo/demo_log_unittest.cc",
       "browser/command_bar/command_matching_unittest.cc",
+      "browser/command_bar/command_bar_bounds_unittest.cc",
       "browser/command_bar/new_tab_rules_unittest.cc",
       "browser/extensions/extension_icons_unittest.cc",
       "browser/extensions/update_check_unittest.cc",

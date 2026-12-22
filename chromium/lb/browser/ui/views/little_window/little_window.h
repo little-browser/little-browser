@@ -79,13 +79,13 @@ bool MoveLittleWindowToSpace(BrowserWindowInterface* browser);
 void AddLittleWindowControls(views::View* toolbar, BrowserWindowInterface* browser);
 
 // Cmd+Option+N: the command bar, over `browser`, where what is chosen opens in a new little
-// window. In a window without our sidebar (a little window), the bar comes from the profile's
-// window with tabs, and with none, from a new one. Always handles the command.
+// window. In a window with no command bar (an app's), the bar comes from the profile's window with
+// tabs, and with none, from a new one. Always handles the command.
 bool ShowLittleWindowCommandBar(BrowserWindowInterface* browser);
 
-// A click on little window `little`'s address, or ⌘L in it: the command bar (from the same
-// window as ShowLittleWindowCommandBar) holding its page's address, where what is chosen opens in
-// that little window. False if `little` isn't a little window with a page.
+// A click on little window `little`'s address, or ⌘L in it: the command bar, over that little
+// window, holding its page's address, where what is chosen opens in it. False if `little` isn't a
+// little window with a page.
 bool ShowLittleWindowAddressBar(BrowserWindowInterface* little);
 // Clicks `little`'s address as the mouse does; false if it has none. For the
 // --lb-sidebar-demo=little-window-menu check.

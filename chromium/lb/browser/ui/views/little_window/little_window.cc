@@ -41,6 +41,7 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/little_window/little_window_rules.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
+#include "lb/browser/ui/views/command_bar/command_bar.h"
 #include "lb/browser/ui/views/copy_icon.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
@@ -118,11 +119,17 @@ void AddAsActiveTab(BrowserWindowInterface* window,
                                              AddTabTypes::ADD_ACTIVE);
 }
 
-// The space shown by `profile`'s most recently used window with tabs, or "" if it has none.
-std::string SpaceNameFor(Profile* profile) {
+// `profile`'s most recently used window with tabs, hidden or not: where a little window's page
+// opens. Null if it has none.
+SidebarController* TabbedWindowOf(Profile* profile) {
   BrowserWindowInterface* window =
       ProfileBrowserCollection::GetForProfile(profile)->FindTabbedBrowser();
-  SidebarController* controller = window ? SidebarController::FromBrowser(window) : nullptr;
+  return window ? SidebarController::FromBrowser(window) : nullptr;
+}
+
+// The space shown by `profile`'s most recently used window with tabs, or "" if it has none.
+std::string SpaceNameFor(Profile* profile) {
+  SidebarController* controller = TabbedWindowOf(profile);
   if (!controller) {
     return std::string();
   }
@@ -133,7 +140,8 @@ std::string SpaceNameFor(Profile* profile) {
 
 // "Copy URL" and "Open in <space>" at the end of a little window's toolbar row. The space's name
 // is read again whenever spaces change (renamed, switched) and when the window comes to the
-// front (another window with tabs may have been used since).
+// front (another window with tabs may have been used since). They also hold the window's command
+// bar, which shows over it.
 class LittleWindowControls : public views::View, public views::WidgetObserver {
   METADATA_HEADER(LittleWindowControls, views::View)
 
@@ -170,14 +178,28 @@ class LittleWindowControls : public views::View, public views::WidgetObserver {
   views::MdTextButton* move_button() { return move_; }
   views::ImageButton* copy_button() { return copy_; }
 
+  // Names the space "Open in <space>" opens the page in, as it is now.
+  void UpdateLabel() { move_->SetText(OpenInSpaceLabel(SpaceNameFor(browser_->GetProfile()))); }
+
+  // The command bar over this window: on `tab`'s address, or null for a new little window.
+  bool ShowCommandBar(tabs::TabInterface* tab) {
+    if (!command_bar_) {
+      return false;
+    }
+    command_bar_->Show(CommandBarMode::kLittleWindow, tab);
+    return true;
+  }
+
   // views::View:
   void AddedToWidget() override {
     observation_.Observe(GetWidget());
+    command_bar_ = std::make_unique<CommandBar>(browser_, /*controller=*/nullptr, GetWidget());
     WatchAddress();
     MaybeScheduleUiSnapshot(GetWidget(), "lb-ui-snapshot-little-window");
   }
   void RemovedFromWidget() override {
     observation_.Reset();
+    command_bar_.reset();
     StopAddressClick();
   }
   ~LittleWindowControls() override { StopAddressClick(); }
@@ -193,8 +215,6 @@ class LittleWindowControls : public views::View, public views::WidgetObserver {
   void OnWidgetDestroying(views::Widget* widget) override { observation_.Reset(); }
 
  private:
-  void UpdateLabel() { move_->SetText(OpenInSpaceLabel(SpaceNameFor(browser_->GetProfile()))); }
-
   // The toolbar this row is in has the location bar.
   void WatchAddress() {
     auto* toolbar = address_ ? nullptr : views::AsViewClass<ToolbarView>(parent());
@@ -216,6 +236,7 @@ class LittleWindowControls : public views::View, public views::WidgetObserver {
   raw_ptr<BrowserWindowInterface> browser_;
   raw_ptr<views::ImageButton> copy_ = nullptr;
   raw_ptr<views::MdTextButton> move_ = nullptr;
+  std::unique_ptr<CommandBar> command_bar_;  // while in a window
   // A click on the address (Chromium's read-only one) opens the command bar on it
   // (ShowLittleWindowAddressBar) instead of selecting its text.
   AddressClick address_click_{base::BindRepeating(
@@ -228,6 +249,20 @@ class LittleWindowControls : public views::View, public views::WidgetObserver {
 
 BEGIN_METADATA(LittleWindowControls)
 END_METADATA
+
+// Little window `browser`'s, or null if it isn't one.
+LittleWindowControls* ControlsOf(BrowserWindowInterface* browser) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
+  if (!view || !view->toolbar()) {
+    return nullptr;
+  }
+  for (views::View* child : view->toolbar()->children()) {
+    if (auto* controls = views::AsViewClass<LittleWindowControls>(child)) {
+      return controls;
+    }
+  }
+  return nullptr;
+}
 
 }  // namespace
 
@@ -338,16 +373,14 @@ void AddLittleWindowControls(views::View* toolbar, BrowserWindowInterface* brows
 
 namespace {
 
-// The command bar's controller for `browser`: its own, or, in a window without our sidebar (a
-// little window), the profile's window with tabs (brought to the front), and with none, a new one.
+// The command bar's controller for `browser`: its own, or, in a window with no command bar (an
+// app's), the profile's window with tabs (brought to the front), and with none, a new one.
 SidebarController* CommandBarControllerFor(BrowserWindowInterface* browser) {
   SidebarController* controller = SidebarController::FromBrowser(browser);
   if (!controller) {
-    BrowserWindowInterface* window =
-        ProfileBrowserCollection::GetForProfile(browser->GetProfile())->FindTabbedBrowser();
-    controller = window ? SidebarController::FromBrowser(window) : nullptr;
+    controller = TabbedWindowOf(browser->GetProfile());
     if (controller) {
-      window->GetWindow()->Activate();
+      controller->browser()->GetWindow()->Activate();
     }
   }
   if (!controller) {
@@ -361,6 +394,10 @@ SidebarController* CommandBarControllerFor(BrowserWindowInterface* browser) {
 }  // namespace
 
 bool ShowLittleWindowCommandBar(BrowserWindowInterface* browser) {
+  if (LittleWindowControls* controls = ControlsOf(browser);
+      controls && controls->ShowCommandBar(/*tab=*/nullptr)) {
+    return true;
+  }
   if (SidebarController* controller = CommandBarControllerFor(browser)) {
     controller->ShowCommandBar(CommandBarMode::kLittleWindow);
   }
@@ -372,10 +409,8 @@ bool ShowLittleWindowAddressBar(BrowserWindowInterface* little) {
   if (!tab || WindowKindOf(little) != WindowKind::kLittle) {
     return false;
   }
-  if (SidebarController* controller = CommandBarControllerFor(little)) {
-    controller->ShowCommandBarForTab(CommandBarMode::kLittleWindow, tab);
-  }
-  return true;
+  LittleWindowControls* controls = ControlsOf(little);
+  return controls && controls->ShowCommandBar(tab);
 }
 
 bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little) {
@@ -394,23 +429,6 @@ bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little) {
   }
   return true;
 }
-
-namespace {
-
-LittleWindowControls* ControlsOf(BrowserWindowInterface* browser) {
-  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
-  if (!view || !view->toolbar()) {
-    return nullptr;
-  }
-  for (views::View* child : view->toolbar()->children()) {
-    if (auto* controls = views::AsViewClass<LittleWindowControls>(child)) {
-      return controls;
-    }
-  }
-  return nullptr;
-}
-
-}  // namespace
 
 std::u16string GetOpenInSpaceLabelForTesting(BrowserWindowInterface* browser) {
   LittleWindowControls* controls = ControlsOf(browser);

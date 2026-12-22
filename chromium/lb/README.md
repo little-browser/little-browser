@@ -133,6 +133,8 @@ lb/browser/spaces/archive_rules.*   auto-archive's choices on Chromium's types: 
                                     use (unit tested)
 lb/browser/spaces/swipe_tracker.*   two-finger swipe → one space switch per gesture
 lb/browser/command_bar/command_matching.*  command bar scoring and "is this an address?"
+lb/browser/command_bar/command_bar_bounds.*  desktop: where the command bar goes over its window,
+                                    always on the screen (unit tested)
 lb/browser/command_bar/new_tab_rules.*  desktop: where a Cmd+T pick opens, and when a window opens
                                     with the command bar up (unit tested)
 lb/browser/tabs/pinned_close.*      what closing a tab does: close, sleep or only hide (lb-core's
@@ -502,8 +504,9 @@ and that Cmd+Shift+M (the profile menu's command) opens a menu (the ⋮ menu);
 choosing it opens a little window) the File menu has "New little window" after "New Incognito window"
 with ⌥⌘N, that the window enables it, and that choosing it opens the command bar for a little
 window, where an address opens one, marked in the Window menu (the browser window unmarked), and
-that a click on its address opens the command bar holding it, where another address loads in
-that same little window, Esc in it brings the little window back in front, and a search typed
+that a click on its address opens the command bar over it, holding the address, where another
+address loads in that same little window, after Esc in it the little window is still in front with
+the keyboard (checked while the browser is the active app), and a search typed
 there opens in that little window (choosing a search engine first if the choice comes up);
 `=quit-warning` (Linux) checks the warning is on by default, Exit asks, Exit again while it asks
 opens no second question and doesn't quit, and Cancel closes it with the browser still running;
@@ -656,7 +659,8 @@ page asking "Leave site?" must ask and close on "Leave"; a Peek in a little wind
 split view and "Open as tab" must move its page into the window with tabs; Cmd+click in a little window must open a tab behind in
 the space's window with the little window's notice, whose click brings that tab up, and the
 notice must go when its window closes; Cmd+Option+N's command bar must open a little window (90% of
-its parent window, centred on it, "Open in <space>" following the space's name, Copy URL) whose button moves it into
+its parent window, centred on it, "Open in <space>" following the space's name, Copy URL), Cmd+L and
+Cmd+Option+N in it must open the command bar over it, and its button must move it into
 a tab, and a link's "Open Link in Little Window" must open one too; it then closes what it opened
 and deletes its pages (with `--lb-ui-snapshot-peek=<png>`,
 `--lb-ui-snapshot-peek-find=<png>`, `--lb-ui-snapshot-little-window=<png>` or

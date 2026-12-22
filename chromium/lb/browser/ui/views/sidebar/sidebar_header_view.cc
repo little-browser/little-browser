@@ -122,7 +122,8 @@ SidebarHeaderView::~SidebarHeaderView() {
 }
 
 void SidebarHeaderView::AddedToWidget() {
-  command_bar_ = std::make_unique<CommandBar>(controller_.get(), GetWidget());
+  command_bar_ =
+      std::make_unique<CommandBar>(controller_->browser(), controller_.get(), GetWidget());
   controller_->SetShowCommandBarCallback(
       base::BindRepeating(&SidebarHeaderView::ShowCommandBar, weak_factory_.GetWeakPtr()));
 
@@ -169,7 +170,7 @@ bool SidebarHeaderView::AcceleratorPressed(const ui::Accelerator& accelerator) {
 
 void SidebarHeaderView::ShowCommandBar(CommandBarMode mode) {
   if (command_bar_) {
-    command_bar_->Show(mode);
+    command_bar_->Show(mode, controller_->command_bar_tab());
   }
 }
 

@@ -519,8 +519,9 @@ groups, Teal makes cyan); the group menu changes it.
   little window. Also: a link's context menu **“Open Link in Little Window”**. A page's own popups
   (`window.open` with a size) are little windows too.
 - A click on a little window's address, or ⌘L in it, opens the command bar holding that address
-  (“Edit the address, or search”); what you pick opens in that little window. Esc, or a click
-  away from the command bar, closes it and brings the little window back to the front.
+  (“Edit the address, or search”); what you pick opens in that little window. The command bar
+  shows over the little window, as it does over any window it is opened in; ⌥⌘N in a little window
+  shows it there too. Esc, or a click away from the command bar, closes it.
 - **Links from other apps** (a mail link, `open <url>` in Terminal, a script running the browser
   with a URL while it runs) open each in a little window of its own, not in a tab of the main
   window, in guest or private mode when that was asked for or a policy requires it. Browser pages

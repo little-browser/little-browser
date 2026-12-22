@@ -839,6 +839,9 @@ fits, always on the screen. ⌥⌘N is `IDC_NEW_LITTLE_WINDOW`,
 an id of ours (`lb/browser/ui/lb_command_ids.h`) that Chromium's command table doesn't list, so
 `lb::HandleCommandFirst` handles it before that table: it opens the command bar in its
 little-window mode, which lists only pages to open (`OffersResult`), in a new little window.
+A little window has a command bar of its own (`lb::CommandBar` without a `SidebarController`, owned
+by the controls in its toolbar row), so the bar on its address, or ⌥⌘N's, is a child of the little
+window and shows over it, whether or not a window with tabs is open.
 `patches/lb/little-window-shortcut.patch` maps the key, taking it from "New Split Tab", which has it
 in Chromium on macOS. `patches/lb/little-window-menu.patch` adds the File menu's "New little
 window" (`little_window_menu.mm`, right after "New Incognito window", with ⌥⌘N) and has every

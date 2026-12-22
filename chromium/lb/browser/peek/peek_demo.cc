@@ -102,6 +102,7 @@ namespace lb {
 namespace {
 
 constexpr char kMode[] = "peek";
+constexpr char kRenamedSpace[] = "Peek demo";  // what the space is called for a while
 constexpr base::TimeDelta kPollEvery = base::Milliseconds(16);
 constexpr base::TimeDelta kStepLimit = base::Seconds(15);
 
@@ -309,9 +310,14 @@ class PeekDemo {
         window_start_ = gfx::Rect();
       }
       RestoreSidebar();
+      if (!space_name_.empty() && SpaceName() == kRenamedSpace) {
+        SidebarController* controller = SidebarController::FromBrowser(browser_.get());
+        controller->RenameSpace(controller->GetActiveIndex(), space_name_);
+      }
     }
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* b) {
-      if (WindowKindOf(b) == WindowKind::kLittle && b->GetProfile() == browser_->GetProfile()) {
+      if (browser_ && WindowKindOf(b) == WindowKind::kLittle &&
+          b->GetProfile() == browser_->GetProfile()) {
         b->GetWindow()->Close();
       }
       return true;
@@ -1743,16 +1749,33 @@ class PeekDemo {
     ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste).WriteText(clipboard_before_);
     // The label follows the space's name.
     SidebarController* controller = SidebarController::FromBrowser(browser_.get());
-    controller->RenameSpace(controller->GetActiveIndex(), "Peek demo");
-    WaitFor("the renamed space in the label", Is(&PeekDemo::LabelRenamed), &PeekDemo::OpenInSpace);
+    controller->RenameSpace(controller->GetActiveIndex(), kRenamedSpace);
+    WaitFor("the renamed space in the label", Is(&PeekDemo::LabelRenamed),
+            &PeekDemo::LittleWindowBar);
   }
   bool LabelRenamed() {
-    return little_ && GetOpenInSpaceLabelForTesting(little_.get()) == OpenInSpaceLabel("Peek demo");
+    return little_ &&
+           GetOpenInSpaceLabelForTesting(little_.get()) == OpenInSpaceLabel(kRenamedSpace);
   }
-  void OpenInSpace() {
+
+  // 14a. The little window's command bar shows over it, not over the window with tabs, both on its
+  // address (Cmd+L) and for another little window (Cmd+Option+N).
+  void LittleWindowBar() {
     Check("label_follows_space", true);
     SidebarController* controller = SidebarController::FromBrowser(browser_.get());
     controller->RenameSpace(controller->GetActiveIndex(), space_name_);
+    chrome::ExecuteCommand(little_.get(), IDC_FOCUS_LOCATION);
+    Check("little_window_address_bar_over_it",
+          CommandBarWindowForTesting() == little_.get() &&
+              CommandBarTextForTesting() == base::UTF8ToUTF16(url_c_.spec()));
+    CloseCommandBarForTesting();
+    chrome::ExecuteCommand(little_.get(), IDC_NEW_LITTLE_WINDOW);
+    Check("little_window_new_bar_over_it",
+          CommandBarWindowForTesting() == little_.get() && CommandBarTextForTesting() == u"");
+    CloseCommandBarForTesting();
+    OpenInSpace();
+  }
+  void OpenInSpace() {
     ClickOpenInSpaceForTesting(little_.get());
     WaitFor("the page to move into a tab", Is(&PeekDemo::MovedIsActiveTabNoLittle),
             &PeekDemo::LinkMenu);

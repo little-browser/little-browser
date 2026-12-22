@@ -46,7 +46,8 @@ namespace lb {
 //   - in a little window, Peek offers no split view and "Open as tab" moves its page here;
 //   - Cmd+Option+N opens the command bar, and an address chosen there opens in a little window
 //     (a page of 960 x 680 with "Open in <space>", following the space's name, and Copy URL),
-//     whose button moves its page into a tab here;
+//     whose button moves its page into a tab here; Cmd+L and Cmd+Option+N in it open the command
+//     bar over it;
 //   - a link's context menu has "Open Link in Little Window", which opens one.
 // It then closes the tabs and windows it opened and deletes its pages.
 // With --lb-ui-snapshot-peek=<png> it stops at the first open Peek, with

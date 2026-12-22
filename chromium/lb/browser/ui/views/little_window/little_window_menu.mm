@@ -26,6 +26,7 @@
 #include "lb/browser/ui/views/command_bar/command_bar.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
+#include "ui/base/base_window.h"
 #include "ui/gfx/native_ui_types.h"
 #include "url/gurl.h"
 
@@ -190,14 +191,17 @@ void WaitForSearchInLittleWindow(base::WeakPtr<BrowserWindowInterface> browser,
                base::Milliseconds(100));
 }
 
-// Esc in the bar the little window's address opened: the little window comes back in front of
-// the window the bar showed over.
-void CheckLittleWindowBackInFront(base::WeakPtr<BrowserWindowInterface> browser,
-                                  std::string detail) {
+// Esc in the bar the little window's address opened: the little window stays in front of the
+// window with tabs.
+void CheckLittleWindowInFront(base::WeakPtr<BrowserWindowInterface> browser, std::string detail) {
   BrowserWindowInterface* little = OnlyLittleWindow();
   const bool in_front = browser && little && InFrontOf(little, browser.get());
-  detail += std::string(" back_in_front_after_esc=") + (in_front ? "1" : "0");
-  if (!in_front) {
+  detail += std::string(" in_front_after_esc=") + (in_front ? "1" : "0");
+  // It has the keyboard too, unless the browser isn't the active app: then no window has.
+  const bool keyboard = !NSApp.active || (little && little->GetWindow()->IsActive());
+  detail += std::string(" keyboard_after_esc=") +
+            (NSApp.active ? keyboard ? "1" : "0" : "not-checked(the app isn't active)");
+  if (!in_front || !keyboard) {
     ReportDemo(kMode, false, detail);
     return;
   }
@@ -231,7 +235,7 @@ void WaitForEditedLittleWindow(base::WeakPtr<BrowserWindowInterface> browser,
       ReportDemo(kMode, false, detail);
       return;
     }
-    PostDemoTask(base::BindOnce(&CheckLittleWindowBackInFront, browser, detail),
+    PostDemoTask(base::BindOnce(&CheckLittleWindowInFront, browser, detail),
                  base::Milliseconds(500));
     return;
   }
@@ -272,13 +276,16 @@ void WaitForLittleWindow(base::WeakPtr<BrowserWindowInterface> browser,
     });
     const bool clicked = little_browser && ClickLittleWindowAddressForTesting(little_browser);
     const std::optional<std::u16string> text = CommandBarTextForTesting();
+    // Over the little window, which it is for.
+    const bool over = little_browser && CommandBarWindowForTesting() == little_browser;
     const bool prefilled = text && *text == base::UTF8ToUTF16(std::string_view(kPage));
     const bool edited =
         prefilled && RunFirstCommandBarResultForTesting(base::UTF8ToUTF16(std::string_view(kEditedPage)));
     detail += std::string(" address_click=") + (clicked ? "1" : "0") +
+              " bar_over_little_window=" + (over ? "1" : "0") +
               " bar_holds_address=" + (prefilled ? "1" : "0") +
               (prefilled ? "" : " bar_text=" + (text ? base::UTF16ToUTF8(*text) : "none"));
-    if (!opened || !marked || !edited) {
+    if (!opened || !marked || !over || !edited) {
       ReportDemo(kMode, false, detail);
       return;
     }
