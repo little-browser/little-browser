@@ -3177,6 +3177,43 @@ public class LbPhoneShellTest {
         assertEquals("c", AllTabsViewTest.pageShown(home));
     }
 
+    // Home swiped to another space's page: its address and the panel's New tab are for a new tab in
+    // that space, as the page's ＋ is.
+    @Test
+    public void homesAddressAndPanelMakeTabsInTheSpaceInView() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(w.activity);
+        View spaceButton = new View(w.activity);
+        android.widget.EditText address = new android.widget.EditText(w.activity);
+        bar.addView(spaceButton);
+        bar.addView(address);
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        mWindows.add(w);
+        LbPhoneShell.SidebarToolbar toolbar = mock(LbPhoneShell.SidebarToolbar.class);
+        w.shell.setSidebarToolbar(toolbar);
+        assertEquals("a", w.shell.currentSpaceId());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.homeForTesting().scrollToSpace("c");
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                w.activity.getWindow().getDecorView().getViewTreeObserver(),
+                "dispatchOnGlobalFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, null),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, address));
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertEquals("c", w.shell.currentSpaceId());
+        verify(toolbar).focusAddress();
+
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.homeForTesting().scrollToSpace("a");
+        w.shell.onPanelAction(PagePanel.Action.NEW_TAB);
+        assertEquals("a", w.shell.currentSpaceId());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+    }
+
     /** Every text shown in {@code view} and its children. */
     private static List<String> textsIn(@Nullable View view) {
         List<String> texts = new ArrayList<>();

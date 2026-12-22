@@ -201,7 +201,19 @@ public class LbPhoneShell {
                             NewTabSearch.isOn(mActivity),
                             home != null && home.isShown(),
                             home != null && home.isForNewTab());
-            if (Home.typingOpensTabFirst(forNewTab, mSelector.getCurrentTab() != null)) {
+            String space = newTabSpace();
+            if (!space.equals(mSpaceId)) {
+                // Home is swiped to another space's page: the search is for a new tab there, as
+                // that page's ＋ starts it, once the address has let go of this space's.
+                mActivity
+                        .getWindow()
+                        .getDecorView()
+                        .post(
+                                () -> {
+                                    newFocus.clearFocus();
+                                    searchForNewTab(space);
+                                });
+            } else if (Home.typingOpensTabFirst(forNewTab, mSelector.getCurrentTab() != null)) {
                 // The incognito tabs' page with none open: no tab to search from, so a new one,
                 // as its ＋ makes, and the address is typed in there.
                 openNewTab(mSelector.isIncognitoSelected());
@@ -3150,9 +3162,17 @@ public class LbPhoneShell {
             }
         }
         mSelector.selectModel(/* incognito= */ false);
+        // Home's page is this space's too, so the address typed in is.
+        homeBackToOwnSpace();
         startNewTabSearch(/* incognito= */ false);
         // Home stays, out of the way while the search is up: Cancel comes back to it.
         focusAddress();
+    }
+
+    /** The space a new tab goes in: that of home's page in view, else the window's. */
+    private String newTabSpace() {
+        String inView = mAllTabs == null ? null : mAllTabs.spaceIdInView();
+        return inView == null ? mSpaceId : inView;
     }
 
     /**
@@ -3390,7 +3410,7 @@ public class LbPhoneShell {
             case SEND_TO_DEVICE -> onMenuItem(mActivity, R.id.lb_menu_send_to_device);
             case ADD_TO_NEW_GROUP -> onMenuItem(mActivity, R.id.lb_menu_add_to_new_group);
             case CLOSE_TAB -> onMenuItem(mActivity, R.id.lb_menu_close_tab);
-            case NEW_TAB -> searchForNewTab(mSpaceId);
+            case NEW_TAB -> searchForNewTab(newTabSpace());
             case ARCHIVED_TABS -> showArchivedTabs();
             case ARCHIVE_NOW -> archiveNow();
             case IMPORT_BOOKMARKS -> mImportBookmarks.start();
