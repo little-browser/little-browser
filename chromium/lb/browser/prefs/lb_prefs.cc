@@ -15,6 +15,8 @@ namespace lb {
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
   registry->RegisterDictionaryPref(kSpaceTabsPref);
+  registry->RegisterDictionaryPref(kSyncedUnshownPref);
+  registry->RegisterDictionaryPref(kWindowTabsPref);
   registry->RegisterIntegerPref(kAutoArchivePref, 1);  // a week
   registry->RegisterListPref(kArchivePref);
   registry->RegisterBooleanPref(kAutoArchiveAskedPref, false);
@@ -32,6 +34,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kSearchChoiceShownPref, false);
   registry->RegisterBooleanPref(kPasswordManagerChoiceShownPref, false);
   registry->RegisterBooleanPref(kAutoPipAskedPref, false);
+  registry->RegisterBooleanPref(kSyncHistoryRemovedPref, false);
 }
 
 }  // namespace lb

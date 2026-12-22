@@ -16,23 +16,15 @@ TabCustom WithId() {
   return custom;
 }
 
-TEST(TabSyncIdsTest, AnOpenTodayTabKeepsItsId) {
-  EXPECT_EQ(TabCustomForSync(WithId(), /*pinned=*/false, /*reopened=*/false), WithId());
-}
-
-TEST(TabSyncIdsTest, APinnedTabHasNoTodayId) {
-  // Unpinned later, it gets a new one, not the one deleted when it was pinned.
-  const TabCustom custom = TabCustomForSync(WithId(), /*pinned=*/true, /*reopened=*/false);
-  EXPECT_TRUE(custom.sync_id.empty());
-  EXPECT_EQ(custom.name, u"Notes");
+TEST(TabSyncIdsTest, AnOpenTabKeepsItsId) {
+  EXPECT_EQ(TabCustomForSync(WithId(), /*reopened=*/false), WithId());
 }
 
 TEST(TabSyncIdsTest, AReopenedTabStartsOver) {
   // ⌘⇧T: its record was deleted when it closed.
-  const TabCustom custom = TabCustomForSync(WithId(), /*pinned=*/false, /*reopened=*/true);
+  const TabCustom custom = TabCustomForSync(WithId(), /*reopened=*/true);
   EXPECT_TRUE(custom.sync_id.empty());
   EXPECT_EQ(custom.name, u"Notes");
-  EXPECT_TRUE(TabCustomForSync(WithId(), /*pinned=*/true, /*reopened=*/true).sync_id.empty());
 }
 
 }  // namespace

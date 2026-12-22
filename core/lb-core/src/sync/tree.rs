@@ -14,17 +14,29 @@
 //!   it (anywhere below it) with a stamp later than the delete: those go to the nearest folder
 //!   above them that still exists. A folder re-created after its delete has them again.
 //! - A parent that isn't among the records (not arrived yet, or not one of the tree's kinds)
-//!   counts as the top level.
+//!   counts as the top level. So does a tab group that ended ([`holds`]): it doesn't take the tabs
+//!   in it along.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::clock::Stamp;
-use super::records::{Kind, RecordSet};
+use super::records::{Kind, Record, RecordSet};
 
 /// The field naming a record's parent.
 pub const PARENT: &str = "parent";
 /// The field holding a record's position key.
 pub const POSITION: &str = "position";
+
+/// Whether `parent` holds what names it as its parent: any folder, a deleted one too (what is in
+/// it goes with it), but a tab group only while it is there. Ungrouping deletes a group and keeps
+/// its tabs, and a tab another device put in it meanwhile stays open, outside any group.
+pub fn holds(parent: &Record) -> bool {
+    !(parent.is_deleted()
+        && matches!(
+            parent.kind,
+            Kind::TabGroup | Kind::TodayGroup | Kind::PinnedGroup
+        ))
+}
 
 /// Where each live record of a tree sits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,9 +49,15 @@ pub struct Tree {
 impl Tree {
     /// Reads the tree of the records of `kinds` in `set`, such as bookmarks and bookmark folders.
     pub fn read(set: &RecordSet, kinds: &[Kind]) -> Tree {
+        Tree::read_where(set, kinds, |_| true)
+    }
+
+    /// [`Tree::read`] over only the records `keep` takes (one profile's, one space's): a parent
+    /// it doesn't take counts as the top level.
+    pub fn read_where(set: &RecordSet, kinds: &[Kind], keep: impl Fn(&Record) -> bool) -> Tree {
         let records: BTreeMap<&str, _> = set
             .records()
-            .filter(|r| kinds.contains(&r.kind))
+            .filter(|r| kinds.contains(&r.kind) && keep(r))
             .map(|r| (r.id.as_str(), r))
             .collect();
 
@@ -48,7 +66,7 @@ impl Tree {
         for (&id, r) in &records {
             if let Some(field) = r.fields.get(PARENT) {
                 if let Some(parent) = field.value.as_str() {
-                    if records.contains_key(parent) {
+                    if records.get(parent).is_some_and(|p| holds(p)) {
                         links.insert(id, (parent, &field.stamp));
                     }
                 }

@@ -21,9 +21,11 @@
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/history/core/browser/history_service.h"
+#include "components/prefs/pref_service.h"
 #include "components/history/core/browser/history_service_observer.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/keyed_service/core/service_access_type.h"
+#include "lb/browser/prefs/lb_prefs.h"
 #include "lb/browser/sync/keyed_sync.h"
 #include "lb/browser/sync/mirror_rules.h"
 #include "lb/core_bridge/sync.rs.h"
@@ -60,7 +62,10 @@ class HistoryMirror : public KeyedMirror, public history::HistoryServiceObserver
   void OnURLVisited(history::HistoryService*, const history::VisitedURLInfo&) override {
     ReadSoon();
   }
-  void OnHistoryDeletions(history::HistoryService*, const history::DeletionInfo&) override {
+  void OnHistoryDeletions(history::HistoryService*, const history::DeletionInfo& info) override {
+    if (!info.is_from_expiration()) {
+      profile()->GetPrefs()->SetBoolean(kSyncHistoryRemovedPref, true);
+    }
     ReadSoon();
   }
   void HistoryServiceBeingDeleted(history::HistoryService*) override {
@@ -132,6 +137,17 @@ class HistoryMirror : public KeyedMirror, public history::HistoryServiceObserver
 
   // KeyedMirror:
   bool Loaded() const override { return visits_.loaded(); }
+
+  // History the user cleared, while this kind was off too, stays cleared; without that, none of
+  // the visits it had means that its database was lost or couldn't be opened.
+  bool RemovedSinceExport() override {
+    return profile()->GetPrefs()->GetBoolean(kSyncHistoryRemovedPref);
+  }
+  void Exported() override {
+    if (!read_timer_.IsRunning() && !tracker_.HasTrackedTasks()) {  // else the next read has it
+      profile()->GetPrefs()->ClearPref(kSyncHistoryRemovedPref);
+    }
+  }
 
   base::DictValue Local() override { return visits_.visits().Clone(); }
 

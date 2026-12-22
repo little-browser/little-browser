@@ -6,8 +6,8 @@
 
 namespace lb {
 
-TabCustom TabCustomForSync(TabCustom custom, bool pinned, bool reopened) {
-  if (pinned || reopened) {
+TabCustom TabCustomForSync(TabCustom custom, bool reopened) {
+  if (reopened) {
     custom.sync_id.clear();
   }
   return custom;

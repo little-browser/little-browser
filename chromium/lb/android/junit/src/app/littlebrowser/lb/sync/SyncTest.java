@@ -248,10 +248,16 @@ public class SyncTest {
         verify(mNatives).setSyncs(Sync.DATA_SETTINGS, false);
         Sync.lastSynced();
         verify(mNatives).lastSynced();
-        String[] live = {"t1"};
-        String[] wanted = {"t1", "t2"};
-        Sync.matchTodayTabs(live, wanted);
-        verify(mNatives).matchTodayTabs(live, wanted);
+        String[] liveIds = {"t1", ""};
+        String[] liveLinks = {"https://a/", "https://b/"};
+        String[] wantedIds = {"t1", "t2"};
+        String[] wantedLinks = {"https://a/", "https://b/"};
+        Sync.matchSyncedTabs(liveIds, liveLinks, wantedIds, wantedLinks);
+        verify(mNatives).matchSyncedTabs(liveIds, liveLinks, wantedIds, wantedLinks);
+        Sync.sentNoticeTabs("t1", "s1", null, "https://a/");
+        verify(mNatives).sentNoticeTabs("t1", "s1", "", "https://a/");
+        Sync.sentNoticeTabs("t1", "s1", "https://a/", "https://a/");
+        verify(mNatives).sentNoticeTabs("t1", "s1", "https://a/", "https://a/");
         // A group new here has no state here; one known here passes its own.
         Sync.syncedGroupCollapsed(null, false);
         verify(mNatives).syncedGroupCollapsed(false, false, false);
@@ -284,13 +290,8 @@ public class SyncTest {
                     }
 
                     @Override
-                    public void showSyncedPinnedTabs(String spaceId) {
+                    public void showSyncedTabs(String spaceId) {
                         calls.add("show " + spaceId);
-                    }
-
-                    @Override
-                    public void showSyncedTodayTabs(String spaceId) {
-                        calls.add("groups " + spaceId);
                     }
 
                     @Override
@@ -305,14 +306,12 @@ public class SyncTest {
         Sync.setPinnedTabsShell(shell);
         verify(mNatives, times(1)).connectPinnedTabs();
         Sync.saveShownSpaces();
-        Sync.showSyncedPinnedTabs("s1");
-        Sync.showSyncedTodayTabs("s1");
+        Sync.showSyncedTabs("s1");
         Sync.followSpace("s1", "g1");
-        assertEquals(List.of("save", "show s1", "groups s1", "follow s1 g1"), calls);
+        assertEquals(List.of("save", "show s1", "follow s1 g1"), calls);
         Sync.setPinnedTabsShell(null);
-        Sync.showSyncedPinnedTabs("s2");
-        Sync.showSyncedTodayTabs("s2");
-        assertEquals(4, calls.size());
+        Sync.showSyncedTabs("s2");
+        assertEquals(3, calls.size());
     }
 
     @Test
@@ -342,13 +341,5 @@ public class SyncTest {
         assertTrue(Sync.deleteProfile("Profile 1"));
         assertEquals(List.of("create Work", "delete Profile 1"), calls);
         Sync.setProfilesShell(null);
-    }
-
-    @Test
-    public void pinnedTabsMatchInNative() {
-        String[] live = {"https://a/"};
-        String[] wanted = {"https://b/", "https://a/"};
-        doReturn(new int[] {-1, 0}).when(mNatives).matchPinnedTabs(live, wanted);
-        assertArrayEquals(new int[] {-1, 0}, Sync.matchPinnedTabs(live, wanted));
     }
 }

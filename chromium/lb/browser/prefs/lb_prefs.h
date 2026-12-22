@@ -22,6 +22,12 @@ namespace lb {
 // apart from lb.spaces so saving tabs doesn't notify every window that observes the spaces).
 inline constexpr char kSpacesPref[] = "lb.spaces";
 inline constexpr char kSpaceTabsPref[] = "lb.space_tabs";
+// Local State: by space id, the sync ids of the tabs sync closed while no window had the space
+// (spaces/space_store.h, NoteSyncedUnshown).
+inline constexpr char kSyncedUnshownPref[] = "lb.synced_unshown";
+// Local State, Android: by space id, the tabs its window last saved: Chromium's tab id to sync id
+// (spaces/space_store.h, WriteWindowTabs).
+inline constexpr char kWindowTabsPref[] = "lb.window_tabs";
 // Local State: auto-archive's setting (spaces/archive_store.h's AutoArchive) and the archive.
 inline constexpr char kAutoArchivePref[] = "lb.auto_archive";
 inline constexpr char kArchivePref[] = "lb.archive";
@@ -51,6 +57,9 @@ inline constexpr char kActiveSpacePref[] = "lb.active_space";
 inline constexpr char kSearchChoiceShownPref[] = "lb.search_choice_shown";
 inline constexpr char kPasswordManagerChoiceShownPref[] = "lb.password_manager_choice_shown";
 inline constexpr char kAutoPipAskedPref[] = "lb.auto_pip_asked";
+// Profile pref: the user removed history that sync hasn't taken up yet (sync/history_sync.cc), so
+// history that is gone wasn't lost.
+inline constexpr char kSyncHistoryRemovedPref[] = "lb.sync_history_removed";
 
 // Register the prefs above, on every platform (chromium/patches/sidebar-prefs.patch).
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry);

@@ -627,6 +627,12 @@ mod tests {
         }
     }
 
+    /// Whether `d`'s group has the new device's record.
+    fn counted_in(d: &Driver) -> bool {
+        let mut devices = d.engine().records().live();
+        devices.any(|r| r.text("name") == Some("ThinkPad"))
+    }
+
     #[test]
     fn a_computer_types_the_code_another_shows_and_joins_its_group() {
         let c = FakeCrypto::default();
@@ -663,7 +669,7 @@ mod tests {
             o.next(&c, &mut d, Some(json_answer(204, json!({}))), NOW),
             OfferStep::Admitted
         );
-        assert!(d.engine().has_pending(), "the new device is counted in");
+        assert!(counted_in(&d), "the new device is counted in");
 
         // Meanwhile the new device read its own answer, then the welcome.
         join_sent(j.next(&c, None, NOW));
@@ -680,6 +686,10 @@ mod tests {
         assert_eq!(driver.group().id, GROUP);
         assert_eq!(j.route(), STORE);
         assert_eq!(driver.engine().all_keys().len(), 2);
+        // The welcome says who let it in: an epoch's key it was left out of comes from there.
+        let saved: Value = serde_json::from_str(&driver.engine().save()).unwrap();
+        let mac = b64(&d.engine().device_key().public);
+        assert_eq!(saved["admitter"], json!(mac));
     }
 
     #[test]
@@ -721,6 +731,7 @@ mod tests {
             platform: "Linux\u{202e}".into(),
             public_key: key.public,
             token: Some([7; 32]),
+            reads: None,
         };
         let mut o = Offering::new(&c, STORE, NOW).unwrap();
         let (digits, offer) = shown(&c, &mut o, &mut d);
@@ -744,6 +755,7 @@ mod tests {
             platform: "linux".into(),
             public_key: key.public,
             token: None,
+            reads: None,
         };
         for case in 0..3 {
             let mut o = Offering::new(&c, STORE, NOW).unwrap();
@@ -922,6 +934,82 @@ mod tests {
         approved(&c, &mut o, &mut d);
         sent(o.next(&c, &mut d, None, NOW));
         let revoke = sent(o.next(&c, &mut d, Some(refusal(403, "forbidden")), NOW));
+        assert_eq!(revoke.method, Method::Delete);
+    }
+
+    #[test]
+    fn a_welcome_taken_while_its_answer_was_lost_lets_the_device_in() {
+        let c = FakeCrypto::default();
+        for (lost, then) in [
+            (answer(0, vec![]), refusal(403, "challenge_required")),
+            (answer(502, vec![]), refusal(404, "no_slot")),
+        ] {
+            let mut d = mac(&c);
+            let mut o = Offering::new(&c, STORE, NOW).unwrap();
+            approved(&c, &mut o, &mut d);
+            sent(o.next(&c, &mut d, None, NOW));
+            let welcome = sent(o.next(&c, &mut d, Some(done()), NOW));
+            // The welcome landed and the new device read it and cleared the slot; its answer
+            // never came.
+            assert_eq!(
+                o.next(&c, &mut d, Some(lost), NOW),
+                OfferStep::Wait(POLL_MS)
+            );
+            assert_eq!(sent(o.next(&c, &mut d, None, NOW)), welcome);
+            // Writing it again finds no slot: the new device took the welcome.
+            assert_eq!(
+                o.next(&c, &mut d, Some(then), NOW),
+                OfferStep::Admitted,
+                "not taken off the store"
+            );
+            assert!(counted_in(&d), "the new device is counted in");
+        }
+        // Found gone in the code's last minute: it may have run out unread, so the token is
+        // taken off and nobody is let in.
+        let mut d = mac(&c);
+        let mut o = Offering::new(&c, STORE, NOW).unwrap();
+        approved(&c, &mut o, &mut d);
+        sent(o.next(&c, &mut d, None, NOW));
+        sent(o.next(&c, &mut d, Some(done()), NOW));
+        let late = NOW + CODE_MS - 30_000;
+        assert_eq!(
+            o.next(&c, &mut d, Some(answer(0, vec![])), late),
+            OfferStep::Wait(POLL_MS)
+        );
+        sent(o.next(&c, &mut d, None, late));
+        let revoke = sent(o.next(&c, &mut d, Some(refusal(404, "no_slot")), late));
+        assert_eq!(revoke.method, Method::Delete);
+        assert_eq!(
+            o.next(&c, &mut d, Some(done()), late),
+            OfferStep::Failed(JoinFailure::Expired)
+        );
+        // A welcome whose first send was refused so wasn't taken: it waits as before.
+        let mut d = mac(&c);
+        let mut o = Offering::new(&c, STORE, NOW).unwrap();
+        approved(&c, &mut o, &mut d);
+        sent(o.next(&c, &mut d, None, NOW));
+        sent(o.next(&c, &mut d, Some(done()), NOW));
+        assert_eq!(
+            o.next(&c, &mut d, Some(refusal(403, "challenge_required")), NOW),
+            OfferStep::Wait(POLL_MS)
+        );
+    }
+
+    #[test]
+    fn a_lost_answer_about_the_token_isnt_a_welcome_taken() {
+        let c = FakeCrypto::default();
+        let mut d = mac(&c);
+        let mut o = Offering::new(&c, STORE, NOW).unwrap();
+        approved(&c, &mut o, &mut d);
+        let token = sent(o.next(&c, &mut d, None, NOW));
+        assert_eq!(
+            o.next(&c, &mut d, Some(answer(0, vec![])), NOW),
+            OfferStep::Wait(POLL_MS)
+        );
+        assert_eq!(sent(o.next(&c, &mut d, None, NOW)), token);
+        sent(o.next(&c, &mut d, Some(done()), NOW));
+        // The slot is gone before a welcome ever landed: nobody is let in.
+        let revoke = sent(o.next(&c, &mut d, Some(refusal(404, "no_slot")), NOW));
         assert_eq!(revoke.method, Method::Delete);
     }
 

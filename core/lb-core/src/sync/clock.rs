@@ -6,7 +6,8 @@
 //! counter and the device id; stamps compare in that order, so the device id breaks ties. The
 //! shell passes the wall clock in: the core never reads the time itself.
 
-/// One day in milliseconds: how far a device's stamps may run ahead of its own wall clock.
+/// One day in milliseconds: how far a device's stamps may run ahead of its own wall clock, but for
+/// an edit to a field already stamped later (`Engine::stamp_after`).
 pub const MAX_AHEAD_MILLIS: u64 = 24 * 60 * 60 * 1000;
 
 /// When a field was last written, and by which device. Ordered by `millis`, then `counter`, then
@@ -35,7 +36,8 @@ pub fn is_ahead(stamp: &Stamp, wall_millis: u64) -> bool {
 }
 
 /// One device's clock. Every stamp it gives is later than every stamp it gave or saw before, as
-/// long as that stays within a day of its wall clock; it never gives one further ahead.
+/// long as that stays within a day of its wall clock; it gives one further ahead only for an edit
+/// to a field already stamped so (`Engine::stamp_after`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clock {
     device: String,

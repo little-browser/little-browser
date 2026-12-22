@@ -83,7 +83,9 @@ pub fn take(engine: &mut Engine, now: u64) -> Vec<Received> {
             let sent = record.fields.get(URL).map(|f| f.stamp.millis);
             taken.push((sent, received(record)));
         }
-        if to == me || url.is_empty() || !devices.iter().any(|d| d.id == to) {
+        // A device not read of yet is only known to be gone once the whole group was read.
+        let no_receiver = engine.has_read_all() && !devices.iter().any(|d| d.id == to);
+        if to == me || url.is_empty() || no_receiver {
             gone.push(record.id.clone());
         }
     }
@@ -275,5 +277,13 @@ mod tests {
                 ..Page::default()
             }
         );
+    }
+
+    #[test]
+    fn a_page_without_a_link_is_cleared_away_by_any_device() {
+        let mut mac = group("mac", &[("phone", "Pixel")]);
+        mac.edit("odd", Kind::SentTab, TO, json!("phone"), T0);
+        assert!(take(&mut mac, T0 + 1).is_empty());
+        assert!(mac.records().get("odd").unwrap().is_deleted());
     }
 }

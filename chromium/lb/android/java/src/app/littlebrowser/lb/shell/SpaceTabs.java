@@ -25,11 +25,14 @@ import java.util.List;
 public final class SpaceTabs {
     private SpaceTabs() {}
 
-    /** What is saved for {@code tabs}, in order. Blank pages aren't saved. */
+    /**
+     * What is saved for {@code tabs}, in order. A blank page isn't saved, unless sync knows its
+     * tab: that went to a blank page, and is still the tab the other devices have.
+     */
     public static List<SavedTab> toSaved(List<TabInfo> tabs) {
         List<SavedTab> saved = new ArrayList<>(tabs.size());
         for (TabInfo tab : tabs) {
-            if (SpaceStore.isBlankUrl(tab.url)) continue;
+            if (SpaceStore.isBlankUrl(tab.url) && tab.syncId.isEmpty()) continue;
             SavedTab record = new SavedTab(tab.url, tab.title, tab.pinned);
             record.active = tab.active;
             record.groupId = tab.groupId;
@@ -78,17 +81,32 @@ public final class SpaceTabs {
 
     /**
      * Which saved record each restored tab had: for each of {@code restoredUrls} (the tab model's
-     * tabs after Chromium restored them, in order), the index into {@code saved}, or -1. Chromium
-     * restores the shown space's tabs in the order they were saved in; the records are matched in
-     * that order by address, so a tab closed or added since the last save shifts nothing else.
+     * tabs after Chromium restored them, in order), the index into {@code saved}, or -1. A tab the
+     * window had as it last saved ({@code syncIds}, "" for the others; {@link
+     * SpaceStore#windowTabSyncId}) is the record with its sync id, whatever page either shows, or
+     * none. Chromium restores the shown space's tabs in the order they were saved in; the other
+     * records are matched in that order by address, so a tab closed or added since the last save
+     * shifts nothing else.
      */
-    public static int[] matchRestored(List<SavedTab> saved, List<String> restoredUrls) {
+    public static int[] matchRestored(
+            List<SavedTab> saved, List<String> restoredUrls, List<String> syncIds) {
         int[] match = new int[restoredUrls.size()];
+        boolean[] taken = new boolean[saved.size()];
+        for (int i = 0; i < match.length; i++) {
+            match[i] = -1;
+            for (int j = 0; j < saved.size() && !syncIds.get(i).isEmpty(); j++) {
+                if (!taken[j] && saved.get(j).syncId.equals(syncIds.get(i))) {
+                    match[i] = j;
+                    taken[j] = true;
+                    break;
+                }
+            }
+        }
         int next = 0;
         for (int i = 0; i < restoredUrls.size(); i++) {
-            match[i] = -1;
+            if (!syncIds.get(i).isEmpty()) continue;
             for (int j = next; j < saved.size(); j++) {
-                if (saved.get(j).url.equals(restoredUrls.get(i))) {
+                if (!taken[j] && saved.get(j).url.equals(restoredUrls.get(i))) {
                     match[i] = j;
                     next = j + 1;
                     break;
@@ -150,9 +168,9 @@ public final class SpaceTabs {
     }
 
     /**
-     * Which of a window's {@code liveCount} pinned tabs close when sync's arrive: those none of
-     * them is ({@code match}, for each synced tab the index of the live tab it is or -1, from
-     * lb-core's pinned::matching), in order.
+     * Which of a window's {@code liveCount} pinned or today tabs close when sync's arrive: those
+     * none of them is ({@code match}, for each synced tab the index of the live tab it is or -1,
+     * from lb-core's tabs::matching), in order.
      */
     public static List<Integer> closedBySync(int liveCount, int[] match) {
         boolean[] kept = new boolean[liveCount];

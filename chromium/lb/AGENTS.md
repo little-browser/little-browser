@@ -18,7 +18,10 @@ build is in `../../desktop/AGENTS.md`.
   | State | Where |
   |---|---|
   | Spaces (browser-wide; each belongs to a profile) | Local State `lb.spaces` |
-  | Saved tabs of each space (with active tab, tab groups and split views) | Local State `lb.space_tabs`, keyed by space id; not observed, so saving doesn't redraw sidebars |
+  | Saved tabs of each space (with active tab, tab groups and split views) | Local State `lb.space_tabs`, keyed by space id; only the tabs' sync mirrors observe it, so saving doesn't redraw sidebars |
+  | Spaces whose saved tabs sync changed while no window had them, and which tabs it closed, until a restored window takes that (browser-wide) | Local State `lb.synced_unshown` |
+  | Android: the tabs each space's window last saved, Chromium's tab id to sync id (browser-wide) | Local State `lb.window_tabs` |
+  | Whether the user cleared history that sync hasn't deleted from the group yet (per profile) | profile prefs `lb.sync_history_removed` |
   | Last active space (per profile) | profile prefs `lb.active_space` |
   | Whether the first-run search choice was offered (per profile) | profile prefs `lb.search_choice_shown` |
   | Whether the extensions installed before every icon showed have been pinned (per profile) | profile prefs `lb.extension_icons_pinned` |
@@ -31,7 +34,7 @@ build is in `../../desktop/AGENTS.md`.
   | Whether first run asked how long unused tabs stay, set once it is answered (browser-wide) | Local State `lb.auto_archive_asked` |
   | Profiles deleted while loaded, wiped at the next start before anything loads them (browser-wide) | Local State `lb.deleted_profiles` |
   | Each profile's id in sync records, by profile directory (browser-wide) | Local State `lb.sync_profiles` |
-  | While this device replaces its copy with the group's it joined, which mirrors did (lb-core's `own_copy.rs` `Replacing`, as JSON; browser-wide) | Local State `lb.sync_replacing` |
+  | While this device replaces its copy with the group's (it joined one, or was away for over a year), which mirrors did (lb-core's `own_copy.rs` `Replacing`, as JSON; browser-wide) | Local State `lb.sync_replacing` |
   | The kinds of data this device doesn't sync (every kind syncs until turned off), and when it last synced (browser-wide) | Local State `lb.sync_off`, `lb.sync_last_synced` |
   | The profiles sync made here from another device's, whose first-run questions sync answers (browser-wide) | Local State `lb.sync_made_profiles` |
   | Sync's state (browser-wide; no secrets) and its secrets (device key, store token, epoch keys), encrypted with Chromium's OS crypt | `<user data>/Sync/state.json`, `<user data>/Sync/secrets` |
@@ -40,7 +43,7 @@ build is in `../../desktop/AGENTS.md`.
   | Sites where ads are allowed or blocked (per profile) | Chromium's "ads" content setting |
   | A window's current space | session window extra data `lb_space` |
   | A pinned tab's pinned group (name, colour, collapsed) | session tab extra data `lb_pinned_group`, and the saved tabs' `group` record |
-  | A tab's name, and a pinned tab's link, its title and whether it wakes at it (`lb::TabCustom`) | a map by the tab's `TabHandle` (`lb/browser/ui/tabs/tab_custom_data.h`); session tab extra data `lb_tab`, and the saved tabs' `name`, `pinned_url`, `pinned_title` and `wakes_at_link` |
+  | A tab's name, and a pinned tab's link, its title and whether it wakes at it (`lb::TabCustom`) | a map by the tab's `TabHandle` (`lb/browser/ui/tabs/tab_custom_data.h`); session tab extra data `lb_tab`, and the saved tabs' `name`, `pinned_url`, `pinned_title`, `wakes_at_link` and `sync_id` |
 
   Register a new pref every platform keeps in `browser/prefs/lb_prefs.*` (`RegisterProfilePrefs`,
   `RegisterLocalStatePrefs`), and a desktop-only one in the sidebar's `RegisterDesktopProfilePrefs`

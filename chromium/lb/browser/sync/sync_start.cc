@@ -25,9 +25,13 @@ void MirrorTargets::Exported(const std::string& mirror) {
   ++exports_[mirror];
 }
 
+void MirrorTargets::Deleted() {
+  ++deletes_;
+}
+
 int MirrorTargets::Asked(const std::string& mirror) const {
   const auto it = exports_.find(mirror);
-  return it == exports_.end() ? 0 : it->second;
+  return deletes_ + (it == exports_.end() ? 0 : it->second);
 }
 
 bool MirrorTargets::Current(const std::string& mirror, int asked) const {

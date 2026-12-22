@@ -29,8 +29,9 @@
 use super::crypto::{Crypto, Key, Pake};
 use super::driver::{self, Driver};
 use super::engine::Engine;
-use super::keys::{DeviceKey, EpochKeys};
-use super::pairing::{Hello, PairError, Pairing, CODE_SECONDS, OWN_STORAGE};
+use super::file::READS_FILE_VERSION;
+use super::keys::DeviceKey;
+use super::pairing::{GroupKey, Hello, PairError, Pairing, CODE_SECONDS, OWN_STORAGE};
 use super::store::{self, Code, Group, Request, Response, StoreError};
 use super::typed::{self, TypedCode, WRONG_MARK};
 
@@ -127,6 +128,7 @@ impl Joining {
             platform: platform.to_string(),
             public_key: device_key.public,
             token: Some(token),
+            reads: Some(READS_FILE_VERSION),
         };
         // Its group comes in the welcome, and its secret from CPace once the group device's
         // message is read.
@@ -292,7 +294,7 @@ impl Joining {
             Ok(welcome) => {
                 self.route = welcome.route.clone();
                 self.group = Some(welcome.group);
-                let driver = self.driver(welcome.keys, now);
+                let driver = self.driver(welcome.keys, welcome.by, now);
                 let Some(driver) = driver else {
                     return JoinStep::Failed(JoinFailure::Refused);
                 };
@@ -360,9 +362,9 @@ impl Joining {
     }
 
     /// The device of the group the welcome makes, with its own record to upload.
-    fn driver(&self, keys: Vec<EpochKeys>, now: u64) -> Option<Driver> {
+    fn driver(&self, keys: Vec<GroupKey>, by: Option<Key>, now: u64) -> Option<Driver> {
         let (token, token_hash) = self.token.clone();
-        let mut engine = Engine::joined(&self.hello.device, self.device_key.clone(), keys)?;
+        let mut engine = Engine::welcomed(&self.hello.device, self.device_key.clone(), keys, by)?;
         engine.register(&self.hello.name, &self.hello.platform, &token_hash, now);
         Some(Driver::new(
             engine,
@@ -380,6 +382,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::super::crypto::fake::FakeCrypto;
+    use super::super::keys::EpochKeys;
     use super::super::pairing::{Welcome, CODE_SECONDS};
     use super::super::store::{b64, Method};
     use super::super::typed::{self, TypedCode};
@@ -437,9 +440,10 @@ mod tests {
             group,
             route: STORE.into(),
             keys: vec![
-                EpochKeys::derive(c, 1, [1; 32]),
-                EpochKeys::derive(c, 2, [2; 32]),
+                GroupKey::new(EpochKeys::derive(c, 1, [1; 32])),
+                GroupKey::new(EpochKeys::derive(c, 2, [2; 32])),
             ],
+            by: None,
         }
     }
 

@@ -57,11 +57,9 @@ class JavaSyncObserver : public SyncObserver {
 class JavaPinnedSyncShell : public PinnedSyncShell {
  public:
   void SaveShownSpaces() override { Java_Sync_saveShownSpaces(jni_zero::AttachCurrentThread()); }
-  void ShowSyncedPinnedTabs(const std::string& space_id) override {
-    Java_Sync_showSyncedPinnedTabs(jni_zero::AttachCurrentThread(), space_id);
-  }
-  void ShowSyncedTodayTabs(const std::string& space_id) override {
-    Java_Sync_showSyncedTodayTabs(jni_zero::AttachCurrentThread(), space_id);
+  bool ShowSyncedTabs(const std::string& space_id) override {
+    Java_Sync_showSyncedTabs(jni_zero::AttachCurrentThread(), space_id);
+    return true;  // a window that comes back tells by what it last saved (SpaceStore.windowTabs)
   }
   void FollowSpace(const std::string& space_id, const std::string& new_id) override {
     Java_Sync_followSpace(jni_zero::AttachCurrentThread(), space_id, new_id);
@@ -111,6 +109,16 @@ static std::string JNI_Sync_SentTabSpace(JNIEnv* env,
                       sent_space, shown_space, chrome::kInitialProfile);
 }
 
+static std::vector<std::string> JNI_Sync_SentNoticeTabs(JNIEnv* env,
+                                                         const std::string& opened_in,
+                                                         const std::string& sender,
+                                                         const std::string& sender_mirror,
+                                                         const std::string& url) {
+  return SentNoticeTabs(opened_in, sender,
+                        sender_mirror.empty() ? std::nullopt : std::optional<GURL>(sender_mirror),
+                        GURL(url));
+}
+
 static void JNI_Sync_SendTab(JNIEnv* env,
                              const std::string& device_id,
                              const std::string& url,
@@ -130,20 +138,16 @@ static void JNI_Sync_ConnectProfiles(JNIEnv* env) {
   SetProfileSyncShell(shell.get());
 }
 
-static ScopedJavaLocalRef<jintArray> JNI_Sync_MatchPinnedTabs(
+static ScopedJavaLocalRef<jintArray> JNI_Sync_MatchSyncedTabs(
     JNIEnv* env,
-    const std::vector<std::string>& live,
-    const std::vector<std::string>& wanted) {
-  std::vector<GURL> live_urls(live.begin(), live.end());
-  std::vector<GURL> wanted_urls(wanted.begin(), wanted.end());
-  return base::android::ToJavaIntArray(env, MatchPinnedTabs(live_urls, wanted_urls));
-}
-
-static ScopedJavaLocalRef<jintArray> JNI_Sync_MatchTodayTabs(
-    JNIEnv* env,
-    const std::vector<std::string>& live,
-    const std::vector<std::string>& wanted) {
-  return base::android::ToJavaIntArray(env, MatchTodayTabs(live, wanted));
+    const std::vector<std::string>& live_ids,
+    const std::vector<std::string>& live_links,
+    const std::vector<std::string>& wanted_ids,
+    const std::vector<std::string>& wanted_links) {
+  return base::android::ToJavaIntArray(
+      env, MatchSyncedTabs(live_ids, std::vector<GURL>(live_links.begin(), live_links.end()),
+                          wanted_ids,
+                          std::vector<GURL>(wanted_links.begin(), wanted_links.end())));
 }
 
 static jboolean JNI_Sync_SyncedGroupCollapsed(JNIEnv* env,
@@ -158,6 +162,13 @@ static void JNI_Sync_Observe(JNIEnv* env) {
   static base::NoDestructor<JavaSyncObserver> observer;
 }
 
+// Sync.java's OFF, LOADING, ON, REMOVED and GROUP_GONE.
+static_assert(static_cast<int>(SyncState::kOff) == 0 &&
+                  static_cast<int>(SyncState::kLoading) == 1 &&
+                  static_cast<int>(SyncState::kOn) == 2 &&
+                  static_cast<int>(SyncState::kRemoved) == 3 &&
+                  static_cast<int>(SyncState::kGroupGone) == 4,
+              "Sync.java's state numbers");
 static jint JNI_Sync_State(JNIEnv* env) {
   return static_cast<jint>(SyncService::Get().state());
 }

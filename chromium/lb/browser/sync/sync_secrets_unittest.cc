@@ -40,6 +40,23 @@ TEST(SyncSecretsTest, RoundTrips) {
   EXPECT_EQ(Std(back->keys[1].sync_key), std::vector<uint8_t>({8, 7}));
 }
 
+TEST(SyncSecretsTest, KeepsAPhrasesKeyWhileThereIsOne) {
+  core::SyncSecrets secrets;
+  secrets.device_private_key.push_back(1);
+  secrets.token.push_back(2);
+  EXPECT_EQ(SerializeSyncSecrets(secrets).find("phrase_key"), std::string::npos);
+  std::optional<core::SyncSecrets> back = ParseSyncSecrets(SerializeSyncSecrets(secrets));
+  ASSERT_TRUE(back);
+  EXPECT_TRUE(back->phrase_key.empty());
+  secrets.phrase_key.push_back(3);
+  back = ParseSyncSecrets(SerializeSyncSecrets(secrets));
+  ASSERT_TRUE(back);
+  ASSERT_EQ(back->phrase_key.size(), 1u);
+  EXPECT_EQ(back->phrase_key[0], 3);
+  EXPECT_FALSE(ParseSyncSecrets(
+      R"({"device_private_key":"AQ==","token":"Ag==","keys":[],"phrase_key":"!"})"));
+}
+
 TEST(SyncSecretsTest, RefusesAnythingElse) {
   for (const char* text : {
            "",

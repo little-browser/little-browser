@@ -78,6 +78,20 @@ void ForgetSyncGroup(PrefService& local_state) {
   local_state.ClearPref(kSyncReplacingPref);
 }
 
+void SetReplacingOwnCopy(PrefService& local_state, bool replacing) {
+  if (replacing) {
+    local_state.SetString(kSyncReplacingPref, "{}");
+  } else {
+    local_state.ClearPref(kSyncReplacingPref);
+  }
+}
+
+bool PrefsLost(const PrefService& prefs) {
+  const PrefService::PrefInitializationStatus status = prefs.GetInitializationStatus();
+  return status == PrefService::INITIALIZATION_STATUS_CREATED_NEW_PREF_STORE ||
+         status == PrefService::INITIALIZATION_STATUS_ERROR;
+}
+
 std::optional<int64_t> ThisDeviceLastSyncedMs(std::optional<int64_t> marker_ms,
                                               base::Time last_synced) {
   if (last_synced.is_null()) {

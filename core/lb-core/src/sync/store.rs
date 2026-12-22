@@ -18,10 +18,17 @@ use super::crypto::{Crypto, Key};
 /// with `too_large`, go through an upload address.
 pub const INLINE_MAX: usize = 4 * 1024 * 1024;
 
+/// The most write tokens a group has on the store, this device's and the recovery phrase's
+/// among them: no more go along when a group is made again.
+pub const GROUP_TOKENS_MAX: usize = 16;
+
 const TOKEN_HEADER: &str = "x-sync-token";
 const BODY_HASH_HEADER: &str = "x-amz-content-sha256";
 const CHALLENGE_HEADER: &str = "x-sync-challenge";
 const NONCE_HEADER: &str = "x-sync-nonce";
+/// Names the client's platform and release, `macos/159.0.8154.112-1`, on every request to the
+/// store itself; the store counts checks by it (README, "Headers").
+pub const CLIENT_HEADER: &str = "x-sync-client";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -331,7 +338,7 @@ pub enum Purpose {
     Pairing,
 }
 
-/// A group on the store and the write token of its current epoch.
+/// A group on the store and this device's write token for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub id: GroupId,
@@ -351,13 +358,22 @@ impl Group {
         self.request(method, &format!("/files/{name}{rest}"))
     }
 
-    /// `POST /v1/groups`: makes the group, with a solved group challenge.
-    pub fn create(&self, crypto: &dyn Crypto, challenge: &str, nonce: u64) -> Request {
-        request(Method::Post, "v1/groups".into()).json(
-            crypto,
-            json!({"group": b64(&self.id), "token": b64(&self.token),
-                   "challenge": challenge, "nonce": nonce}),
-        )
+    /// `POST /v1/groups`: makes the group, with a solved group challenge. `tokens`: the hashes
+    /// ([`token_hash`]) of the other tokens to let in with it, when the store lost it and this
+    /// device makes it again; none for a new group.
+    pub fn create(
+        &self,
+        crypto: &dyn Crypto,
+        challenge: &str,
+        nonce: u64,
+        tokens: &[String],
+    ) -> Request {
+        let mut body = json!({"group": b64(&self.id), "token": b64(&self.token),
+                              "challenge": challenge, "nonce": nonce});
+        if !tokens.is_empty() {
+            body["tokens"] = json!(tokens);
+        }
+        request(Method::Post, "v1/groups".into()).json(crypto, body)
     }
 
     /// `GET …/head`: the cheap check devices repeat.
@@ -365,15 +381,13 @@ impl Group {
         self.request(Method::Get, "/head")
     }
 
-    /// `GET …/files?after=…&bodies=1`: files added after `cursor`, at most `limit` (`None`: the
-    /// store's most), with the small ones' contents ([`FileList::bodies`]). A store from before
-    /// bodies leaves them out.
-    pub fn list(&self, after: u64, limit: Option<u32>) -> Request {
+    /// `GET …/files?after=…`: files added after `cursor`, at most `limit` (`None`: the store's
+    /// most). `bodies`: with the small ones' contents ([`FileList::bodies`]), which a store from
+    /// before them leaves out.
+    pub fn list(&self, after: u64, limit: Option<u32>, bodies: bool) -> Request {
         let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();
-        self.request(
-            Method::Get,
-            &format!("/files?after={after}{limit}&bodies=1"),
-        )
+        let bodies = if bodies { "&bodies=1" } else { "" };
+        self.request(Method::Get, &format!("/files?after={after}{limit}{bodies}"))
     }
 
     /// `PUT …/files/{name}`: a file of up to [`INLINE_MAX`] bytes in the request.
@@ -443,6 +457,24 @@ pub fn challenge(purpose: Purpose) -> Request {
 /// address presigns `content-length`, which the body's length already sends.
 const SET_BY_THE_NETWORK: [&str; 2] = ["content-length", "host"];
 
+/// The [`CLIENT_HEADER`] for a request to `path`, from this device's `platform` as its device
+/// record names it and the `release` it runs (`159.0.8154.112-1`, or the Chromium version alone
+/// in a build that isn't a release): only on a request to the store, whose paths, relative to its
+/// address, all start `v1/`, never one to an upload or download address elsewhere, absolute or
+/// starting `//` (another host, once resolved). `None` too when either
+/// has a character a header value can't carry plainly, so a request is never refused for it.
+pub fn client_header(path: &str, platform: &str, release: &str) -> Option<(String, String)> {
+    let fits = |s: &str, extra: &[u8]| {
+        (1..=32).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || extra.contains(&b))
+    };
+    if !path.starts_with("v1/") || !fits(platform, &[]) || !fits(release, b".-") {
+        return None;
+    }
+    Some((CLIENT_HEADER.to_string(), format!("{platform}/{release}")))
+}
+
 /// Sends a file to an upload address: its headers, but for those the network stack sets, and no
 /// token.
 pub fn upload(address: &UploadAddress, body: Vec<u8>) -> Request {
@@ -502,6 +534,44 @@ pub fn delete_slot(slot: &Key) -> Request {
 }
 
 // ---------------------------------------------------------------------------------- answers
+
+/// When the store answered, by its own clock (the `Date` header every HTTP server sends), in Unix
+/// milliseconds; `None` without one.
+pub fn read_time(r: &Response) -> Option<u64> {
+    // "Tue, 22 Dec 2026 00:50:47 GMT"
+    let (_, date) = r.header("date")?.trim().split_once(", ")?;
+    let parts: Vec<&str> = date.split(' ').collect();
+    let [day, month, year, time, "GMT"] = parts[..] else {
+        return None;
+    };
+    const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    let month = MONTHS
+        .find(month)
+        .filter(|at| month.len() == 3 && at % 3 == 0)? as u64
+        / 3
+        + 1;
+    let number = |text: &str| {
+        text.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| text.parse::<u64>().ok())?
+    };
+    let (day, year) = (number(day)?, number(year)?);
+    let hms: Vec<u64> = time.split(':').map(number).collect::<Option<_>>()?;
+    let [hour, minute, second] = hms[..] else {
+        return None;
+    };
+    if !(1970..10_000).contains(&year) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
+        return None;
+    }
+    // Days since 1970, counting years from March so that a leap day ends one.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719_468;
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000)
+}
 
 /// A refusal or an unreachable store, for any answer that isn't a 2xx.
 fn failure(r: &Response) -> StoreError {
@@ -614,12 +684,15 @@ pub fn is_unsupported(err: &StoreError) -> bool {
 }
 
 /// `GET …/head`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Head {
     /// The newest file's cursor; 0 for none.
     pub cursor: u64,
     pub bytes: u64,
     pub max_bytes: u64,
+    /// Which creation of the group this is: another one than a device read means the store
+    /// lost the group and a device made it again. `None` from a store from before it.
+    pub incarnation: Option<String>,
 }
 
 pub fn read_head(r: &Response) -> Result<Head, StoreError> {
@@ -628,7 +701,14 @@ pub fn read_head(r: &Response) -> Result<Head, StoreError> {
         cursor: u64_field(&v, "cursor")?,
         bytes: u64_field(&v, "bytes")?,
         max_bytes: u64_field(&v, "max_bytes")?,
+        incarnation: v["incarnation"].as_str().map(str::to_string),
     })
+}
+
+/// `POST /v1/groups`' answer: the group's incarnation (`None` from a store from before it).
+pub fn read_created(r: &Response) -> Result<Option<String>, StoreError> {
+    let v = json_body(r)?;
+    Ok(v["incarnation"].as_str().map(str::to_string))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,6 +761,15 @@ pub fn read_list(r: &Response) -> Result<FileList, StoreError> {
 /// again answers with its cursor too.
 pub fn read_cursor(r: &Response) -> Result<u64, StoreError> {
     u64_field(&json_body(r)?, "cursor")
+}
+
+/// The cursor a `file_exists` refusal gives: where the file already listed under the name is.
+/// `None` from a store that doesn't say.
+pub fn existing_cursor(r: &Response) -> Option<u64> {
+    let v: Value = serde_json::from_slice(&r.body).ok()?;
+    (v.get("error")?.as_str()? == "file_exists")
+        .then(|| v.get("cursor")?.as_u64())
+        .flatten()
 }
 
 /// Where to send a large file, for [`upload`] and then [`Group::commit`].
@@ -786,6 +875,33 @@ mod tests {
     }
 
     #[test]
+    fn the_client_header_goes_to_the_store_only_and_only_plain() {
+        assert_eq!(
+            client_header("v1/groups/g/head", "macos", "159.0.8154.112-1"),
+            Some((CLIENT_HEADER.into(), "macos/159.0.8154.112-1".into()))
+        );
+        // An upload address relative to the store's goes to the store too.
+        assert!(client_header("v1/groups/g/files/f", "android", "159.0.8154.112").is_some());
+        for (path, platform, release) in [
+            ("https://s3.example/x?sig=1", "macos", "159.0.8154.112-1"),
+            ("//cdn.example/v1/x", "macos", "159.0.8154.112-1"),
+            ("/v1/groups/g/head", "macos", "159.0.8154.112-1"),
+            ("v1/groups/g/head", "", "159.0.8154.112-1"),
+            ("v1/groups/g/head", "macos", ""),
+            ("v1/groups/g/head", "macOS", "159.0.8154.112-1"),
+            ("v1/groups/g/head", "macos", "159.0 beta"),
+            ("v1/groups/g/head", "macos", "1\r\nx-sync-token: 1"),
+            ("v1/groups/g/head", "macos", &"1".repeat(33)),
+        ] {
+            assert_eq!(
+                client_header(path, platform, release),
+                None,
+                "{platform}/{release}"
+            );
+        }
+    }
+
+    #[test]
     fn only_a_404_from_a_files_address_says_it_is_gone() {
         assert!(is_gone(&answer(
             404,
@@ -834,12 +950,12 @@ mod tests {
         let cases = [
             (g.head(), Method::Get, format!("v1/groups/{id}/head")),
             (
-                g.list(7, None),
+                g.list(7, None, true),
                 Method::Get,
                 format!("v1/groups/{id}/files?after=7&bodies=1"),
             ),
             (
-                g.list(0, Some(50)),
+                g.list(0, Some(50), true),
                 Method::Get,
                 format!("v1/groups/{id}/files?after=0&limit=50&bodies=1"),
             ),
@@ -953,7 +1069,7 @@ mod tests {
     #[test]
     fn creating_a_group_sends_its_id_token_and_solution_without_a_token_header() {
         let c = FakeCrypto::default();
-        let r = group().create(&c, "chal", 42);
+        let r = group().create(&c, "chal", 42, &[]);
         assert_eq!((r.method, r.path.as_str()), (Method::Post, "v1/groups"));
         assert_eq!(header(&r, TOKEN_HEADER), None);
         let body: Value = serde_json::from_slice(&r.body).unwrap();
@@ -961,6 +1077,16 @@ mod tests {
             body,
             json!({"group": b64(&[1; 16]), "token": b64(&[2; 32]), "challenge": "chal", "nonce": 42})
         );
+        // Made again: with the other tokens to let in.
+        let again = group().create(&c, "chal", 42, &["h1".into(), "h2".into()]);
+        let body: Value = serde_json::from_slice(&again.body).unwrap();
+        assert_eq!(body["tokens"], json!(["h1", "h2"]));
+        assert_eq!(
+            read_created(&answer(201, r#"{"incarnation": "AAEC"}"#)),
+            Ok(Some("AAEC".into()))
+        );
+        assert_eq!(read_created(&answer(201, "{}")), Ok(None));
+        assert!(read_created(&answer(409, r#"{"error": "group_exists"}"#)).is_err());
     }
 
     #[test]
@@ -1078,6 +1204,21 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_exists_says_where() {
+        let exists = answer(409, r#"{"error":"file_exists","cursor":7}"#);
+        assert_eq!(existing_cursor(&exists), Some(7));
+        // A store from before it said so, another refusal, or not JSON.
+        for (status, body) in [
+            (409, r#"{"error":"file_exists"}"#),
+            (409, r#"{"error":"group_exists","cursor":7}"#),
+            (409, r#"{"error":"file_exists","cursor":"7"}"#),
+            (409, "oops"),
+        ] {
+            assert_eq!(existing_cursor(&answer(status, body)), None, "{body}");
+        }
+    }
+
+    #[test]
     fn answers_not_from_the_store_mean_it_cannot_be_reached() {
         for r in [
             answer(403, "<html>Forbidden</html>"),
@@ -1112,8 +1253,17 @@ mod tests {
             Ok(Head {
                 cursor: 3,
                 bytes: 10,
-                max_bytes: 50
+                max_bytes: 50,
+                incarnation: None,
             })
+        );
+        assert_eq!(
+            read_head(&answer(
+                200,
+                r#"{"cursor": 3, "bytes": 10, "max_bytes": 50, "incarnation": "AAEC"}"#
+            ))
+            .map(|h| h.incarnation),
+            Ok(Some("AAEC".into()))
         );
         assert_eq!(
             read_list(&answer(
@@ -1289,5 +1439,39 @@ mod tests {
             ..challenge
         };
         assert_eq!(solve(&c, &bad), None);
+    }
+
+    #[test]
+    fn the_stores_time_is_read_from_its_date_header() {
+        let at = |date: &str| {
+            read_time(&Response {
+                headers: vec![("date".into(), date.into())],
+                ..answer(200, "")
+            })
+        };
+        assert_eq!(at("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(at("Tue, 22 Dec 2026 00:50:47 GMT"), Some(1_797_900_647_000));
+        // Leap days, and the days around them.
+        assert_eq!(at("Thu, 29 Feb 2024 23:59:59 GMT"), Some(1_709_251_199_000));
+        assert_eq!(at("Fri, 01 Mar 2024 00:00:00 GMT"), Some(1_709_251_200_000));
+        assert_eq!(at("Mon, 01 Mar 2100 00:00:00 GMT"), Some(4_107_542_400_000));
+        for bad in [
+            "",
+            "Tue, 22 Dec 2026 00:50:47",
+            "Tue, 22 Dec 2026 00:50:47 CET",
+            "Tue, 22 Foo 2026 00:50:47 GMT",
+            "Tue, 22 anF 2026 00:50:47 GMT",
+            "Tue, +2 Dec 2026 00:50:47 GMT",
+            "Tue, 22 Dec 1969 00:50:47 GMT",
+            "Tue, 22 Dec 10000 00:50:47 GMT",
+            "Tue, 0 Dec 2026 00:50:47 GMT",
+            "Tue, 32 Dec 2026 00:50:47 GMT",
+            "Tue, 22 Dec 2026 24:50:47 GMT",
+            "Tue, 22 Dec 2026 00:60:47 GMT",
+            "Tue, 22 Dec 2026 00:50 GMT",
+        ] {
+            assert_eq!(at(bad), None, "{bad}");
+        }
+        assert_eq!(read_time(&answer(200, "")), None);
     }
 }

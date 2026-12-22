@@ -6,6 +6,7 @@
 //! pairing slots, kept for the devices of each sync group. It can read none of them.
 //!
 //! - `service`: the protocol, one request at a time, over a `storage::Storage`.
+//! - `releases`: the published releases, which checks are counted by.
 //! - `fs`: storage in a folder, for the standalone store (`src/main.rs`, `server`).
 //! - The AWS storage and Lambda functions are the `sync-store-aws` crate.
 
@@ -13,6 +14,7 @@ pub mod fs;
 pub mod ids;
 pub mod limits;
 pub mod rate;
+pub mod releases;
 pub mod server;
 pub mod service;
 pub mod signed;

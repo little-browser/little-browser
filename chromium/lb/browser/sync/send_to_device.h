@@ -28,6 +28,16 @@ bool CanSendToDevice(const GURL& url);
 // showing another page doesn't do: the page opens in a tab of its own.
 bool SentPageHasItsTab(const std::optional<GURL>& mirror, const GURL& sent);
 
+// The tabs the notice of a page sent here shows, in order: the first this device has. The tab the
+// page opened in (`opened_in`, its sync id); then, as that tab may have taken over the sender's
+// tab mirrored here on the same page (sync's tabs::ids, as the sender's tab came after the page),
+// the sender's (`sender`, its sync id, "" for none), if it shows the page (`sender_mirror`, the
+// page it shows here, if this device has it).
+std::vector<std::string> SentNoticeTabs(std::string_view opened_in,
+                                        std::string_view sender,
+                                        const std::optional<GURL>& sender_mirror,
+                                        const GURL& sent);
+
 // The space a page sent here opens in (sent_tabs.h): the one it was sent from (`sent_space`), if
 // this device has it; else the one shown (`shown_space`, "" for no window); else the first space
 // of the first profile (`first_profile`, chrome::kInitialProfile), else the first space. "" only

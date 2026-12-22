@@ -11,11 +11,12 @@ namespace lb {
 
 // Spaces follow sync (docs/design.md section 8.3, 8.9; docs/ux.md section 15): the spaces in Local
 // State `lb.spaces` are mirrored into space records (name, icon, hue, the profile's sync id) in
-// their order, and records from other devices are applied back, so every device has the same
-// spaces in the same order. A space of a profile this browser doesn't have is left out here.
+// their order, and records from other devices are applied back, so every device has the same spaces
+// in the same order. A space of a profile this browser doesn't have yet is left out here, and keeps
+// its records.
 //
-// As with bookmarks, a local change exports a second later (adds, moves, edits); a space removed
-// here deletes its record, and nothing else does.
+// As with bookmarks, a local change exports a second later: what differs from the spaces last
+// exported or applied, one removed since as a delete.
 //
 // Starts with sync (sync_service.cc). UI thread only.
 void StartSpaceSync();

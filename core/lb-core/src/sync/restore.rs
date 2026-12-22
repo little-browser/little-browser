@@ -31,7 +31,7 @@ use super::crypto::{Crypto, Key};
 use super::driver::{self, Driver};
 use super::engine::{Engine, Received};
 use super::join::{JoinFailure, JoinStep};
-use super::keys::{self, DeviceKey, EpochKeys, KeyFile};
+use super::keys::{self, DeviceKey, KeyFile};
 use super::recovery::{PhraseError, RecoveryPhrase};
 use super::store::{self, Code, Download, FileEntry, Group, Request, Response, StoreError};
 
@@ -185,7 +185,7 @@ impl Restoring {
                     return Err(err);
                 }
                 self.added = true;
-                Ok(self.send(Waiting::List, self.own().list(0, None)))
+                Ok(self.send(Waiting::List, self.own().list(0, None, true)))
             }
             Waiting::List => {
                 let list = store::read_list(answer)?;
@@ -194,7 +194,7 @@ impl Restoring {
                 self.bodies.extend(list.bodies);
                 match (list.more, last) {
                     (true, Some(after)) => {
-                        Ok(self.send(Waiting::List, self.own().list(after, None)))
+                        Ok(self.send(Waiting::List, self.own().list(after, None, true)))
                     }
                     _ => Ok(self.fetch_next(crypto, now)),
                 }
@@ -241,44 +241,48 @@ impl Restoring {
                 self.send(Waiting::File(entry), get)
             }
             None => match self.driver(crypto, now) {
-                Some(driver) => JoinStep::Joined(Box::new(driver)),
-                None => self.fail(crypto, JoinFailure::Refused),
+                Ok(driver) => JoinStep::Joined(Box::new(driver)),
+                Err(why) => self.fail(crypto, why),
             },
         }
     }
 
-    /// The device of the group the files make, with its own record to upload. `None` when the
-    /// phrase opens no key file, or the group's newest epoch isn't sealed to it.
+    /// The device of the group the files make, with its own record to upload. Refused when the
+    /// phrase opens no key file, or the group's newest epoch isn't sealed to it. When it opens
+    /// keys but nothing written under them, the group's devices haven't put a copy of everything
+    /// under the newest key yet: joining then would look like an empty group, so it is to be
+    /// tried again, as when the store can't be reached.
     ///
     /// It reads the group's files as a device holding the recovery key would, by every rule a
     /// device reads key files with (`Engine::received`), from the epoch whose key file the
-    /// phrase's own key wrote ([`Engine::anchor_recovery`]): nobody without the phrase could
-    /// have. A phrase made before such key files has none; then its oldest epoch is trusted,
-    /// which a device that held the group's keys could fake.
-    fn driver(&self, crypto: &dyn Crypto, now: u64) -> Option<Driver> {
+    /// phrase's own key wrote ([`Engine::keep_phrase`]): nobody without the phrase could
+    /// have. Another key file of that epoch counts after it, when it is from one of the devices
+    /// that one went to. A phrase made before such key files has none; then its oldest epoch is
+    /// trusted, which a device that held the group's keys could fake.
+    fn driver(&self, crypto: &dyn Crypto, now: u64) -> Result<Driver, JoinFailure> {
         let recovery = self.phrase.key(crypto);
-        let opened: Vec<KeyFile> = self
+        let opened: Vec<(KeyFile, u64)> = self
             .fetched
             .iter()
             .filter(|(_, bytes)| keys::is_key_file(bytes))
-            .filter_map(|(_, bytes)| keys::read_key_file(crypto, &recovery, bytes).ok())
+            .filter_map(|(entry, bytes)| {
+                let file = keys::read_key_file(crypto, &recovery, None, bytes).ok()?;
+                file.keys.is_some().then_some((file, entry.cursor))
+            })
             .collect();
-        let anchored: Vec<EpochKeys> = opened
-            .iter()
-            .filter(|f| f.writer == Some(recovery.public))
-            .map(|f| f.keys.clone())
-            .collect();
-        let start = if anchored.is_empty() {
-            let oldest = opened.iter().map(|f| f.keys.epoch).min()?;
-            opened
+        let oldest = opened.iter().map(|(file, _)| file.epoch).min();
+        let oldest = oldest.ok_or(JoinFailure::Refused)?;
+        let own = |file: &KeyFile| file.writer == Some(recovery.public);
+        let anchored = opened.iter().any(|(file, _)| own(file));
+        let trusted = |(file, at): &&(KeyFile, u64)| {
+            let after_own = opened
                 .iter()
-                .filter(|f| f.keys.epoch == oldest)
-                .map(|f| f.keys.clone())
-                .collect()
-        } else {
-            anchored
+                .any(|(first, from)| own(first) && first.epoch == file.epoch && from <= at);
+            after_own || (!anchored && file.epoch == oldest)
         };
-        let mut engine = Engine::joined(&self.device, recovery, start)?;
+        let start = opened.iter().filter(trusted).cloned().collect();
+        let mut engine =
+            Engine::restored(&self.device, recovery.clone(), start).ok_or(JoinFailure::Refused)?;
         let mut removed = false;
         for (entry, bytes) in &self.fetched {
             if engine.listed(entry) {
@@ -287,11 +291,14 @@ impl Restoring {
             }
         }
         if removed {
-            return None;
+            return Err(JoinFailure::Refused);
+        }
+        if engine.records().records().next().is_none() {
+            return Err(JoinFailure::Unreachable);
         }
         engine.use_device_key(self.device_key.clone());
         engine.register(&self.name, &self.platform, &self.token.1, now);
-        Some(Driver::new(engine, self.own(), true))
+        Ok(Driver::new(engine, self.own(), true))
     }
 }
 
@@ -313,6 +320,7 @@ mod tests {
     use super::super::driver::Step;
     use super::super::engine::DeviceInfo;
     use super::super::fake_store::{refuse, FakeStore};
+    use super::super::keys::EpochKeys;
     use super::super::records::Kind;
     use super::super::recovery;
     use super::super::schedule::Outcome;
@@ -448,6 +456,7 @@ mod tests {
             platform: "android".into(),
             public_key: DeviceKey::generate(c).public,
             token: None,
+            reads: None,
         };
         let before = a.engine().current_keys().epoch;
         a.engine_mut().admit(c, &hello, now);
@@ -506,12 +515,12 @@ mod tests {
         upload(
             &mut store,
             "random",
-            keys::key_file(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[stranger]),
+            keys::key_file_v3(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[stranger]),
         );
         upload(
             &mut store,
             "theirs",
-            keys::key_file(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[recovery]),
+            keys::key_file_v3(&c, &guessed, &theirs, &DeviceKey::generate(&c), &[recovery]),
         );
         let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {
             panic!("not restored");
@@ -549,7 +558,7 @@ mod tests {
         // it, at an epoch older than the phrase's, before the user removes it.
         let recovery = phrase.key(&c).public;
         let theirs = EpochKeys::generate(&c, 1);
-        let forged = keys::key_file(
+        let forged = keys::key_file_v3(
             &c,
             &EpochKeys::generate(&c, 0),
             &theirs,
@@ -912,5 +921,20 @@ mod tests {
                 "{redirect}: {end:?}"
             );
         }
+    }
+
+    // The phrase opens the group's keys, and nothing else of it can be read yet: what is there
+    // may still be on its way, so the new device doesn't take the group for an empty one.
+    #[test]
+    fn a_group_with_no_records_to_read_isnt_restored() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + HOUR);
+        let group = store.groups.values_mut().next().unwrap();
+        group.files.retain(|(_, _, bytes)| keys::is_key_file(bytes));
+        assert!(!group.files.is_empty());
+        let end = restore(&c, &mut store, &words(&c, &phrase), T0 + 2 * HOUR);
+        assert!(matches!(end, JoinStep::Failed(JoinFailure::Unreachable)));
     }
 }

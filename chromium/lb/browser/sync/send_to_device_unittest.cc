@@ -57,6 +57,17 @@ TEST(SendToDeviceTest, OnlyAMirrorShowingThePageIsItsTab) {
   EXPECT_FALSE(SentPageHasItsTab(std::nullopt, sent));
 }
 
+// The notice shows the tab the page opened in, else the sender's tab mirrored here on the page.
+TEST(SendToDeviceTest, TheNoticeShowsThePagesTabThenTheSendersOnThePage) {
+  const GURL sent("https://example.com/a");
+  EXPECT_EQ(SentNoticeTabs("t1", "s1", sent, sent), (std::vector<std::string>{"t1", "s1"}));
+  EXPECT_EQ(SentNoticeTabs("t1", "s1", GURL("https://example.org/"), sent),
+            (std::vector<std::string>{"t1"}));
+  EXPECT_EQ(SentNoticeTabs("t1", "s1", std::nullopt, sent), (std::vector<std::string>{"t1"}));
+  EXPECT_EQ(SentNoticeTabs("t1", "", sent, sent), (std::vector<std::string>{"t1"}));
+  EXPECT_EQ(SentNoticeTabs("t1", "t1", sent, sent), (std::vector<std::string>{"t1"}));
+}
+
 TEST(SendToDeviceTest, TheMenuNamesTheDevice) {
   EXPECT_EQ(SendToDeviceLabel("Pixel 9"), u"Send to Pixel 9");
   EXPECT_EQ(SendToDeviceLabel("Ева’s Mac"), u"Send to Ева’s Mac");

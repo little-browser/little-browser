@@ -8,64 +8,88 @@
 //! the engine's state and keys.
 //!
 //! - **Change files.** Local edits ([`Engine::edit`], [`Engine::delete`]) wait in `pending` until
-//!   [`Engine::next_upload`] seals them into the device's next change file. Records from other
-//!   devices are never uploaded again.
+//!   [`Engine::next_upload`] seals them into the device's next change file. What came from other
+//!   devices isn't uploaded again, except where this device changes it
+//!   ([`Engine::convert_tabs`], [`Engine::renew_profile`]).
+//! - **Mirrors.** The platform reports its trees, and the engine keeps each one's last report as
+//!   its base, which tells a change made here from one that came from elsewhere
+//!   ([`Engine::mirror_local`], [`Engine::settle_bases`]).
 //! - **Reading.** The shell lists the route's files after [`Engine::cursor`], asks
 //!   [`Engine::listed`] whether to fetch each, and hands each fetched file to
-//!   [`Engine::received`], in cursor order.
+//!   [`Engine::received`], in cursor order. One that doesn't open is read again at the next checks
+//!   ([`READ_TRIES`]); until the route was read to its end, nothing is decided for the group
+//!   ([`Engine::read_through`]).
 //! - **Read markers.** Each device keeps one marker file: up to which change file of each device
 //!   it has merged, and when it last synced.
-//! - **Snapshots.** Once every active device (one that synced in the last 90 days) has merged
-//!   enough change files (at least 20 adding up to half the newest snapshot's size, or 500), a
-//!   device writes a snapshot of the merged state covering them; an hour later the covered
-//!   change files and older snapshots are deleted ([`Engine::deletions`]).
+//! - **Snapshots.** Once a device has merged enough change files the newest snapshot doesn't
+//!   cover (at least 20 adding up to half its size, or 500), it writes a snapshot of the merged
+//!   state covering them, whatever the other devices merged: one that hasn't reads the snapshot
+//!   instead. An hour later the covered change files and older snapshots are deleted
+//!   ([`Engine::deletions`]).
 //! - **Devices and epochs.** Each device has a device record (name, platform, public key, the
 //!   hash of its store token). An epoch record lists the devices its key went to. When one of
 //!   them left or was removed, the next remaining device to sync starts a new epoch: a key file
 //!   sealed to the devices that remain and authenticated by the epoch before it (`keys`), then a
 //!   snapshot under the new key. Files of older epochs go once every active device writes in the
 //!   new one; key files stay. Two devices starting the same epoch at once each make a key, and
-//!   every device writes with the later key file's. A second key file of an epoch counts only
-//!   from a device the one before it went to, and to no one it left out; a file under a key that
-//!   a key file before it replaced is refused; and a key a removed device wrote or received is
-//!   never written with ([`Engine::received`], `rotation_due`). So a removed device, which still
-//!   holds the old key, can neither hand the group a key of its own nor write records it merges.
+//!   the `keyring` module says which one every device goes by; a file under a key that a key file
+//!   before it replaced is refused; and a key a removed device wrote or received is never written
+//!   with (`rotation_due`). So a removed device, which still holds the old key, can neither hand
+//!   the group a key of its own nor write records it merges.
+//! - **A device let in while an epoch begins** isn't among those its key goes to. The device that
+//!   let it in seals it the key ([`Engine::give_again`]), and it waits for that
+//!   ([`Engine::is_left_out`]).
+//! - **Back after over a year** ([`Engine::came_back`]): the group has forgotten deletes this
+//!   device missed, so it takes the group's records in place of its own.
 //! - **A route that lost its data** ([`Engine::route_lost`]): the device starts over with a
 //!   snapshot, and the others do the same when they notice.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::clock::{self, Clock};
+use super::clock::{self, Clock, Stamp};
 use super::crypto::{Crypto, Key};
 use super::file::{
-    self, open_file, parse_record, parse_seqs, parse_stamp, record_json, seal_file,
-    seal_file_compressed, seqs_json, stamp_json, Content, FileError, Seqs, SyncFile,
-    COMPRESSED_FILE_VERSION, READS_FILE_VERSION,
+    self, open_file, parse_record, parse_stamp, record_json, seal_file, seal_file_compressed,
+    seqs_json, stamp_json, Content, FileError, Seqs, SyncFile, COMPRESSED_FILE_VERSION,
+    READS_FILE_VERSION,
 };
+use super::keyring::{seals_again, KeyRing};
 use super::keys::{self, DeviceKey, EpochKeys, KeyFile};
-use super::mirror::{self, Edit, LocalNode, Scope};
-use super::pairing::Hello;
-use super::records::{Kind, Record, RecordSet};
+use super::mirror::{self, LocalNode, Scope};
+use super::pairing::{GroupKey, Hello, WELCOME_KEYS_MAX};
+use super::profiles;
+use super::records::{is_expired, Kind, Record, RecordSet, TOMBSTONE_MILLIS, VALUE};
 use super::store::{b64, new_file_name, unb64, FileEntry};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
-/// A device that hasn't synced for this long is inactive: snapshots stop waiting for it.
+/// A device that hasn't synced for this long is inactive: the files of older epochs stop waiting
+/// for it to move on, and the device list shows it as away.
 pub const INACTIVE_MILLIS: u64 = 90 * DAY;
 /// How long after a snapshot the files it covers are deleted: time for a device that listed
 /// them to fetch them. One that finds a file gone moves past it, and the snapshot has its records.
 pub const SNAPSHOT_GRACE_MILLIS: u64 = 60 * 60 * 1000;
-/// A snapshot is written once at least this many change files are merged everywhere and in
-/// none yet, and they add up to half the newest snapshot's size: a snapshot is a copy of
+/// A snapshot is written once this device merged at least this many change files that are in none
+/// yet, and they add up to half the newest snapshot's size: a snapshot is a copy of
 /// everything, so writing one for every few small changes would fill the group with copies.
 pub const SNAPSHOT_AFTER_FILES: usize = 20;
 /// ... or once this many are, whatever their size, so a new device doesn't read too many files.
 pub const SNAPSHOT_AFTER_FILES_ANY_SIZE: usize = 500;
+/// How many checks a file that doesn't open is read in, before it is left alone as unreadable:
+/// a download changed on the way, or a key this device gets later, reads at the next.
+pub const READ_TRIES: u32 = 3;
 /// The shortest time between two read markers of a device, when only what it merged changed.
 pub const MARKER_MIN_MILLIS: u64 = 10 * 60 * 1000;
 /// A device's read marker is renewed at least this often, so the others see it is active.
 pub const MARKER_MAX_MILLIS: u64 = DAY;
+
+/// How long a device waits for a key from the device that let it in ([`Engine::is_left_out`]).
+pub const KEY_WAIT_MILLIS: u64 = 7 * DAY;
+
+/// The most token hashes the sync store takes in one `tokens/keep`.
+const KEEP_TOKENS_MAX: usize = 64;
 
 /// Device record fields.
 pub const DEVICE_NAME: &str = "name";
@@ -126,9 +150,16 @@ pub const DEVICE_PUBLIC_KEY: &str = "public_key";
 pub const DEVICE_TOKEN_HASH: &str = "token_hash";
 /// `true` once the device turned sync off.
 pub const DEVICE_LEFT: &str = "left";
+/// The id of the device that let this one in; missing on a group's first device and on one let
+/// in by a device from before it was written. Only that device seals it the key of an epoch that
+/// began while it was being let in ([`Engine::give_again`]).
+pub const DEVICE_LET_IN_BY: &str = "let_in_by";
 /// The newest sync file format version the device reads (file.rs); missing on a device from
 /// before compressed files, which reads only version 1.
 pub const DEVICE_READS: &str = "reads";
+/// `true` on a device that knows tab records (`super::tabs`): once every device of the group says
+/// so, the group's tabs become tab records.
+pub const DEVICE_TABS: &str = "tabs";
 
 /// The recovery record's id, and its fields: the recovery key's public half (base64url) and its
 /// store token's hash.
@@ -175,7 +206,8 @@ pub enum Known {
     /// snapshot under it once it has. It goes when the files of older epochs go.
     Refused,
     /// A file this device can't read (not ours, broken, or of a kind or version it doesn't
-    /// know). It is left alone.
+    /// know). It is left alone; one that may open later is read again in the next checks first
+    /// ([`READ_TRIES`]).
     Unreadable,
 }
 
@@ -197,7 +229,7 @@ pub enum UploadKind {
     Change,
     Marker,
     Snapshot,
-    /// A new epoch's key file.
+    /// A key file: a new epoch's, or one sealing an epoch's key again.
     Keys,
 }
 
@@ -216,9 +248,22 @@ struct Outgoing {
     known: Known,
     /// The local edits it carries, which go back to `pending` if it fails.
     taken: RecordSet,
-    /// A new epoch's key file as this device reads it, whose keys it writes with once the key
-    /// file is up.
-    new_keys: Option<KeyFile>,
+    /// The id of the key it is sealed under; a key file, of the one it is authentic under.
+    under: Key,
+    /// An epoch's key file as this device reads it, whose keys it writes with once it is up.
+    key_file: Option<KeyFile>,
+    /// A key file sealing a key again to devices that don't have it.
+    given: Option<Given>,
+}
+
+/// The devices a key file seals a key to again (their ids and public keys), and when it was
+/// made: once it is up, they count among the epoch's devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Given {
+    /// The key's id.
+    key: Key,
+    devices: Vec<(String, Key)>,
+    at: u64,
 }
 
 /// What reading a file meant.
@@ -246,7 +291,7 @@ pub struct DeviceInfo {
     pub last_synced: Option<u64>,
     /// It hasn't synced for 90 days.
     pub inactive: bool,
-    /// Its stamps run more than a day ahead of this device's clock.
+    /// Its clock runs more than a day ahead, as its newest read marker says.
     pub wrong_clock: bool,
 }
 
@@ -254,48 +299,34 @@ pub struct DeviceInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadError(pub String);
 
-/// A key of the group this device holds, and what it knows of where the key came from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Held {
-    keys: EpochKeys,
-    /// The route's cursor of its key file, once this device read or wrote it.
-    cursor: Option<u64>,
-    /// From a key file of version 3: the device that wrote it and the public keys it went to.
-    writer: Option<Key>,
-    recipients: Option<Vec<Key>>,
-    /// Files under this key from this cursor on are refused: a key file there replaced it.
-    retired: Option<u64>,
+/// Whether a read marker this device wrote at `time` is from a clock that ran ahead of `now`, by
+/// more than markers are apart anyway.
+fn ahead_of(time: u64, now: u64) -> bool {
+    time > now.saturating_add(MARKER_MIN_MILLIS)
 }
 
-impl Held {
-    fn new(keys: EpochKeys) -> Self {
-        Held {
-            keys,
-            cursor: None,
-            writer: None,
-            recipients: None,
-            retired: None,
-        }
-    }
+/// Each platform tree's base, by the mirror's name: shared, since the saved ones are mostly the
+/// same.
+type Bases = BTreeMap<String, Arc<Vec<LocalNode>>>;
 
-    fn retire(&mut self, at: u64) {
-        self.retired = Some(self.retired.map_or(at, |r| r.min(at)));
-    }
+/// What [`Engine::settle_bases`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settled {
+    /// The state changed: save it.
+    pub save: bool,
+    /// Call it again after a while.
+    pub again: bool,
+}
 
-    /// Whether a later key file of its epoch may stand beside this one's: it was written by a
-    /// device this one went to, and goes to no one this one left out. A key file of version 2
-    /// says neither, so nothing is known against it.
-    fn allows(&self, later: &Held) -> bool {
-        let Some(recipients) = &self.recipients else {
-            return true;
-        };
-        later.writer.is_none_or(|w| recipients.contains(&w))
-            && later
-                .recipients
-                .iter()
-                .flatten()
-                .all(|r| recipients.contains(r))
-    }
+/// What a platform's report of its tree is ([`Engine::mirror_local`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// The tree changed here: all of it.
+    Changed,
+    /// The tree after applying the records' target: all of it.
+    Applied,
+    /// The items of a kind kept by key that changed here.
+    Items,
 }
 
 /// One device's sync state for one group.
@@ -303,9 +334,8 @@ impl Held {
 pub struct Engine {
     clock: Clock,
     device_key: DeviceKey,
-    /// Every epoch's keys this device has; more than one for an epoch two devices started at
-    /// once.
-    keys: BTreeMap<u32, Vec<Held>>,
+    /// The group's keys this device has, and which of them the group goes by.
+    keys: KeyRing,
     records: RecordSet,
     pending: RecordSet,
     outgoing: Option<Outgoing>,
@@ -318,21 +348,92 @@ pub struct Engine {
     /// The size on the route of each change file and snapshot in `files` whose size this device
     /// has seen: what the snapshot rule weighs ([`Engine::snapshot_due`]).
     sizes: BTreeMap<String, u64>,
-    /// Per device, up to which change file this device has merged (itself included).
+    /// Files that didn't open, by name, and in how many checks: each is read again at the next
+    /// check, up to [`READ_TRIES`] in all.
+    retrying: BTreeMap<String, u32>,
+    /// The cursor of the first file that didn't open in this check and is read again at the next:
+    /// this device's cursor stays before it, and what is after it is read all the same.
+    held_at: Option<u64>,
+    /// The files read again for the key of an epoch that is still to come, by name: not fetched
+    /// again until it came. Not saved.
+    locked: BTreeMap<String, u32>,
+    /// In this check: the cursor of the first key file that is read again at the next. Every sync
+    /// file after it waits for it, since it may say that their key was replaced. Other key files
+    /// don't: in whatever order this device reads them, it works out the same (`keyring`).
+    early: Option<u64>,
+    /// In this check, a file was read for the last time ([`READ_TRIES`]) and left alone.
+    gave_up: bool,
+    /// This device got a key since it left files alone as unreadable, which may open now, or learnt
+    /// that the group went by a key for longer than it thought when it refused files under it: the
+    /// next check reads them once more, and until then this one hasn't read everything.
+    read_unreadable: bool,
+    /// Who let this device in (its device's public key), as the welcome says: the one device
+    /// that seals it the key of an epoch that began meanwhile ([`Engine::welcomed`]).
+    admitter: Option<Key>,
+    /// The cursor of the first file from another device that carried this device's record:
+    /// from then on the group knows of it, and an epoch's key file not sealed to it means it was
+    /// removed. `None` for a device just let in, until then.
+    known_at: Option<u64>,
+    /// The same by the key the file was written under: one that landed after its key was replaced
+    /// is refused by the others, so it tells them nothing of this device.
+    known_under: BTreeMap<Key, u64>,
+    /// Since when this device waits for its admitter to seal it an epoch's key (wall clock).
+    waiting_since: Option<u64>,
+    /// The cursor of the first key file of version 3 or later that this device knows of: from
+    /// then on the group's key files are, and one of version 2 doesn't count.
+    v3_at: Option<u64>,
+    /// The key of the recovery phrase made here, for the key files this device writes until the
+    /// phrase opens the group ([`Engine::keep_phrase`]). A secret, so not in the saved state: the
+    /// shell keeps it with the group's keys ([`Engine::phrase`]).
+    phrase: Option<DeviceKey>,
+    /// When this device first read each key file, and each snapshot and read marker of another
+    /// device, on its own clock: the time inside is the writer's, which may run fast or slow
+    /// ([`Engine::seen_at`]).
+    seen: BTreeMap<String, u64>,
+    /// When this device last read the route through (wall clock, milliseconds): one that
+    /// hasn't for longer than the group keeps deletes takes the group's records in place of its
+    /// own ([`Engine::came_back`]). `None` until its first read.
+    read_at: Option<u64>,
+    /// While a device back after over a year reads the route again ([`Engine::came_back`]): the
+    /// group's records as read so far. Its own stay as they were, for its platform, until it
+    /// has read them all.
+    away: Option<RecordSet>,
+    /// What this device had when it took the group's records in place of its own, without what it
+    /// had made since it last read: of each record, its kind and the fields that say which mirror
+    /// it is in. Its platform still has them, over a year old, until it took the group's too, so
+    /// none of them goes up as made or changed here ([`Engine::mirror_local`]).
+    before_away: RecordSet,
+    /// This device took the group's records in place of its own, for the shell to replace its
+    /// models with them, until it has noted that ([`Engine::replacement_noted`]).
+    replaced_after_away: bool,
+    /// The store's latest time in this check, if it says ([`Engine::store_says`]).
+    store_time: Option<u64>,
+    /// Per device, the last change file this device has merged (itself included).
     merged: Seqs,
+    /// The devices with a change file this one passed by though it merged later ones (refused, or
+    /// left alone as unreadable): the last one up to which it merged them all, and the ones it
+    /// merged since, until a snapshot covers the missed one ([`Engine::covers`]).
+    missed: BTreeMap<String, (u64, BTreeSet<u64>)>,
     /// Upload a snapshot before anything else: the route lost its data, or a new epoch began.
     snapshot_first: bool,
     /// The removed devices whose store tokens are known to be gone: the store kept only the
     /// group's after they were removed ([`Engine::tokens_to_keep`]).
     swept: BTreeSet<String>,
+    /// The removed devices whose tokens the store is asked to take off now.
+    sweeping: BTreeSet<String>,
     /// When keeping the group's tokens again would take more off: a token the store kept for
     /// being new (wall-clock milliseconds).
     sweep_after: Option<u64>,
-    /// The key file of the epoch a new recovery phrase starts, written with the phrase's own key
-    /// as its writer while this device had it ([`Engine::anchor_recovery`]), until it is up.
-    recovery_key_file: Option<Vec<u8>>,
     /// Each platform tree as it last went up ([`Engine::mirror_local`]), by its name.
-    mirrors: BTreeMap<String, Vec<LocalNode>>,
+    mirrors: Bases,
+    /// Each tree as a version that kept no bases last sent it, for one with no base yet: what is
+    /// unchanged here since isn't written over newer values (`mirror::local_edits_by`).
+    sent: Bases,
+    /// The bases the saved state has, and the ones it has next ([`Engine::settle_bases`]).
+    settled: Bases,
+    settling: Bases,
+    /// The mirrors that reported a change since this session began.
+    reported: BTreeSet<String>,
 }
 
 impl Engine {
@@ -341,7 +442,7 @@ impl Engine {
         Engine {
             clock: Clock::new(device),
             device_key,
-            keys: [(keys.epoch, vec![Held::new(keys)])].into(),
+            keys: KeyRing::new(keys),
             records: RecordSet::new(),
             pending: RecordSet::new(),
             outgoing: None,
@@ -350,21 +451,76 @@ impl Engine {
             last_upload: 0,
             files: BTreeMap::new(),
             sizes: BTreeMap::new(),
+            retrying: BTreeMap::new(),
+            held_at: None,
+            locked: BTreeMap::new(),
+            early: None,
+            gave_up: false,
+            read_unreadable: false,
+            admitter: None,
+            known_at: Some(0),
+            known_under: BTreeMap::new(),
+            waiting_since: None,
+            v3_at: None,
+            phrase: None,
+            seen: BTreeMap::new(),
+            read_at: None,
+            away: None,
+            before_away: RecordSet::new(),
+            replaced_after_away: false,
+            store_time: None,
             merged: Seqs::new(),
+            missed: BTreeMap::new(),
             snapshot_first: false,
             swept: BTreeSet::new(),
+            sweeping: BTreeSet::new(),
             sweep_after: None,
-            recovery_key_file: None,
-            mirrors: BTreeMap::new(),
+            mirrors: Bases::new(),
+            sent: Bases::new(),
+            settled: Bases::new(),
+            settling: Bases::new(),
+            reported: BTreeSet::new(),
         }
     }
 
-    /// A device that just joined: the keys of every epoch the welcome brought (pairing's
-    /// `Welcome`). `None` without any.
+    /// A device that goes by these keys of the group, got without their key files. `None` without
+    /// any.
     pub fn joined(device: &str, device_key: DeviceKey, keys: Vec<EpochKeys>) -> Option<Self> {
-        let mut keys = keys.into_iter();
-        let mut engine = Engine::new(device, device_key, keys.next()?);
-        keys.for_each(|k| engine.add_keys(k));
+        let keys = keys.into_iter().map(GroupKey::new).collect();
+        let mut engine = Engine::welcomed(device, device_key, keys, None)?;
+        engine.known_at = Some(0);
+        Some(engine)
+    }
+
+    /// A device a welcome just let in (pairing's `Welcome`), by the device whose public key is
+    /// `admitter` (`None` from a version that doesn't say): an epoch's key file that leaves it
+    /// out before the group knows of it doesn't mean it was removed, and the admitter seals it
+    /// that epoch's key. `None` without any keys.
+    pub fn welcomed(
+        device: &str,
+        device_key: DeviceKey,
+        keys: Vec<GroupKey>,
+        admitter: Option<Key>,
+    ) -> Option<Self> {
+        let first = keys.first()?.keys.clone();
+        let mut engine = Engine::new(device, device_key, first);
+        engine.keys = KeyRing::welcomed(keys)?;
+        engine.admitter = admitter;
+        engine.known_at = None;
+        Some(engine)
+    }
+
+    /// A device that restores the group from key files its recovery phrase vouches for, each with
+    /// its cursor on the route: `device_key` is the phrase's own until it has read the group
+    /// ([`Engine::use_device_key`]). `None` without any.
+    pub fn restored(
+        device: &str,
+        device_key: DeviceKey,
+        files: Vec<(KeyFile, u64)>,
+    ) -> Option<Self> {
+        let keys = KeyRing::from_files(files)?;
+        let mut engine = Engine::new(device, device_key, keys.current_keys().clone());
+        engine.keys = keys;
         Some(engine)
     }
 
@@ -384,31 +540,22 @@ impl Engine {
 
     /// The current epoch's keys: they encrypt what this device writes.
     pub fn current_keys(&self) -> &EpochKeys {
-        &self.current().keys
-    }
-
-    /// The newest epoch's key from the latest key file on the route that no later one replaced.
-    /// Of two keys whose key files this device hasn't read (a welcome's, the keychain's after
-    /// state saved before keys had origins), the one that sorts first.
-    fn current(&self) -> &Held {
-        let (_, newest) = self.keys.iter().next_back().expect("an engine has keys");
-        let order = |h: &&Held| {
-            (
-                h.retired.is_none(),
-                h.cursor,
-                std::cmp::Reverse(h.keys.sync_key),
-            )
-        };
-        newest.iter().max_by_key(order).expect("an epoch has keys")
+        self.keys.current_keys()
     }
 
     /// Every key this device has, for the shell to keep in the keychain after it changed.
     pub fn all_keys(&self) -> Vec<EpochKeys> {
-        self.keys
-            .values()
-            .flatten()
-            .map(|h| h.keys.clone())
-            .collect()
+        self.keys.all().into_iter().cloned().collect()
+    }
+
+    /// The group's keys for the welcome of the device with public key `to`, which has them from
+    /// then on.
+    pub fn give_keys(&mut self, to: &Key) -> Vec<GroupKey> {
+        let keys = self.keys.to_give(WELCOME_KEYS_MAX);
+        for given in &keys {
+            self.keys.gave(&given.keys.id, [*to]);
+        }
+        keys
     }
 
     /// This device's key pair, for the shell to keep in the keychain.
@@ -440,90 +587,715 @@ impl Engine {
     // ------------------------------------------------------------------------- local edits
 
     /// A local edit of one field, at wall-clock `now`. Returns whether it changed anything: setting
-    /// the value a live record already has writes nothing.
+    /// the value a live record already has writes nothing, and neither does an edit to a deleted
+    /// record (the group no longer has it: [`Engine::revive`] brings it back first).
     pub fn edit(&mut self, id: &str, kind: Kind, field: &str, value: Value, now: u64) -> bool {
-        let same = self
-            .records
-            .get(id)
-            .is_some_and(|r| !r.is_deleted() && r.value(field) == Some(&value));
-        if same {
-            return false;
+        match self.records.get(id) {
+            Some(r) if r.is_deleted() => false,
+            Some(r) if r.value(field) == Some(&value) => false,
+            _ => self.write(id, kind, field, value, now),
         }
-        let stamp = self.clock.now(now);
+    }
+
+    /// Writes one field whatever the records have, stamped later than the field's current
+    /// stamp and the record's delete, so a local edit always wins over what this device has
+    /// seen (docs/design.md §8.3, Clocks).
+    fn write(&mut self, id: &str, kind: Kind, field: &str, value: Value, now: u64) -> bool {
+        let stamp = self.stamp_after(id, Some(field), now);
         self.pending
             .set(id, kind.clone(), field, value.clone(), stamp.clone());
         self.records.set(id, kind, field, value, stamp)
     }
 
-    /// Local edits from a mirror (`mirror::local_edits`), at wall-clock `now`. Returns whether
-    /// any changed anything.
+    /// A stamp for a local change of record `id` at `now`: of its field `field`, or, for `None`,
+    /// of the record itself (a delete, a return). The clock's, or, when what it changes has a
+    /// later one (from a device whose clock runs ahead, or because this device's was set back),
+    /// just after it. So a delete is never older than what it deletes, and is remembered as long.
+    fn stamp_after(&mut self, id: &str, field: Option<&str>, now: u64) -> Stamp {
+        let stamp = self.clock.now(now);
+        let Some(record) = self.records.get(id) else {
+            return stamp;
+        };
+        let current = match field {
+            None => record.newest_stamp(),
+            Some(field) => record
+                .fields
+                .get(field)
+                .map(|f| &f.stamp)
+                .into_iter()
+                .chain(record.deleted.as_ref())
+                .chain(record.fields.get(super::records::REVIVED).map(|f| &f.stamp))
+                .max(),
+        };
+        match current {
+            Some(c) if *c >= stamp => match c.counter.checked_add(1) {
+                Some(counter) => Stamp::new(c.millis, counter, self.device()),
+                None => Stamp::new(c.millis.saturating_add(1), 0, self.device()),
+            },
+            _ => stamp,
+        }
+    }
+
+    /// Local edits from a mirror (`mirror::local_edits_since`), at wall-clock `now`. Returns
+    /// whether any changed anything. The sets of a record revived or marked whole go up whole.
     pub fn apply(&mut self, edits: &[super::mirror::Edit], now: u64) -> bool {
+        use super::mirror::Edit as E;
+        let mut whole: BTreeSet<&str> = BTreeSet::new();
         let mut changed = false;
         for edit in edits {
             changed |= match edit {
-                super::mirror::Edit::Set {
+                E::Set {
+                    id,
+                    kind,
+                    field,
+                    value,
+                } if whole.contains(id.as_str()) => {
+                    self.write(id, kind.clone(), field, value.clone(), now)
+                }
+                E::Set {
                     id,
                     kind,
                     field,
                     value,
                 } => self.edit(id, kind.clone(), field, value.clone(), now),
-                super::mirror::Edit::Delete { id, kind } => self.delete(id, kind.clone(), now),
-                super::mirror::Edit::Revive { id, kind } => self.revive(id, kind.clone(), now),
+                E::Delete { id, kind } if *kind == Kind::Space => self.delete_space(id, now),
+                E::Delete { id, kind } => self.delete(id, kind.clone(), now),
+                E::Revive { id, kind } => {
+                    whole.insert(id);
+                    self.revive(id, kind.clone(), now)
+                }
+                E::Whole { id, .. } => {
+                    whole.insert(id);
+                    false
+                }
             };
         }
         changed
     }
 
-    /// A local delete, at wall-clock `now`.
+    /// A local delete, at wall-clock `now`. A kind kept by key leaves its base too. What names a
+    /// deleted profile isn't deleted (docs/design.md §8.3, Profiles): a device that keeps the
+    /// profile keeps it.
     pub fn delete(&mut self, id: &str, kind: Kind, now: u64) -> bool {
-        let stamp = self.clock.now(now);
+        if kind.kept_by_key() {
+            for base in self.mirrors.values_mut() {
+                if base.iter().any(|n| n.id == id) {
+                    Arc::make_mut(base).retain(|n| n.id != id);
+                }
+            }
+        }
+        // A sent page names the space it came from, and is its receiver's to delete.
+        if !matches!(kind, Kind::Profile | Kind::SentTab) && self.names_deleted_profile(id) {
+            return false;
+        }
+        // Never dated before a time this device knows has passed, whatever its clock says now: a
+        // delete is remembered for a year from its date.
+        let passed = self.store_time.or(self.read_at).unwrap_or(0);
+        let stamp = self.stamp_after(id, None, now.max(passed));
         self.pending.delete(id, kind.clone(), stamp.clone());
         self.records.delete(id, kind, stamp)
     }
 
-    /// A platform tree's adds, moves and edits (`mirror::local_edits_since`), at wall-clock
-    /// `now`: `mirror` names the tree (its kinds and scope), and `whole` says `nodes` are all of
-    /// it, which the engine keeps (and saves) as what went up, so the next time only what changed
-    /// on the platform since is written, never a change from another device it hasn't applied
-    /// yet. `whole` false: `nodes` are only what changed (kinds kept by key send those), and go as
-    /// they are. A node the platform removed is deleted with [`Engine::delete`], not here, so a
-    /// tree that doesn't have other devices' nodes yet deletes nothing. Returns whether anything
-    /// changed.
+    /// Whether record `id` names a deleted profile, or a space of one ([`profiles::frozen`]).
+    fn names_deleted_profile(&self, id: &str) -> bool {
+        let profile = |record: &str| self.records.get(record)?.text(profiles::PROFILE);
+        let space = |record: &str| self.records.get(record)?.text(profiles::SPACE);
+        profile(id)
+            .or_else(|| profile(space(id)?))
+            .and_then(|p| self.records.get(p))
+            .is_some_and(|p| p.kind == Kind::Profile && p.is_deleted())
+    }
+
+    /// Deletes space `id` and its tabs and tab groups (of every tab kind), at wall-clock `now`.
+    fn delete_space(&mut self, id: &str, now: u64) -> bool {
+        let tabs: Vec<(String, Kind)> = self
+            .records
+            .live()
+            .filter(|r| {
+                matches!(
+                    r.kind,
+                    Kind::Tab
+                        | Kind::TabGroup
+                        | Kind::PinnedTab
+                        | Kind::PinnedGroup
+                        | Kind::TodayTab
+                        | Kind::TodayGroup
+                ) && r.text(profiles::SPACE) == Some(id)
+            })
+            .map(|r| (r.id.clone(), r.kind.clone()))
+            .collect();
+        for (tab, kind) in tabs {
+            self.delete(&tab, kind, now);
+        }
+        self.delete(id, Kind::Space, now)
+    }
+
+    /// A platform's report of its tree (docs/design.md §8.3, Mirrors), at wall-clock `now`.
+    /// `mirror` names the tree (its kinds and scope); the engine keeps (and saves) each tree's
+    /// last report as its base.
+    ///
+    /// - [`Report::Changed`]: the tree changed here; `nodes` are all of it. What changed since
+    ///   the base goes up, deletes for nodes the base had included
+    ///   ([`mirror::local_edits_since`]), and `nodes` become the base.
+    /// - [`Report::Applied`]: the platform applied the records' target; `nodes` are what it has
+    ///   now and become the base, and nothing goes up. A node the records never had (made here
+    ///   meanwhile) stays out of the base, so the next report sends it.
+    /// - [`Report::Items`]: a kind kept by key sends only the items that changed, which go up as
+    ///   they are and join the base; one it removed is deleted with [`Engine::delete`].
+    ///
+    /// Returns whether anything changed.
     pub fn mirror_local(
         &mut self,
         mirror: &str,
         nodes: &[LocalNode],
         kinds: &[Kind],
         scope: Option<Scope>,
-        whole: bool,
+        report: Report,
         now: u64,
     ) -> bool {
-        let base = self.mirrors.get(mirror).filter(|_| whole);
-        let edits: Vec<Edit> = mirror::local_edits_since(
-            nodes,
-            &self.records,
-            kinds,
-            scope,
-            base.map(Vec::as_slice),
-            self.device(),
-        )
-        .into_iter()
-        .filter(|e| !matches!(e, Edit::Delete { .. }))
-        .collect();
-        if whole {
-            self.mirrors.insert(mirror.to_string(), nodes.to_vec());
+        self.say_this_device_knows_tabs(now);
+        let known: Vec<LocalNode>;
+        let nodes = if self.before_away.is_empty() || report == Report::Applied {
+            nodes
+        } else {
+            known = self.without_before_away(mirror, nodes);
+            &known
+        };
+        match report {
+            Report::Changed => {
+                // Bookmarks are in a file of their own. One lost or reset since the last session
+                // is empty, or a new one: they come back from the group, and none is deleted.
+                let first = self.reported.insert(mirror.to_string());
+                let lost = first
+                    && kinds.contains(&Kind::Bookmark)
+                    && self
+                        .mirror_base(mirror)
+                        .is_some_and(|base| mirror::lost(base, nodes))
+                    && self.forget_base(mirror);
+                let mut edits = mirror::local_edits_by(
+                    nodes,
+                    &self.records,
+                    kinds,
+                    scope,
+                    self.mirror_base(mirror),
+                    self.sent.get(mirror).map(|sent| sent.as_slice()),
+                    self.device(),
+                );
+                // A profile takes its passwords and history along on every device: only the shell
+                // saying that the user deleted it does that ([`Engine::delete`]).
+                edits.retain(|e| {
+                    !matches!(
+                        e,
+                        mirror::Edit::Delete {
+                            kind: Kind::Profile,
+                            ..
+                        }
+                    )
+                });
+                let edits = self.unfrozen(edits, nodes);
+                let changed = self.apply(&edits, now);
+                self.set_base(mirror, nodes);
+                changed || lost
+            }
+            Report::Applied => {
+                self.set_base(mirror, nodes);
+                self.took_the_groups(nodes, kinds, scope)
+            }
+            Report::Items => {
+                let device = self.device();
+                let edits =
+                    mirror::local_edits_by(nodes, &self.records, kinds, scope, None, None, device);
+                let edits = self.unfrozen(edits, nodes);
+                let changed = self.apply(&edits, now);
+                let items: BTreeSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+                let base = Arc::make_mut(self.mirrors.entry(mirror.to_string()).or_default());
+                // One past its time is gone from the platform too, by itself.
+                base.retain(|n| {
+                    !items.contains(n.id.as_str()) && !is_expired(&n.kind, n.fields.get(VALUE), now)
+                });
+                base.extend(nodes.iter().cloned());
+                changed
+            }
         }
-        self.apply(&edits, now)
+    }
+
+    /// `mirror`'s base is `nodes` from now on, but for those the group has no record of (made
+    /// here since the records were applied, or in a deleted profile): they are still to go up.
+    /// So is what changed in a deleted profile, once this device keeps it under a new id: what
+    /// names one, and isn't as the records have it, stays as the base had it.
+    /// The same as before, it stays shared. A space or profile the platform no longer has, or
+    /// can't show yet, takes the bases of what was in it along: once it is back, its tabs and
+    /// bookmarks meet the group's, and none is deleted.
+    fn set_base(&mut self, mirror: &str, nodes: &[LocalNode]) {
+        let gone: BTreeSet<String> = profiles::deleted(&self.records).into_iter().collect();
+        let known: Vec<LocalNode> = nodes
+            .iter()
+            .filter(|n| self.records.get(&n.id).is_some())
+            .filter_map(|n| {
+                let as_recorded = |r: &Record| {
+                    r.text(super::tree::PARENT) == n.parent.as_deref()
+                        && n.fields.iter().all(|(field, v)| r.value(field) == Some(v))
+                };
+                if self.names_one_of(&gone, &n.id, Some(n))
+                    && !self.records.get(&n.id).is_some_and(as_recorded)
+                {
+                    let base = self.mirror_base(mirror).unwrap_or_default();
+                    return base.iter().find(|b| b.id == n.id).cloned();
+                }
+                Some(n.clone())
+            })
+            .collect();
+        if self.mirror_base(mirror) == Some(&known[..]) {
+            return;
+        }
+        let here: BTreeSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let left: BTreeSet<String> = self
+            .mirror_base(mirror)
+            .unwrap_or_default()
+            .iter()
+            .filter(|n| matches!(n.kind, Kind::Space | Kind::Profile))
+            .filter(|n| !here.contains(n.id.as_str()))
+            .map(|n| n.id.clone())
+            .collect();
+        if !left.is_empty() {
+            for bases in self.every_base() {
+                bases.retain(|name, _| !mirror_scope_id(name).is_some_and(|id| left.contains(&id)));
+            }
+        }
+        self.mirrors.insert(mirror.to_string(), Arc::new(known));
+    }
+
+    /// `nodes` of `mirror` without those from before this device was away, but for those its base
+    /// has: the platform took the group's since ([`Engine::came_back`]).
+    fn without_before_away(&self, mirror: &str, nodes: &[LocalNode]) -> Vec<LocalNode> {
+        let base: BTreeSet<&str> = self
+            .mirror_base(mirror)
+            .unwrap_or_default()
+            .iter()
+            .map(|n| n.id.as_str())
+            .collect();
+        nodes
+            .iter()
+            .filter(|n| base.contains(n.id.as_str()) || self.before_away.get(&n.id).is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// The platform's tree of `kinds` within `scope` is the group's copy now: what it had from
+    /// before this device was away is no more, but for what it couldn't remove (`nodes` has it,
+    /// the records don't), which still never goes up. Returns whether that changed anything.
+    fn took_the_groups(
+        &mut self,
+        nodes: &[LocalNode],
+        kinds: &[Kind],
+        scope: Option<Scope>,
+    ) -> bool {
+        if self.before_away.is_empty() {
+            return false;
+        }
+        let here: BTreeSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let done: BTreeSet<String> = self
+            .before_away
+            .records()
+            .filter(|r| kinds.contains(&r.kind) && scope.is_none_or(|s| s.covers(r)))
+            .filter(|r| !here.contains(r.id.as_str()) || self.records.get(&r.id).is_some())
+            .map(|r| r.id.clone())
+            .collect();
+        self.before_away.drop_records(&done) > 0
+    }
+
+    /// Brings the saved bases up to date with the reports. A platform writes a model to disk a
+    /// while after it changed; killed before that, it starts again with the older one, and
+    /// against a newer base what is missing or old in it would look removed or edited here, and
+    /// go up. So the saved state has a base only once its model is surely on disk: each call
+    /// saves the bases as they were at the call before, and the shell calls again, longer after
+    /// than any model takes to be written, while [`Settled::again`] says so. `written`: every
+    /// model is, or is about to be (the browser quits), so the bases are saved as they are. An
+    /// older base is safe: what was reported since is in the records.
+    pub fn settle_bases(&mut self, written: bool) -> Settled {
+        if written {
+            self.settling = self.mirrors.clone();
+        }
+        let save = self.settled != self.settling;
+        if save {
+            self.settled = self.settling.clone();
+            let settled = &self.settled;
+            self.sent.retain(|name, _| !settled.contains_key(name));
+        }
+        let again = self.settling != self.mirrors;
+        if again {
+            self.settling = self.mirrors.clone();
+        }
+        Settled { save, again }
+    }
+
+    /// Drops the base of `mirror`, from the saved state too: its model isn't the one the base is
+    /// of (the file it is in was lost or reset), so it meets the group again, deleting nothing.
+    /// Returns whether there was one, to save.
+    pub fn forget_base(&mut self, mirror: &str) -> bool {
+        let mut had = false;
+        for bases in self.every_base() {
+            had |= bases.remove(mirror).is_some();
+        }
+        had
+    }
+
+    /// [`Engine::forget_base`] for every mirror: the platform's settings file was lost or reset,
+    /// which has the ids every mirror goes by.
+    pub fn forget_bases(&mut self) -> bool {
+        let had = !self.mirrors.is_empty() || !self.settled.is_empty() || !self.sent.is_empty();
+        for bases in self.every_base() {
+            bases.clear();
+        }
+        had
+    }
+
+    /// The bases as they are, about to be saved and saved, and what [`Engine::sent`] has.
+    fn every_base(&mut self) -> [&mut Bases; 4] {
+        [
+            &mut self.mirrors,
+            &mut self.settling,
+            &mut self.settled,
+            &mut self.sent,
+        ]
+    }
+
+    /// Whether record `id`, or `node` of a platform's tree, names one of the profiles `gone`, or
+    /// a space of one ([`profiles::frozen`]).
+    fn names_one_of(&self, gone: &BTreeSet<String>, id: &str, node: Option<&LocalNode>) -> bool {
+        !gone.is_empty()
+            && (self.records.get(id).is_some_and(|r| {
+                profiles::frozen(&self.records, gone, id, |f| r.value(f).cloned())
+            }) || node.is_some_and(|n| {
+                profiles::frozen(&self.records, gone, id, |f| n.fields.get(f).cloned())
+            }))
+    }
+
+    /// `edits` without those to what names a deleted profile (docs/design.md §8.3, Profiles):
+    /// while its record is deleted, nothing of it changes, here or from here.
+    fn unfrozen(&self, edits: Vec<mirror::Edit>, nodes: &[LocalNode]) -> Vec<mirror::Edit> {
+        let gone: BTreeSet<String> = profiles::deleted(&self.records).into_iter().collect();
+        if gone.is_empty() {
+            return edits;
+        }
+        let by_id: BTreeMap<&str, &LocalNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        edits
+            .into_iter()
+            .filter(|e| {
+                let id = mirror::edit_id(e);
+                !self.names_one_of(&gone, id, by_id.get(id).copied())
+            })
+            .collect()
+    }
+
+    /// The deleted profiles this device hasn't confirmed yet: it confirms each once it no
+    /// longer has it ([`Engine::confirm_profile_gone`]), or keeps it under a new id
+    /// ([`Engine::renew_profile`]).
+    pub fn unconfirmed_profiles(&self) -> Vec<String> {
+        profiles::deleted(&self.records)
+            .into_iter()
+            .filter(|id| {
+                !self
+                    .records
+                    .get(id)
+                    .is_some_and(|r| profiles::confirmed(r, self.device()))
+            })
+            .collect()
+    }
+
+    /// Confirms on deleted profile `id`'s record that this device no longer has it. False for a
+    /// profile that isn't deleted, or one confirmed already.
+    pub fn confirm_profile_gone(&mut self, id: &str, now: u64) -> bool {
+        let Some(deleted) = self
+            .records
+            .get(id)
+            .filter(|r| r.kind == Kind::Profile)
+            .and_then(Record::delete_stamp)
+            .cloned()
+        else {
+            return false;
+        };
+        if self
+            .records
+            .get(id)
+            .is_some_and(|r| profiles::confirmed(r, self.device()))
+        {
+            return false;
+        }
+        // With the delete, so a device that never had the record gets a tombstone, not a
+        // profile with no name.
+        self.pending.delete(id, Kind::Profile, deleted);
+        // And with the others' confirmations: a device that dropped the profile already reads of
+        // it again only from here, and asks for none that this device knows of.
+        let confirmations: Vec<(String, super::records::Field)> = self
+            .records
+            .get(id)
+            .into_iter()
+            .flat_map(|r| &r.fields)
+            .filter(|(field, _)| field.starts_with(profiles::DONE))
+            .map(|(field, f)| (field.clone(), f.clone()))
+            .collect();
+        for (field, f) in confirmations {
+            self.pending
+                .set(id, Kind::Profile, &field, f.value, f.stamp);
+        }
+        let field = format!("{}{}", profiles::DONE, self.device());
+        self.write(id, Kind::Profile, &field, json!(true), now)
+    }
+
+    /// The id each of this device's profiles (`local`) has from now on, once this device has read
+    /// the group: the one [`profiles::adopted_ids`] says, but for one whose record was deleted.
+    /// That one is
+    ///
+    /// - deleted here too ([`Engine::unconfirmed_profiles`]), with its own id, if the group's
+    ///   profile was this device's when it was deleted;
+    /// - kept under a new id ([`Engine::renew_profile`]) if not: this device had left the group
+    ///   and joins it again with the profile;
+    /// - under the new id it was already kept under, if this browser ended before that was saved
+    ///   with the profile.
+    ///
+    /// Returns whether the records changed, too.
+    pub fn meet_profiles(
+        &mut self,
+        crypto: &dyn Crypto,
+        local: &[profiles::Profile],
+        now: u64,
+    ) -> (Vec<String>, bool) {
+        let mut local = local.to_vec();
+        let mut changed = false;
+        for i in 0..local.len() {
+            let id = local[i].id.clone();
+            let record = self.records.get(&id);
+            if record.is_some_and(|r| !r.is_deleted()) {
+                continue;
+            }
+            let confirmed = record.map(|r| profiles::confirmed(r, self.device()));
+            let new = self.renewed_id(crypto, &id);
+            if local.iter().any(|p| p.id == new) {
+                continue;
+            }
+            if confirmed != Some(false) && self.records.get(&new).is_some() {
+                local[i].id = new;
+            } else if confirmed == Some(true) || (confirmed.is_some() && !self.had_profile(&id)) {
+                changed |= self.renew_profile(crypto, &id, now).is_some();
+                local[i].id = new;
+            }
+        }
+        let synced = profiles::from_nodes(&mirror::target(&self.records, &[Kind::Profile], None));
+        let had = self
+            .records
+            .records()
+            .filter(|r| r.kind == Kind::Profile)
+            .map(|r| r.id.clone())
+            .collect();
+        (profiles::adopted_ids(&local, &synced, &had), changed)
+    }
+
+    /// Whether profile `id` synced here since this device joined the group.
+    fn had_profile(&self, id: &str) -> bool {
+        self.before_away.get(id).is_some()
+            || self
+                .mirrors
+                .values()
+                .chain(self.sent.values())
+                .flat_map(|base| base.iter())
+                .any(|n| n.kind == Kind::Profile && n.id == id)
+    }
+
+    /// The id deleted profile `old` is kept under: derived from it, and on from there while that
+    /// one was deleted since.
+    fn renewed_id(&self, crypto: &dyn Crypto, old: &str) -> String {
+        let mut new = super::ids::derived(crypto, old);
+        while self.records.get(&new).is_some_and(Record::is_deleted) {
+            new = super::ids::derived(crypto, &new);
+        }
+        new
+    }
+
+    /// Keeps deleted profile `old`, which this device can't delete, under a new id derived from
+    /// it (`ids::derived`, the same on every device that keeps it), in one step: the new
+    /// profile's record whole, with the old one's name; every bookmark, folder and space of the
+    /// old one moved to it, whole; and this device's confirmation of the old one. Returns the new
+    /// id, for the shell to give the profile; `None` for a profile that isn't deleted.
+    pub fn renew_profile(&mut self, crypto: &dyn Crypto, old: &str, now: u64) -> Option<String> {
+        let record = self
+            .records
+            .get(old)
+            .filter(|r| r.kind == Kind::Profile && r.is_deleted())?;
+        let name = record.value("name").cloned().unwrap_or(json!(""));
+        let new = self.renewed_id(crypto, old);
+        self.write(&new, Kind::Profile, "name", name, now);
+        let moving: Vec<Record> = self
+            .records
+            .live()
+            .filter(|r| {
+                matches!(r.kind, Kind::Bookmark | Kind::BookmarkFolder | Kind::Space)
+                    && r.text(profiles::PROFILE) == Some(old)
+            })
+            .cloned()
+            .collect();
+        for r in moving {
+            for (field, f) in &r.fields {
+                let value = if field == profiles::PROFILE {
+                    json!(new)
+                } else {
+                    f.value.clone()
+                };
+                if field != super::records::REVIVED {
+                    self.write(&r.id, r.kind.clone(), field, value, now);
+                }
+            }
+        }
+        // Each base that had the old profile has the new one in its place: the profile itself
+        // was renamed here, not made and deleted.
+        for base in self.every_base().into_iter().flat_map(|b| b.values_mut()) {
+            for node in Arc::make_mut(base) {
+                if node.id == old {
+                    node.id = new.clone();
+                }
+                if node.fields.get(profiles::PROFILE).and_then(Value::as_str) == Some(old) {
+                    node.fields.insert(profiles::PROFILE.into(), json!(new));
+                }
+            }
+        }
+        self.confirm_profile_gone(old, now);
+        Some(new)
+    }
+
+    /// What every device does at the end of a check that read everything the route has, at
+    /// wall-clock `now`: turns the older tab kinds into tab records once the group knows them
+    /// ([`Engine::convert_tabs`]) and drops what sync no longer keeps ([`Engine::prune`]). Nothing
+    /// while a file waits to be read again: it may have a device this one doesn't know of yet.
+    /// Returns whether anything changed.
+    pub fn after_merge(&mut self, now: u64) -> bool {
+        if !self.has_read_all() {
+            return false;
+        }
+        let closed = self.close_reopened_tabs(now);
+        let converted = self.convert_tabs(now);
+        self.prune(now) > 0 || converted || closed
+    }
+
+    /// Closes the today tabs of the older kind that another device closed and one then brought
+    /// back: a tab opened again is always a new one, with an id of its own, so that was a device
+    /// of an older version reporting its tabs before it had applied the close. Returns whether it
+    /// closed any.
+    fn close_reopened_tabs(&mut self, now: u64) -> bool {
+        let reopened: Vec<String> = self
+            .records
+            .live()
+            .filter(|r| r.kind == Kind::TodayTab)
+            .filter(|r| {
+                let back = r.fields.get(super::records::REVIVED);
+                let by = |stamp: Option<&Stamp>| stamp.map(|s| s.device.clone());
+                r.deleted.is_some() && by(back.map(|f| &f.stamp)) != by(r.deleted.as_ref())
+            })
+            .map(|r| r.id.clone())
+            .collect();
+        let mut closed = false;
+        for id in reopened {
+            closed |= self.delete(&id, Kind::TodayTab, now);
+        }
+        closed
+    }
+
+    /// Whether the last check left nothing of the route unread: no file to read again
+    /// ([`Engine::start_reading`]), and no group still read beside this device's own records
+    /// ([`Engine::came_back`]).
+    pub fn has_read_all(&self) -> bool {
+        self.away.is_none() && self.read_to_the_end()
+    }
+
+    /// Whether this check read the route to its end. A file to read again doesn't count once one
+    /// before it was given up on in this check: a device that keeps writing files this one can't
+    /// open would hold it up for good. One whose key is still to come does, whatever came before.
+    fn read_to_the_end(&self) -> bool {
+        let only_unreadable = self.early.is_none() && self.keys.lacking().is_none();
+        !self.read_unreadable && (self.held_at.is_none() || (self.gave_up && only_unreadable))
+    }
+
+    /// Whether files wait to be read again at the next check, so that most of what the route
+    /// lists then is known here already.
+    pub fn reads_again(&self) -> bool {
+        !self.retrying.is_empty() || self.keys.lacking().is_some()
+    }
+
+    /// The store's own time, as an answer of it in this check says.
+    pub fn store_says(&mut self, time: u64) {
+        self.store_time = self.store_time.max(Some(time));
+    }
+
+    /// The time to go by for how old something is, at wall-clock `now`: the store's when that is
+    /// earlier. This device's clock may run ahead, and it would drop what the others still keep,
+    /// or take itself for one that was away.
+    pub fn age_from(&self, now: u64) -> u64 {
+        self.store_time.map_or(now, |t| t.min(now))
+    }
+
+    /// Drops what sync no longer keeps (docs/design.md §8.4, Tombstones), the same on every
+    /// device: tombstones older than a year (`RecordSet::prune`), and a deleted profile every
+    /// device of the group has confirmed, with every record that names it or one of its spaces,
+    /// once this device's own delete or confirmation of it went up. Returns how many records it
+    /// dropped.
+    pub fn prune(&mut self, now: u64) -> usize {
+        let devices: Vec<String> = self
+            .records
+            .live()
+            .filter(|r| r.kind == Kind::Device && !device_left(r))
+            .map(|r| r.id.clone())
+            .collect();
+        let drop = profiles::droppable(&self.records, &devices, |id| self.went_up(id));
+        let dropped = self.drop_with_bases(&drop);
+        dropped + self.records.prune(self.age_from(now))
+    }
+
+    /// Whether nothing of record `id` waits to go up.
+    fn went_up(&self, id: &str) -> bool {
+        self.pending.get(id).is_none()
+            && self
+                .outgoing
+                .as_ref()
+                .is_none_or(|o| o.taken.get(id).is_none())
+    }
+
+    /// Drops records `ids` (a deleted profile's) and what the mirrors' bases have of them.
+    fn drop_with_bases(&mut self, ids: &BTreeSet<String>) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        self.pending.drop_records(ids);
+        for bases in self.every_base() {
+            bases.retain(|name, _| !mirror_scope_id(name).is_some_and(|id| ids.contains(&id)));
+            for base in bases.values_mut() {
+                if base.iter().any(|n| ids.contains(&n.id)) {
+                    Arc::make_mut(base).retain(|n| !ids.contains(&n.id));
+                }
+            }
+        }
+        self.records.drop_records(ids)
+    }
+
+    /// Whether the engine has a base for `mirror`: it reported its tree since sync was turned on
+    /// or this device joined. Without one, the platform meets the group ([`Engine::mirror_local`]
+    /// adds and deletes nothing).
+    #[cfg(test)]
+    fn has_mirror_base(&self, mirror: &str) -> bool {
+        self.mirrors.contains_key(mirror)
+    }
+
+    /// The base of `mirror`: its last report.
+    pub fn mirror_base(&self, mirror: &str) -> Option<&[LocalNode]> {
+        self.mirrors.get(mirror).map(|base| base.as_slice())
     }
 
     /// A local re-creation of a deleted record, at wall-clock `now` (`RecordSet::revive`).
-    /// Returns whether it changed anything: false for a record that isn't deleted.
+    /// Returns whether it changed anything: false for a record that isn't deleted. Its fields
+    /// go up whole after it ([`Engine::apply`]), so a device that dropped them gets them back.
     pub fn revive(&mut self, id: &str, kind: Kind, now: u64) -> bool {
         if !self.records.get(id).is_some_and(Record::is_deleted) {
             return false;
         }
-        let stamp = self.clock.now(now);
-        // The pending copy may lack the delete: the field alone carries the re-creation.
+        let stamp = self.stamp_after(id, None, now);
         self.pending.set(
             id,
             kind.clone(),
@@ -548,10 +1320,100 @@ impl Engine {
             (DEVICE_TOKEN_HASH, json!(token_hash)),
             (DEVICE_LEFT, json!(false)),
             (DEVICE_READS, json!(READS_FILE_VERSION)),
+            (DEVICE_TABS, json!(true)),
         ] {
             self.edit(&id, Kind::Device, field, value, now);
         }
         self.count_member(&id, now);
+    }
+
+    /// Says in this device's record that it knows tab records, for a device that joined before
+    /// its record said so, as long as it is still in the group.
+    fn say_this_device_knows_tabs(&mut self, now: u64) {
+        let id = self.device().to_string();
+        let in_group = self
+            .records
+            .get(&id)
+            .is_some_and(|r| r.kind == Kind::Device && !r.is_deleted() && !device_left(r));
+        if in_group {
+            self.edit(&id, Kind::Device, DEVICE_TABS, json!(true), now);
+        }
+    }
+
+    /// Whether the group keeps its tabs as tab records, and the older kinds are no longer read:
+    /// once it has one, for good (a device let in since says that it knows them only in its own
+    /// first upload); before that, when every device (not left) says so and there is nothing left
+    /// to turn into tab records ([`Engine::convert_tabs`]).
+    pub fn group_knows_tabs(&self) -> bool {
+        self.has_tab_records()
+            || (self.every_device_knows_tabs()
+                && !self
+                    .records
+                    .live()
+                    .any(|r| super::tabs::OLD_KINDS.iter().any(|(k, _, _)| *k == r.kind)))
+    }
+
+    fn has_tab_records(&self) -> bool {
+        self.records
+            .records()
+            .any(|r| matches!(r.kind, Kind::Tab | Kind::TabGroup))
+    }
+
+    /// Whether every device of the group (not left) says it knows tab records.
+    fn every_device_knows_tabs(&self) -> bool {
+        let mut devices = self
+            .records
+            .live()
+            .filter(|r| r.kind == Kind::Device && !device_left(r))
+            .peekable();
+        devices.peek().is_some() && devices.all(|r| r.value(DEVICE_TABS) == Some(&json!(true)))
+    }
+
+    /// Once the whole group knows tab records, turns every live
+    /// record of the older tab kinds into a tab or tab group record under the same id, whole and
+    /// with `pinned` set, and each base of the older tabs' mirrors into the new mirrors' base, so
+    /// the shells go on from where they were (docs/design.md §8.3, Tabs). Returns whether it
+    /// changed anything. The same on every device. Each field keeps its stamp, so an edit not
+    /// merged here yet wins as it would have; `pinned` takes the record's oldest stamp, so a pin
+    /// made since, on a device that converted earlier, wins whatever else changed. A device
+    /// of an older version let in later reads only the older kinds, so its tabs stay in them, or
+    /// they would close there, until it is updated and says it knows tab records.
+    pub fn convert_tabs(&mut self, now: u64) -> bool {
+        self.say_this_device_knows_tabs(now);
+        let all_know = self.every_device_knows_tabs();
+        if !all_know && !self.has_tab_records() {
+            return false;
+        }
+        let old: Vec<Record> = self
+            .records
+            .live()
+            .filter(|r| all_know && super::tabs::OLD_KINDS.iter().any(|(k, _, _)| *k == r.kind))
+            .cloned()
+            .collect();
+        for r in &old {
+            let (_, kind, pinned) = super::tabs::OLD_KINDS
+                .iter()
+                .find(|(k, _, _)| *k == r.kind)
+                .expect("old kinds");
+            let fields = r
+                .fields
+                .iter()
+                .filter(|(field, _)| *field != super::records::REVIVED);
+            let oldest = fields.clone().map(|(_, f)| &f.stamp).min().cloned();
+            let fields =
+                fields.map(|(field, f)| (field.as_str(), f.value.clone(), f.stamp.clone()));
+            let pinned = oldest.map(|stamp| (super::tabs::PINNED, json!(pinned), stamp));
+            for (field, value, stamp) in fields.chain(pinned) {
+                self.pending
+                    .set(&r.id, kind.clone(), field, value.clone(), stamp.clone());
+                self.records.set(&r.id, kind.clone(), field, value, stamp);
+            }
+        }
+        let mut converted = !old.is_empty();
+        for bases in [&mut self.mirrors, &mut self.sent] {
+            converted |= convert_tabs_bases(bases);
+        }
+        converted
     }
 
     /// Says in this device's record which file versions it reads, for a device that joined
@@ -593,9 +1455,9 @@ impl Engine {
     }
 
     /// Lets in the device whose `hello` this device approved: writes its device record from the
-    /// hello (name, platform, public key, its store token's hash) and counts it among the current
-    /// epoch's devices, so a new epoch started before its own record arrives is sealed to it, and
-    /// removing it starts a new epoch and takes its token off the store.
+    /// hello (name, platform, public key, its store token's hash, what it reads) and counts it
+    /// among the current epoch's devices, so a new epoch started before its own record arrives is
+    /// sealed to it, and removing it starts a new epoch and takes its token off the store.
     pub fn admit(&mut self, crypto: &dyn Crypto, hello: &Hello, now: u64) {
         let token_hash = hello
             .token
@@ -611,8 +1473,12 @@ impl Engine {
             (DEVICE_PUBLIC_KEY, json!(b64(&hello.public_key))),
             (DEVICE_TOKEN_HASH, json!(token_hash)),
             (DEVICE_LEFT, json!(false)),
+            (DEVICE_LET_IN_BY, json!(self.device())),
         ] {
             self.edit(&hello.device, Kind::Device, field, value, now);
+        }
+        if let Some(reads) = hello.reads {
+            self.edit(&hello.device, Kind::Device, DEVICE_READS, json!(reads), now);
         }
         self.count_member(&hello.device, now);
     }
@@ -645,7 +1511,9 @@ impl Engine {
             .live()
             .filter(|r| r.kind == Kind::Device && !device_left(r))
             .map(|r| {
-                let last_synced = self.last_marker(&r.id).map(|(_, _, time, _)| time);
+                let last_synced = self
+                    .last_marker(&r.id, now)
+                    .map(|(name, _, time, _)| self.written_by(name, time));
                 DeviceInfo {
                     id: r.id.clone(),
                     name: r.text(DEVICE_NAME).unwrap_or_default().to_string(),
@@ -653,7 +1521,7 @@ impl Engine {
                     this_device: r.id == self.device(),
                     last_synced,
                     inactive: last_synced.is_some_and(|t| t.saturating_add(INACTIVE_MILLIS) < now),
-                    wrong_clock: self.stamps_ahead(&r.id, now),
+                    wrong_clock: self.clock_ahead(&r.id, now),
                 }
             })
             .collect();
@@ -661,15 +1529,20 @@ impl Engine {
         out
     }
 
-    /// Whether any stamp from `device` runs more than a day ahead of `now`.
-    fn stamps_ahead(&self, device: &str, now: u64) -> bool {
-        self.records.records().any(|r| {
-            r.fields
-                .values()
-                .map(|f| &f.stamp)
-                .chain(r.deleted.as_ref())
-                .any(|s| s.device == device && clock::is_ahead(s, now))
-        })
+    /// Whether `device`'s clock runs more than a day ahead, as its newest read marker says: the
+    /// time it wrote in it against when this device first read it (this device's own, against
+    /// `now`). Not by stamps: an edit to a field stamped by a clock running ahead takes a stamp
+    /// just after it, whatever the editing device's clock.
+    fn clock_ahead(&self, device: &str, now: u64) -> bool {
+        self.last_marker(device, now)
+            .is_some_and(|(name, _, time, _)| {
+                let read = if device == self.device() {
+                    now
+                } else {
+                    self.seen_at(name, now)
+                };
+                clock::is_ahead(&Stamp::new(time, 0, device), read)
+            })
     }
 
     /// Removes another device (lost, stolen, sold): deletes its record, which makes the next
@@ -693,23 +1566,45 @@ impl Engine {
             .unwrap_or_default()
             .to_string();
         self.delete(device, Kind::Device, now);
-        if self.group_token_hashes().contains(&token_hash) {
+        let kept = self.group_token_hashes(usize::MAX, now);
+        if kept.contains(&token_hash) {
             return Some(String::new());
         }
         Some(token_hash)
     }
 
     /// The store token hashes of the group's devices (those not removed and not left) and of its
-    /// recovery phrase.
-    fn group_token_hashes(&self) -> BTreeSet<String> {
-        self.records
+    /// recovery phrase, at most `max`: what `tokens/keep` names, and what a group made again lets
+    /// in. The store refuses a list with one that isn't a hash, or with too many, so a device
+    /// that wrote anything else into its record is left out, and so are, past `max`, the devices
+    /// that synced longest ago.
+    pub fn group_token_hashes(&self, max: usize, now: u64) -> Vec<String> {
+        let synced = |r: &Record| {
+            let marker = self
+                .last_marker(&r.id, now)
+                .map_or(0, |(name, _, time, _)| self.written_by(name, time));
+            // One just let in hasn't synced yet: its record says when it was.
+            marker.max(r.newest_stamp().map_or(0, |s| s.millis))
+        };
+        let mut devices: Vec<(&Record, u64)> = self
+            .records
             .live()
             .filter(|r| r.kind == Kind::Device && !device_left(r))
-            .filter_map(|r| r.text(DEVICE_TOKEN_HASH))
-            .chain(self.recovery_token_hash().as_deref())
-            .filter(|h| !h.is_empty())
-            .map(str::to_string)
-            .collect()
+            .map(|r| (r, synced(r)))
+            .collect();
+        devices.sort_by_key(|(r, synced)| (r.id != self.device(), std::cmp::Reverse(*synced)));
+        let mut out: Vec<String> = Vec::new();
+        let recovery = self.recovery_token_hash();
+        let hashes = devices
+            .iter()
+            .filter_map(|(r, _)| r.text(DEVICE_TOKEN_HASH));
+        for hash in recovery.as_deref().into_iter().chain(hashes) {
+            let is_hash = unb64(hash).is_some_and(|h| h.len() == 32);
+            if is_hash && out.len() < max && !out.iter().any(|h| h == hash) {
+                out.push(hash.to_string());
+            }
+        }
+        out
     }
 
     /// The removed devices, by id.
@@ -727,17 +1622,24 @@ impl Engine {
     /// device may have let in tokens that no record names, or written another's hash into its
     /// record: those go only this way. Every device of the group asks this after reading, so a
     /// device removed by one that doesn't is shut out all the same.
-    pub fn tokens_to_keep(&self, now: u64) -> Option<Vec<String>> {
+    pub fn tokens_to_keep(&mut self, now: u64) -> Option<Vec<String>> {
+        // Not before this device has read the whole group: its records may lack devices.
+        if !self.has_read_all() || !self.knows_the_group() {
+            return None;
+        }
         let removed = self.removed_devices();
         let due = !removed.is_subset(&self.swept) || self.sweep_after.is_some_and(|t| now >= t);
-        due.then(|| self.group_token_hashes().into_iter().collect())
+        due.then(|| {
+            self.sweeping = removed;
+            self.group_token_hashes(KEEP_TOKENS_MAX, now)
+        })
     }
 
     /// The store kept the tokens [`Engine::tokens_to_keep`] named, at wall-clock `now`:
     /// `again_after_ms`, when keeping them again later would take more off. Also on a store
     /// that can't (`None`): then only removing by hash shuts a device out.
     pub fn tokens_kept(&mut self, again_after_ms: Option<u64>, now: u64) {
-        self.swept = self.removed_devices();
+        self.swept = std::mem::take(&mut self.sweeping);
         self.sweep_after = again_after_ms.map(|ms| now.saturating_add(ms));
     }
 
@@ -769,7 +1671,7 @@ impl Engine {
     /// the old phrase's token hash, for the shell to take off the sync store.
     pub fn set_recovery(&mut self, public_key: &Key, token_hash: &str, now: u64) -> Option<String> {
         let old = self.recovery_token_hash();
-        self.recovery_key_file = None;
+        self.phrase = None;
         // A record an older version deleted to remove the phrase comes back.
         self.revive(RECOVERY_RECORD, Kind::Recovery, now);
         self.edit_together(
@@ -787,7 +1689,7 @@ impl Engine {
     /// Removes the recovery phrase: the next epoch isn't sealed to it. Answers its token hash.
     /// The record stays, its fields `null`, so a phrase made later is the group's again.
     pub fn remove_recovery(&mut self, now: u64) -> Option<String> {
-        self.recovery_key_file = None;
+        self.phrase = None;
         let old = self.recovery_token_hash()?;
         self.edit_together(
             RECOVERY_RECORD,
@@ -801,39 +1703,101 @@ impl Engine {
         Some(old)
     }
 
-    /// Writes the key file of the epoch that the phrase [`Engine::set_recovery`] just set starts,
-    /// with the phrase's own key (`recovery`, which only the phrase gives) as its writer: the key
-    /// file restoring from that phrase trusts (`restore.rs`), since no other device could have
-    /// written it. It goes up with the next check, as that epoch's key file, if the group's
-    /// devices are still the ones it was sealed to; otherwise the epoch starts without it. Only
-    /// once every device reads version 3 key files, which name their writer.
-    pub fn anchor_recovery(&mut self, crypto: &dyn Crypto, recovery: &DeviceKey) {
-        self.recovery_key_file = None;
+    /// Keeps the key of the group's recovery phrase, `recovery`, which only the phrase gives: the
+    /// one [`Engine::set_recovery`] just set, or the one [`Engine::phrase`] gave before a restart.
+    /// It writes the key file of the epoch the phrase starts, and of every one this device starts
+    /// until the phrase opens the group: the key file that restoring from the phrase trusts
+    /// (`restore.rs`), since no other device could have written it.
+    pub fn keep_phrase(&mut self, recovery: &DeviceKey) {
         let ours = self.recovery_public_key() == Some(b64(&recovery.public).as_str());
-        if !ours || !self.group_reads(keys::KEY_FILE_VERSION) {
-            return;
-        }
-        let Some(epoch) = self.current_keys().epoch.checked_add(1) else {
+        self.phrase = ours.then(|| recovery.clone());
+    }
+
+    /// The key of the phrase made here, for the shell to keep with this device's other secrets for
+    /// as long as this gives it.
+    pub fn phrase(&self) -> Option<&DeviceKey> {
+        self.phrase.as_ref()
+    }
+
+    /// Forgets the phrase's key once it isn't needed: another phrase replaced it, or it opens the
+    /// group for good. Then a copy of everything has been up under the current key for a while, so
+    /// restoring from it brings the group back, and every active device writes under that key, so
+    /// none starts an epoch any more that doesn't go to the phrase because it hadn't heard of it.
+    fn forget_phrase(&mut self, now: u64) {
+        let Some(phrase) = self.phrase.as_ref().map(|p| p.public) else {
             return;
         };
-        let keys = EpochKeys::generate(crypto, epoch);
-        let recipients = self.epoch_recipients();
-        let bytes = keys::key_file(crypto, self.current_keys(), &keys, recovery, &recipients);
-        self.recovery_key_file = Some(bytes);
+        let epoch = self.current_keys().epoch;
+        let copy_is_up = self.newest_snapshot().is_some_and(|(name, _, time, e)| {
+            e == epoch && now.saturating_sub(self.seen_at(name, time)) >= MARKER_MIN_MILLIS
+        });
+        let all_there = self.active_markers(now).iter().all(|(_, e)| *e == epoch);
+        let opens = copy_is_up && all_there && self.keys.opens_since_its_own(&phrase);
+        if opens || self.recovery_key() != Some(phrase) {
+            self.phrase = None;
+        }
+    }
+
+    /// The key file of epoch `keys.epoch` for the whole group (`to`), under `before`, the key in
+    /// use in the epoch before it. It names its writer once every device reads that: the phrase
+    /// made here, if it goes to it, so that restoring from the phrase trusts it.
+    fn epoch_key_file(
+        &self,
+        crypto: &dyn Crypto,
+        before: &EpochKeys,
+        keys: &EpochKeys,
+        to: &[Key],
+    ) -> Vec<u8> {
+        if !self.writes_v3() {
+            // A device that reads only this version would never learn the epoch's key.
+            return keys::legacy_key_file(crypto, before, keys, to);
+        }
+        let phrase = self.phrase.as_ref().filter(|p| to.contains(&p.public));
+        self.key_file_by(crypto, phrase.unwrap_or(&self.device_key), before, keys, to)
+    }
+
+    /// The key file sealing `keys` to the devices `to`, written by `writer`: of version 4, saying
+    /// how far this device had read the route, once every device reads it; else of version 3.
+    fn key_file_by(
+        &self,
+        crypto: &dyn Crypto,
+        writer: &DeviceKey,
+        before: &EpochKeys,
+        keys: &EpochKeys,
+        to: &[Key],
+    ) -> Vec<u8> {
+        if self.group_reads(keys::KEY_FILE_VERSION) {
+            keys::key_file(crypto, before, keys, writer, to, self.cursor)
+        } else {
+            keys::key_file_v3(crypto, before, keys, writer, to)
+        }
+    }
+
+    /// Whether an epoch's key file names its writer (version 3 or later): once every device reads
+    /// those, and for good once one did, since the others refuse an older one from then on
+    /// ([`Engine::received_keys`]).
+    fn writes_v3(&self) -> bool {
+        self.group_reads(keys::KEY_FILE_V3) || self.v3_at.is_some()
+    }
+
+    /// Notes an epoch's key file of version 3 or later at `at` on the route.
+    fn goes_to_v3(&mut self, at: u64) {
+        self.v3_at = Some(self.v3_at.map_or(at, |have| have.min(at)));
     }
 
     /// Who a new epoch's key goes to: the remaining devices, and the recovery key if there is
     /// one.
     fn epoch_recipients(&self) -> Vec<Key> {
-        let recovery_key: Option<Key> = self
-            .recovery_public_key()
-            .and_then(unb64)
-            .and_then(|k| k.try_into().ok());
         self.remaining_devices()
             .iter()
             .map(|(_, key)| *key)
-            .chain(recovery_key)
+            .chain(self.recovery_key())
             .collect()
+    }
+
+    /// The recovery key's public half, if the group has one.
+    fn recovery_key(&self) -> Option<Key> {
+        unb64(self.recovery_public_key()?)?.try_into().ok()
     }
 
     /// Local edits of several fields of one record under one stamp, so every device keeps all of
@@ -847,7 +1811,14 @@ impl Engine {
         if same {
             return;
         }
-        let stamp = self.clock.now(now);
+        // Later than every field's own (an older version may have stamped them apart).
+        let Some(stamp) = fields
+            .iter()
+            .map(|(field, _)| self.stamp_after(id, Some(field), now))
+            .max()
+        else {
+            return;
+        };
         for (field, value) in fields {
             self.pending
                 .set(id, kind.clone(), field, value.clone(), stamp.clone());
@@ -891,34 +1862,40 @@ impl Engine {
         self.records.get(self.device()).is_some_and(device_left)
     }
 
-    /// Whether a new epoch is due: a device of the current epoch has left or was removed, the
-    /// recovery key changed, or the current epoch has no record. The current key's own file
-    /// counts too: a key that a removed device wrote, or that went to one, is never written
-    /// with, whatever the epoch's record says, since anyone holding the key could write that.
-    fn rotation_due(&self) -> bool {
-        if self.has_left() || self.is_removed() {
+    /// Whether a new epoch is due at wall-clock `now`: a device of the current epoch has left or
+    /// was removed, the recovery key changed or can't open it, or whoever started it stopped
+    /// before saying what it is. The current key's own file counts too: a key that a removed
+    /// device wrote, or that went to one, is never written with, whatever the epoch's record
+    /// says, since anyone holding the key could write that.
+    fn rotation_due(&self, crypto: &dyn Crypto, now: u64) -> bool {
+        if self.has_left() || self.is_removed() || !self.knows_the_group() {
             return false;
         }
         let gone = self.gone_devices();
-        let held = self.current();
-        if held
-            .writer
+        let held = self.keys.current();
+        if gone
             .iter()
-            .chain(held.recipients.iter().flatten())
-            .any(|k| gone.contains(k))
+            .any(|k| held.writer == Some(*k) || held.went_to(k))
         {
             return true;
         }
-        let current = self.current_keys().epoch;
-        let epoch = epoch_record_id(current);
-        let Some(record) = self.records.get(&epoch) else {
-            // A key file of this epoch is up but its record never came (the device that made it
-            // stopped right after uploading it): start the epoch again, so it has one.
-            return self
-                .files
-                .values()
-                .any(|k| *k == Known::Keys { epoch: current });
+        if !self.phrase_opens(crypto) {
+            return true;
+        }
+        let own = self.device_key.public;
+        let Some(record) = self
+            .records
+            .get(&epoch_record_id(self.current_keys().epoch))
+        else {
+            let phrase = self.phrase.as_ref().map(|p| p.public);
+            let by_this_device = held.writer.is_some_and(|w| w == own || Some(w) == phrase);
+            return by_this_device || self.abandoned(now);
         };
+        // From no device of the group: a removed one may have made up another's name.
+        let known = |w: Key| w == own || self.epoch_recipients().contains(&w);
+        if held.writer.is_some_and(|w| !known(w)) && self.abandoned(now) {
+            return true;
+        }
         if record.text(EPOCH_RECOVERY) != self.recovery_public_key() {
             return true;
         }
@@ -935,12 +1912,71 @@ impl Engine {
         })
     }
 
-    /// The public keys of the devices that left or were removed.
+    /// Whether this device has heard of every device the current key went to, as far as its key
+    /// file says: one just let in, or behind the others, may not have read their records yet. What
+    /// it decided for the group then, such as whom a new epoch's key goes to, would shut them out.
+    fn knows_the_group(&self) -> bool {
+        let Some(recipients) = &self.keys.current().recipients else {
+            return true;
+        };
+        let devices = self.records.records().filter(|r| r.kind == Kind::Device);
+        let mut known: BTreeSet<Key> = devices
+            .filter_map(|r| unb64(r.text(DEVICE_PUBLIC_KEY)?)?.try_into().ok())
+            .collect();
+        known.insert(self.device_key.public);
+        // The last may be a recovery phrase's (`epoch_recipients`), replaced since.
+        let devices = recipients.split_last().map_or(&[][..], |(_, rest)| rest);
+        devices.iter().all(|key| known.contains(key))
+    }
+
+    /// Whether what a key file of the current epoch lacks (its record, or its writer's own) will
+    /// not come: this device read the key file a while ago, and it goes up right after it. So
+    /// the device that started the epoch stopped in between, and another starts the next one.
+    fn abandoned(&self, now: u64) -> bool {
+        let current = Known::Keys {
+            epoch: self.current_keys().epoch,
+        };
+        self.files
+            .iter()
+            .filter(|(_, known)| **known == current)
+            .map(|(name, _)| self.seen_at(name, 0))
+            .max()
+            .is_some_and(|seen| now.saturating_sub(seen) >= MARKER_MIN_MILLIS)
+    }
+
+    /// Whether the group's recovery phrase opens the current epoch, as far as its key file says
+    /// whom it went to: another device may have started it before it heard of the phrase. A phrase
+    /// made here must open every epoch since one that it wrote, which
+    /// is where restoring starts.
+    fn phrase_opens(&self, crypto: &dyn Crypto) -> bool {
+        let Some(key) = self.recovery_key() else {
+            return true;
+        };
+        // No key file goes to a key that can't be used.
+        if crypto.x25519(&self.device_key.private, &key).is_none() {
+            return true;
+        }
+        let current = self.keys.current();
+        if current
+            .recipients
+            .as_ref()
+            .is_some_and(|r| !r.contains(&key))
+        {
+            return false;
+        }
+        let made_here = self.phrase.as_ref().is_some_and(|p| p.public == key);
+        !(made_here && self.writes_v3()) || self.keys.opens_since_its_own(&key)
+    }
+
+    /// The public keys of the devices that left or were removed. A device can write any key into
+    /// its own record: one that a remaining device has too isn't gone.
     fn gone_devices(&self) -> Vec<Key> {
+        let remaining = self.remaining_devices();
         self.records
             .records()
             .filter(|r| r.kind == Kind::Device && (r.is_deleted() || device_left(r)))
             .filter_map(|r| unb64(r.text(DEVICE_PUBLIC_KEY)?)?.try_into().ok())
+            .filter(|key| !remaining.iter().any(|(_, k)| k == key))
             .collect()
     }
 
@@ -958,20 +1994,102 @@ impl Engine {
 
     // ------------------------------------------------------------------------- reading
 
+    /// A check starts reading the route: a file that didn't open in the last one is read again,
+    /// and once this device has a key it lacked, the ones it left alone as unreadable are too.
+    pub fn start_reading(&mut self) {
+        self.held_at = None;
+        self.early = None;
+        self.gave_up = false;
+        self.store_time = None;
+        if !std::mem::take(&mut self.read_unreadable) {
+            return;
+        }
+        let unreadable = |(name, known): (&String, &Known)| left_alone(known).then(|| name.clone());
+        let again: Vec<String> = self.files.iter().filter_map(unreadable).collect();
+        for name in again {
+            self.files.remove(&name);
+            // In this check only.
+            self.retrying.insert(name, READ_TRIES - 1);
+        }
+        self.cursor = 0;
+    }
+
     /// Whether to fetch a listed file. A file the device already knows (its own uploads, files
     /// it read) is skipped, and the cursor moves past it: ask in cursor order, only once every
     /// file listed before it was read (or gone), or one that failed to come would be passed by.
+    /// Once a file waits to be read again at the next check, the cursor stays before it until
+    /// then. One that waits for a key ([`Engine::waits_for`]) isn't fetched again before it came,
+    /// nor a sync file after a key file that waits.
     pub fn listed(&mut self, entry: &FileEntry) -> bool {
         if self.files.contains_key(&entry.name) {
-            self.cursor = self.cursor.max(entry.cursor);
+            self.read_up_to(entry.cursor);
             return false;
         }
-        true
+        if let Some(epoch) = self.locked.get(&entry.name).copied() {
+            if self.waits_for(epoch) {
+                self.hold(entry.cursor);
+                return false;
+            }
+            self.locked.remove(&entry.name);
+        }
+        // No sync file is as small as the key file of the largest group.
+        !self.after_early(entry.cursor) || entry.size < file::MIN_FILE_LEN as u64
     }
 
-    /// A listed file was gone when fetched (deleted after a snapshot): move past it.
+    /// The file at `cursor` is read again at the next check.
+    fn hold(&mut self, cursor: u64) {
+        self.held_at = Some(self.held_at.map_or(cursor, |held| held.min(cursor)));
+    }
+
+    /// Whether `cursor` comes after a key file that is read again at the next check.
+    fn after_early(&self, cursor: u64) -> bool {
+        self.early.is_some_and(|at| cursor > at)
+    }
+
+    /// A listed file was gone when fetched (deleted after a snapshot): move past it, unless a
+    /// file before it is read again at the next check ([`Engine::listed`]).
     pub fn gone(&mut self, entry: &FileEntry) {
-        self.cursor = self.cursor.max(entry.cursor);
+        self.retrying.remove(&entry.name);
+        self.locked.remove(&entry.name);
+        self.read_up_to(entry.cursor);
+    }
+
+    /// Moves the cursor past a file at `cursor`, unless that one or one before it is read again
+    /// at the next check.
+    fn read_up_to(&mut self, cursor: u64) {
+        if !self.held_at.is_some_and(|at| cursor >= at) {
+            self.cursor = self.cursor.max(cursor);
+        }
+    }
+
+    /// A sync file that didn't open: whether to read it again at the next check rather than
+    /// leave it alone now. One of an epoch whose key this device waits for from the device that
+    /// let it in ([`Engine::received_keys`]) is, for as long as it waits. Any other that may open
+    /// later (its tag didn't match, as a download changed on the way; or a newer epoch whose key
+    /// file this device hasn't seen) is in [`READ_TRIES`] checks.
+    fn read_again(&mut self, entry: &FileEntry, err: &FileError) -> bool {
+        match err {
+            FileError::Epoch(epoch) if self.waits_for(*epoch) => {
+                self.locked.insert(entry.name.clone(), *epoch);
+                true
+            }
+            // The key of an older epoch than its own never comes.
+            FileError::Epoch(epoch) if *epoch < self.current_keys().epoch => false,
+            FileError::Epoch(_) | FileError::Decrypt => self.try_again(&entry.name),
+            _ => false,
+        }
+    }
+
+    /// Counts a check in which file `name` didn't open: whether the next one tries again.
+    fn try_again(&mut self, name: &str) -> bool {
+        let tries = self.retrying.entry(name.to_string()).or_default();
+        *tries += 1;
+        let again = *tries < READ_TRIES;
+        if !again {
+            self.retrying.remove(name);
+            self.gave_up = true;
+        }
+        again
     }
 
     /// Reads a fetched file, at wall-clock `now`. Files must come in cursor order.
@@ -982,50 +2100,81 @@ impl Engine {
         bytes: &[u8],
         now: u64,
     ) -> Received {
-        self.cursor = self.cursor.max(entry.cursor);
-        if keys::is_key_file(bytes) {
-            return self.received_keys(crypto, entry, bytes);
-        }
+        let received = if keys::is_key_file(bytes) {
+            self.received_keys(crypto, entry, bytes, now)
+        } else if self.after_early(entry.cursor) {
+            // Its key may be one that the key file to read again replaced.
+            Received::Read
+        } else {
+            self.received_file(crypto, entry, bytes, now)
+        };
+        self.read_up_to(entry.cursor);
+        received
+    }
+
+    fn received_file(
+        &mut self,
+        crypto: &dyn Crypto,
+        entry: &FileEntry,
+        bytes: &[u8],
+        now: u64,
+    ) -> Received {
         let file = file::file_epoch(bytes).and_then(|epoch| {
-            let keys = self.keys.get(&epoch).ok_or(FileError::Epoch(epoch))?;
-            let mut last = FileError::Decrypt;
-            for k in keys {
-                match open_file(crypto, &k.keys, bytes) {
-                    Ok(file) => return Ok((epoch, file, k.retired)),
-                    Err(err) => last = err,
+            let held = self.keys.of(epoch);
+            for (keys, retired) in &held {
+                match open_file(crypto, keys, bytes) {
+                    Err(FileError::Decrypt) => {}
+                    opened => return Ok((epoch, opened?, *retired, keys.id)),
                 }
             }
-            Err(last)
+            // A key of the epoch the group refuses isn't the one to wait for.
+            Err(if held.is_empty() || self.waits_for(epoch) {
+                FileError::Epoch(epoch)
+            } else {
+                FileError::Decrypt
+            })
         });
-        let (epoch, file) = match file {
-            Ok((_, _, Some(retired))) if entry.cursor >= retired => {
+        let (epoch, file, under) = match file {
+            Ok((_, _, Some(retired), _)) if entry.cursor >= retired => {
                 // Written under a key that a key file before it replaced: by a device removed
                 // since, or by one that hadn't read the new key yet (it writes a snapshot under
                 // the new key once it has).
                 self.files.insert(entry.name.clone(), Known::Refused);
                 return Received::Unreadable(FileError::Format("under a replaced key".into()));
             }
-            Ok((epoch, file, _)) => (epoch, file),
+            Ok((epoch, file, _, under)) => (epoch, file, under),
             Err(err) => {
-                self.files.insert(entry.name.clone(), Known::Unreadable);
+                if self.read_again(entry, &err) {
+                    self.hold(entry.cursor);
+                } else {
+                    self.files.insert(entry.name.clone(), Known::Unreadable);
+                }
                 return Received::Unreadable(err);
             }
         };
+        self.retrying.remove(&entry.name);
+        self.locked.remove(&entry.name);
         let changed = self.merge_file(&file, now);
+        let about_this_device =
+            file.device != self.device() && carries_device(&file.records, self.device());
+        if about_this_device {
+            let known = self.known_under.entry(under).or_insert(entry.cursor);
+            *known = entry.cursor.min(*known);
+        }
         let known = match file.content {
             Content::Change => Known::Change {
-                device: file.device,
+                device: file.device.clone(),
                 seq: file.seq,
                 epoch,
             },
             Content::Snapshot { covers } => Known::Snapshot {
-                device: file.device,
+                device: file.device.clone(),
                 covers,
                 time: file.time,
                 epoch,
             },
             Content::Marker { merged } => Known::Marker {
-                device: file.device,
+                device: file.device.clone(),
                 merged,
                 time: file.time,
                 epoch,
@@ -1035,7 +2184,14 @@ impl Engine {
         if matches!(known, Known::Change { .. } | Known::Snapshot { .. }) {
             self.sizes.insert(entry.name.clone(), entry.size);
         }
+        if matches!(known, Known::Snapshot { .. } | Known::Marker { .. }) {
+            self.seen.entry(entry.name.clone()).or_insert(now);
+        }
+        let marker = matches!(known, Known::Marker { .. });
         self.files.insert(entry.name.clone(), known);
+        if marker && file.device != self.device() {
+            self.forget_older_markers(&file.device, now);
+        }
         if changed {
             Received::Changed
         } else {
@@ -1043,168 +2199,300 @@ impl Engine {
         }
     }
 
-    /// Holds `keys`, got without their key file (a welcome, a restore, the keychain).
-    fn add_keys(&mut self, keys: EpochKeys) {
-        let have = self.keys.entry(keys.epoch).or_default();
-        if !have.iter().any(|h| h.keys == keys) {
-            have.push(Held::new(keys));
-        }
-    }
-
-    /// Takes the keys of a key file this device read or wrote at `cursor` on the route: it
-    /// replaces every key of an older epoch, and every key of its epoch from an earlier key
-    /// file, from `cursor` on. A key of its epoch from a later key file (this device's own,
-    /// uploaded meanwhile) stays only if this one allows it ([`Held::allows`]); otherwise it is
-    /// replaced from its own key file on, so nothing under it counts. When the key this device
-    /// wrote with is replaced while it uploaded after `cursor`, it writes a snapshot under the
-    /// new one, since the others refuse what it wrote under the old.
-    fn take_key_file(&mut self, file: KeyFile, cursor: u64) {
-        let before = self.current().clone();
-        let epoch = file.keys.epoch;
-        let mut taken = Held {
-            cursor: Some(cursor),
-            writer: file.writer,
-            recipients: file.recipients,
-            ..Held::new(file.keys)
+    /// Forgets the read markers of another device but its newest: only that one counts, and the
+    /// device deletes the others itself.
+    fn forget_older_markers(&mut self, device: &str, now: u64) {
+        let Some((newest, ..)) = self.last_marker(device, now) else {
+            return;
         };
-        let have = self.keys.entry(epoch).or_default();
-        if let Some(at) = have.iter().position(|h| h.keys == taken.keys) {
-            taken.retired = have.remove(at).retired;
-        }
-        for later in have.iter_mut() {
-            match later.cursor {
-                Some(c) if c > cursor && !taken.allows(later) => later.retire(c),
-                _ => {}
-            }
-        }
-        if let Some(c) = have
+        let theirs =
+            |known: &Known| matches!(known, Known::Marker { device: d, .. } if d == device);
+        let older: Vec<String> = self
+            .files
             .iter()
-            .filter(|h| h.retired.is_none())
-            .filter_map(|h| h.cursor)
-            .filter(|&c| c > cursor)
-            .min()
-        {
-            taken.retire(c);
-        }
-        for held in self.keys.values_mut().flatten() {
-            let older = held.keys.epoch < epoch
-                || (held.keys.epoch == epoch && held.cursor.is_some_and(|c| c < cursor));
-            if older {
-                held.retire(cursor);
-            }
-        }
-        self.keys.entry(epoch).or_default().push(taken);
-        let replaced = self.current().keys != before.keys;
-        if replaced && self.last_upload > cursor {
-            self.snapshot_first = true;
+            .filter(|(name, known)| *name != newest && theirs(known))
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in older {
+            self.deleted(&name);
         }
     }
 
     /// A key file counts only when it is authentic under a key of the epoch before it that this
-    /// device holds (`keys` module): then it adds the epoch's keys, or, when none of its entries
-    /// is sealed to this device and the epoch is newer than its own, says it was removed. A
-    /// second key file of an epoch counts only when the one before it allows it
-    /// ([`Held::allows`]), and a key file of version 2 only while the group's key files haven't
-    /// gone to version 3. Any other key file (forged, changed, ahead of an epoch this device
-    /// doesn't have, or from a device that was left out) is left alone as unreadable.
-    fn received_keys(&mut self, crypto: &dyn Crypto, entry: &FileEntry, bytes: &[u8]) -> Received {
-        let name = &entry.name;
-        let unreadable = |engine: &mut Self, why: String| {
-            engine.files.insert(name.to_string(), Known::Unreadable);
-            Received::Unreadable(FileError::Format(format!("key file: {why}")))
+    /// device has (`keys` module), and the group goes by it (`keyring` module): then the group
+    /// goes on with its key, which this device has too when the file is sealed to it. If it isn't,
+    /// it was removed, unless the writer didn't know of it yet: then its key comes from the device
+    /// that let it in. A key file of version 2 counts only until the group's key files go to
+    /// version 3, since a removed device could still write one, which says nothing of who wrote
+    /// it. Any other key file (forged, or from a device that was left out) is left alone as
+    /// unreadable. One whose key of the epoch before is still to come, or that may have changed on
+    /// the way, is read again at the next check, before those of later epochs.
+    fn received_keys(
+        &mut self,
+        crypto: &dyn Crypto,
+        entry: &FileEntry,
+        bytes: &[u8],
+        now: u64,
+    ) -> Received {
+        let (name, at) = (&entry.name, entry.cursor);
+        let bad = |why: &str| Received::Unreadable(FileError::Format(format!("key file: {why}")));
+        let unreadable = |engine: &mut Self, why: &str| {
+            engine.files.insert(name.clone(), Known::Unreadable);
+            bad(why)
         };
         let (epoch, version) = match keys::key_file_epoch(bytes)
             .and_then(|epoch| keys::key_file_version(bytes).map(|version| (epoch, version)))
         {
             Ok(found) => found,
-            Err(err) => return unreadable(self, format!("{err:?}")),
+            Err(err) => return unreadable(self, &format!("{err:?}")),
         };
-        let authentic = epoch
-            .checked_sub(1)
-            .and_then(|previous| self.keys.get(&previous))
-            .is_some_and(|previous| {
-                previous
-                    .iter()
-                    .any(|k| keys::key_file_authentic(crypto, &k.keys, bytes))
-            });
-        if !authentic {
-            return unreadable(self, "not authentic".into());
-        }
-        // Once an epoch's key came in a key file of version 3, a removed device could still
-        // write one of version 2 for it, which says nothing of who wrote it.
-        let gone_to_v3 = self
-            .keys
-            .range(epoch - 1..)
-            .flat_map(|(_, held)| held)
-            .any(|h| h.recipients.is_some());
-        if version == keys::LEGACY_KEY_FILE_VERSION && gone_to_v3 {
-            return unreadable(self, "version 2 after version 3".into());
-        }
-        match keys::read_key_file(crypto, &self.device_key, bytes) {
-            Ok(file) => {
-                let candidate = Held {
-                    writer: file.writer,
-                    recipients: file.recipients.clone(),
-                    ..Held::new(file.keys.clone())
-                };
-                let before = self
-                    .keys
-                    .get(&epoch)
-                    .into_iter()
-                    .flatten()
-                    .filter(|h| h.cursor.is_some_and(|c| c < entry.cursor))
-                    .max_by_key(|h| h.cursor);
-                if before.is_some_and(|b| !b.allows(&candidate)) {
-                    return unreadable(self, "not from the epoch's devices".into());
-                }
-                self.files.insert(name.to_string(), Known::Keys { epoch });
-                self.take_key_file(file, entry.cursor);
-                Received::Read
+        // No key file starts the first epoch.
+        let Some(before) = epoch.checked_sub(1) else {
+            return unreadable(self, "not authentic");
+        };
+        let under = self.keys.of(before);
+        let has_before = !under.is_empty();
+        let mut under = under.into_iter().map(|(keys, _)| keys);
+        let Some(parent) = under.find(|keys| keys::key_file_authentic(crypto, keys, bytes)) else {
+            let may_have_changed = epoch > self.current_keys().epoch && has_before;
+            if self.waits_for(before) || (may_have_changed && self.try_again(name)) {
+                self.hold(at);
+                self.early = Some(self.early.map_or(at, |first| first.min(at)));
+                return bad("not authentic yet");
             }
-            // A newer epoch than its own, or one whose only keys here came in later key files
-            // (its own, which isn't allowed after this one): removed.
-            Err(keys::KeyFileError::NotSealedToThisDevice)
-                if epoch > self.current_keys().epoch
-                    || self.keys.get(&epoch).is_some_and(|held| {
-                        held.iter()
-                            .all(|h| h.cursor.is_some_and(|c| c > entry.cursor))
-                    }) =>
-            {
-                self.files.insert(name.to_string(), Known::Keys { epoch });
-                Received::Removed
-            }
-            Err(keys::KeyFileError::NotSealedToThisDevice) => {
-                self.files.insert(name.to_string(), Known::Keys { epoch });
-                Received::Read
-            }
-            Err(err) => unreadable(self, format!("{err:?}")),
+            return unreadable(self, "not authentic");
+        };
+        let parent = parent.clone();
+        self.retrying.remove(name);
+        if version == keys::LEGACY_KEY_FILE_VERSION && self.v3_at.is_some_and(|v3| v3 < at) {
+            return unreadable(self, "version 2 after version 3");
         }
+        let file = match keys::read_key_file(crypto, &self.device_key, Some(&parent), bytes) {
+            Ok(file) => file,
+            Err(err) => return unreadable(self, &format!("{err:?}")),
+        };
+        let starts = !seals_again(&file);
+        if !self.take_key_file(file, parent.id, at, self.admitter) {
+            return unreadable(self, "not from the epoch's devices");
+        }
+        if starts && version >= keys::KEY_FILE_V3 {
+            self.goes_to_v3(at);
+        }
+        self.files.insert(name.clone(), Known::Keys { epoch });
+        self.seen.entry(name.clone()).or_insert(now);
+        let Some((_, lacked)) = self.keys.lacking() else {
+            return Received::Read;
+        };
+        // Known to its writer (another device's file with its record came up to where the writer
+        // had read; from a key file before version 4, before the key file landed), or let in by a
+        // device that doesn't say who it is, whose key would never come: removed. Its own files
+        // don't count: the group may refuse them.
+        let known_to_writer = self.known().is_some_and(|known| match lacked.read_to {
+            Some(read_to) => known <= read_to,
+            None => lacked.cursor.is_some_and(|cursor| known < cursor),
+        });
+        if known_to_writer || self.admitter.is_none() {
+            return Received::Removed;
+        }
+        let since = self.age_from(now);
+        self.waiting_since.get_or_insert(since);
+        Received::Read
+    }
+
+    /// Takes a key file this device read or wrote, at `at` on the route, authentic under the key
+    /// `parent`; one that seals a key again only from `admitter`. When the key this device wrote
+    /// with is replaced, and it uploaded since then, it writes a snapshot under the new one, since
+    /// the others refuse what it wrote under the old. Returns whether the group goes by the file.
+    fn take_key_file(
+        &mut self,
+        file: KeyFile,
+        parent: Key,
+        at: u64,
+        admitter: Option<Key>,
+    ) -> bool {
+        let before = self.current_keys().id;
+        let has_new = file.keys.is_some();
+        let until = |keys: &KeyRing| -> BTreeMap<Key, u64> {
+            let all = keys.all().into_iter();
+            all.map(|k| (k.id, keys.retired(&k.id).unwrap_or(u64::MAX)))
+                .collect()
+        };
+        let went_by = until(&self.keys);
+        let counts = self.keys.take(file, Some(parent), at, admitter);
+        // A key it didn't have, or one the group went by for longer than it thought.
+        let opens_more = until(&self.keys)
+            .iter()
+            .any(|(id, until)| went_by.get(id).is_none_or(|before| before < until));
+        if self.current_keys().id != before {
+            let since = self.keys.retired(&before).unwrap_or(0);
+            self.snapshot_first |= self.last_upload > since;
+        }
+        self.read_unreadable |= opens_more && self.files.values().any(left_alone);
+        // One that came shows that the device that let this one in still gives it keys: waiting for
+        // the next one starts over (`received_keys`, `read_through`).
+        if (has_new && counts) || self.keys.lacking().is_none() {
+            self.waiting_since = None;
+        }
+        counts
+    }
+
+    /// From where on the route the group knows of this device, if it does (`known_at`).
+    fn known(&self) -> Option<u64> {
+        let counts = |(id, at): (&Key, &u64)| {
+            let refused = self.keys.retired(id).is_some_and(|retired| retired <= *at);
+            (!refused).then_some(*at)
+        };
+        self.known_at
+            .or_else(|| self.known_under.iter().filter_map(counts).min())
+    }
+
+    /// Whether this device waits for the key of `epoch`: an epoch began before the group knew of
+    /// it, and the device that let it in seals it the key ([`Engine::give_again`]).
+    fn waits_for(&self, epoch: u32) -> bool {
+        self.keys.lacking().is_some_and(|(from, _)| epoch >= from) && self.admitter_in_group()
+    }
+
+    /// Whether an epoch began without this device, and its key won't come: the device that let it
+    /// in is gone, or hasn't sealed it the key for [`KEY_WAIT_MILLIS`] at wall-clock `now`. It is
+    /// out of the group then, as if it had been removed.
+    pub fn is_left_out(&self, now: u64) -> bool {
+        let too_long = self
+            .waiting_since
+            .is_some_and(|since| self.age_from(now).saturating_sub(since) > KEY_WAIT_MILLIS);
+        self.keys.lacking().is_some() && (too_long || !self.admitter_in_group())
+    }
+
+    /// Whether the device that let this one in is still in the group, as far as this one knows:
+    /// its record may be in a file whose key is still to come.
+    fn admitter_in_group(&self) -> bool {
+        let Some(admitter) = self.admitter.map(|key| b64(&key)) else {
+            return false;
+        };
+        let theirs = |r: &&Record| {
+            r.kind == Kind::Device && r.text(DEVICE_PUBLIC_KEY) == Some(admitter.as_str())
+        };
+        let mut known = self.records.records().filter(theirs).peekable();
+        known.peek().is_none() || known.any(|r| !r.is_deleted() && !device_left(r))
     }
 
     /// Merges a file's records and what it says about change files. Returns whether the
-    /// records changed.
+    /// records changed (not while this device reads the group again, back after over a year:
+    /// [`Engine::came_back`]).
     fn merge_file(&mut self, file: &SyncFile, now: u64) -> bool {
         let mut changed = false;
         for record in file.records.records() {
             if let Some(stamp) = record.newest_stamp() {
                 self.clock.observe(stamp, now);
             }
-            changed |= self.records.merge(record);
+            changed |= match self.away.as_mut() {
+                // The platform hears of them once this device has read them all.
+                Some(group) => {
+                    group.merge(record);
+                    false
+                }
+                None => self.records.merge(record),
+            };
         }
-        let mut raise = |device: &str, seq: u64| {
-            let have = self.merged.entry(device.to_string()).or_default();
-            *have = (*have).max(seq);
-        };
+        if let Content::Snapshot { covers } = &file.content {
+            changed |= self.drop_with_snapshot(&file.records, covers);
+        }
         match &file.content {
-            Content::Change => raise(&file.device, file.seq),
-            Content::Snapshot { covers } => covers.iter().for_each(|(d, &n)| raise(d, n)),
+            Content::Change => self.merged_file(&file.device, file.seq),
+            Content::Snapshot { covers } => {
+                covers.iter().for_each(|(d, &n)| self.merged_through(d, n));
+            }
             Content::Marker { .. } | Content::Other(_) => {}
         }
-        if file.device == self.device() {
-            // This device's own file from before it lost its state: never reuse a number.
+        // This device's own file from before it lost its state, or another device's snapshot or
+        // read marker saying how far its numbers got: never reuse a number, which every device
+        // would take for a change file it merged already.
+        let own = self.device().to_string();
+        if file.device == own {
             self.seq = self.seq.max(file.seq);
         }
+        let seen = match &file.content {
+            Content::Snapshot { covers: seqs } | Content::Marker { merged: seqs } => {
+                seqs.get(&own).copied()
+            }
+            Content::Change | Content::Other(_) => None,
+        };
+        self.seq = self.seq.max(seen.unwrap_or(0));
         changed
+    }
+
+    /// This device merged change file `seq` of `device`.
+    fn merged_file(&mut self, device: &str, seq: u64) {
+        let last = self.merged.entry(device.to_string()).or_default();
+        let missed_one = seq > last.saturating_add(1);
+        match self.missed.get_mut(device) {
+            Some((_, since)) => {
+                since.insert(seq);
+            }
+            None if missed_one => {
+                let missed = (*last, BTreeSet::from([seq]));
+                self.missed.insert(device.to_string(), missed);
+            }
+            None => {}
+        }
+        *last = seq.max(*last);
+        self.merged_through(device, 0);
+    }
+
+    /// This device merged every change file of `device` up to `seq`: its own, or in a snapshot.
+    fn merged_through(&mut self, device: &str, seq: u64) {
+        let last = self.merged.entry(device.to_string()).or_default();
+        *last = seq.max(*last);
+        let Some((whole, since)) = self.missed.get_mut(device) else {
+            return;
+        };
+        *whole = seq.max(*whole);
+        while let Some(next) = since
+            .first()
+            .copied()
+            .filter(|&n| n <= whole.saturating_add(1))
+        {
+            since.pop_first();
+            *whole = next.max(*whole);
+        }
+        if since.is_empty() {
+            self.missed.remove(device);
+        }
+    }
+
+    /// What a snapshot this device writes covers, and its read marker says: of each device, every
+    /// change file up to the first it passed by. The others go by a snapshot's: they may delete
+    /// what it covers, and never read it.
+    fn covers(&self) -> Seqs {
+        let mut covers = self.merged.clone();
+        for (device, (whole, _)) in &self.missed {
+            covers.insert(device.clone(), *whole);
+        }
+        covers.retain(|_, seq| *seq > 0);
+        covers
+    }
+
+    /// Drops the deleted profiles that a snapshot's writer dropped, with what names them: its
+    /// `records` have none of one whose delete this device confirmed, though it merged that
+    /// (`covers`), so every device had confirmed. The last confirmation may be in a change file
+    /// that went before this device read it. Returns whether there was any.
+    fn drop_with_snapshot(&mut self, records: &RecordSet, covers: &Seqs) -> bool {
+        let has_ours = covers
+            .get(self.device())
+            .is_some_and(|&merged| merged >= self.seq);
+        if !has_ours || self.away.is_some() {
+            return false;
+        }
+        let dropped: BTreeSet<String> = profiles::deleted(&self.records)
+            .into_iter()
+            .filter(|id| records.get(id).is_none() && self.went_up(id))
+            .filter(|id| {
+                self.records
+                    .get(id)
+                    .is_some_and(|r| profiles::confirmed(r, self.device()))
+            })
+            .collect();
+        let drop = profiles::with_what_names(&self.records, &dropped);
+        self.drop_with_bases(&drop) > 0
     }
 
     // ------------------------------------------------------------------------- writing
@@ -1215,22 +2503,59 @@ impl Engine {
     /// [`Engine::uploaded`] or [`Engine::upload_failed`], it answers with the same upload, so a
     /// retry sends the same name and bytes.
     pub fn next_upload(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Upload> {
+        self.read_through(now);
         if self.outgoing.is_none() && !self.is_removed() {
             self.outgoing = self.prepare(crypto, now);
         }
         self.outgoing.as_ref().map(|o| o.upload.clone())
     }
 
+    /// This check read everything the route has, at wall-clock `now`, unless a file waits to be
+    /// read again: a device back after over a year goes on with the group's records
+    /// ([`Engine::came_back`]). Before writing; again changes nothing. Returns whether the
+    /// records changed.
+    pub fn read_through(&mut self, now: u64) -> bool {
+        if self.keys.lacking().is_some() {
+            let since = self.age_from(now);
+            self.waiting_since.get_or_insert(since);
+        }
+        self.forget_phrase(now);
+        if !self.read_to_the_end() {
+            return false;
+        }
+        if self.held_at.is_none() {
+            self.retrying.clear();
+        }
+        let changed = self.settle_after_away();
+        if self.away.is_none() {
+            // Never back: a clock set back for a while doesn't make it look away later.
+            let now = self.age_from(now);
+            self.read_at = Some(self.read_at.map_or(now, |at| at.max(now)));
+        }
+        changed
+    }
+
     fn prepare(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
         self.say_what_this_device_reads(now);
-        if self.rotation_due() {
-            if let Some(outgoing) = self.new_epoch(crypto, now) {
-                return Some(outgoing);
+        // Back after over a year and not read through yet: its own edits wait until it knows
+        // which records the group still has. Without the group's current key, they wait for it.
+        if self.away.is_some() || self.keys.lacking().is_some() {
+            return None;
+        }
+        // Whether the group's keys need a key file is decided only once everything on the
+        // route was read: not while a file waits to be read again.
+        if self.read_to_the_end() {
+            let key_file = self.put_back(crypto).or_else(|| {
+                self.rotation_due(crypto, now)
+                    .then(|| self.new_epoch(crypto, now))?
+            });
+            let key_file = key_file.or_else(|| self.give_again(crypto, now));
+            if key_file.is_some() {
+                return key_file;
             }
         }
         if self.snapshot_first {
-            let covers = self.merged.clone();
-            return Some(self.snapshot(crypto, covers, now));
+            return Some(self.snapshot(crypto, self.covers(), now));
         }
         let epoch = self.current_keys().epoch;
         if !self.pending.is_empty() {
@@ -1251,16 +2576,19 @@ impl Engine {
                     epoch,
                 },
                 taken,
-                new_keys: None,
+                under: self.current_keys().id,
+                key_file: None,
+                given: None,
             });
         }
         if self.marker_due(now) {
+            let merged = self.covers();
             let file = SyncFile {
                 device: self.device().to_string(),
                 seq: self.seq,
                 time: now,
                 content: Content::Marker {
-                    merged: self.merged.clone(),
+                    merged: merged.clone(),
                 },
                 records: RecordSet::new(),
             };
@@ -1268,12 +2596,14 @@ impl Engine {
                 upload: self.seal(crypto, UploadKind::Marker, &file),
                 known: Known::Marker {
                     device: self.device().to_string(),
-                    merged: self.merged.clone(),
+                    merged,
                     time: now,
                     epoch,
                 },
                 taken: RecordSet::new(),
-                new_keys: None,
+                under: self.current_keys().id,
+                key_file: None,
+                given: None,
             });
         }
         let covers = self.snapshot_due(now)?;
@@ -1283,76 +2613,79 @@ impl Engine {
     /// A new epoch: a key sealed to the remaining devices, and its record listing them. `None`
     /// after the last epoch number (only a broken or hostile key file makes one).
     fn new_epoch(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
-        let epoch = self.current_keys().epoch.checked_add(1)?;
-        let remaining = self.remaining_devices();
-        let recovery = self.recovery_public_key().map(str::to_string);
-        let recipients = self.epoch_recipients();
-        // The phrase's own key file, when it is still this epoch's and for these devices.
-        let anchored = self.recovery_key_file.clone().and_then(|bytes| {
-            let file = keys::read_key_file(crypto, &self.device_key, &bytes).ok()?;
-            let same = |list: &[Key]| list.iter().copied().collect::<BTreeSet<Key>>();
-            let fits = file.keys.epoch == epoch
-                && file
-                    .recipients
-                    .as_deref()
-                    .is_some_and(|r| same(r) == same(&recipients));
-            fits.then_some((bytes, file))
-        });
-        if anchored.is_none() {
-            self.recovery_key_file = None;
-        }
-        let (bytes, file) = match anchored {
-            Some(anchored) => anchored,
-            None => {
-                let keys = EpochKeys::generate(crypto, epoch);
-                // Version 3 once every device reads it: a device that doesn't would never learn
-                // the epoch's key.
-                let bytes = if self.group_reads(keys::KEY_FILE_VERSION) {
-                    keys::key_file(
-                        crypto,
-                        self.current_keys(),
-                        &keys,
-                        &self.device_key,
-                        &recipients,
-                    )
-                } else {
-                    keys::legacy_key_file(crypto, self.current_keys(), &keys, &recipients)
-                };
-                let file =
-                    keys::read_key_file(crypto, &self.device_key, &bytes).unwrap_or(KeyFile {
-                        keys,
-                        writer: None,
-                        recipients: None,
-                    });
-                (bytes, file)
-            }
-        };
+        let current = self.current_keys().clone();
+        let epoch = current.epoch.checked_add(1)?;
+        let to = self.epoch_recipients();
+        let keys = EpochKeys::generate(crypto, epoch);
+        let bytes = self.epoch_key_file(crypto, &current, &keys, &to);
         let record = epoch_record_id(epoch);
-        let recovery = recovery.map_or(Value::Null, Value::from);
+        let recovery = self.recovery_public_key().map_or(Value::Null, Value::from);
         self.edit(&record, Kind::Epoch, EPOCH_RECOVERY, recovery, now);
-        for (device, _) in &remaining {
-            self.edit(
-                &record,
-                Kind::Epoch,
-                &member_field(device),
-                json!(true),
-                now,
-            );
+        for (device, _) in self.remaining_devices() {
+            let field = member_field(&device);
+            self.edit(&record, Kind::Epoch, &field, json!(true), now);
         }
-        Some(Outgoing {
-            upload: Upload {
-                name: new_file_name(crypto),
-                kind: UploadKind::Keys,
-                bytes,
-            },
-            known: Known::Keys { epoch },
-            taken: RecordSet::new(),
-            new_keys: Some(file),
-        })
+        let mut upload = key_upload(crypto, bytes, &current, epoch);
+        upload.key_file = self.own_key_file(crypto, &upload.upload.bytes, &current);
+        Some(upload)
+    }
+
+    /// What the key file `bytes`, which this device wrote under `before`, says to it.
+    fn own_key_file(
+        &self,
+        crypto: &dyn Crypto,
+        bytes: &[u8],
+        before: &EpochKeys,
+    ) -> Option<KeyFile> {
+        keys::read_key_file(crypto, &self.device_key, Some(before), bytes).ok()
+    }
+
+    /// The oldest key file of the group that a route made again lacks, if any, as the group is
+    /// now: a device that was away goes from its epoch to the current one by them, and restoring
+    /// from the phrase starts from one. Not from a device that leaves: it wouldn't be among those
+    /// the key file goes to, so the file would only seal the key again ([`keyring::seals_again`]).
+    fn put_back(&self, crypto: &dyn Crypto) -> Option<Outgoing> {
+        if self.has_left() || self.is_removed() {
+            return None;
+        }
+        let (before, keys) = self.keys.off_route()?;
+        let to = self.epoch_recipients();
+        let bytes = self.epoch_key_file(crypto, before, keys, &to);
+        let mut upload = key_upload(crypto, bytes, before, keys.epoch);
+        upload.key_file = self.own_key_file(crypto, &upload.upload.bytes, before);
+        Some(upload)
+    }
+
+    /// A key file sealing a key of the group to the devices this one let in that don't have it,
+    /// though they have the one before: another device started the epoch before it knew of them,
+    /// or replaced the key their welcome brought. They take it from this device only
+    /// ([`Engine::welcomed`]). Not before the epoch's record came, right after its key file: a
+    /// device it wasn't sealed to may just have been removed.
+    fn give_again(&self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
+        let mut devices = self.remaining_devices();
+        devices.retain(|(id, _)| {
+            let by = self.records.get(id).and_then(|r| r.text(DEVICE_LET_IN_BY));
+            by == Some(self.device())
+        });
+        let public_keys: Vec<Key> = devices.iter().map(|(_, key)| *key).collect();
+        let begun = |epoch: u32| self.records.get(&epoch_record_id(epoch)).is_some();
+        let lacked = self.keys.lacked_by(&public_keys, begun)?;
+        let (before, keys) = (lacked.before, lacked.keys);
+        devices.retain(|(_, key)| lacked.by.contains(key));
+        // Of the newest version whatever the group reads: only these devices need it.
+        let own = &self.device_key;
+        let bytes = keys::key_file(crypto, before, keys, own, &lacked.by, self.cursor);
+        let mut upload = key_upload(crypto, bytes, before, keys.epoch);
+        upload.given = Some(Given {
+            key: keys.id,
+            devices,
+            at: now,
+        });
+        Some(upload)
     }
 
     fn snapshot(&mut self, crypto: &dyn Crypto, covers: Seqs, now: u64) -> Outgoing {
-        self.records.prune(now);
+        self.records.prune(self.age_from(now));
         let file = SyncFile {
             device: self.device().to_string(),
             seq: self.seq,
@@ -1371,7 +2704,9 @@ impl Engine {
                 epoch: self.current_keys().epoch,
             },
             taken: RecordSet::new(),
-            new_keys: None,
+            under: self.current_keys().id,
+            key_file: None,
+            given: None,
         }
     }
 
@@ -1392,36 +2727,66 @@ impl Engine {
         let Some(outgoing) = self.outgoing.take() else {
             return;
         };
-        match &outgoing.known {
+        let mut known = outgoing.known;
+        match &known {
             Known::Change { seq, .. } => {
-                self.seq = *seq;
-                self.merged.insert(self.device().to_string(), *seq);
+                self.seq = self.seq.max(*seq);
+                let own = self.device().to_string();
+                self.merged_through(&own, *seq);
             }
             Known::Snapshot { .. } => self.snapshot_first = false,
             _ => {}
         }
-        if let Some(file) = outgoing.new_keys {
-            // The phrase's own key file went up, or a key file made it out of date.
-            self.recovery_key_file = None;
-            self.take_key_file(file, cursor);
-            // Everything is written again under the new key.
+        // It landed after a key file that replaced the key it is sealed under (its answer came
+        // late, or not at all): the others refuse it, so everything goes up again under the
+        // new key, once this device has it.
+        if known.file_epoch().is_some()
+            && self.current_keys().id != outgoing.under
+            && self
+                .keys
+                .retired(&outgoing.under)
+                .is_some_and(|at| cursor >= at)
+        {
             self.snapshot_first = true;
+        }
+        if let Some(given) = outgoing.given {
+            let public_keys = given.devices.iter().map(|(_, key)| *key);
+            self.keys.gave(&given.key, public_keys);
+            // They hold the epoch's key now: removing one of them starts a new epoch.
+            if given.key == self.current_keys().id {
+                let record = epoch_record_id(self.current_keys().epoch);
+                for (device, _) in &given.devices {
+                    let field = member_field(device);
+                    self.edit(&record, Kind::Epoch, &field, json!(true), given.at);
+                }
+            }
+        }
+        if let Some(file) = outgoing.key_file {
+            let names_its_writer = file.writer.is_some();
+            let id = file.id;
+            if self.take_key_file(file, outgoing.under, cursor, None) {
+                // Everything is written again under the new key.
+                self.snapshot_first |= id == Some(self.current_keys().id);
+                if names_its_writer {
+                    self.goes_to_v3(cursor);
+                }
+            } else {
+                // Another device's landed before it.
+                known = Known::Unreadable;
+            }
         }
         self.last_upload = self.last_upload.max(cursor);
         // A cursor right after the last one read means nothing came in between.
-        if cursor == self.cursor + 1 {
+        if Some(cursor) == self.cursor.checked_add(1) {
             self.cursor = cursor;
         }
-        if matches!(
-            outgoing.known,
-            Known::Change { .. } | Known::Snapshot { .. }
-        ) {
+        if matches!(known, Known::Change { .. } | Known::Snapshot { .. }) {
             self.sizes.insert(
                 outgoing.upload.name.clone(),
                 outgoing.upload.bytes.len() as u64,
             );
         }
-        self.files.insert(outgoing.upload.name, outgoing.known);
+        self.files.insert(outgoing.upload.name, known);
     }
 
     /// Gives up on the upload: its edits wait for the next one. Only for an upload that won't be
@@ -1433,10 +2798,28 @@ impl Engine {
         }
     }
 
-    /// The newest read marker of `device`: its file name, what it said, when, and its epoch. The
-    /// newest is the one of the latest epoch that says the most was merged (then the latest
-    /// time): a marker from a clock that ran ahead isn't newer for it.
-    fn last_marker(&self, device: &str) -> Option<(&String, &Seqs, u64, u32)> {
+    /// The newest read marker of `device` at wall-clock `now`: its file name, what it said, when,
+    /// and its epoch. The newest is the one of the latest epoch that says the most was merged,
+    /// then the one written last, as far as this device can tell: a marker from a clock that ran
+    /// ahead isn't newer for it. This device's own says no more than it has merged: any other in
+    /// its name isn't its, and one of a later epoch than the current one was written under a key
+    /// that the group turned out not to go by.
+    fn last_marker(&self, device: &str, now: u64) -> Option<(&String, &Seqs, u64, u32)> {
+        let own = device == self.device();
+        let current = self.current_keys().epoch;
+        let merged_here = |seqs: &Seqs| {
+            seqs.iter()
+                .all(|(d, &n)| self.merged.get(d).is_some_and(|&m| n <= m))
+        };
+        let written = |name: &str, time: u64| {
+            if !own {
+                self.written_by(name, time)
+            } else if ahead_of(time, now) {
+                0
+            } else {
+                time
+            }
+        };
         self.files
             .iter()
             .filter_map(|(name, k)| match k {
@@ -1445,29 +2828,50 @@ impl Engine {
                     merged,
                     time,
                     epoch,
-                } if d == device => Some((name, merged, *time, *epoch)),
+                } if d == device && (!own || (*epoch <= current && merged_here(merged))) => {
+                    Some((name, merged, *time, *epoch))
+                }
                 _ => None,
             })
-            .max_by_key(|(name, merged, time, epoch)| (*epoch, total(merged), *time, *name))
+            .max_by_key(|(name, merged, time, epoch)| {
+                (*epoch, total(merged), written(name, *time), *name)
+            })
     }
 
     fn marker_due(&self, now: u64) -> bool {
-        match self.last_marker(self.device()) {
+        match self.last_marker(self.device(), now) {
             None => true,
             Some((_, merged, time, epoch)) => {
                 let age = now.saturating_sub(time);
                 epoch < self.current_keys().epoch
+                    // Written while this device's clock ran ahead: others go by it until the next.
+                    || ahead_of(time, now)
                     || age >= MARKER_MAX_MILLIS
-                    || (merged != &self.merged && age >= MARKER_MIN_MILLIS)
+                    || (*merged != self.covers() && age >= MARKER_MIN_MILLIS)
             }
         }
     }
 
-    /// The newest read marker of each device other than this one: what it merged, when, and
-    /// in which epoch.
+    /// When a snapshot or read marker was written, as far as this device can tell: the time it
+    /// says, but no later than when this device first read it, so a clock that runs fast doesn't
+    /// keep a device active.
+    fn written_by(&self, name: &str, time: u64) -> u64 {
+        self.seen.get(name).map_or(time, |&seen| seen.min(time))
+    }
+
+    /// Since when this device knows of a snapshot: when it first read it (its own: when it
+    /// wrote it, its clock being its own). The hour before deleting what a snapshot covers goes
+    /// by this, never by the writer's clock alone, so a slow one doesn't delete what others
+    /// listed a moment ago.
+    fn seen_at(&self, name: &str, time: u64) -> u64 {
+        self.seen.get(name).copied().unwrap_or(time)
+    }
+
+    /// The newest read marker of each device other than this one: what it merged, when
+    /// ([`Engine::written_by`]), and in which epoch.
     fn others_markers(&self) -> BTreeMap<&str, (&Seqs, u64, u32)> {
         let mut out: BTreeMap<&str, (&Seqs, u64, u32)> = BTreeMap::new();
-        for known in self.files.values() {
+        for (name, known) in &self.files {
             if let Known::Marker {
                 device,
                 merged,
@@ -1475,6 +2879,7 @@ impl Engine {
                 epoch,
             } = known
             {
+                let time = &self.written_by(name, *time);
                 let order = |merged: &Seqs, time: u64, epoch: u32| (epoch, total(merged), time);
                 if device != self.device()
                     && out
@@ -1488,10 +2893,12 @@ impl Engine {
         out
     }
 
-    /// The snapshots on the route: file name, what each covers, when, and its epoch, oldest
+    /// The snapshots on the route, but for those of a later epoch than the current one, which the
+    /// group doesn't go by: file name, what each covers, when, and its epoch, oldest
     /// first: by epoch, then by how much they cover, then by time and name. Not by time first: a
     /// snapshot from a clock that ran ahead isn't newer for it.
     fn snapshots(&self) -> Vec<(&String, &Seqs, u64, u32)> {
+        let current = self.current_keys().epoch;
         let mut out: Vec<_> = self
             .files
             .iter()
@@ -1501,7 +2908,7 @@ impl Engine {
                     time,
                     epoch,
                     ..
-                } => Some((name, covers, *time, *epoch)),
+                } if *epoch <= current => Some((name, covers, *time, *epoch)),
                 _ => None,
             })
             .collect();
@@ -1530,21 +2937,15 @@ impl Engine {
             .collect()
     }
 
-    /// What every active device has merged: per device, the lowest change file number among
-    /// this device and the active devices' markers.
-    fn merged_everywhere(&self, now: u64) -> Seqs {
-        let mut everywhere = self.merged.clone();
-        for (merged, _) in self.active_markers(now) {
-            for (device, seq) in everywhere.iter_mut() {
-                *seq = (*seq).min(merged.get(device).copied().unwrap_or(0));
-            }
-        }
-        everywhere
-    }
-
-    /// The covers of a snapshot due at `now`, if one is.
+    /// The covers of a snapshot due: what this device merged, once the change files it merged
+    /// that the newest snapshot doesn't cover are worth a copy of everything. It waits for no
+    /// other device: one that hasn't merged them reads the snapshot instead. Whoever has only the
+    /// new key of an epoch (the recovery phrase) reads nothing older, so everything must be in a
+    /// snapshot of it: the device that started the epoch writes one at once, and so does one whose
+    /// own file landed as another device started it. Should they never come to it, any
+    /// device does, a while after ([`MARKER_MIN_MILLIS`]).
     fn snapshot_due(&self, now: u64) -> Option<Seqs> {
-        let covers = self.merged_everywhere(now);
+        let covers = self.covers();
         let covered =
             |seqs: &Seqs, device: &str, seq: u64| seqs.get(device).is_some_and(|&n| seq <= n);
         let newest = self.newest_snapshot();
@@ -1566,7 +2967,41 @@ impl Engine {
             .iter()
             .fold(0u64, |sum, n| sum.saturating_add(size(n)));
         let snapshot_bytes = newest.map_or(0, |(name, _, _, _)| size(name));
-        let due = ready.len() >= SNAPSHOT_AFTER_FILES_ANY_SIZE
+        let epoch = self.current_keys().epoch;
+        let has_one = newest.is_some_and(|(_, _, _, e)| e == epoch);
+        let current = self.keys.current();
+        let phrase = [self.recovery_key(), self.phrase.as_ref().map(|p| p.public)];
+        let by_this_device =
+            |writer: Key| writer == self.device_key.public || phrase.contains(&Some(writer));
+        let waited = self.abandoned(now);
+        let none_yet = !has_one
+            && current.on_route()
+            && (waited || current.writer.is_some_and(by_this_device));
+        // Of an older epoch, with something that the newest snapshot, of this one, lacks.
+        let lacks = |device: &str, seq: u64| {
+            covered(&covers, device, seq) && !in_snapshot.is_some_and(|s| covered(s, device, seq))
+        };
+        let left_behind = has_one
+            && self.files.values().any(|known| match known {
+                Known::Change {
+                    device,
+                    seq,
+                    epoch: e,
+                } => *e < epoch && (waited || device == self.device()) && lacks(device, *seq),
+                Known::Snapshot {
+                    device,
+                    covers,
+                    epoch: e,
+                    ..
+                } => {
+                    let theirs = || covers.iter().any(|(d, &seq)| lacks(d, seq));
+                    *e < epoch && (waited || device == self.device()) && theirs()
+                }
+                _ => false,
+            });
+        let due = none_yet
+            || left_behind
+            || ready.len() >= SNAPSHOT_AFTER_FILES_ANY_SIZE
             || (ready.len() >= SNAPSHOT_AFTER_FILES
                 && ready_bytes.saturating_mul(2) >= snapshot_bytes);
         due.then_some(covers)
@@ -1575,18 +3010,24 @@ impl Engine {
     /// Files to delete at wall-clock `now`: once a snapshot is an hour old, the change files it
     /// covers and the older snapshots within it (the newest such snapshot is used, so newer
     /// snapshots since don't hold this back); once every active device writes in the current
-    /// epoch and a snapshot of it is up, the files of older epochs (their change files once a
-    /// snapshot covers them; never key files, which chain the epochs together); and this
-    /// device's own superseded read markers.
+    /// epoch and a snapshot of it is up, the files of older epochs (their change files and
+    /// snapshots once the newest snapshot covers them; never key files, which chain the epochs
+    /// together, nor the last read marker of a device in the group, which says when it was last
+    /// there); and this device's own superseded read markers.
     pub fn deletions(&self, now: u64) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
+        if self.away.is_some() {
+            return out;
+        }
         let epoch = self.current_keys().epoch;
         let covered =
             |covers: &Seqs, device: &str, seq: u64| covers.get(device).is_some_and(|&c| seq <= c);
         let snapshots = self.snapshots();
-        let aged = snapshots
-            .iter()
-            .rposition(|(_, _, time, _)| time.saturating_add(SNAPSHOT_GRACE_MILLIS) <= now);
+        let aged = snapshots.iter().rposition(|(name, _, time, _)| {
+            self.seen_at(name, *time)
+                .saturating_add(SNAPSHOT_GRACE_MILLIS)
+                <= now
+        });
         if let Some(at) = aged {
             let (_, covers, _, _) = snapshots[at];
             let within = |seqs: &Seqs| seqs.iter().all(|(d, &n)| covered(covers, d, n));
@@ -1606,10 +3047,15 @@ impl Engine {
         let newest = snapshots.last();
         let moved_on = newest.is_some_and(|(_, _, _, e)| *e == epoch)
             && self
-                .last_marker(self.device())
+                .last_marker(self.device(), now)
                 .is_some_and(|m| m.3 == epoch)
             && self.active_markers(now).iter().all(|(_, e)| *e == epoch);
+        let in_group = |device: &str| {
+            let record = self.records.get(device);
+            record.is_some_and(|r| !r.is_deleted() && !device_left(r))
+        };
         if let (true, Some((_, covers, _, _))) = (moved_on, newest) {
+            let within = |seqs: &Seqs| seqs.iter().all(|(d, &n)| covered(covers, d, n));
             for (name, known) in &self.files {
                 let old = match known {
                     // A late change file of an older epoch waits for a snapshot to cover it.
@@ -1618,9 +3064,23 @@ impl Engine {
                         seq,
                         epoch: e,
                     } => *e < epoch && covered(covers, device, *seq),
-                    Known::Keys { .. } => false,
+                    // So does a snapshot with something the newest doesn't have: one written
+                    // under the old epoch as the new one began may be all that is left of it.
+                    Known::Snapshot {
+                        covers: older,
+                        epoch: e,
+                        ..
+                    } => *e < epoch && within(older),
+                    Known::Marker {
+                        device, epoch: e, ..
+                    } => {
+                        let is_last = self
+                            .last_marker(device, now)
+                            .is_some_and(|(last, ..)| last == name);
+                        *e < epoch && !(is_last && in_group(device))
+                    }
                     Known::Refused => true,
-                    k => k.file_epoch().is_some_and(|e| e < epoch),
+                    Known::Keys { .. } | Known::Unreadable => false,
                 };
                 if old && !out.contains(name) {
                     out.push(name.clone());
@@ -1629,7 +3089,7 @@ impl Engine {
             // Key files stay: each authenticates the next, so a device that was away for long
             // still finds the whole chain from its epoch to the current one.
         }
-        if let Some((latest, _, _, _)) = self.last_marker(self.device()) {
+        if let Some((latest, _, _, _)) = self.last_marker(self.device(), now) {
             for (name, known) in &self.files {
                 if matches!(known, Known::Marker { device, .. } if device == self.device())
                     && name != latest
@@ -1642,26 +3102,156 @@ impl Engine {
         out
     }
 
+    /// When this device wrote the newest snapshot or read marker of its own that it knows of, on
+    /// its own clock.
+    fn own_newest_file(&self) -> Option<u64> {
+        self.files
+            .values()
+            .filter_map(|k| match k {
+                Known::Snapshot { device, time, .. } | Known::Marker { device, time, .. }
+                    if device == self.device() =>
+                {
+                    Some(*time)
+                }
+                _ => None,
+            })
+            .max()
+    }
+
+    /// When this device last read the route through (wall clock): what [`Engine::came_back`]
+    /// goes by.
+    pub fn read_at(&self) -> Option<u64> {
+        self.read_at
+    }
+
     /// A file was deleted (or was already gone).
     pub fn deleted(&mut self, name: &str) {
         self.files.remove(name);
         self.sizes.remove(name);
+        self.seen.remove(name);
     }
 
     /// The route lost this group's files (the sync store answered `no_group`, or the folder is
     /// empty): read it again from the start, and upload a snapshot of everything first.
     pub fn route_lost(&mut self) {
-        self.upload_failed();
+        self.reread();
         // The old route's cursors mean nothing on the new one: a replaced key stays replaced.
-        for held in self.keys.values_mut().flatten() {
-            held.cursor = None;
-            held.retired = held.retired.map(|_| 0);
-        }
+        self.keys.route_lost();
+        self.waiting_since = None;
+        self.v3_at = self.v3_at.map(|_| 0);
         self.last_upload = 0;
+        self.known_at = self.known().map(|_| 0);
+        self.known_under.clear();
+        // Whoever made the group again may have let in a token taken off the old one.
+        self.swept.clear();
+        self.sweep_after = None;
+        self.snapshot_first = true;
+    }
+
+    /// A device that hasn't read the route for longer than the group keeps deletes (Tombstones,
+    /// docs/design.md §8.4), at wall-clock `now`, before it reads: the group may have forgotten
+    /// deletes it missed, which its records would bring back. It reads the route from the start,
+    /// beside its own records, which its platform goes on with meanwhile; once it has read
+    /// everything, it takes the group's in place of its own ([`Engine::read_through`]). Returns
+    /// whether it was away so.
+    pub fn came_back(&mut self, now: u64) -> bool {
+        let away = self
+            .read_at
+            .is_some_and(|at| self.age_from(now).saturating_sub(at) > TOMBSTONE_MILLIS);
+        if !away || self.away.is_some() {
+            return false;
+        }
+        self.away = Some(RecordSet::new());
+        self.reread();
+        true
+    }
+
+    /// Whether this device is back after over a year and hasn't read the whole group yet.
+    pub fn is_away(&self) -> bool {
+        self.away.is_some()
+    }
+
+    /// Whether another device let this one in ([`Engine::welcomed`]), rather than it starting or
+    /// restoring the group.
+    pub fn was_let_in(&self) -> bool {
+        self.known().is_none() || self.admitter.is_some()
+    }
+
+    /// After reading everything when back from away ([`Engine::came_back`]): the group's records
+    /// take the place of this device's. It keeps the records it made since it last read (every
+    /// field of which it set since) and its edits to those the group still has; its edits to
+    /// others go. Not while the group has no records at all: it was just made again, by a device
+    /// whose snapshot isn't up yet, and this one waits for it. Returns whether it did.
+    fn settle_after_away(&mut self) -> bool {
+        let Some(group) = self.away.take_if(|group| !group.is_empty()) else {
+            return false;
+        };
+        let mut made: BTreeSet<&str> = BTreeSet::new();
+        let mut kept = RecordSet::new();
+        for p in self.pending.records() {
+            let whole = self
+                .records
+                .get(&p.id)
+                .is_none_or(|r| r.fields.keys().all(|f| p.fields.contains_key(f)));
+            if whole {
+                made.insert(&p.id);
+            }
+            if whole || group.get(&p.id).is_some() {
+                kept.merge(p);
+            }
+        }
+        // A profile the group has no record of is this device's own, with everything in it.
+        let own: BTreeSet<String> = self
+            .records
+            .records()
+            .filter(|r| r.kind == Kind::Profile && group.get(&r.id).is_none())
+            .map(|r| r.id.clone())
+            .collect();
+        for r in self.records.records() {
+            let ours = made.contains(r.id.as_str())
+                || profiles::frozen(&self.records, &own, &r.id, |f| r.value(f).cloned());
+            if !ours {
+                self.before_away.merge(&where_it_was(r));
+            }
+        }
+        self.records = group;
+        self.records.merge_all(&kept);
+        self.pending = kept;
+        // The platform's trees no longer went up as the records have them.
+        self.forget_bases();
+        self.replaced_after_away = true;
+        true
+    }
+
+    /// Whether this device took the group's records in place of its own, after being away for
+    /// over a year ([`Engine::came_back`]), and the shell hasn't noted it yet: it replaces what
+    /// its models have with the records before it mirrors them again.
+    pub fn replaced_after_away(&self) -> bool {
+        self.replaced_after_away
+    }
+
+    /// The shell has it on disk that its models take the group's copy
+    /// ([`Engine::replaced_after_away`]). Returns whether that changed anything, to save.
+    pub fn replacement_noted(&mut self) -> bool {
+        std::mem::take(&mut self.replaced_after_away)
+    }
+
+    /// Reads the route from the start.
+    fn reread(&mut self) {
+        self.upload_failed();
         self.cursor = 0;
         self.files.clear();
         self.sizes.clear();
-        self.snapshot_first = true;
+        self.retrying.clear();
+        self.locked.clear();
+        self.held_at = None;
+        self.early = None;
+        self.gave_up = false;
+        self.read_unreadable = false;
+        self.seen.clear();
+        if let Some(group) = self.away.as_mut() {
+            *group = RecordSet::new();
+        }
     }
 
     // ------------------------------------------------------------------------- saving
@@ -1679,36 +3269,10 @@ impl Engine {
             .iter()
             .map(|(name, k)| (name.clone(), known_json(k)))
             .collect();
-        let mirrors: serde_json::Map<String, Value> = self
-            .mirrors
+        let missed: serde_json::Map<String, Value> = self
+            .missed
             .iter()
-            .map(|(name, nodes)| {
-                let nodes = serde_json::from_str(&mirror::nodes_to_json(nodes))
-                    .expect("nodes_to_json writes JSON");
-                (name.clone(), nodes)
-            })
-            .collect();
-        // Where each key came from, without the key: by its epoch and its place among the
-        // epoch's keys in the order of their sync keys, which the keychain gives back.
-        let held: Vec<Value> = self
-            .keys
-            .iter()
-            .flat_map(|(epoch, held)| {
-                sorted_by_key(held)
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, h)| {
-                        let keys = |k: &Vec<Key>| k.iter().map(|k| b64(k)).collect::<Vec<_>>();
-                        json!({
-                            "epoch": epoch,
-                            "index": index,
-                            "cursor": h.cursor,
-                            "writer": h.writer.map(|w| b64(&w)),
-                            "recipients": h.recipients.as_ref().map(keys),
-                            "retired": h.retired,
-                        })
-                    })
-            })
+            .map(|(device, missed)| (device.clone(), json!(missed)))
             .collect();
         json!({
             "version": 1,
@@ -1719,15 +3283,28 @@ impl Engine {
             "seq": self.seq,
             "cursor": self.cursor,
             "last_upload": self.last_upload,
-            "keys": held,
+            "keys": self.keys.save(),
             "files": files,
             "sizes": self.sizes,
+            "retrying": self.retrying,
+            "read_unreadable": self.read_unreadable,
+            "seen": self.seen,
+            "read_at": self.read_at,
+            "away": self.away.as_ref().map(records),
+            "before_away": records(&self.before_away),
+            "replaced_after_away": self.replaced_after_away,
+            "admitter": self.admitter.map(|k| b64(&k)),
+            "known_at": self.known_at,
+            "known_under": self.known_under.iter().map(|(id, at)| json!([b64(id), at])).collect::<Vec<_>>(),
+            "waiting_since": self.waiting_since,
+            "v3_at": self.v3_at,
             "merged": seqs_json(&self.merged),
+            "missed": missed,
             "snapshot_first": self.snapshot_first,
             "swept": self.swept,
             "sweep_after": self.sweep_after,
-            "recovery_key_file": self.recovery_key_file.as_deref().map(b64),
-            "mirrors": mirrors,
+            "bases": bases_json(&self.settled),
+            "mirrors": bases_json(&self.sent),
         })
         .to_string()
     }
@@ -1762,126 +3339,246 @@ impl Engine {
             .iter()
             .map(|(name, k)| Ok((name.clone(), parse_known(k).ok_or_else(|| bad("files"))?)))
             .collect::<Result<_, LoadError>>()?;
-        // Missing in state saved before the engine kept them: no size known yet.
-        let sizes = match v.get("sizes") {
-            None => BTreeMap::new(),
-            Some(m) => serde_json::from_value(m.clone()).map_err(|_| bad("sizes"))?,
+        // What state saved before the engine kept it lacks is empty or none.
+        macro_rules! saved {
+            ($name:literal) => {
+                match v.get($name) {
+                    None => Default::default(),
+                    Some(m) => serde_json::from_value(m.clone()).map_err(|_| bad($name))?,
+                }
+            };
+        }
+        // Missing in state saved before the engine kept them. It kept `mirrors` before the shells
+        // reported what they applied, so those may lack what came from elsewhere: each platform
+        // meets the group again, deleting nothing, and only what it changed since goes up.
+        let mirrors = parse_bases(v.get("bases")).ok_or_else(|| bad("bases"))?;
+        let sent = parse_bases(v.get("mirrors")).ok_or_else(|| bad("mirrors"))?;
+        let seq = v["seq"].as_u64().ok_or_else(|| bad("seq"))?;
+        let seq = seq.min(file::MAX_SEQ);
+        let cursor = v["cursor"].as_u64().ok_or_else(|| bad("cursor"))?;
+        let (ring, origins) = match v.get("keys") {
+            // State saved before the ring was: the keys' origins, or nothing of them.
+            None => (KeyRing::load_origins(None, keys, cursor), true),
+            Some(Value::Array(origins)) => {
+                (KeyRing::load_origins(Some(origins), keys, cursor), true)
+            }
+            Some(ring) => (KeyRing::load(ring, keys), false),
         };
-        // Missing in state saved before the engine kept them: nothing known went up.
-        let mirrors = match v.get("mirrors") {
-            None => BTreeMap::new(),
-            Some(m) => m
-                .as_object()
-                .ok_or_else(|| bad("mirrors"))?
-                .iter()
-                .map(|(name, nodes)| {
-                    let nodes = mirror::nodes_from_json(&nodes.to_string())
-                        .ok_or_else(|| bad("mirrors"))?;
-                    Ok((name.clone(), nodes))
-                })
-                .collect::<Result<_, LoadError>>()?,
-        };
+        let ring = ring.ok_or_else(|| bad("keys"))?;
         let mut engine = Engine {
             clock: Clock::resume(device, &clock),
             device_key,
-            keys: BTreeMap::new(),
+            // The keys it had then say whether the group's key files name their writers.
+            v3_at: match origins {
+                true => ring.first_named(),
+                false => saved!("v3_at"),
+            },
+            keys: ring,
             records: merged_records,
             pending,
             outgoing: None,
-            seq: v["seq"].as_u64().ok_or_else(|| bad("seq"))?,
-            cursor: v["cursor"].as_u64().ok_or_else(|| bad("cursor"))?,
-            // Missing in state saved before the engine kept it.
-            last_upload: v["last_upload"].as_u64().unwrap_or(0),
+            seq,
+            cursor,
+            last_upload: saved!("last_upload"),
             files,
-            sizes,
-            merged: parse_seqs(&v["merged"], "merged").map_err(|_| bad("merged"))?,
+            sizes: saved!("sizes"),
+            retrying: saved!("retrying"),
+            held_at: None,
+            locked: BTreeMap::new(),
+            early: None,
+            gave_up: false,
+            read_unreadable: saved!("read_unreadable"),
+            // Without them, the writers' times.
+            seen: saved!("seen"),
+            read_at: saved!("read_at"),
+            away: match v.get("away") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(records("away")?),
+            },
+            before_away: match v.get("before_away") {
+                None => RecordSet::new(),
+                Some(_) => records("before_away")?,
+            },
+            replaced_after_away: saved!("replaced_after_away"),
+            store_time: None,
+            admitter: match v.get("admitter") {
+                None | Some(Value::Null) => None,
+                Some(k) => Some(
+                    k.as_str()
+                        .and_then(unb64)
+                        .and_then(|k| k.try_into().ok())
+                        .ok_or_else(|| bad("admitter"))?,
+                ),
+            },
+            // Without it, the group knows of this device.
+            known_under: match v.get("known_under") {
+                None => BTreeMap::new(),
+                Some(saved) => known_under(saved).ok_or_else(|| bad("known_under"))?,
+            },
+            known_at: match v.get("known_at") {
+                None => Some(0),
+                Some(_) => saved!("known_at"),
+            },
+            waiting_since: saved!("waiting_since"),
+            phrase: None,
+            merged: saved_seqs(&v["merged"]).ok_or_else(|| bad("merged"))?,
+            missed: saved!("missed"),
             snapshot_first: v["snapshot_first"]
                 .as_bool()
                 .ok_or_else(|| bad("snapshot_first"))?,
-            // Missing in state saved before the engine kept them: no removed device's tokens
-            // are known to be gone, so the next check keeps only the group's.
-            swept: match v.get("swept") {
-                None => BTreeSet::new(),
-                Some(s) => serde_json::from_value(s.clone()).map_err(|_| bad("swept"))?,
-            },
-            sweep_after: match v.get("sweep_after") {
-                None | Some(Value::Null) => None,
-                Some(t) => Some(t.as_u64().ok_or_else(|| bad("sweep_after"))?),
-            },
-            recovery_key_file: match v.get("recovery_key_file") {
-                None | Some(Value::Null) => None,
-                Some(f) => Some(
-                    f.as_str()
-                        .and_then(unb64)
-                        .ok_or_else(|| bad("recovery_key_file"))?,
-                ),
-            },
+            // Without them, no removed device's tokens are known to be gone, so the next check
+            // keeps only the group's.
+            swept: saved!("swept"),
+            sweeping: BTreeSet::new(),
+            sweep_after: saved!("sweep_after"),
+            settled: mirrors.clone(),
+            settling: mirrors.clone(),
             mirrors,
+            sent,
+            reported: BTreeSet::new(),
         };
-        keys.into_iter().for_each(|k| engine.add_keys(k));
-        match v.get("keys") {
-            Some(held) => engine.load_origins(held).ok_or_else(|| bad("keys"))?,
-            None => {
-                // State saved before the engine kept where its keys came from: every key of an
-                // older epoch was replaced before what this device reads from now on.
-                let newest = engine.current_keys().epoch;
-                let cursor = engine.cursor;
-                for held in engine.keys.values_mut().flatten() {
-                    if held.keys.epoch < newest {
-                        held.retire(cursor);
-                    }
-                }
-            }
+        // Missing in state saved before the engine kept it: when it last wrote a snapshot or a
+        // read marker, which it does after reading, so a device away for over a year when it
+        // updated is still taken for away.
+        if v.get("read_at").is_none() {
+            engine.read_at = engine.own_newest_file();
         }
         Ok(engine)
     }
-
-    /// Puts back where each key came from ([`Engine::save`]). A key the keychain no longer
-    /// gives back is skipped.
-    fn load_origins(&mut self, saved: &Value) -> Option<()> {
-        let key = |v: &Value| -> Option<Key> { unb64(v.as_str()?)?.try_into().ok() };
-        for o in saved.as_array()? {
-            let epoch = u32::try_from(o["epoch"].as_u64()?).ok()?;
-            let index = usize::try_from(o["index"].as_u64()?).ok()?;
-            let recipients = match &o["recipients"] {
-                Value::Null => None,
-                list => Some(
-                    list.as_array()?
-                        .iter()
-                        .map(key)
-                        .collect::<Option<Vec<_>>>()?,
-                ),
-            };
-            let writer = match &o["writer"] {
-                Value::Null => None,
-                w => Some(key(w)?),
-            };
-            let Some(held) = self.keys.get_mut(&epoch) else {
-                continue;
-            };
-            held.sort_by_key(|h| h.keys.sync_key);
-            let Some(h) = held.get_mut(index) else {
-                continue;
-            };
-            h.cursor = o["cursor"].as_u64();
-            h.retired = o["retired"].as_u64();
-            h.writer = writer;
-            h.recipients = recipients;
-        }
-        Some(())
-    }
 }
 
-/// An epoch's keys in the order of their sync keys: the order [`Engine::save`] numbers them in.
-fn sorted_by_key(held: &[Held]) -> Vec<&Held> {
-    let mut out: Vec<&Held> = held.iter().collect();
-    out.sort_by_key(|h| h.keys.sync_key);
+/// Of record `r`, its kind (an older tab kind's as [`Engine::convert_tabs`] turns it) and the
+/// fields that say which mirror it is in ([`Engine::before_away`]).
+fn where_it_was(r: &Record) -> Record {
+    let old = super::tabs::OLD_KINDS.iter().find(|(k, _, _)| *k == r.kind);
+    let mut out = Record::new(&r.id, old.map_or(&r.kind, |(_, kind, _)| kind).clone());
+    for field in [profiles::PROFILE, profiles::SPACE, super::tabs::PINNED] {
+        if let Some(f) = r.fields.get(field) {
+            out.fields.insert(field.to_string(), f.clone());
+        }
+    }
+    if let (Some((_, _, pinned)), Some(stamp)) = (old, r.newest_stamp()) {
+        out.set(super::tabs::PINNED, json!(pinned), stamp.clone());
+    }
     out
+}
+
+/// The upload of a key file of `epoch` that is authentic under `before`'s key.
+fn key_upload(crypto: &dyn Crypto, bytes: Vec<u8>, before: &EpochKeys, epoch: u32) -> Outgoing {
+    Outgoing {
+        upload: Upload {
+            name: new_file_name(crypto),
+            kind: UploadKind::Keys,
+            bytes,
+        },
+        known: Known::Keys { epoch },
+        taken: RecordSet::new(),
+        under: before.id,
+        key_file: None,
+        given: None,
+    }
 }
 
 /// How many change files `seqs` counts in all: how much a snapshot covers or a marker merged.
 fn total(seqs: &Seqs) -> u64 {
     seqs.values().fold(0, |sum, &n| sum.saturating_add(n))
+}
+
+/// The id a mirror's name (`kinds|field|value`) scopes it to: its scope's value, or the first of
+/// several (a space's tabs: `["<space id>", true]`).
+fn mirror_scope_id(name: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(name.rsplit_once('|')?.1).ok()?;
+    match value {
+        Value::String(id) => Some(id),
+        Value::Array(values) => values.first()?.as_str().map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Gives the bases of the older tabs' mirrors in `bases` to the tab records' mirrors. Returns
+/// whether there were any.
+fn convert_tabs_bases(bases: &mut Bases) -> bool {
+    let names: Vec<String> = bases.keys().cloned().collect();
+    let mut converted = false;
+    for name in names {
+        let Some((pinned, space)) = old_tabs_mirror(&name) else {
+            continue;
+        };
+        let mut nodes = bases.remove(&name).unwrap_or_default();
+        for node in Arc::make_mut(&mut nodes) {
+            if let Some((_, kind, _)) = super::tabs::OLD_KINDS
+                .iter()
+                .find(|(k, _, _)| *k == node.kind)
+            {
+                node.kind = kind.clone();
+            }
+            node.fields
+                .insert(super::tabs::PINNED.to_string(), json!(pinned));
+        }
+        let new = format!(
+            "tab,tab_group|{}|{}",
+            super::tabs::SCOPE_FIELDS,
+            super::tabs::scope_value(&space, pinned)
+        );
+        bases.insert(new, nodes);
+        converted = true;
+    }
+    converted
+}
+
+/// Whether `name` is the mirror of a space's pinned or today tabs in the older kinds, as the shells
+/// named it (`kinds|space|"<space id>"`): whether they were pinned, and the space.
+fn old_tabs_mirror(name: &str) -> Option<(bool, String)> {
+    let (kinds, rest) = name.split_once('|')?;
+    let pinned = match kinds {
+        "pinned_tab,pinned_group" => true,
+        "today_tab,today_group" => false,
+        _ => return None,
+    };
+    let value = rest.strip_prefix("space|")?;
+    let space: String = serde_json::from_str(value).ok()?;
+    Some((pinned, space))
+}
+
+/// Whether `records` carry the device record of `device`.
+fn carries_device(records: &RecordSet, device: &str) -> bool {
+    records.get(device).is_some_and(|r| r.kind == Kind::Device)
+}
+
+/// Bases as the saved state has them, by mirror name.
+fn bases_json(bases: &Bases) -> serde_json::Map<String, Value> {
+    bases
+        .iter()
+        .map(|(name, nodes)| {
+            let nodes = serde_json::from_str(&mirror::nodes_to_json(nodes))
+                .expect("nodes_to_json writes JSON");
+            (name.clone(), nodes)
+        })
+        .collect()
+}
+
+/// Reads [`bases_json`]'s format, none when missing.
+fn parse_bases(v: Option<&Value>) -> Option<Bases> {
+    let Some(bases) = v else {
+        return Some(Bases::new());
+    };
+    bases
+        .as_object()?
+        .iter()
+        .map(|(name, nodes)| {
+            let nodes = mirror::nodes_from_json(&nodes.to_string())?;
+            Some((name.clone(), Arc::new(nodes)))
+        })
+        .collect()
+}
+
+/// [`file::parse_seqs`] for saved state, which may have a number from before those past
+/// [`file::MAX_SEQ`] were refused: it is cut to that, so the state still loads.
+fn saved_seqs(v: &Value) -> Option<Seqs> {
+    v.as_object()?
+        .iter()
+        .map(|(device, n)| Some((device.clone(), n.as_u64()?.min(file::MAX_SEQ))))
+        .collect()
 }
 
 fn device_left(record: &Record) -> bool {
@@ -1915,12 +3612,12 @@ fn known_json(k: &Known) -> Value {
 
 fn parse_known(v: &Value) -> Option<Known> {
     let device = || v["device"].as_str().map(str::to_string);
-    let seqs = |name: &str| parse_seqs(&v[name], name).ok();
+    let seqs = |name: &str| saved_seqs(&v[name]);
     let epoch = || u32::try_from(v["epoch"].as_u64()?).ok();
     Some(match v["type"].as_str()? {
         "change" => Known::Change {
             device: device()?,
-            seq: v["seq"].as_u64()?,
+            seq: v["seq"].as_u64()?.min(file::MAX_SEQ),
             epoch: epoch()?,
         },
         "snapshot" => Known::Snapshot {
@@ -1940,6 +3637,17 @@ fn parse_known(v: &Value) -> Option<Known> {
         "unreadable" => Known::Unreadable,
         _ => return None,
     })
+}
+
+/// Whether a file was left alone, whose key may still come or turn out to be in use.
+fn left_alone(known: &Known) -> bool {
+    matches!(known, Known::Unreadable | Known::Refused)
+}
+
+/// `Engine::known_under` as saved: pairs of a key's id and a cursor.
+fn known_under(saved: &Value) -> Option<BTreeMap<Key, u64>> {
+    let pair = |v: &Value| Some((unb64(v[0].as_str()?)?.try_into().ok()?, v[1].as_u64()?));
+    saved.as_array()?.iter().map(pair).collect()
 }
 
 #[cfg(test)]
@@ -1986,6 +3694,14 @@ mod tests {
         /// Everything a device does in one check: read, upload, clean up. Returns the kinds it
         /// uploaded.
         fn sync(&mut self, c: &FakeCrypto, e: &mut Engine, now: u64) -> Vec<UploadKind> {
+            self.read(c, e, now);
+            self.write(c, e, now)
+        }
+
+        /// What a device reads in a check, and what each file meant.
+        fn read(&mut self, c: &FakeCrypto, e: &mut Engine, now: u64) -> Vec<Received> {
+            e.came_back(now);
+            e.start_reading();
             let after = e.cursor();
             let listed: Vec<_> = self
                 .files
@@ -1993,16 +3709,23 @@ mod tests {
                 .filter(|(f, _)| f.cursor > after)
                 .cloned()
                 .collect();
+            let mut out = Vec::new();
             for (entry, bytes) in listed {
                 if e.listed(&entry) {
-                    e.received(c, &entry, &bytes, now);
+                    out.push(e.received(c, &entry, &bytes, now));
                 }
             }
+            out
+        }
+
+        /// What a device uploads and deletes in a check, after reading.
+        fn write(&mut self, c: &FakeCrypto, e: &mut Engine, now: u64) -> Vec<UploadKind> {
             let mut kinds = Vec::new();
             while let Some(upload) = e.next_upload(c, now) {
                 let cursor = self.put(&upload.name, upload.bytes);
                 e.uploaded(cursor);
                 kinds.push(upload.kind);
+                assert!(kinds.len() < 100, "a check that never ends: {kinds:?}");
             }
             for name in e.deletions(now) {
                 self.delete(&name);
@@ -2186,22 +3909,21 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_comes_once_every_active_device_merged_enough() {
+    fn a_snapshot_waits_for_no_other_device() {
         let c = FakeCrypto::default();
         let mut route = Route::default();
         let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
         route.sync(&c, &mut b, T0);
-        changes(&c, &mut route, &mut a, SNAPSHOT_AFTER_FILES, T0);
-        // b hasn't merged them yet: no snapshot.
-        assert!(!route
-            .sync(&c, &mut a, T0 + MIN)
-            .contains(&UploadKind::Snapshot));
-
-        route.sync(&c, &mut b, T0 + 20 * MIN);
-        // a also renews its marker, since it merged its own files since the last one.
-        let kinds = route.sync(&c, &mut a, T0 + 21 * MIN);
-        assert_eq!(kinds, [UploadKind::Marker, UploadKind::Snapshot]);
-        // b merged the snapshot too: no second one.
+        changes(&c, &mut route, &mut a, SNAPSHOT_AFTER_FILES - 1, T0);
+        assert!(!a
+            .files()
+            .values()
+            .any(|k| matches!(k, Known::Snapshot { .. })));
+        // The last change file it needs: a snapshot, though b merged none of them.
+        a.edit("last", Kind::Bookmark, "title", json!("last"), T0);
+        let kinds = route.sync(&c, &mut a, T0);
+        assert_eq!(kinds, [UploadKind::Change, UploadKind::Snapshot]);
+        // b reads it all: no second snapshot.
         assert!(!route
             .sync(&c, &mut b, T0 + 22 * MIN)
             .contains(&UploadKind::Snapshot));
@@ -2210,10 +3932,11 @@ mod tests {
             .contains(&UploadKind::Snapshot));
         assert_eq!(change_files_of(&b, "a"), SNAPSHOT_AFTER_FILES);
 
-        // An hour later the covered change files go, on whichever device checks.
-        route.sync(&c, &mut b, T0 + 21 * MIN + SNAPSHOT_GRACE_MILLIS - 1);
+        // An hour after it read the snapshot, the covered change files go, on whichever device
+        // checks.
+        route.sync(&c, &mut b, T0 + 22 * MIN + SNAPSHOT_GRACE_MILLIS - 1);
         assert_eq!(change_files_of(&b, "a"), SNAPSHOT_AFTER_FILES);
-        route.sync(&c, &mut b, T0 + 21 * MIN + SNAPSHOT_GRACE_MILLIS);
+        route.sync(&c, &mut b, T0 + 22 * MIN + SNAPSHOT_GRACE_MILLIS);
         assert_eq!(change_files_of(&b, "a"), 0);
         let left = route.names().len();
         assert!(left <= 4, "{left} files left: a snapshot and markers");
@@ -2221,9 +3944,10 @@ mod tests {
         // A new device reads it all from the snapshot.
         let mut c3 = device(&c, "c");
         route.sync(&c, &mut c3, T0 + 8 * DAY);
-        for i in 0..SNAPSHOT_AFTER_FILES {
+        for i in 0..SNAPSHOT_AFTER_FILES - 1 {
             assert!(c3.records().get(&format!("a{i}")).is_some(), "a{i}");
         }
+        assert!(c3.records().get("last").is_some());
         assert_eq!(c3.merged().get("a"), Some(&(SNAPSHOT_AFTER_FILES as u64)));
     }
 
@@ -2257,22 +3981,6 @@ mod tests {
             1
         );
         assert_eq!(change_files_of(&a, "a"), 0);
-    }
-
-    #[test]
-    fn an_inactive_device_no_longer_holds_snapshots_back() {
-        let c = FakeCrypto::default();
-        let mut route = Route::default();
-        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
-        route.sync(&c, &mut b, T0);
-        let later = T0 + INACTIVE_MILLIS;
-        changes(&c, &mut route, &mut a, SNAPSHOT_AFTER_FILES, later);
-        assert!(!a
-            .files()
-            .values()
-            .any(|k| matches!(k, Known::Snapshot { .. })));
-        let kinds = route.sync(&c, &mut a, later + MIN + 1);
-        assert_eq!(kinds, [UploadKind::Snapshot]);
     }
 
     #[test]
@@ -2380,10 +4088,15 @@ mod tests {
             records: RecordSet::new(),
         };
         let unknown_epoch = seal_file(&c, &EpochKeys::generate(&c, 5), &file);
-        assert_eq!(
-            a.received(&c, &entry("future", 2), &unknown_epoch, T0),
-            Received::Unreadable(FileError::Epoch(5))
-        );
+        // A key this device doesn't have yet may come: read again at the next checks first.
+        for _ in 0..READ_TRIES {
+            a.start_reading();
+            assert!(a.listed(&entry("future", 2)));
+            assert_eq!(
+                a.received(&c, &entry("future", 2), &unknown_epoch, T0),
+                Received::Unreadable(FileError::Epoch(5))
+            );
+        }
         let other = SyncFile {
             content: Content::Other("later".into()),
             ..file
@@ -2401,6 +4114,123 @@ mod tests {
         assert_eq!(a.cursor(), 7);
         a.deleted("later");
         assert!(a.listed(&entry("later", 3)));
+    }
+
+    #[test]
+    fn a_file_that_doesnt_open_is_read_again_and_no_snapshot_claims_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        changes(&c, &mut route, &mut a, 3, T0);
+        // a's second change file comes broken, as a download changed on the way would.
+        let at = route
+            .files
+            .iter()
+            .position(|(e, _)| matches!(a.files().get(&e.name), Some(Known::Change { seq: 2, .. })))
+            .unwrap();
+        let good = route.files[at].1.clone();
+        let last = route.files[at].1.len() - 1;
+        route.files[at].1[last] ^= 1;
+        route.sync(&c, &mut b, T0 + 1);
+        // What comes after it is read, but no snapshot or marker claims more than was.
+        assert!(b.records().get("a2").is_some());
+        assert_eq!(b.covers().get("a"), Some(&1));
+        assert!(b.files().values().any(|k| matches!(k,
+            Known::Marker { device, merged, .. } if device == "b" && merged.get("a") == Some(&1))));
+        assert!(b.cursor() < route.files[at].0.cursor);
+        assert!(!b.has_read_all() && b.reads_again());
+        // The next check reads it again, and only it.
+        route.files[at].1 = good;
+        assert_eq!(route.read(&c, &mut b, T0 + 2), [Received::Changed]);
+        assert_eq!(b.covers().get("a"), Some(&3));
+        assert!(b.records().get("a1").is_some());
+        route.write(&c, &mut b, T0 + 2);
+        assert!(b.has_read_all() && !b.reads_again());
+
+        // One that never opens is given up on after a few checks: the group's other devices may
+        // still delete it only for a snapshot that has it.
+        let mut d = device(&c, "d");
+        route.files[at].1[last] ^= 1;
+        for i in 1..=READ_TRIES {
+            assert!(!d.has_read_all() || i == 1, "check {i}");
+            route.sync(&c, &mut d, T0 + 2 + u64::from(i));
+        }
+        let name = route.files[at].0.name.clone();
+        assert_eq!(d.files().get(&name), Some(&Known::Unreadable));
+        assert!(d.has_read_all());
+        assert_eq!(d.covers().get("a"), Some(&1));
+        // Saved and loaded, a file being read again stays so.
+        let mut e = device(&c, "e");
+        route.sync(&c, &mut e, T0 + 11);
+        let mut e = Engine::load(&e.save(), e.device_key().clone(), e.all_keys()).unwrap();
+        for i in 1..READ_TRIES {
+            assert_eq!(e.files().get(&name), None, "check {i}");
+            route.sync(&c, &mut e, T0 + 12 + u64::from(i));
+        }
+        assert_eq!(e.files().get(&name), Some(&Known::Unreadable));
+    }
+
+    #[test]
+    fn a_device_that_keeps_writing_files_the_others_cant_open_doesnt_hold_them_up() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        // Under a key of the current epoch that the group doesn't have.
+        let other = EpochKeys::generate(&c, 1);
+        let now = |round: u64| T0 + HOUR + round * 2 * MIN;
+        for round in 0..20 {
+            route.put(
+                &format!("other-{round}"),
+                change_under(&c, &other, "x", "evil", round + 1),
+            );
+            let id = format!("edit-{round}");
+            a.edit(&id, Kind::Setting, "value", json!(1), now(round));
+            route.sync(&c, &mut a, now(round));
+            route.sync(&c, &mut b, now(round));
+            assert!(b.records().get(&id).is_some(), "round {round}");
+            // And it goes on deciding what the group needs.
+            if round == 10 {
+                a.remove("c", now(round));
+            }
+        }
+        assert_eq!((epoch_of(&a), epoch_of(&b)), (2, 2));
+        assert_eq!(a.current_keys(), b.current_keys());
+    }
+
+    #[test]
+    fn a_file_gone_after_one_read_again_doesnt_move_the_cursor_past_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        changes(&c, &mut route, &mut a, 3, T0);
+        // a's first change file comes broken; a file after it is gone when fetched.
+        let first = route
+            .files
+            .iter()
+            .position(|(e, _)| matches!(a.files().get(&e.name), Some(Known::Change { seq: 1, .. })))
+            .unwrap();
+        let good = route.files[first].1.clone();
+        let last = good.len() - 1;
+        route.files[first].1[last] ^= 1;
+        b.start_reading();
+        let (entry, bytes) = route.files[first].clone();
+        assert!(b.listed(&entry));
+        assert!(matches!(
+            b.received(&c, &entry, &bytes, T0 + 1),
+            Received::Unreadable(_)
+        ));
+        let after = route.files[first + 1].0.clone();
+        b.gone(&after);
+        assert!(b.cursor() < entry.cursor);
+        // The next check reads it again, and what comes after.
+        route.files[first].1 = good;
+        route.sync(&c, &mut b, T0 + 2);
+        assert_eq!(b.merged().get("a"), Some(&3));
     }
 
     #[test]
@@ -2429,6 +4259,49 @@ mod tests {
         after.edit("z", Kind::Setting, "value", json!(1), T0 + 2);
         let up = after.next_upload(&c, T0 + 2).unwrap();
         assert_eq!(open_file(&c, &group(&c), &up.bytes).unwrap().seq, 4);
+    }
+
+    /// Only another device's snapshot or read marker says how far this device's own numbers got:
+    /// its change files are gone.
+    fn rolled_back_seq(covered_by_snapshot: bool) -> u64 {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let key = DeviceKey::generate(&c);
+        let mut before = Engine::new("a", key.clone(), group(&c));
+        let mut b = device(&c, "b");
+        changes(&c, &mut route, &mut before, 3, T0);
+        route.sync(&c, &mut b, T0 + 10 * MIN);
+        if covered_by_snapshot {
+            let up = b.prepare(&c, T0 + 10 * MIN);
+            assert!(up.is_none(), "b's marker went up already");
+            b.outgoing = Some(b.snapshot(&c, b.merged.clone(), T0 + 10 * MIN));
+            let up = b.next_upload(&c, T0 + 10 * MIN).unwrap();
+            let cursor = route.put(&up.name, up.bytes);
+            b.uploaded(cursor);
+        }
+        // Only b's files are left on the route.
+        let others: Vec<String> = route
+            .files
+            .iter()
+            .filter(|(e, _)| {
+                !matches!(b.files().get(&e.name), Some(Known::Marker { device, .. }
+                    | Known::Snapshot { device, .. }) if device == "b")
+            })
+            .map(|(e, _)| e.name.clone())
+            .collect();
+        others.iter().for_each(|n| route.delete(n));
+        // The same device, its saved state lost.
+        let mut after = Engine::new("a", key, group(&c));
+        route.sync(&c, &mut after, T0 + 11 * MIN);
+        after.edit("z", Kind::Setting, "value", json!(1), T0 + 12 * MIN);
+        let up = after.next_upload(&c, T0 + 12 * MIN).unwrap();
+        open_file(&c, &group(&c), &up.bytes).unwrap().seq
+    }
+
+    #[test]
+    fn a_device_never_reuses_a_number_another_device_saw() {
+        assert_eq!(rolled_back_seq(true), 4);
+        assert_eq!(rolled_back_seq(false), 4);
     }
 
     #[test]
@@ -2465,7 +4338,7 @@ mod tests {
         a.route_lost();
         a.edit("z", Kind::Setting, "value", json!(3), T0 + 2);
         let epoch2 = EpochKeys::generate(&c, 2);
-        let keys_file = keys::key_file(&c, &group(&c), &epoch2, &key, &[key.public]);
+        let keys_file = keys::key_file_v3(&c, &group(&c), &epoch2, &key, &[key.public]);
         a.received(
             &c,
             &FileEntry {
@@ -2547,12 +4420,12 @@ mod tests {
                 "snapshot_first",
             ),
             (
-                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "mirrors": []}"#,
-                "mirrors",
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "bases": []}"#,
+                "bases",
             ),
             (
-                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "mirrors": {"m": [{}]}}"#,
-                "mirrors",
+                r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "bases": {"m": [{}]}}"#,
+                "bases",
             ),
             (
                 r#"{"version": 1, "device": "a", "clock": [1, 0, "a"], "records": [], "pending": [], "files": {}, "seq": 0, "cursor": 0, "merged": {}, "snapshot_first": false, "keys": {}}"#,
@@ -2622,13 +4495,28 @@ mod tests {
     /// A device with its own key that registered itself.
     fn registered(c: &FakeCrypto, name: &str, now: u64) -> Engine {
         let mut e = device(c, name);
-        e.register(
-            &format!("{name}'s device"),
-            "macos",
-            &format!("hash-{name}"),
-            now,
-        );
+        e.register(&format!("{name}'s device"), "macos", &hash(name), now);
         e
+    }
+
+    /// The store token hash of the device `name` in these tests.
+    fn hash(name: &str) -> String {
+        let mut bytes = [0; 32];
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        b64(&bytes)
+    }
+
+    /// Gives `e` the key of a later epoch, as if its key file had been read at `at`.
+    fn start_epoch(e: &mut Engine, keys: EpochKeys, at: u64) {
+        let file = KeyFile {
+            epoch: keys.epoch,
+            id: Some(keys.id),
+            keys: Some(keys),
+            writer: None,
+            recipients: None,
+            read_to: None,
+        };
+        assert!(e.keys.take(file, None, at, None));
     }
 
     /// Syncs every device in turn, `rounds` times, a minute apart from `now`.
@@ -2660,9 +4548,9 @@ mod tests {
         assert!(!e.edit("x", Kind::Setting, "value", json!(1), T0 + 1));
         assert!(!e.has_pending());
         assert!(e.edit("x", Kind::Setting, "value", json!(2), T0 + 2));
-        // A deleted record's field can still be written (it stays deleted).
+        // An edit to a deleted record is dropped: the group no longer has it.
         e.delete("x", Kind::Setting, T0 + 3);
-        assert!(e.edit("x", Kind::Setting, "value", json!(2), T0 + 4));
+        assert!(!e.edit("x", Kind::Setting, "value", json!(3), T0 + 4));
     }
 
     #[test]
@@ -2707,19 +4595,34 @@ mod tests {
         let mut b = registered(&c, "b", T0);
         let mut route = Route::default();
         let tree = [pin("p1", "One"), pin("p2", "Two")];
-        assert!(a.mirror_local("pinned", &tree, &PINNED, None, true, T0));
+        assert!(a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0));
         route.sync(&c, &mut a, T0);
         route.sync(&c, &mut b, T0);
         // b renames p1; a merges it, restarts, and sends its tree up before applying it.
         b.edit("p1", Kind::PinnedTab, "title", json!("Uno"), T0 + MIN);
         route.sync(&c, &mut b, T0 + MIN);
         route.sync(&c, &mut a, T0 + 2 * MIN);
-        let mut a = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
-        assert!(!a.mirror_local("pinned", &tree, &PINNED, None, true, T0 + 3 * MIN));
+        settle_bases(&mut a);
+        let mut a = restarted(&a);
+        assert!(!a.mirror_local(
+            "pinned",
+            &tree,
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 3 * MIN
+        ));
         assert_eq!(title(&a, "p1").as_deref(), Some("Uno"));
         // A rename here still goes.
         let renamed = [pin("p1", "Uno"), pin("p2", "Dos")];
-        assert!(a.mirror_local("pinned", &renamed, &PINNED, None, true, T0 + 4 * MIN));
+        assert!(a.mirror_local(
+            "pinned",
+            &renamed,
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 4 * MIN
+        ));
         assert_eq!(title(&a, "p2").as_deref(), Some("Dos"));
         // Items sent a few at a time (kinds kept by key) go as they are.
         a.records.set(
@@ -2729,7 +4632,14 @@ mod tests {
             json!("Deux"),
             Stamp::new(T0 + 5 * MIN, 0, "b"),
         );
-        assert!(a.mirror_local("x", &renamed[1..], &PINNED, None, false, T0 + 6 * MIN));
+        assert!(a.mirror_local(
+            "x",
+            &renamed[1..],
+            &PINNED,
+            None,
+            Report::Items,
+            T0 + 6 * MIN
+        ));
         assert_eq!(title(&a, "p2").as_deref(), Some("Dos"));
     }
 
@@ -2740,15 +4650,22 @@ mod tests {
         let mut b = registered(&c, "b", T0);
         let mut route = Route::default();
         let tree = [pin("p1", "One")];
-        a.mirror_local("pinned", &tree, &PINNED, None, true, T0);
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0);
         route.sync(&c, &mut a, T0);
         route.sync(&c, &mut b, T0);
         b.delete("p1", Kind::PinnedTab, T0 + MIN);
         route.sync(&c, &mut b, T0 + MIN);
         route.sync(&c, &mut a, T0 + 2 * MIN);
         // a applies it (the tab closes) and its tree goes up without it; then it is pinned again.
-        assert!(!a.mirror_local("pinned", &[], &PINNED, None, true, T0 + 3 * MIN));
-        assert!(a.mirror_local("pinned", &tree, &PINNED, None, true, T0 + 4 * MIN));
+        assert!(!a.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0 + 3 * MIN));
+        assert!(a.mirror_local(
+            "pinned",
+            &tree,
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 4 * MIN
+        ));
         assert!(!a.records().get("p1").unwrap().is_deleted());
         route.sync(&c, &mut a, T0 + 4 * MIN);
         route.sync(&c, &mut b, T0 + 5 * MIN);
@@ -2756,6 +4673,1488 @@ mod tests {
         assert_eq!(title(&b, "p1").as_deref(), Some("One"));
         // Reviving what isn't deleted changes nothing.
         assert!(!a.revive("p1", Kind::PinnedTab, T0 + 6 * MIN));
+    }
+
+    #[test]
+    fn a_tab_closed_elsewhere_is_not_reopened_by_a_device_that_has_not_applied_it_yet() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        let tree = [pin("p1", "One"), pin("p2", "Two")];
+        // b had reported its tabs before (none).
+        b.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0);
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0);
+        route.sync(&c, &mut a, T0);
+        route.sync(&c, &mut b, T0);
+        // b applies the target (opens both tabs) and says so.
+        let target = mirror::target(b.records(), &PINNED, None);
+        b.mirror_local("pinned", &target, &PINNED, None, Report::Applied, T0);
+        // a closes p1; b merges the close, then reports a change of its own before applying it.
+        assert!(a.mirror_local(
+            "pinned",
+            &tree[1..],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + MIN
+        ));
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        let renamed = [pin("p1", "One"), pin("p2", "Deux")];
+        b.mirror_local(
+            "pinned",
+            &renamed,
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 3 * MIN,
+        );
+        assert!(b.records().get("p1").unwrap().is_deleted());
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        route.sync(&c, &mut a, T0 + 4 * MIN);
+        assert!(a.records().get("p1").unwrap().is_deleted());
+        assert_eq!(title(&a, "p2").as_deref(), Some("Deux"));
+    }
+
+    /// `e` as it starts again from its saved state.
+    fn restarted(e: &Engine) -> Engine {
+        Engine::load(&e.save(), e.device_key().clone(), e.all_keys()).unwrap()
+    }
+
+    /// Long enough after its last report that every model it reported is on disk.
+    fn settle_bases(e: &mut Engine) {
+        while e.settle_bases(false).again {}
+        assert_eq!(
+            e.settle_bases(false),
+            Settled {
+                save: false,
+                again: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_close_reported_before_quitting_goes_up_after_a_restart() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let tree = [pin("p1", "One"), pin("p2", "Two")];
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0);
+        settle_bases(&mut a);
+        // Closed, reported, and the browser quits before the next upload.
+        a.mirror_local(
+            "pinned",
+            &tree[1..],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + MIN,
+        );
+        let mut a = restarted(&a);
+        assert!(a.records().get("p1").unwrap().is_deleted());
+        assert!(a.pending.get("p1").unwrap().is_deleted());
+        // The next report deletes nothing more and adds nothing.
+        assert!(!a.mirror_local(
+            "pinned",
+            &tree[1..],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 2 * MIN
+        ));
+        // One closed just before quitting, and never reported, is deleted then.
+        settle_bases(&mut a);
+        let mut a = restarted(&a);
+        assert!(a.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0 + 3 * MIN));
+        assert!(a.records().get("p2").unwrap().is_deleted());
+    }
+
+    #[test]
+    fn a_base_is_saved_only_once_its_model_is_surely_on_disk() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let first = [pin("p1", "One")];
+        let second = [pin("p1", "One"), pin("p2", "Two")];
+        a.mirror_local("pinned", &first, &PINNED, None, Report::Changed, T0);
+        assert!(!restarted(&a).has_mirror_base("pinned"));
+        // The first call finds it; the next, a while later, saves it.
+        let found = Settled {
+            save: false,
+            again: true,
+        };
+        assert_eq!(a.settle_bases(false), found);
+        assert!(!restarted(&a).has_mirror_base("pinned"));
+        // One reported in between waits for the call after.
+        a.mirror_local("pinned", &second, &PINNED, None, Report::Changed, T0 + 1);
+        let saved = Settled {
+            save: true,
+            again: true,
+        };
+        assert_eq!(a.settle_bases(false), saved);
+        assert_eq!(restarted(&a).mirror_base("pinned"), Some(&first[..]));
+        let last = Settled {
+            save: true,
+            again: false,
+        };
+        assert_eq!(a.settle_bases(false), last);
+        assert_eq!(restarted(&a).mirror_base("pinned"), Some(&second[..]));
+        // This session goes by what was last reported all along.
+        assert_eq!(a.mirror_base("pinned"), Some(&second[..]));
+        // Quitting writes every model, so what was just reported is saved at once.
+        a.mirror_local("pinned", &first, &PINNED, None, Report::Changed, T0 + 2);
+        assert_eq!(a.settle_bases(true), last);
+        assert_eq!(restarted(&a).mirror_base("pinned"), Some(&first[..]));
+        // The same tree reported again changes nothing.
+        a.mirror_local("pinned", &first, &PINNED, None, Report::Applied, T0 + 3);
+        let nothing = Settled {
+            save: false,
+            again: false,
+        };
+        assert_eq!(a.settle_bases(false), nothing);
+    }
+
+    #[test]
+    fn a_browser_killed_before_its_models_were_saved_deletes_and_undoes_nothing() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        let mut route = Route::default();
+        let old = [pin("p1", "One"), pin("p2", "Two")];
+        a.mirror_local("pinned", &old, &PINNED, None, Report::Changed, T0);
+        settle_bases(&mut a);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 1);
+        // b renames p1 and adds p3; a applies both, then closes p2 and renames p3 itself.
+        let theirs = [pin("p1", "Uno"), pin("p2", "Two"), pin("p3", "Three")];
+        b.mirror_local("pinned", &old, &PINNED, None, Report::Applied, T0 + MIN);
+        b.mirror_local("pinned", &theirs, &PINNED, None, Report::Changed, T0 + MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + MIN, 1);
+        a.mirror_local(
+            "pinned",
+            &theirs,
+            &PINNED,
+            None,
+            Report::Applied,
+            T0 + 2 * MIN,
+        );
+        let now = [pin("p1", "Uno"), pin("p3", "Drei")];
+        a.mirror_local("pinned", &now, &PINNED, None, Report::Changed, T0 + 2 * MIN);
+        // Killed before its own files had any of that, it starts with the old model.
+        let mut a = restarted(&a);
+        assert!(!a.mirror_local("pinned", &old, &PINNED, None, Report::Changed, T0 + 3 * MIN));
+        let target = mirror::target(a.records(), &PINNED, None);
+        let titles: Vec<&Value> = target.iter().map(|n| &n.fields["title"]).collect();
+        assert_eq!(titles, [&json!("Uno"), &json!("Drei")]);
+        // Killed after them, it starts with the new one, which changes nothing either.
+        let mut a = restarted(&a);
+        assert!(!a.mirror_local("pinned", &now, &PINNED, None, Report::Changed, T0 + 3 * MIN));
+    }
+
+    #[test]
+    fn forgotten_bases_make_a_reset_model_meet_the_group() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let tree = [pin("p1", "One"), pin("p2", "Two")];
+        assert!(!a.forget_bases());
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0);
+        settle_bases(&mut a);
+        // Its settings file was lost: the model starts empty.
+        let mut a = restarted(&a);
+        assert!(a.forget_bases());
+        assert!(!a.has_mirror_base("pinned"));
+        assert!(!restarted(&a).has_mirror_base("pinned"));
+        assert!(!a.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0 + MIN));
+        assert_eq!(mirror::target(a.records(), &PINNED, None).len(), 2);
+        // One mirror's alone, whose model is in a file of its own.
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Applied, T0 + MIN);
+        a.mirror_local("other", &tree, &PINNED, None, Report::Applied, T0 + MIN);
+        settle_bases(&mut a);
+        assert!(a.forget_base("pinned"));
+        assert!(!a.forget_base("pinned"));
+        for e in [&a, &restarted(&a)] {
+            assert!(!e.has_mirror_base("pinned"));
+            assert!(e.has_mirror_base("other"));
+        }
+    }
+
+    #[test]
+    fn bookmarks_whose_file_was_lost_come_back_from_the_group() {
+        const KINDS: [Kind; 2] = [Kind::Bookmark, Kind::BookmarkFolder];
+        let mark = |id: &str| LocalNode {
+            id: id.into(),
+            kind: Kind::Bookmark,
+            parent: None,
+            fields: [("title".to_string(), json!(id))].into(),
+        };
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let tree = [mark("one"), mark("two")];
+        a.mirror_local("marks", &tree, &KINDS, None, Report::Changed, T0);
+        settle_bases(&mut a);
+        let live = |e: &Engine| -> BTreeSet<String> {
+            let target = mirror::target(e.records(), &KINDS, None);
+            target.into_iter().map(|n| n.id).collect()
+        };
+        // The file was lost, and Chromium started a new one: to save, though nothing changed.
+        for now in [vec![], vec![mark("new")]] {
+            let mut a = restarted(&a);
+            assert!(a.mirror_local("marks", &now, &KINDS, None, Report::Changed, T0 + MIN));
+            let all = tree.iter().chain(&now).map(|n| n.id.clone()).collect();
+            assert_eq!(live(&a), all);
+            assert!(!restarted(&a).has_mirror_base("marks"));
+            // From then on, removing them all is the user's doing.
+            a.mirror_local("marks", &tree, &KINDS, None, Report::Applied, T0 + 2 * MIN);
+            a.mirror_local("marks", &[], &KINDS, None, Report::Changed, T0 + 3 * MIN);
+            assert!(live(&a).is_disjoint(&["one".into(), "two".into()].into()));
+        }
+        // With one of them left, the others were removed here, before the browser quit.
+        let mut b = restarted(&a);
+        b.mirror_local("marks", &tree[1..], &KINDS, None, Report::Changed, T0 + MIN);
+        assert_eq!(live(&b), ["two".to_string()].into());
+        // A space's tabs have no file of their own: closing the last one counts.
+        let mut a = registered(&c, "a", T0);
+        a.mirror_local(
+            "pinned",
+            &[pin("p1", "One")],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0,
+        );
+        settle_bases(&mut a);
+        let mut a = restarted(&a);
+        assert!(a.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0 + MIN));
+        assert!(mirror::target(a.records(), &PINNED, None).is_empty());
+    }
+
+    #[test]
+    fn a_dropped_profile_leaves_the_saved_bases_at_once() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let profile = |id: &str| LocalNode {
+            id: id.into(),
+            kind: Kind::Profile,
+            parent: None,
+            fields: [("name".to_string(), json!(id))].into(),
+        };
+        let kinds = [Kind::Profile];
+        let both = [profile("p1"), profile("p2")];
+        a.mirror_local("profile||", &both, &kinds, None, Report::Changed, T0);
+        let marks = "bookmark,bookmark_folder|profile|\"p1\"";
+        a.mirror_local(marks, &[], &[Kind::Bookmark], None, Report::Changed, T0);
+        settle_bases(&mut a);
+        a.delete("p1", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p1", T0 + MIN);
+        assert_eq!(a.prune(T0 + MIN), 0, "the group hasn't heard of it yet");
+        Route::default().sync(&c, &mut a, T0 + MIN);
+        assert!(a.prune(T0 + MIN) > 0);
+        // What names it isn't on disk any more, though its mirrors haven't settled since.
+        let a = restarted(&a);
+        assert!(!a.has_mirror_base(marks));
+        assert_eq!(a.mirror_base("profile||"), Some(&both[1..]));
+    }
+
+    #[test]
+    fn a_base_saved_before_applies_were_reported_is_not_used() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.mirror_local(
+            "pinned",
+            &[pin("p1", "One")],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0,
+        );
+        let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
+        let bases = saved.as_object_mut().unwrap().remove("bases").unwrap();
+        saved["mirrors"] = bases;
+        let a = Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert!(!a.has_mirror_base("pinned"));
+    }
+
+    #[test]
+    fn an_applied_report_keeps_out_what_the_records_never_had() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.mirror_local(
+            "pinned",
+            &[pin("p1", "One")],
+            &PINNED,
+            None,
+            Report::Changed,
+            T0,
+        );
+        // A tab made here while the target was applied: the next report sends it.
+        let now = [pin("p1", "One"), pin("p2", "Two")];
+        assert!(!a.mirror_local("pinned", &now, &PINNED, None, Report::Applied, T0 + MIN));
+        assert_eq!(a.mirror_base("pinned"), Some(&now[..1]));
+        assert!(a.mirror_local("pinned", &now, &PINNED, None, Report::Changed, T0 + 2 * MIN));
+        assert_eq!(title(&a, "p2").as_deref(), Some("Two"));
+    }
+
+    #[test]
+    fn a_revived_record_goes_up_whole() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        let tree = [pin("p1", "One")];
+        a.mirror_local("pinned", &tree, &PINNED, None, Report::Changed, T0);
+        route.sync(&c, &mut a, T0);
+        route.sync(&c, &mut b, T0);
+        a.mirror_local("pinned", &[], &PINNED, None, Report::Changed, T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        // A device that never had the record (its tombstone kept no fields, or it joined after)
+        // gets the whole record back from the revive.
+        let mut fresh = registered(&c, "c", T0 + 2 * MIN);
+        a.mirror_local(
+            "pinned",
+            &tree,
+            &PINNED,
+            None,
+            Report::Changed,
+            T0 + 3 * MIN,
+        );
+        let up = a.pending.get("p1").unwrap();
+        assert_eq!(up.value("title"), Some(&json!("One")));
+        assert!(up.value(crate::sync::tree::POSITION).is_some());
+        route.sync(&c, &mut a, T0 + 3 * MIN);
+        route.sync(&c, &mut fresh, T0 + 4 * MIN);
+        assert_eq!(title(&fresh, "p1").as_deref(), Some("One"));
+    }
+
+    #[test]
+    fn a_local_edit_wins_over_a_field_stamped_by_a_clock_running_ahead() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.records.set(
+            "x",
+            Kind::Setting,
+            "value",
+            json!(1),
+            Stamp::new(T0 + 3 * DAYS, 0, "b"),
+        );
+        assert!(a.edit("x", Kind::Setting, "value", json!(2), T0 + MIN));
+        assert_eq!(
+            a.records().get("x").unwrap().value("value"),
+            Some(&json!(2))
+        );
+        a.records
+            .delete("y", Kind::Setting, Stamp::new(T0 + 3 * DAYS, 0, "b"));
+        assert!(a.delete("x", Kind::Setting, T0 + 2 * MIN));
+        assert!(a.records().get("x").unwrap().is_deleted());
+        // Its own clock is right all the same.
+        assert!(a.devices(T0 + 3 * MIN).iter().all(|d| !d.wrong_clock));
+        // After a stamp whose counter can't grow: the next millisecond.
+        a.records.set(
+            "z",
+            Kind::Setting,
+            "value",
+            json!(1),
+            Stamp::new(T0 + 3 * DAYS, u32::MAX, "z"),
+        );
+        assert!(a.edit("z", Kind::Setting, "value", json!(2), T0 + 4 * MIN));
+        assert_eq!(
+            a.records().get("z").unwrap().value("value"),
+            Some(&json!(2))
+        );
+    }
+
+    fn bookmark(id: &str, profile: &str) -> crate::sync::mirror::LocalNode {
+        crate::sync::mirror::LocalNode {
+            id: id.into(),
+            kind: Kind::Bookmark,
+            parent: None,
+            fields: [
+                ("title".to_string(), json!(id)),
+                ("profile".to_string(), json!(profile)),
+            ]
+            .into(),
+        }
+    }
+
+    /// Two devices with profile "p", its bookmark "bk" and its space "sp".
+    fn with_profile(c: &FakeCrypto) -> (Engine, Engine, Route) {
+        let mut a = registered(c, "a", T0);
+        let mut b = registered(c, "b", T0);
+        let mut route = Route::default();
+        route.sync(c, &mut a, T0);
+        route.sync(c, &mut b, T0);
+        a.edit("p", Kind::Profile, "name", json!("Work"), T0);
+        a.edit("sp", Kind::Space, "profile", json!("p"), T0);
+        a.mirror_local(
+            "bm|p",
+            &[bookmark("bk", "p")],
+            &[Kind::Bookmark],
+            None,
+            Report::Changed,
+            T0,
+        );
+        route.sync(c, &mut a, T0);
+        route.sync(c, &mut b, T0 + 1);
+        route.sync(c, &mut a, T0 + 2);
+        (a, b, route)
+    }
+
+    #[test]
+    fn a_deleted_profile_removes_nothing_of_it_until_every_device_confirmed() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        // Its bookmarks and spaces going from a's models delete none of their records.
+        assert!(!a.mirror_local(
+            "bm|p",
+            &[],
+            &[Kind::Bookmark],
+            None,
+            Report::Changed,
+            T0 + MIN
+        ));
+        assert!(!a.records().get("bk").unwrap().is_deleted());
+        assert_eq!(a.unconfirmed_profiles(), ["p"]);
+        assert!(a.confirm_profile_gone("p", T0 + MIN));
+        assert!(!a.confirm_profile_gone("p", T0 + MIN));
+        assert!(a.unconfirmed_profiles().is_empty());
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        // b hasn't confirmed: nothing is dropped, however long that takes.
+        assert_eq!(a.prune(T0 + 3 * MIN), 0);
+        a.prune(T0 + 3 * crate::sync::records::TOMBSTONE_MILLIS);
+        assert!(a.records().get("p").is_some_and(Record::is_deleted));
+        assert!(a.records().get("bk").is_some());
+        let tabs = "tab,tab_group|space,pinned|[\"sp\",true]";
+        a.mirrors.insert(tabs.into(), Arc::default());
+        let bookmarks = "bookmark,bookmark_folder|profile|\"p\"";
+        a.mirrors.insert(bookmarks.into(), Arc::default());
+        a.mirrors.insert("spaces".into(), Arc::default());
+        assert_eq!(b.unconfirmed_profiles(), ["p"]);
+        assert!(b.confirm_profile_gone("p", T0 + 3 * MIN));
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        route.sync(&c, &mut a, T0 + 4 * MIN);
+        for e in [&mut a, &mut b] {
+            assert_eq!(e.prune(T0 + 5 * MIN), 3);
+            assert!(e.records().get("p").is_none());
+            assert!(e.records().get("bk").is_none());
+            assert!(e.records().get("sp").is_none());
+        }
+        // The bases of what it named go with it.
+        assert!(!a.has_mirror_base(tabs) && !a.has_mirror_base(bookmarks));
+        assert!(a.has_mirror_base("spaces"));
+        assert_eq!(mirror_scope_id("spaces"), None);
+        assert_eq!(mirror_scope_id("x|space|3"), None);
+    }
+
+    #[test]
+    fn a_device_that_keeps_a_deleted_profile_renews_it_whole() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p", T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        let applied = [bookmark("bk", "p")];
+        b.mirror_local(
+            "bm|p",
+            &applied,
+            &[Kind::Bookmark],
+            None,
+            Report::Applied,
+            T0 + 2 * MIN,
+        );
+        let new = b.renew_profile(&c, "p", T0 + 3 * MIN).unwrap();
+        assert_eq!(new, crate::sync::ids::derived(&c, "p"));
+        assert!(b.renew_profile(&c, "nope", T0 + 3 * MIN).is_none());
+        assert_eq!(
+            b.mirror_base("bm|p").unwrap()[0].fields["profile"],
+            json!(new)
+        );
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        route.sync(&c, &mut a, T0 + 4 * MIN);
+        for e in [&mut a, &mut b] {
+            e.prune(T0 + 5 * MIN);
+            assert!(e.records().get("p").is_none());
+            let profile = e.records().get(&new).unwrap();
+            assert_eq!(profile.value("name"), Some(&json!("Work")));
+            let bk = e.records().get("bk").unwrap();
+            assert_eq!(bk.value("profile"), Some(&json!(new)));
+            assert_eq!(bk.value("title"), Some(&json!("bk")));
+            assert_eq!(
+                e.records().get("sp").unwrap().value("profile"),
+                Some(&json!(new))
+            );
+        }
+    }
+
+    #[test]
+    fn tabs_become_tab_records_once_every_device_knows_them() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        // b is from before tab records: its record doesn't say it knows them.
+        b.records.set(
+            "b",
+            Kind::Device,
+            DEVICE_TABS,
+            Value::Null,
+            Stamp::new(T0, 9, "b"),
+        );
+        b.pending.set(
+            "b",
+            Kind::Device,
+            DEVICE_TABS,
+            Value::Null,
+            Stamp::new(T0, 9, "b"),
+        );
+        let pinned = [pin("p1", "One")];
+        let name = "pinned_tab,pinned_group|space|\"s\"";
+        let mut node = pinned[0].clone();
+        node.fields.insert("space".into(), json!("s"));
+        a.mirror_local(name, &[node], &PINNED, None, Report::Changed, T0);
+        route.sync(&c, &mut b, T0);
+        route.sync(&c, &mut a, T0);
+        assert!(!a.group_knows_tabs());
+        assert!(!a.after_merge(T0 + 1));
+        assert_eq!(a.records().get("p1").unwrap().kind, Kind::PinnedTab);
+        // b updates: its first report says it knows them.
+        b.mirror_local("x", &[], &[Kind::Setting], None, Report::Items, T0 + MIN);
+        route.sync(&c, &mut b, T0 + MIN);
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        // Until its older tabs are tab records, those are what the shell shows.
+        assert!(!a.group_knows_tabs());
+        assert!(a.after_merge(T0 + 2 * MIN));
+        assert!(a.group_knows_tabs());
+        let r = a.records().get("p1").unwrap();
+        assert_eq!(r.kind, Kind::Tab);
+        assert_eq!(r.value("pinned"), Some(&json!(true)));
+        assert_eq!(r.value("title"), Some(&json!("One")));
+        assert!(a.mirror_base(name).is_none());
+        let base = a
+            .mirror_base("tab,tab_group|space,pinned|[\"s\",true]")
+            .unwrap();
+        assert_eq!(base[0].kind, Kind::Tab);
+        assert_eq!(base[0].fields["pinned"], json!(true));
+        // Converted once: nothing more.
+        assert!(!a.convert_tabs(T0 + 3 * MIN));
+        route.sync(&c, &mut a, T0 + 3 * MIN);
+        route.sync(&c, &mut b, T0 + 4 * MIN);
+        assert_eq!(b.records().get("p1").unwrap().kind, Kind::Tab);
+        assert_eq!(
+            old_tabs_mirror("bookmark,bookmark_folder|profile|\"p\""),
+            None
+        );
+        assert_eq!(old_tabs_mirror("today_tab,today_group|profile|\"p\""), None);
+        assert_eq!(
+            old_tabs_mirror("today_tab,today_group|space|\"s\""),
+            Some((false, "s".to_string()))
+        );
+    }
+
+    #[test]
+    fn converting_tabs_keeps_edits_not_merged_yet_and_lasts_when_a_device_is_let_in() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        b.records.set(
+            "b",
+            Kind::Device,
+            DEVICE_TABS,
+            Value::Null,
+            Stamp::new(T0, 9, "b"),
+        );
+        b.pending.set(
+            "b",
+            Kind::Device,
+            DEVICE_TABS,
+            Value::Null,
+            Stamp::new(T0, 9, "b"),
+        );
+        let name = "pinned_tab,pinned_group|space|\"s\"";
+        let mut node = pin("p1", "One");
+        node.fields.insert("space".into(), json!("s"));
+        node.fields.insert("link".into(), json!("https://one/"));
+        a.mirror_local(name, &[node], &PINNED, None, Report::Changed, T0);
+        route.sync(&c, &mut b, T0);
+        route.sync(&c, &mut a, T0);
+        b.mirror_local("x", &[], &[Kind::Setting], None, Report::Items, T0 + MIN);
+        route.sync(&c, &mut b, T0 + MIN);
+        // b renames the tab and hasn't synced it when a converts.
+        b.edit("p1", Kind::PinnedTab, "title", json!("Two"), T0 + MIN + 1);
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        assert!(a.after_merge(T0 + 2 * MIN));
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        b.after_merge(T0 + 3 * MIN);
+        route.sync(&c, &mut a, T0 + 4 * MIN);
+        for e in [&a, &b] {
+            let r = e.records().get("p1").unwrap();
+            assert_eq!(r.kind, Kind::Tab, "{}", e.device());
+            assert_eq!(r.value("title"), Some(&json!("Two")), "{}", e.device());
+            assert_eq!(r.value("pinned"), Some(&json!(true)), "{}", e.device());
+        }
+        // A device let in says it knows tab records only in its own first upload: the group
+        // goes on with them meanwhile.
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + 5 * MIN);
+        assert!(a.group_knows_tabs());
+        route.sync(&c, &mut a, T0 + 5 * MIN);
+        route.sync(&c, &mut b, T0 + 6 * MIN);
+        assert!(b.group_knows_tabs());
+        assert_eq!(
+            crate::sync::tabs::tabs_target(&b, "s", true).len(),
+            1,
+            "the tab stays in the target"
+        );
+    }
+
+    #[test]
+    fn an_older_version_let_in_later_keeps_its_own_tabs_until_it_is_updated() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut route = Route::default();
+        let today = |e: &Engine| crate::sync::tabs::tabs_target(e, "s", false).len();
+        a.edit("t1", Kind::Tab, "space", json!("s"), T0);
+        a.edit("t1", Kind::Tab, "pinned", json!(false), T0);
+        a.edit("t1", Kind::Tab, "link", json!("https://one/"), T0);
+        route.sync(&c, &mut a, T0);
+        // The older version says nothing about tab records and sends its tab in the older kind.
+        let mut old = registered(&c, "old", T0);
+        for set in [&mut old.records, &mut old.pending] {
+            let stamp = Stamp::new(T0, 9, "old");
+            set.set("old", Kind::Device, DEVICE_TABS, Value::Null, stamp);
+            for (field, value) in [("space", "s"), ("link", "https://theirs/")] {
+                let stamp = Stamp::new(T0, 10, "old");
+                set.set("t2", Kind::TodayTab, field, json!(value), stamp);
+            }
+        }
+        route.sync(&c, &mut old, T0 + MIN);
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        assert!(!a.after_merge(T0 + 2 * MIN));
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        route.read(&c, &mut old, T0 + 3 * MIN);
+        for e in [&a, &old] {
+            assert_eq!(e.records().get("t2").unwrap().kind, Kind::TodayTab);
+        }
+        // The group goes on with its tab records meanwhile, without the older version's.
+        assert!(a.group_knows_tabs());
+        assert_eq!(today(&a), 1);
+        // Updated, it says it knows them, and its tab joins the group's.
+        old.mirror_local(
+            "x",
+            &[],
+            &[Kind::Setting],
+            None,
+            Report::Items,
+            T0 + 4 * MIN,
+        );
+        route.sync(&c, &mut old, T0 + 4 * MIN);
+        route.sync(&c, &mut a, T0 + 5 * MIN);
+        assert!(a.after_merge(T0 + 5 * MIN));
+        assert_eq!(a.records().get("t2").unwrap().kind, Kind::Tab);
+        assert_eq!(today(&a), 2);
+    }
+
+    #[test]
+    fn a_space_deleted_here_takes_its_tabs_with_it() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let space = |id: &str| crate::sync::mirror::LocalNode {
+            id: id.into(),
+            kind: Kind::Space,
+            parent: None,
+            fields: [("name".to_string(), json!(id))].into(),
+        };
+        a.mirror_local(
+            "spaces",
+            &[space("s"), space("t")],
+            &[Kind::Space],
+            None,
+            Report::Changed,
+            T0,
+        );
+        for (tab, at) in [("t1", "s"), ("t2", "t")] {
+            a.edit(tab, Kind::Tab, "space", json!(at), T0);
+        }
+        a.mirror_local(
+            "spaces",
+            &[space("t")],
+            &[Kind::Space],
+            None,
+            Report::Changed,
+            T0 + MIN,
+        );
+        assert!(a.records().get("s").unwrap().is_deleted());
+        assert!(a.records().get("t1").unwrap().is_deleted());
+        assert!(!a.records().get("t2").unwrap().is_deleted());
+    }
+
+    fn ptab(id: &str, link: &str) -> crate::sync::pinned::PinnedTab {
+        crate::sync::pinned::PinnedTab {
+            id: id.into(),
+            link: link.into(),
+            title: link.into(),
+            name: String::new(),
+            group: None,
+            used: 0,
+        }
+    }
+
+    type Tabs = Vec<crate::sync::pinned::PinnedTab>;
+
+    /// The pinned and today tabs of space `s` in `e`'s window reported to it, with their ids.
+    fn report_in(
+        (e, s): (&mut Engine, &str),
+        c: &FakeCrypto,
+        pinned: &[crate::sync::pinned::PinnedTab],
+        today: &[crate::sync::pinned::PinnedTab],
+        now: u64,
+    ) -> (Tabs, Tabs) {
+        let parts = crate::sync::tabs::Parts {
+            pinned: Some(pinned.to_vec()),
+            today: Some(today.to_vec()),
+        };
+        let (with_ids, _) = crate::sync::tabs::mirror_tabs(e, c, s, &parts, &[], false, now);
+        (with_ids.pinned.unwrap(), with_ids.today.unwrap())
+    }
+
+    /// `e`'s window takes the tabs the records say space `s` has, and says so.
+    fn apply_in((e, s): (&mut Engine, &str), c: &FakeCrypto, now: u64) -> (Tabs, Tabs) {
+        let target = |pinned| crate::sync::tabs::tabs_target(e, s, pinned);
+        let (pinned, today) = (target(true), target(false));
+        let parts = crate::sync::tabs::Parts {
+            pinned: Some(pinned.clone()),
+            today: Some(today.clone()),
+        };
+        crate::sync::tabs::mirror_tabs(e, c, s, &parts, &[], true, now);
+        (pinned, today)
+    }
+
+    /// The ids of space `s`'s pinned and today tabs in the records.
+    fn tab_ids(e: &Engine, s: &str) -> (Vec<String>, Vec<String>) {
+        let ids = |pinned| {
+            let tabs = crate::sync::tabs::tabs_target(e, s, pinned);
+            tabs.into_iter().map(|t| t.id).collect()
+        };
+        (ids(true), ids(false))
+    }
+
+    fn strs(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
+
+    /// Two devices with today tabs `x` and `y` in space `s`, both applied.
+    fn two_with_tabs(c: &FakeCrypto) -> (Engine, Engine, Route, Tabs) {
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(c, "a", T0), registered(c, "b", T0));
+        settle(c, &mut route, &mut [&mut a, &mut b], T0, 1);
+        let two = vec![ptab("x", "https://x/"), ptab("y", "https://y/")];
+        report_in((&mut a, "s"), c, &[], &two, T0 + 1);
+        settle(c, &mut route, &mut [&mut a, &mut b], T0 + 1, 1);
+        apply_in((&mut b, "s"), c, T0 + 2);
+        (a, b, route, two)
+    }
+
+    #[test]
+    fn a_synced_tab_on_a_blank_page_keeps_its_records_link_and_title() {
+        let c = FakeCrypto::default();
+        let (mut a, _, _, _) = two_with_tabs(&c);
+        let blank = |id: &str| crate::sync::pinned::PinnedTab {
+            title: String::new(),
+            ..ptab(id, "")
+        };
+        let y = ptab("y", "https://y/");
+        let before = tab_ids(&a, "s");
+        // One of the group's, one the group doesn't know: only the first is reported.
+        let today = [blank("x"), blank("elsewhere"), y.clone()];
+        let (_, with_ids) = report_in((&mut a, "s"), &c, &[], &today, T0 + 10);
+        assert_eq!(
+            with_ids,
+            [ptab("x", "https://x/"), blank(""), y.clone()],
+            "the shell keeps the id of the first alone"
+        );
+        assert_eq!(tab_ids(&a, "s"), before);
+        assert_eq!(
+            crate::sync::tabs::tabs_target(&a, "s", false)[0],
+            ptab("x", "https://x/")
+        );
+        // Closed elsewhere meanwhile, it isn't opened again by being blank here.
+        a.delete("x", Kind::Tab, T0 + 20);
+        report_in((&mut a, "s"), &c, &[], &[blank("x"), y], T0 + 30);
+        assert_eq!(tab_ids(&a, "s").1, ["y"]);
+    }
+
+    #[test]
+    fn a_today_tab_that_lost_its_id_takes_its_record_back_and_is_not_doubled() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let (_, tabs) = report_in((&mut a, "s"), &c, &[], &[ptab("", "https://a/")], T0);
+        let id = tabs[0].id.clone();
+        assert!(crate::sync::ids::is_id(&id));
+        // Restarted without the id (killed before it was saved): it takes the same record.
+        let lost = [ptab("", "https://a/")];
+        let (_, again) = report_in((&mut a, "s"), &c, &[], &lost, T0 + MIN);
+        assert_eq!(again[0].id, id);
+        assert_eq!(tab_ids(&a, "s").1.len(), 1);
+        // A copy of it is another tab.
+        let copies = [ptab(&id, "https://a/"), ptab(&id, "https://a/")];
+        let (_, both) = report_in((&mut a, "s"), &c, &[], &copies, T0 + 2 * MIN);
+        assert_ne!(both[1].id, id);
+        assert_eq!(tab_ids(&a, "s").1.len(), 2);
+    }
+
+    #[test]
+    fn pinning_a_tab_keeps_its_one_record() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        assert!(a.group_knows_tabs());
+        let (_, tabs) = report_in((&mut a, "s"), &c, &[], &[ptab("", "https://a/")], T0);
+        let id = tabs[0].id.clone();
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 1);
+        assert_eq!(a.records().get(&id).unwrap().kind, Kind::Tab);
+        report_in((&mut a, "s"), &c, &tabs, &[], T0 + MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + MIN, 1);
+        for e in [&a, &b] {
+            assert_eq!(tab_ids(e, "s"), (vec![id.clone()], vec![]));
+        }
+        // And unpinned again.
+        report_in((&mut a, "s"), &c, &[], &tabs, T0 + 2 * MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * MIN, 1);
+        for e in [&a, &b] {
+            assert_eq!(tab_ids(e, "s"), (vec![], vec![id.clone()]));
+        }
+    }
+
+    #[test]
+    fn before_the_group_knows_tab_records_tabs_keep_the_older_kinds() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let mut b = registered(&c, "b", T0);
+        let mut route = Route::default();
+        for set in [&mut b.records, &mut b.pending] {
+            let stamp = Stamp::new(T0, 9, "b");
+            set.set("b", Kind::Device, DEVICE_TABS, Value::Null, stamp);
+        }
+        route.sync(&c, &mut b, T0);
+        route.sync(&c, &mut a, T0);
+        let (pinned, today) = report_in(
+            (&mut a, "s"),
+            &c,
+            &[ptab("", "https://p/")],
+            &[ptab("", "https://t/")],
+            T0,
+        );
+        let kind = |e: &Engine, id: &str| e.records().get(id).unwrap().kind.clone();
+        assert!(pinned[0].id.starts_with("pin-"));
+        assert_eq!(kind(&a, &pinned[0].id), Kind::PinnedTab);
+        assert_eq!(kind(&a, &today[0].id), Kind::TodayTab);
+        let ids = |tabs: &Tabs| vec![tabs[0].id.clone()];
+        assert_eq!(tab_ids(&a, "s"), (ids(&pinned), ids(&today)));
+        // Unpinned with its id, then pinned again: its pinned record stays one, and pinned.
+        let unpinned = [today[0].clone(), pinned[0].clone()];
+        let (_, now_today) = report_in((&mut a, "s"), &c, &[], &unpinned, T0 + MIN);
+        assert_ne!(now_today[1].id, pinned[0].id);
+        assert_eq!(kind(&a, &pinned[0].id), Kind::PinnedTab);
+        let (again, _) = report_in((&mut a, "s"), &c, &pinned, &now_today[..1], T0 + 2 * MIN);
+        assert_eq!(again[0].id, pinned[0].id);
+        assert_eq!(kind(&a, &again[0].id), Kind::PinnedTab);
+        assert_eq!(tab_ids(&a, "s").0, ids(&again));
+        // Between the last device saying that it knows tab records and the conversion, the older
+        // ones are still read: no tab closes meanwhile.
+        b.edit("b", Kind::Device, DEVICE_TABS, json!(true), T0 + 3 * MIN);
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        let before = tab_ids(&a, "s");
+        route.read(&c, &mut a, T0 + 4 * MIN);
+        assert_eq!(tab_ids(&a, "s"), before);
+        assert!(a.after_merge(T0 + 4 * MIN));
+        assert_eq!(tab_ids(&a, "s"), before);
+        assert_eq!(kind(&a, &before.0[0]), Kind::Tab);
+    }
+
+    #[test]
+    fn a_pin_made_after_another_device_converted_the_tab_wins_over_an_edit_here() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        for e in [&mut a, &mut b] {
+            for set in [&mut e.records, &mut e.pending] {
+                let stamp = Stamp::new(T0, 9, "b");
+                set.set("b", Kind::Device, DEVICE_TABS, Value::Null, stamp);
+            }
+        }
+        let (_, tabs) = report_in((&mut a, "s"), &c, &[], &[ptab("", "https://l/")], T0);
+        let id = tabs[0].id.clone();
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        // b is updated, converts the tab and pins it.
+        b.edit("b", Kind::Device, DEVICE_TABS, json!(true), T0 + 30 * MIN);
+        route.sync(&c, &mut b, T0 + 30 * MIN);
+        b.after_merge(T0 + 30 * MIN);
+        apply_in((&mut b, "s"), &c, T0 + 30 * MIN);
+        report_in((&mut b, "s"), &c, &tabs, &[], T0 + 31 * MIN);
+        // a names the tab a minute later, having read only that b knows tab records.
+        a.edit(&id, Kind::TodayTab, "name", json!("Mine"), T0 + 32 * MIN);
+        let stamp = Stamp::new(T0 + 30 * MIN, 0, "b");
+        a.records
+            .set("b", Kind::Device, DEVICE_TABS, json!(true), stamp);
+        a.after_merge(T0 + 33 * MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 34 * MIN, 2);
+        assert_eq!(tab_ids(&a, "s"), (vec![id.clone()], vec![]));
+        assert_eq!(a.records().get(&id).unwrap().text("name"), Some("Mine"));
+    }
+
+    #[test]
+    fn a_tab_moved_into_a_space_that_hasnt_reported_yet_keeps_its_record() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let (_, tabs) = report_in((&mut a, "s"), &c, &[], &[ptab("", "https://a/")], T0);
+        // Moved to space u, new here: s reports first, then u, which has no base yet.
+        report_in((&mut a, "s"), &c, &[], &[], T0 + MIN);
+        let (_, moved) = report_in((&mut a, "u"), &c, &[], &tabs, T0 + MIN);
+        assert_eq!(moved[0].id, tabs[0].id);
+        assert_eq!(tab_ids(&a, "u").1, [tabs[0].id.clone()]);
+        assert!(tab_ids(&a, "s").1.is_empty());
+    }
+
+    #[test]
+    fn a_tab_pinned_elsewhere_isnt_unpinned_by_a_report_from_before_it_came() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+        // b pins it; a reports its tabs before it applies that.
+        report_in((&mut b, "s"), &c, &two[..1], &two[1..], T0 + 2 * MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 2 * MIN, 1);
+        report_in((&mut a, "s"), &c, &[], &two, T0 + 3 * MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 3 * MIN, 2);
+        for e in [&a, &b] {
+            assert_eq!(tab_ids(e, "s"), (strs(&["x"]), strs(&["y"])));
+        }
+    }
+
+    #[test]
+    fn a_tab_closed_elsewhere_that_is_still_closing_here_doesnt_open_again() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+        report_in((&mut b, "s"), &c, &[], &two[1..], T0 + 3 * MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 3 * MIN, 1);
+        // a's saved tabs take the close, but x's page asks whether to leave it, and the window
+        // still has it at its next save.
+        apply_in((&mut a, "s"), &c, T0 + 4 * MIN);
+        report_in((&mut a, "s"), &c, &[], &two, T0 + 4 * MIN + 2000);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 5 * MIN, 1);
+        assert_eq!(tab_ids(&b, "s").1, strs(&["y"]));
+        // The user chose to stay: the shell gives it a new id, and it is a tab of its own.
+        let stays = [ptab("x2", "https://x/"), two[1].clone()];
+        report_in((&mut a, "s"), &c, &[], &stays, T0 + 6 * MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 6 * MIN, 1);
+        assert_eq!(tab_ids(&b, "s").1, strs(&["x2", "y"]));
+    }
+
+    #[test]
+    fn a_tab_pinned_or_moved_here_while_closed_elsewhere_stays() {
+        let c = FakeCrypto::default();
+        for pins in [true, false] {
+            let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+            report_in((&mut a, "u"), &c, &[], &[], T0 + 2);
+            report_in((&mut b, "s"), &c, &[], &two[1..], T0 + 3 * MIN);
+            settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 3 * MIN, 1);
+            let at = T0 + 4 * MIN;
+            if pins {
+                report_in((&mut a, "s"), &c, &two[..1], &two[1..], at);
+                assert_eq!(tab_ids(&a, "s").0, strs(&["x"]));
+            } else {
+                report_in((&mut a, "s"), &c, &[], &two[1..], at);
+                report_in((&mut a, "u"), &c, &[], &two[..1], at);
+                assert_eq!(tab_ids(&a, "u").1, strs(&["x"]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_tab_an_older_version_brought_back_after_its_close_closes_again() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        for (id, revived_by) in [("t", "old"), ("own", "b")] {
+            a.edit(id, Kind::TodayTab, "space", json!("s"), T0);
+            let stamp = |n, device| Stamp::new(T0 + 1, n, device);
+            a.records.delete(id, Kind::TodayTab, stamp(0, "b"));
+            a.records.revive(id, Kind::TodayTab, stamp(1, revived_by));
+            assert!(!a.records().get(id).unwrap().is_deleted());
+        }
+        assert!(a.close_reopened_tabs(T0 + MIN));
+        assert!(a.records().get("t").unwrap().is_deleted());
+        // The device that closed it opened it again itself.
+        assert!(!a.records().get("own").unwrap().is_deleted());
+        assert!(!a.close_reopened_tabs(T0 + 2 * MIN));
+    }
+
+    /// A tab in group `g`.
+    fn grouped(id: &str, link: &str) -> crate::sync::pinned::PinnedTab {
+        crate::sync::pinned::PinnedTab {
+            group: Some(crate::sync::pinned::Group {
+                id: "g".into(),
+                title: "G".into(),
+                color: 1,
+            }),
+            ..ptab(id, link)
+        }
+    }
+
+    #[test]
+    fn a_tab_opened_in_a_group_another_device_ended_stays_open_outside_it() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+        let mut tabs = vec![grouped("x", "https://x/"), grouped("y", "https://y/")];
+        report_in((&mut a, "s"), &c, &[], &tabs, T0 + MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + MIN, 1);
+        apply_in((&mut b, "s"), &c, T0 + MIN);
+        // b opens t in the group; a ends it a moment later, before it reads that.
+        tabs.push(grouped("t", "https://t/"));
+        report_in((&mut b, "s"), &c, &[], &tabs, T0 + 3 * MIN);
+        report_in((&mut a, "s"), &c, &[], &two, T0 + 3 * MIN + 1000);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 4 * MIN, 2);
+        for e in [&mut a, &mut b] {
+            assert_eq!(tab_ids(e, "s").1.len(), 3);
+            let (_, today) = apply_in((e, "s"), &c, T0 + 5 * MIN);
+            assert!(today.iter().all(|t| t.group.is_none()));
+            // Nor does it go with the group's record, a year later.
+            e.prune(T0 + TOMBSTONE_MILLIS + DAYS);
+            assert!(e.records().get("g").is_none());
+            assert!(e.records().get("t").is_some());
+        }
+    }
+
+    #[test]
+    fn a_page_opened_again_as_its_tab_moves_to_another_space_is_a_tab_of_its_own() {
+        use crate::sync::tabs::{mirror_tabs, Parts};
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+        report_in((&mut a, "u"), &c, &[], &[], T0 + 2);
+        // x moves to u, and its page is opened again in s before the next report.
+        let part = |today: &[crate::sync::pinned::PinnedTab]| Parts {
+            pinned: Some(vec![]),
+            today: Some(today.to_vec()),
+        };
+        let s = part(&[two[1].clone(), ptab("n", "https://x/")]);
+        let now = T0 + 2 * MIN;
+        let (s, _) = mirror_tabs(&mut a, &c, "s", &s, &strs(&["x"]), false, now);
+        let u = part(&two[..1]);
+        mirror_tabs(&mut a, &c, "u", &u, &strs(&["y", "n"]), false, now);
+        assert_eq!(s.today.unwrap()[1].id, "n");
+        settle(&c, &mut route, &mut [&mut a, &mut b], now, 1);
+        assert_eq!(tab_ids(&b, "s").1, strs(&["y", "n"]));
+        assert_eq!(tab_ids(&b, "u").1, strs(&["x"]));
+        // A window restored with a copy of y in u: the copy is another tab, and y stays in s.
+        let copy = part(&[two[0].clone(), two[1].clone()]);
+        let (copy, _) = mirror_tabs(&mut a, &c, "u", &copy, &strs(&["y", "n"]), false, now + MIN);
+        assert_ne!(copy.today.unwrap()[1].id, "y");
+        assert_eq!(tab_ids(&a, "s").1, strs(&["y", "n"]));
+        // Moved to u elsewhere, and applied here in u first: s's report from before says nothing.
+        report_in(
+            (&mut b, "s"),
+            &c,
+            &[],
+            &[ptab("n", "https://x/")],
+            now + 2 * MIN,
+        );
+        report_in((&mut b, "u"), &c, &[], &two, now + 2 * MIN);
+        settle(&c, &mut route, &mut [&mut b, &mut a], now + 2 * MIN, 1);
+        apply_in((&mut a, "u"), &c, now + 3 * MIN);
+        let before = part(&[two[1].clone(), ptab("n", "https://x/")]);
+        let held = strs(&["x", "y"]);
+        mirror_tabs(&mut a, &c, "s", &before, &held, false, now + 3 * MIN);
+        assert_eq!(tab_ids(&a, "s").1, strs(&["n"]));
+    }
+
+    #[test]
+    fn pinning_a_tab_where_only_one_part_syncs_changes_nothing_elsewhere() {
+        use crate::sync::tabs::{mirror_tabs, Parts};
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route, two) = two_with_tabs(&c);
+        // b's open tabs don't sync any more; it pins x.
+        let pinned = |tabs: &[crate::sync::pinned::PinnedTab]| Parts {
+            pinned: Some(tabs.to_vec()),
+            today: None,
+        };
+        let now = T0 + MIN;
+        let (got, _) = mirror_tabs(
+            &mut b,
+            &c,
+            "s",
+            &pinned(&two[..1]),
+            &strs(&["y"]),
+            false,
+            now,
+        );
+        let id = got.pinned.unwrap()[0].id.clone();
+        assert_ne!(id, "x");
+        settle(&c, &mut route, &mut [&mut b, &mut a], now, 1);
+        assert_eq!(tab_ids(&a, "s"), (vec![id.clone()], strs(&["x", "y"])));
+        // Unpinned elsewhere, and reported here once more before that is applied: still the same.
+        let unpinned = [ptab(&id, "https://x/"), two[0].clone(), two[1].clone()];
+        apply_in((&mut a, "s"), &c, now + 1);
+        report_in((&mut a, "s"), &c, &[], &unpinned, now + MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], now + MIN, 1);
+        let again = pinned(&[ptab(&id, "https://x/")]);
+        let (got, _) = mirror_tabs(&mut b, &c, "s", &again, &strs(&["y"]), false, now + 2 * MIN);
+        assert_eq!(got.pinned.unwrap()[0].id, id);
+        assert_eq!(tab_ids(&b, "s").0, strs(&[]));
+    }
+
+    /// Bookmarks `ids` of profile p, in order.
+    fn bookmarks(ids: &[&str]) -> Vec<crate::sync::mirror::LocalNode> {
+        ids.iter().map(|id| bookmark(id, "p")).collect()
+    }
+
+    fn report_bookmarks(
+        e: &mut Engine,
+        nodes: &[crate::sync::mirror::LocalNode],
+        report: Report,
+        now: u64,
+    ) -> bool {
+        let value = json!("p");
+        let scope = Some(Scope {
+            field: "profile",
+            value: &value,
+        });
+        e.mirror_local("bm", nodes, &[Kind::Bookmark], scope, report, now)
+    }
+
+    fn order(e: &Engine) -> Vec<String> {
+        let value = json!("p");
+        let scope = Some(Scope {
+            field: "profile",
+            value: &value,
+        });
+        mirror::target(e.records(), &[Kind::Bookmark], scope)
+            .into_iter()
+            .map(|n| n.id)
+            .collect()
+    }
+
+    /// Two devices with bookmarks b1 to b4, both applied; then a puts them in order `ids`, which
+    /// b has read and not applied.
+    fn two_with_an_order(c: &FakeCrypto, ids: &[&str]) -> (Engine, Engine, Route) {
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(c, "a", T0), registered(c, "b", T0));
+        let all = bookmarks(&["b1", "b2", "b3", "b4"]);
+        report_bookmarks(&mut a, &all, Report::Changed, T0);
+        settle(c, &mut route, &mut [&mut a, &mut b], T0, 1);
+        report_bookmarks(&mut b, &all, Report::Applied, T0 + 1);
+        report_bookmarks(&mut a, &bookmarks(ids), Report::Changed, T0 + MIN);
+        settle(c, &mut route, &mut [&mut a, &mut b], T0 + MIN, 1);
+        assert_eq!(order(&b), ids);
+        (a, b, route)
+    }
+
+    #[test]
+    fn an_order_made_elsewhere_outlasts_a_change_here_that_moves_nothing() {
+        let c = FakeCrypto::default();
+        let now = T0 + 2 * MIN;
+        // A rename, where the other device deleted one too.
+        let (_, mut b, _) = two_with_an_order(&c, &["b4", "b1", "b3"]);
+        let mut renamed = bookmarks(&["b1", "b2", "b3", "b4"]);
+        renamed[0].fields.insert("title".into(), json!("New"));
+        report_bookmarks(&mut b, &renamed, Report::Changed, now);
+        assert_eq!(order(&b), ["b4", "b1", "b3"]);
+        assert_eq!(title(&b, "b1").as_deref(), Some("New"));
+        // One removed here.
+        let (_, mut b, _) = two_with_an_order(&c, &["b4", "b3", "b2", "b1"]);
+        let removed = bookmarks(&["b1", "b3", "b4"]);
+        report_bookmarks(&mut b, &removed, Report::Changed, now);
+        assert_eq!(order(&b), ["b4", "b3", "b1"]);
+        // One added here goes right after the one before it, wherever that is now; first, right
+        // before the next.
+        let (_, mut b, _) = two_with_an_order(&c, &["b4", "b3", "b2", "b1"]);
+        let added = bookmarks(&["b1", "b2", "n", "b3", "b4"]);
+        report_bookmarks(&mut b, &added, Report::Changed, now);
+        assert_eq!(order(&b), ["b4", "b3", "b2", "n", "b1"]);
+        let (_, mut b, _) = two_with_an_order(&c, &["b4", "b3", "b2", "b1"]);
+        let first = bookmarks(&["n", "m", "b1", "b2", "b3", "b4"]);
+        report_bookmarks(&mut b, &first, Report::Changed, now);
+        assert_eq!(order(&b), ["b4", "b3", "b2", "n", "m", "b1"]);
+        // One moved here moves, and only that one.
+        let (_, mut b, _) = two_with_an_order(&c, &["b2", "b1", "b3", "b4"]);
+        let moved = bookmarks(&["b1", "b2", "b4", "b3"]);
+        report_bookmarks(&mut b, &moved, Report::Changed, now);
+        assert_eq!(order(&b), ["b2", "b4", "b1", "b3"]);
+        assert_eq!(b.pending.records().count(), 1);
+    }
+
+    /// Random edits of a list alone keep its order, and an edit here that moves nothing never
+    /// changes the order another device gave the rest.
+    #[test]
+    fn random_lists_keep_their_order_and_the_one_made_elsewhere() {
+        let c = FakeCrypto::default();
+        let mut seed = 7u64;
+        let mut random = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        for round in 0..300 {
+            let mut e = registered(&c, "a", T0);
+            let mut ids: Vec<String> = (0..6).map(|i| format!("b{i}")).collect();
+            let nodes =
+                |ids: &[String]| bookmarks(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+            report_bookmarks(&mut e, &nodes(&ids), Report::Changed, T0);
+            for step in 0..8 {
+                match random(3) {
+                    0 => ids.insert(random(ids.len() + 1), format!("n{round}-{step}")),
+                    1 if !ids.is_empty() => drop(ids.remove(random(ids.len()))),
+                    _ if !ids.is_empty() => {
+                        let id = ids.remove(random(ids.len()));
+                        ids.insert(random(ids.len() + 1), id);
+                    }
+                    _ => {}
+                }
+                report_bookmarks(&mut e, &nodes(&ids), Report::Changed, T0 + step + 1);
+                assert_eq!(order(&e), ids, "round {round}");
+            }
+            // The records take another order; here one is added and one removed.
+            let mut theirs = ids.clone();
+            for at in (1..theirs.len()).rev() {
+                theirs.swap(at, random(at + 1));
+            }
+            let keys = crate::sync::position::spread(None, None, theirs.len());
+            for (id, key) in theirs.iter().zip(keys) {
+                e.edit(id, Kind::Bookmark, "position", json!(key), T0 + MIN);
+            }
+            ids.insert(random(ids.len() + 1), "here".into());
+            let gone = ids.remove(random(ids.len()));
+            report_bookmarks(&mut e, &nodes(&ids), Report::Changed, T0 + 2 * MIN);
+            let got: Vec<String> = order(&e).into_iter().filter(|id| id != "here").collect();
+            theirs.retain(|id| *id != gone);
+            assert_eq!(got, theirs, "round {round}");
+        }
+    }
+
+    #[test]
+    fn the_first_report_after_the_update_writes_nothing_old_over_newer_values() {
+        let c = FakeCrypto::default();
+        let (_, b, _) = two_with_an_order(&c, &["b4", "b1", "b2", "b3"]);
+        let mut b = b;
+        b.edit("b1", Kind::Bookmark, "title", json!("Theirs"), T0 + MIN);
+        settle_bases(&mut b);
+        // As the version before saved it: the trees as they were last sent, and no bases.
+        let mut saved: Value = serde_json::from_str(&b.save()).unwrap();
+        let bases = saved.as_object_mut().unwrap().remove("bases").unwrap();
+        saved["mirrors"] = bases;
+        let load = |saved: &str| Engine::load(saved, b.device_key().clone(), b.all_keys()).unwrap();
+        let mut b2 = load(&saved.to_string());
+        let mut here = bookmarks(&["b1", "b2", "b3", "b4"]);
+        here[1].fields.insert("title".into(), json!("Ours"));
+        here.remove(2);
+        report_bookmarks(&mut b2, &here, Report::Changed, T0 + 2 * MIN);
+        assert_eq!(title(&b2, "b1").as_deref(), Some("Theirs"));
+        // What did change here goes up; what is missing here isn't deleted.
+        assert_eq!(title(&b2, "b2").as_deref(), Some("Ours"));
+        assert_eq!(order(&b2), ["b4", "b1", "b2", "b3"]);
+        // Killed before the bases settled, it still knows what it sent; once they have, it has
+        // its base.
+        let again = load(&b2.save());
+        assert!(again.mirror_base("bm").is_none() && again.sent.contains_key("bm"));
+        settle_bases(&mut b2);
+        let settled = load(&b2.save());
+        assert!(settled.mirror_base("bm").is_some() && settled.sent.is_empty());
+        // A lost store meets the group without it.
+        assert!(load(&saved.to_string()).forget_base("bm"));
+        saved["mirrors"] = json!([]);
+        let err = Engine::load(&saved.to_string(), b.device_key().clone(), b.all_keys());
+        assert_eq!(err.unwrap_err(), LoadError("mirrors".into()));
+    }
+
+    #[test]
+    fn what_the_group_deleted_and_forgot_doesnt_come_back() {
+        let c = FakeCrypto::default();
+        let (_, mut b, _) = two_with_an_order(&c, &["b1", "b3", "b4"]);
+        // Its bookmarks weren't applied for over a year.
+        b.prune(T0 + TOMBSTONE_MILLIS + DAYS);
+        assert!(b.records().get("b2").is_none());
+        let all = bookmarks(&["b1", "b2", "b3", "b4"]);
+        report_bookmarks(&mut b, &all, Report::Changed, T0 + TOMBSTONE_MILLIS + DAYS);
+        assert_eq!(order(&b), ["b1", "b3", "b4"]);
+    }
+
+    #[test]
+    fn a_change_in_a_deleted_profile_goes_up_once_the_profile_is_kept() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.edit("p", Kind::Profile, "name", json!("Work"), T0);
+        let space = |id: &str, profile: &str, name: &str| crate::sync::mirror::LocalNode {
+            id: id.into(),
+            kind: Kind::Space,
+            parent: None,
+            fields: [
+                ("name".to_string(), json!(name)),
+                ("profile".to_string(), json!(profile)),
+            ]
+            .into(),
+        };
+        let report = |a: &mut Engine, nodes: &[_], now| {
+            a.mirror_local("spaces", nodes, &[Kind::Space], None, Report::Changed, now)
+        };
+        report(&mut a, &[space("s", "p", "Old")], T0);
+        a.delete("p", Kind::Profile, T0 + 1);
+        // Renamed, and another made, before the shell keeps the profile under a new id.
+        let now = [space("s", "p", "New"), space("t", "p", "Made")];
+        report(&mut a, &now, T0 + 2);
+        let new = a.renew_profile(&c, "p", T0 + 3).unwrap();
+        report(
+            &mut a,
+            &now.map(|mut n| {
+                n.fields.insert("profile".into(), json!(new));
+                n
+            }),
+            T0 + 4,
+        );
+        for (id, name) in [("s", "New"), ("t", "Made")] {
+            let r = a.records().get(id).unwrap();
+            assert_eq!(r.text("name"), Some(name));
+            assert_eq!(r.text("profile"), Some(new.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_profile_the_group_deleted_before_this_device_joined_is_kept_under_a_new_id() {
+        let c = FakeCrypto::default();
+        let local = |id: &str| {
+            [crate::sync::profiles::Profile {
+                id: id.into(),
+                name: "Work".into(),
+            }]
+        };
+        let deleted = |c: &FakeCrypto| {
+            let (mut a, mut b, mut route) = with_profile(c);
+            a.delete("p", Kind::Profile, T0 + MIN);
+            settle(c, &mut route, &mut [&mut a, &mut b], T0 + MIN, 1);
+            b
+        };
+        let new = crate::sync::ids::derived(&c, "p");
+        // It joined after the delete: its profile is its own, whatever is in it comes along.
+        let mut b = deleted(&c);
+        assert_eq!(
+            b.meet_profiles(&c, &local("p"), T0 + 2 * MIN),
+            (vec![new.clone()], true)
+        );
+        assert!(b.unconfirmed_profiles().is_empty());
+        assert_eq!(
+            b.records().get("bk").unwrap().text("profile"),
+            Some(new.as_str())
+        );
+        // Ended before the shell saved the new id: the profile takes it again.
+        assert_eq!(
+            b.meet_profiles(&c, &local("p"), T0 + 3 * MIN),
+            (vec![new.clone()], false)
+        );
+        // That one deleted too, before this browser started again: another new one.
+        b.delete(&new, Kind::Profile, T0 + 4 * MIN);
+        let next = crate::sync::ids::derived(&c, &new);
+        assert_eq!(
+            b.meet_profiles(&c, &local("p"), T0 + 5 * MIN),
+            (vec![next.clone()], true)
+        );
+        assert!(!b.records().get(&next).unwrap().is_deleted());
+        // The profile synced here before: it is to be deleted here too, with the state an older
+        // version saved as well, and when this device is back after a year.
+        let nodes = profiles::to_nodes(&local("p"));
+        let mut had: Vec<Engine> = (0..3).map(|_| deleted(&c)).collect();
+        had[0]
+            .mirrors
+            .insert("profile||".into(), Arc::new(nodes.clone()));
+        had[1].sent.insert("profile||".into(), Arc::new(nodes));
+        let record = had[2].records.get("p").unwrap().clone();
+        had[2].before_away.merge(&record);
+        for mut e in had {
+            let same = (vec!["p".to_string()], false);
+            assert_eq!(e.meet_profiles(&c, &local("p"), T0 + 2 * MIN), same);
+            assert_eq!(e.unconfirmed_profiles(), ["p"]);
+        }
+    }
+
+    #[test]
+    fn a_missing_profile_is_never_taken_for_a_deleted_one() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let profile = |id: &str| crate::sync::mirror::LocalNode {
+            id: id.into(),
+            kind: Kind::Profile,
+            parent: None,
+            fields: [("name".to_string(), json!(id))].into(),
+        };
+        let two = [profile("p"), profile("q")];
+        a.mirror_local(
+            "profiles",
+            &two,
+            &[Kind::Profile],
+            None,
+            Report::Changed,
+            T0,
+        );
+        a.mirror_local(
+            "profiles",
+            &two[..1],
+            &[Kind::Profile],
+            None,
+            Report::Changed,
+            T0 + 1,
+        );
+        assert!(!a.records().get("q").unwrap().is_deleted());
+        assert!(a.delete("q", Kind::Profile, T0 + 2));
+    }
+
+    #[test]
+    fn an_item_deleted_and_added_again_here_comes_back_when_meeting_the_group() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let item = [crate::sync::mirror::LocalNode {
+            id: "e".into(),
+            kind: Kind::Extension,
+            parent: None,
+            fields: [("name".to_string(), json!("E"))].into(),
+        }];
+        let kinds = [Kind::Extension];
+        a.mirror_local("e", &item, &kinds, None, Report::Items, T0);
+        a.delete("e", Kind::Extension, T0 + 1);
+        a.forget_bases();
+        a.mirror_local("e", &item, &kinds, None, Report::Items, T0 + 2);
+        assert!(!a.records().get("e").unwrap().is_deleted());
+    }
+
+    #[test]
+    fn a_delete_is_dated_no_earlier_than_what_this_device_knows_has_passed() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.edit("b", Kind::Bookmark, "title", json!("B"), T0);
+        let read = T0 + 400 * DAYS;
+        a.read_at = Some(read);
+        // The clock was set back over a year; so was the stamps' clock.
+        a.clock = Clock::new("a");
+        a.delete("b", Kind::Bookmark, T0 + 1);
+        assert_eq!(
+            a.records()
+                .get("b")
+                .unwrap()
+                .deleted
+                .as_ref()
+                .unwrap()
+                .millis,
+            read
+        );
+        a.prune(read);
+        assert!(a.records().get("b").is_some());
+    }
+
+    #[test]
+    fn saved_numbers_no_file_can_have_are_cut_and_the_state_loads() {
+        let c = FakeCrypto::default();
+        let a = registered(&c, "a", T0);
+        let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
+        saved["merged"] = json!({"b": u64::MAX});
+        saved["seq"] = json!(u64::MAX);
+        let mut a = Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert_eq!(a.merged()["b"], file::MAX_SEQ);
+        a.edit("b", Kind::Bookmark, "title", json!("B"), T0);
+        assert!(a.next_upload(&c, T0).is_some());
     }
 
     const DAYS: u64 = 24 * HOUR;
@@ -2825,12 +6224,12 @@ mod tests {
         for seq in 6..=30 {
             e.sizes.insert(format!("c{seq:02}"), 4096);
         }
-        assert_eq!(e.snapshot_due(T0 + HOUR), None);
+        assert_eq!(e.snapshot_due(T0), None);
         // Half the snapshot's size: due.
         for seq in 6..=30 {
             e.sizes.insert(format!("c{seq:02}"), 20_000);
         }
-        assert!(e.snapshot_due(T0 + HOUR).is_some());
+        assert!(e.snapshot_due(T0).is_some());
         // Big enough but too few files: not yet.
         let mut few = device(&c, "a");
         let n = 5 + SNAPSHOT_AFTER_FILES as u64;
@@ -2839,11 +6238,11 @@ mod tests {
         for seq in 6..n {
             few.sizes.insert(format!("c{seq:02}"), 1_000_000);
         }
-        assert_eq!(few.snapshot_due(T0 + HOUR), None);
+        assert_eq!(few.snapshot_due(T0), None);
         // The twentieth: due.
         few.files.insert(format!("c{n:02}"), change("b", n, 1));
         few.merged.insert("b".into(), n);
-        assert!(few.snapshot_due(T0 + HOUR).is_some());
+        assert!(few.snapshot_due(T0).is_some());
     }
 
     #[test]
@@ -2853,10 +6252,10 @@ mod tests {
         let n = 5 + SNAPSHOT_AFTER_FILES_ANY_SIZE as u64;
         with_files(&mut e, n - 1, &[("s", snap("b", 5, T0, 1))]);
         e.sizes.insert("s".into(), u64::MAX);
-        assert_eq!(e.snapshot_due(T0 + HOUR), None);
+        assert_eq!(e.snapshot_due(T0), None);
         e.files.insert("last".into(), change("b", n, 1));
         e.merged.insert("b".into(), n);
-        assert!(e.snapshot_due(T0 + HOUR).is_some());
+        assert!(e.snapshot_due(T0).is_some());
     }
 
     #[test]
@@ -2869,7 +6268,7 @@ mod tests {
             5 + SNAPSHOT_AFTER_FILES as u64,
             &[("s", snap("b", 5, T0, 1))],
         );
-        assert!(e.snapshot_due(T0 + HOUR).is_some());
+        assert!(e.snapshot_due(T0).is_some());
     }
 
     #[test]
@@ -3010,7 +6409,7 @@ mod tests {
             ],
         );
         // Five files since the newer one: no snapshot due.
-        assert_eq!(e.snapshot_due(T0 + HOUR), None);
+        assert_eq!(e.snapshot_due(T0), None);
         let gone = e.deletions(T0 + 8 * DAYS);
         assert!(gone.contains(&"future".to_string()));
         assert!(!gone.contains(&"newer".to_string()));
@@ -3018,10 +6417,59 @@ mod tests {
     }
 
     #[test]
+    fn the_hour_before_deleting_goes_by_when_this_device_saw_the_snapshot() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        // a's clock is two hours slow: its snapshot looks old as soon as it is up.
+        let slow = T0 - 2 * HOUR;
+        changes(&c, &mut route, &mut a, SNAPSHOT_AFTER_FILES, slow);
+        assert!(a
+            .files()
+            .values()
+            .any(|k| matches!(k, Known::Snapshot { .. })));
+        route.read(&c, &mut b, T0);
+        let covered = |gone: &[String]| {
+            gone.iter()
+                .filter(|n| matches!(b.files().get(*n), Some(Known::Change { .. })))
+                .count()
+        };
+        assert_eq!(
+            covered(&b.deletions(T0 + MIN)),
+            0,
+            "a device that listed them fetches them"
+        );
+        assert_eq!(
+            covered(&b.deletions(T0 + SNAPSHOT_GRACE_MILLIS)),
+            SNAPSHOT_AFTER_FILES
+        );
+        // Kept across a restart.
+        let b2 = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
+        assert_eq!(b2.deletions(T0 + MIN), b.deletions(T0 + MIN));
+        let mut v: Value = serde_json::from_str(&b.save()).unwrap();
+        v["seen"] = json!([1]);
+        let loaded = Engine::load(&v.to_string(), b.device_key().clone(), b.all_keys());
+        assert_eq!(loaded.err(), Some(LoadError("seen".into())));
+    }
+
+    #[test]
+    fn a_device_whose_clock_runs_ahead_still_shows_as_away() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        // a's clock is a year fast when it writes its read marker.
+        route.sync(&c, &mut a, T0 + 365 * DAY);
+        route.sync(&c, &mut b, T0);
+        let a_info = |now| b.devices(now).into_iter().find(|d| d.id == "a").unwrap();
+        assert_eq!(a_info(T0).last_synced, Some(T0));
+        assert!(a_info(T0 + INACTIVE_MILLIS + 1).inactive);
+    }
+
+    #[test]
     fn old_epoch_change_files_no_snapshot_covers_stay_after_the_epoch_changes() {
         let c = FakeCrypto::default();
         let mut e = device(&c, "a");
-        e.add_keys(EpochKeys::derive(&c, 2, [9; 32]));
+        start_epoch(&mut e, EpochKeys::derive(&c, 2, [9; 32]), 0);
         // b's file 3, written under epoch 1 just before it changed, came after the snapshot.
         with_files(
             &mut e,
@@ -3046,6 +6494,119 @@ mod tests {
         e.files.insert("s3".into(), snap("b", 3, T0 + HOUR, 2));
         let gone = sorted(e.deletions(T0 + HOUR + MIN));
         assert_eq!(gone, ["c01", "c02", "c03"]);
+    }
+
+    #[test]
+    fn an_old_epoch_snapshot_with_more_than_the_newest_stays_after_the_epoch_changes() {
+        let c = FakeCrypto::default();
+        let mut e = device(&c, "a");
+        start_epoch(&mut e, EpochKeys::derive(&c, 2, [9; 32]), 0);
+        // b's changes up to 5 are only in s1: the new epoch's snapshot has them up to 2.
+        let marker = Known::Marker {
+            device: "a".into(),
+            merged: Seqs::new(),
+            time: T0,
+            epoch: 2,
+        };
+        with_files(
+            &mut e,
+            0,
+            &[
+                ("s1", snap("b", 5, T0, 1)),
+                ("s2", snap("b", 2, T0 + MIN, 2)),
+                ("m2", marker),
+            ],
+        );
+        assert_eq!(e.deletions(T0 + 2 * MIN), Vec::<String>::new());
+        assert_eq!(e.deletions(T0 + 2 * HOUR), Vec::<String>::new());
+        // Once the newest has them too, it goes.
+        e.files.insert("s3".into(), snap("b", 5, T0 + 3 * MIN, 2));
+        assert!(e.deletions(T0 + 4 * MIN).contains(&"s1".to_string()));
+    }
+
+    #[test]
+    fn a_change_uploaded_as_a_new_epoch_begins_is_never_lost() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone, mut asleep) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "x", T0),
+            registered(&c, "z", T0),
+        );
+        let all = &mut [&mut a, &mut b, &mut gone, &mut asleep];
+        settle(&c, &mut route, all, T0, 3);
+        // b is one change file short of a snapshot; everyone reads them, and z sleeps.
+        let t = T0 + HOUR;
+        let changes = |e: &Engine| {
+            let of_change = |k: &&Known| matches!(k, Known::Change { .. });
+            e.files().values().filter(of_change).count()
+        };
+        while changes(&b) < SNAPSHOT_AFTER_FILES - 1 {
+            let id = format!("b{}", changes(&b));
+            b.edit(&id, Kind::Bookmark, "title", json!("t"), t);
+            route.sync(&c, &mut b, t);
+        }
+        route.sync(&c, &mut a, t);
+        route.sync(&c, &mut asleep, t);
+        // a removes x, and reads; before its key file is up, b uploads one more change and,
+        // with it, a snapshot of the old epoch; a's of the new one lacks that change.
+        let t = t + MIN;
+        a.remove("x", t);
+        route.read(&c, &mut a, t);
+        b.edit("only", Kind::Bookmark, "title", json!("Only here"), t);
+        assert!(route.sync(&c, &mut b, t).contains(&UploadKind::Snapshot));
+        let written = route.write(&c, &mut a, t);
+        assert_eq!(written[..2], [UploadKind::Keys, UploadKind::Snapshot]);
+        // Both check often until b's snapshot is an hour old, and z wakes the next day.
+        for m in (2..70).step_by(2) {
+            route.sync(&c, &mut a, t + m * MIN);
+            route.sync(&c, &mut b, t + m * MIN);
+        }
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut asleep, &mut a, &mut b],
+            t + DAY,
+            3,
+        );
+        // A new device still finds it.
+        let mut new = Engine::joined("n", DeviceKey::generate(&c), a.all_keys()).unwrap();
+        route.read(&c, &mut new, t + DAY + HOUR);
+        assert_eq!(title(&new, "only").as_deref(), Some("Only here"));
+    }
+
+    #[test]
+    fn a_read_marker_from_a_clock_that_ran_ahead_is_replaced_once_the_clock_is_right() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        // For one check a's clock is a year ahead, and it says so in its marker.
+        let kinds = route.sync(&c, &mut a, T0 + 365 * DAY);
+        assert_eq!(kinds, [UploadKind::Marker]);
+        route.sync(&c, &mut b, T0 + DAY);
+        let seen_by = |e: &Engine, now: u64| {
+            let list = e.devices(now);
+            list.into_iter().find(|d| d.id == "a").unwrap()
+        };
+        assert!(seen_by(&b, T0 + DAY).wrong_clock);
+        // Right again, it writes the next one at once, only one, and the other goes.
+        let t = T0 + DAY + HOUR;
+        assert_eq!(route.sync(&c, &mut a, t), [UploadKind::Marker]);
+        assert!(route.sync(&c, &mut a, t + MIN).is_empty());
+        let own = |k: &&Known| matches!(k, Known::Marker { device, .. } if device == "a");
+        assert_eq!(a.files().values().filter(own).count(), 1);
+        route.sync(&c, &mut b, t + 2 * MIN);
+        for e in [&a, &b] {
+            let a = seen_by(e, t + 2 * MIN);
+            assert_eq!((a.wrong_clock, a.last_synced), (false, Some(t)));
+        }
+        // And one a day after that, so it never looks inactive.
+        for d in 1..100 {
+            let kinds = route.sync(&c, &mut a, t + d * DAY);
+            assert!(kinds.contains(&UploadKind::Marker), "day {d}");
+        }
     }
 
     #[test]
@@ -3074,7 +6635,7 @@ mod tests {
         route.sync(&c, &mut b, T0 + 3 * HOUR);
         assert_eq!(b.current_keys(), a.current_keys());
         // Nothing more to rotate, on either.
-        assert!(!a.rotation_due() && !b.rotation_due());
+        assert!(!a.rotation_due(&c, T0) && !b.rotation_due(&c, T0));
     }
 
     #[test]
@@ -3084,7 +6645,7 @@ mod tests {
         let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
         settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
         // A key file someone wrote with the largest epoch number.
-        a.add_keys(EpochKeys::derive(&c, u32::MAX, [5; 32]));
+        start_epoch(&mut a, EpochKeys::derive(&c, u32::MAX, [5; 32]), 1);
         a.count_member("a", T0 + HOUR);
         a.count_member("b", T0 + HOUR);
         a.remove("b", T0 + HOUR);
@@ -3215,6 +6776,20 @@ mod tests {
         let list = b.devices(T0);
         assert!(list.iter().any(|d| d.id == "a" && d.wrong_clock));
         assert!(list.iter().any(|d| d.id == "b" && !d.wrong_clock));
+        // b edits what a stamped ahead: its clock stays right in every list.
+        b.edit("a", Kind::Device, DEVICE_NAME, json!("A"), T0 + MIN);
+        route.sync(&c, &mut b, T0 + MIN);
+        route.sync(&c, &mut a, T0 + 3 * DAY + MIN);
+        assert!(b
+            .devices(T0 + MIN)
+            .iter()
+            .any(|d| d.id == "b" && !d.wrong_clock));
+        assert!(a
+            .devices(T0 + 3 * DAY + MIN)
+            .iter()
+            .any(|d| d.id == "b" && !d.wrong_clock));
+        // A device whose clock went back after it wrote: its own is wrong.
+        assert!(a.devices(T0).iter().any(|d| d.id == "a" && d.wrong_clock));
     }
 
     #[test]
@@ -3227,7 +6802,7 @@ mod tests {
             registered(&c, "c", T0),
         );
         settle(&c, &mut route, &mut [&mut a, &mut b, &mut lost], T0, 2);
-        assert_eq!(a.remove("c", T0 + HOUR), Some("hash-c".into()));
+        assert_eq!(a.remove("c", T0 + HOUR), Some(hash("c")));
         assert_eq!(a.remove("a", T0 + HOUR), None);
         assert_eq!(a.remove("nobody", T0 + HOUR), None);
 
@@ -3379,7 +6954,7 @@ mod tests {
             .devices(T0)
             .iter()
             .any(|d| d.id == "new" && d.name == "Phone"));
-        assert!(!a.rotation_due());
+        assert!(!a.rotation_due(&c, T0));
         a.records.set(
             "new",
             Kind::Device,
@@ -3387,7 +6962,7 @@ mod tests {
             json!(true),
             Stamp::new(T0 + 1, 0, "new"),
         );
-        assert!(a.rotation_due());
+        assert!(a.rotation_due(&c, T0));
     }
 
     fn hello(device: &str, key: &DeviceKey) -> crate::sync::pairing::Hello {
@@ -3397,6 +6972,7 @@ mod tests {
             platform: "android".into(),
             public_key: key.public,
             token: Some([7; 32]),
+            reads: Some(READS_FILE_VERSION),
         }
     }
 
@@ -3422,6 +6998,608 @@ mod tests {
         );
     }
 
+    /// Three devices; the third is removed by `b` while `a` lets a new device in, so the new
+    /// epoch's key file, made before `b` knew of it, isn't sealed to it.
+    fn welcomed_during_an_epoch(
+        c: &FakeCrypto,
+        route: &mut Route,
+    ) -> (Engine, Engine, Engine, Vec<Received>) {
+        let (mut a, mut b, mut gone) = (
+            registered(c, "a", T0),
+            registered(c, "b", T0),
+            registered(c, "c", T0),
+        );
+        settle(c, route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        let key = DeviceKey::generate(c);
+        a.admit(c, &hello("new", &key), T0 + HOUR);
+        let mut new = Engine::welcomed(
+            "new",
+            key.clone(),
+            a.give_keys(&key.public),
+            Some(a.device_key().public),
+        )
+        .unwrap();
+        new.register("Phone", "android", &hash("new"), T0 + HOUR);
+        b.remove("c", T0 + HOUR);
+        route.sync(c, &mut b, T0 + HOUR);
+        assert_eq!(epoch_of(&b), 2);
+        let read = route.read(c, &mut new, T0 + HOUR + MIN);
+        route.write(c, &mut new, T0 + HOUR + MIN);
+        (a, b, new, read)
+    }
+
+    #[test]
+    fn a_device_let_in_while_an_epoch_starts_gets_its_key_from_who_let_it_in() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut new, read) = welcomed_during_an_epoch(&c, &mut route);
+        // The epoch's key file came before anyone but `a` knew of it: not a removal.
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert_eq!(epoch_of(&new), 1);
+        // a reads the new epoch and sees the device it let in has no key of it: it seals the
+        // key to it.
+        let kinds = route.sync(&c, &mut a, T0 + HOUR + 2 * MIN);
+        assert!(kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        assert_eq!(epoch_of(&a), 2);
+        // Once only.
+        assert!(!route
+            .sync(&c, &mut a, T0 + HOUR + 3 * MIN)
+            .contains(&UploadKind::Keys));
+        route.sync(&c, &mut new, T0 + HOUR + 4 * MIN);
+        assert_eq!(new.current_keys(), b.current_keys());
+        // What it wrote meanwhile under the replaced key, the others refused: it writes it again.
+        new.edit("n", Kind::Setting, "value", json!(1), T0 + HOUR + 5 * MIN);
+        a.edit("x", Kind::Setting, "value", json!(2), T0 + HOUR + 5 * MIN);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut new],
+            T0 + HOUR + 5 * MIN,
+            2,
+        );
+        for e in [&a, &b] {
+            assert!(e.records().get("n").is_some(), "{}", e.device());
+            assert!(
+                e.devices(T0 + 2 * HOUR).iter().any(|d| d.id == "new"),
+                "{}",
+                e.device()
+            );
+        }
+        assert!(new.records().get("x").is_some());
+        // b sealed the key to it too, but nobody took that one: the epoch has one key.
+        assert_eq!(a.current_keys(), new.current_keys());
+        assert!(!new.is_removed());
+    }
+
+    #[test]
+    fn a_key_file_written_before_its_writer_knew_of_a_device_doesnt_remove_it() {
+        // b starts an epoch, removing c, while a lets a new device in. b writes the key file
+        // before reading a's file with the new device's record, but it lands after: the route
+        // says the group knew of the device before the key file, yet its writer didn't.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + HOUR);
+        let mut new = Engine::welcomed(
+            "new",
+            key.clone(),
+            a.give_keys(&key.public),
+            Some(a.device_key().public),
+        )
+        .unwrap();
+        new.register("Phone", "android", &hash("new"), T0 + HOUR);
+        b.remove("c", T0 + HOUR);
+        let upload = b.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(upload.kind, UploadKind::Keys);
+        route.sync(&c, &mut a, T0 + HOUR);
+        let read = route.read(&c, &mut new, T0 + HOUR + MIN);
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert!(new.known().is_some());
+        let cursor = route.put(&upload.name, upload.bytes);
+        b.uploaded(cursor);
+        route.write(&c, &mut b, T0 + HOUR + MIN);
+        let read = route.read(&c, &mut new, T0 + HOUR + 2 * MIN);
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert!(!new.is_removed());
+        // a seals it the key, as for a device the group didn't know of yet.
+        let kinds = route.sync(&c, &mut a, T0 + HOUR + 3 * MIN);
+        assert!(kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        assert_eq!(epoch_of(&a), 2);
+        route.sync(&c, &mut new, T0 + HOUR + 4 * MIN);
+        assert_eq!(new.current_keys(), b.current_keys());
+        assert_eq!(epoch_of(&new), 2);
+        // It counts in the epoch's record now, so removing it starts a new epoch, and that key
+        // file, whose writer knew of it, removes it.
+        route.sync(&c, &mut b, T0 + 2 * HOUR);
+        let record = b.records().get(&epoch_record_id(2)).unwrap();
+        assert_eq!(record.value("member:new"), Some(&json!(true)));
+        assert!(b.remove("new", T0 + 2 * HOUR).is_some());
+        route.sync(&c, &mut b, T0 + 2 * HOUR);
+        assert_eq!(epoch_of(&b), 3);
+        let read = route.read(&c, &mut new, T0 + 2 * HOUR + MIN);
+        assert!(read.contains(&Received::Removed), "{read:?}");
+        assert_eq!(epoch_of(&new), 2);
+    }
+
+    #[test]
+    fn only_the_device_that_let_a_new_one_in_seals_it_the_epochs_key() {
+        // As above, but b, which started the epoch, checks again before a: it learns of the new
+        // device too, but leaves it to a, the only device it takes the key from.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + HOUR);
+        let mut new = Engine::welcomed(
+            "new",
+            key.clone(),
+            a.give_keys(&key.public),
+            Some(a.device_key().public),
+        )
+        .unwrap();
+        new.register("Phone", "android", &hash("new"), T0 + HOUR);
+        b.remove("c", T0 + HOUR);
+        let upload = b.next_upload(&c, T0 + HOUR).unwrap();
+        route.sync(&c, &mut a, T0 + HOUR);
+        let cursor = route.put(&upload.name, upload.bytes);
+        b.uploaded(cursor);
+        route.write(&c, &mut b, T0 + HOUR + MIN);
+        let record = |e: &Engine| {
+            e.records()
+                .get(&epoch_record_id(2))
+                .and_then(|r| r.value("member:new").cloned())
+        };
+        let kinds = route.sync(&c, &mut b, T0 + HOUR + 2 * MIN);
+        assert!(!kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        assert_eq!(record(&b), None);
+        let kinds = route.sync(&c, &mut a, T0 + HOUR + 3 * MIN);
+        assert!(kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        assert_eq!(record(&a), Some(json!(true)));
+        let read = route.read(&c, &mut new, T0 + HOUR + 4 * MIN);
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert_eq!(new.current_keys(), b.current_keys());
+        assert_eq!(epoch_of(&new), 2);
+    }
+
+    #[test]
+    fn a_device_let_in_by_an_older_version_and_left_out_of_an_epoch_was_removed() {
+        // Its welcome doesn't say who let it in, so it takes a key sealed again from no one: it
+        // can't tell an epoch that began meanwhile from its own removal.
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + HOUR);
+        let by = T0 + HOUR + 1;
+        a.edit("new", Kind::Device, DEVICE_LET_IN_BY, Value::Null, by);
+        let mut new = Engine::welcomed("new", key.clone(), a.give_keys(&key.public), None).unwrap();
+        b.remove("c", T0 + HOUR);
+        let upload = b.next_upload(&c, T0 + HOUR).unwrap();
+        route.sync(&c, &mut a, T0 + HOUR);
+        let cursor = route.put(&upload.name, upload.bytes);
+        b.uploaded(cursor);
+        route.write(&c, &mut b, T0 + HOUR + MIN);
+        for e in [&mut a, &mut b] {
+            let kinds = route.sync(&c, e, T0 + HOUR + 2 * MIN);
+            assert!(!kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        }
+        let read = route.read(&c, &mut new, T0 + HOUR + 3 * MIN);
+        assert!(read.contains(&Received::Removed), "{read:?}");
+    }
+
+    #[test]
+    fn a_key_file_sealing_the_key_to_another_waiting_device_doesnt_remove_one() {
+        // a lets x in and c lets y in while b starts an epoch removing d. a seals the key to x
+        // alone, past where y's record came: that says nothing of y, which waits for c.
+        let cr = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut c, mut gone) = (
+            registered(&cr, "a", T0),
+            registered(&cr, "b", T0),
+            registered(&cr, "c", T0),
+            registered(&cr, "d", T0),
+        );
+        settle(
+            &cr,
+            &mut route,
+            &mut [&mut a, &mut b, &mut c, &mut gone],
+            T0,
+            2,
+        );
+        let (kx, ky) = (DeviceKey::generate(&cr), DeviceKey::generate(&cr));
+        a.admit(&cr, &hello("x", &kx), T0 + HOUR);
+        a.give_keys(&kx.public);
+        c.admit(&cr, &hello("y", &ky), T0 + HOUR);
+        let mut y = Engine::welcomed(
+            "y",
+            ky.clone(),
+            c.give_keys(&ky.public),
+            Some(c.device_key().public),
+        )
+        .unwrap();
+        y.register("Phone", "android", &hash("y"), T0 + HOUR);
+        b.remove("d", T0 + HOUR);
+        let upload = b.next_upload(&cr, T0 + HOUR).unwrap();
+        route.sync(&cr, &mut c, T0 + HOUR);
+        route.sync(&cr, &mut a, T0 + HOUR);
+        let cursor = route.put(&upload.name, upload.bytes);
+        b.uploaded(cursor);
+        route.write(&cr, &mut b, T0 + HOUR + MIN);
+        let kinds = route.sync(&cr, &mut a, T0 + HOUR + 2 * MIN);
+        assert!(kinds.contains(&UploadKind::Keys), "{kinds:?}");
+        let read = route.read(&cr, &mut y, T0 + HOUR + 3 * MIN);
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert!(!y.is_removed());
+        route.sync(&cr, &mut c, T0 + HOUR + 4 * MIN);
+        route.sync(&cr, &mut y, T0 + HOUR + 5 * MIN);
+        assert_eq!(y.current_keys(), b.current_keys());
+    }
+
+    #[test]
+    fn a_device_waiting_for_its_key_reads_the_epochs_files_however_long_it_waits() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut new, _) = welcomed_during_an_epoch(&c, &mut route);
+        b.edit("late", Kind::Setting, "value", json!(1), T0 + HOUR + MIN);
+        let before = route.files.len();
+        route.sync(&c, &mut b, T0 + HOUR + MIN);
+        let late = route.files[before].0.name.clone();
+        // The device that let it in is away for longer than a file is read again otherwise:
+        // the epoch's files wait for the key.
+        for i in 0..3 * READ_TRIES {
+            route.sync(&c, &mut new, T0 + HOUR + 2 * MIN + u64::from(i));
+            assert!(new.records().get("late").is_none());
+            assert_eq!(new.files().get(&late), None);
+            assert!(!new.files().values().any(|k| *k == Known::Unreadable));
+        }
+        route.sync(&c, &mut a, T0 + 2 * HOUR);
+        // The key comes after the file it opens: read at the next check.
+        route.sync(&c, &mut new, T0 + 2 * HOUR + MIN);
+        assert_eq!(new.current_keys(), b.current_keys());
+        route.sync(&c, &mut new, T0 + 2 * HOUR + 2 * MIN);
+        assert!(new.records().get("late").is_some());
+        assert!(!new.is_removed());
+    }
+
+    #[test]
+    fn a_key_sealed_to_a_new_device_by_another_than_who_let_it_in_isnt_taken() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, b, mut new, _) = welcomed_during_an_epoch(&c, &mut route);
+        // b seals it the key before a does (it read a's file with the device's record before
+        // a's key file for it was up).
+        let held = |epoch: u32| b.all_keys().into_iter().find(|k| k.epoch == epoch).unwrap();
+        let from_b = keys::key_file(
+            &c,
+            &held(1),
+            &held(2),
+            b.device_key(),
+            &[new.device_key().public],
+            b.cursor(),
+        );
+        route.put("from-b", from_b);
+        route.sync(&c, &mut new, T0 + HOUR + 4 * MIN);
+        assert_eq!(epoch_of(&new), 1);
+        assert_eq!(new.files().get("from-b"), Some(&Known::Unreadable));
+        // a's comes after, and is taken.
+        route.sync(&c, &mut a, T0 + HOUR + 5 * MIN);
+        route.sync(&c, &mut new, T0 + HOUR + 6 * MIN);
+        assert_eq!(epoch_of(&new), 2);
+        // A welcome from before admitters said who they were: nobody's is taken.
+        let key = DeviceKey::generate(&c);
+        let old = Engine::welcomed("old", key.clone(), a.give_keys(&key.public), None).unwrap();
+        assert_eq!(old.admitter, None);
+    }
+
+    #[test]
+    fn waiting_for_a_key_and_keys_sealed_to_others_are_saved() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, _b, new, _) = welcomed_during_an_epoch(&c, &mut route);
+        route.sync(&c, &mut a, T0 + HOUR + 2 * MIN);
+        let reload =
+            |e: &Engine| Engine::load(&e.save(), e.device_key().clone(), e.all_keys()).unwrap();
+        let (a2, new2) = (reload(&a), reload(&new));
+        assert_eq!(a2.keys, a.keys);
+        assert!(a2.keys.current().given.contains(&new.device_key().public));
+        assert_eq!(new2.admitter, Some(a.device_key().public));
+        assert_eq!(new2.known(), None);
+        assert_eq!(new2.keys, new.keys);
+        assert_eq!(new2.keys.lacking().map(|(epoch, _)| epoch), Some(2));
+        assert_eq!(new2.waiting_since, Some(T0 + HOUR + MIN));
+        // State saved before the engine kept them: the group knows of the device.
+        let mut v: Value = serde_json::from_str(&new.save()).unwrap();
+        for field in ["admitter", "known_at", "waiting_since"] {
+            v.as_object_mut().unwrap().remove(field);
+        }
+        let old = Engine::load(&v.to_string(), new.device_key().clone(), new.all_keys()).unwrap();
+        assert_eq!((old.known_at, old.admitter), (Some(0), None));
+        for (field, bad) in [
+            ("admitter", json!(5)),
+            ("known_at", json!("x")),
+            ("waiting_since", json!([1])),
+            ("keys", json!({"known": []})),
+            ("missed", json!([1])),
+            ("v3_at", json!("x")),
+        ] {
+            let mut v: Value = serde_json::from_str(&new.save()).unwrap();
+            v[field] = bad;
+            let loaded = Engine::load(&v.to_string(), new.device_key().clone(), new.all_keys());
+            assert_eq!(loaded.err(), Some(LoadError(field.into())));
+        }
+        // A route that lost its files: the key files' places are gone with them.
+        let mut lost = new2;
+        lost.route_lost();
+        assert!(lost.keys.lacking().is_none() && lost.waiting_since.is_none());
+        assert_eq!(lost.known(), None);
+    }
+
+    #[test]
+    fn a_device_away_for_over_a_year_takes_the_groups_records_in_place_of_its_own() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        let bookmark = |e: &mut Engine, id: &str, now| {
+            e.edit(id, Kind::Bookmark, "title", json!(id), now);
+            e.edit(id, Kind::Bookmark, "url", json!("https://x/"), now);
+        };
+        for id in ["kept", "gone", "forgotten"] {
+            bookmark(&mut a, id, T0);
+        }
+        route.sync(&c, &mut a, T0);
+        route.sync(&c, &mut b, T0);
+        // While a is away, b deletes two of them; a year on, the group forgets the deletes.
+        b.delete("gone", Kind::Bookmark, T0 + HOUR);
+        b.delete("forgotten", Kind::Bookmark, T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        let later = T0 + HOUR + TOMBSTONE_MILLIS + 1;
+        b.snapshot_first = true;
+        route.sync(&c, &mut b, later);
+        route.sync(&c, &mut b, later + 2 * HOUR);
+        assert!(b.records().get("gone").is_none());
+        // a, offline all along, edits two and makes one.
+        let back = later + 3 * HOUR;
+        a.edit("kept", Kind::Bookmark, "title", json!("kept 2"), back);
+        a.edit("gone", Kind::Bookmark, "title", json!("gone 2"), back);
+        bookmark(&mut a, "new", back);
+        a.mirrors.insert("bookmarks".into(), Arc::default());
+        route.sync(&c, &mut a, back);
+        assert_eq!(title(&a, "kept").as_deref(), Some("kept 2"));
+        assert_eq!(title(&a, "new").as_deref(), Some("new"));
+        // Its edit to a record the group no longer has, and a record it only had, are gone:
+        // the group's deletes it missed stay deleted.
+        assert!(a.records().get("gone").is_none());
+        assert!(a.records().get("forgotten").is_none());
+        assert!(a.mirrors.is_empty());
+        assert!(a.replaced_after_away() && a.replacement_noted());
+        assert!(!a.replaced_after_away() && !a.replacement_noted());
+        route.sync(&c, &mut b, back + MIN);
+        assert_eq!(title(&b, "kept").as_deref(), Some("kept 2"));
+        assert_eq!(title(&b, "new").as_deref(), Some("new"));
+        assert!(b.records().get("gone").is_none());
+        // Back again soon after: nothing is replaced.
+        route.sync(&c, &mut a, back + HOUR);
+        assert!(!a.replaced_after_away());
+        assert_eq!(title(&a, "new").as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_device_back_within_a_year_keeps_its_records() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = device(&c, "a");
+        a.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        route.sync(&c, &mut a, T0);
+        // Never read yet: not away, however long.
+        let mut fresh = device(&c, "f");
+        assert!(!fresh.came_back(T0 + 2 * TOMBSTONE_MILLIS));
+        assert!(!a.came_back(T0 + TOMBSTONE_MILLIS));
+        route.sync(&c, &mut a, T0 + TOMBSTONE_MILLIS);
+        assert!(!a.replaced_after_away());
+        assert_eq!(title(&a, "mine").as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn coming_back_after_a_year_is_saved_until_it_is_done() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = device(&c, "a");
+        a.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        route.sync(&c, &mut a, T0);
+        let back = T0 + TOMBSTONE_MILLIS + 1;
+        a.edit("new", Kind::Bookmark, "title", json!("n"), back);
+        assert!(a.came_back(back));
+        assert!(!a.came_back(back), "once");
+        let reload =
+            |e: &Engine| Engine::load(&e.save(), e.device_key().clone(), e.all_keys()).unwrap();
+        let mut a2 = reload(&a);
+        assert_eq!(a2.away, a.away);
+        assert_eq!(a2.read_at, a.read_at);
+        route.sync(&c, &mut a2, back);
+        assert_eq!(title(&a2, "mine").as_deref(), Some("x"));
+        assert_eq!(title(&a2, "new").as_deref(), Some("n"));
+        let a3 = reload(&a2);
+        assert!(a3.replaced_after_away);
+        assert_eq!(a3.read_at, Some(back));
+        assert_eq!(a3.away, None);
+        // State saved before the engine kept them: not away, and read when it last wrote a read
+        // marker or snapshot (none yet: never read).
+        let old_state = |e: &Engine| {
+            let mut v: Value = serde_json::from_str(&e.save()).unwrap();
+            for field in ["read_at", "away", "before_away", "replaced_after_away"] {
+                v.as_object_mut().unwrap().remove(field);
+            }
+            Engine::load(&v.to_string(), e.device_key().clone(), e.all_keys()).unwrap()
+        };
+        let mut synced = device(&c, "m");
+        synced.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        route.sync(&c, &mut synced, T0);
+        let old = old_state(&synced);
+        assert_eq!((old.read_at, old.away.clone()), (Some(T0), None));
+        assert!(!old.replaced_after_away && old.before_away == RecordSet::new());
+        assert_eq!(old_state(&device(&c, "never")).read_at, None);
+        for (field, bad) in [
+            ("read_at", json!("x")),
+            ("away", json!(3)),
+            ("before_away", json!({})),
+            ("replaced_after_away", json!(1)),
+        ] {
+            let mut v: Value = serde_json::from_str(&a.save()).unwrap();
+            v[field] = bad;
+            let loaded = Engine::load(&v.to_string(), a.device_key().clone(), a.all_keys());
+            assert_eq!(loaded.err(), Some(LoadError(field.into())));
+        }
+    }
+
+    #[test]
+    fn what_a_device_back_after_a_year_reports_while_it_reads_takes_the_groups_copy() {
+        use crate::sync::mirror::LocalNode;
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (device(&c, "a"), device(&c, "b"));
+        let kinds = [Kind::Bookmark];
+        let tree = |titles: &[(&str, &str)]| -> Vec<LocalNode> {
+            titles
+                .iter()
+                .map(|(id, title)| {
+                    let mut n = bookmark(id, "p");
+                    n.fields.insert("title".into(), json!(title));
+                    n
+                })
+                .collect()
+        };
+        let old = tree(&[("kept", "kept"), ("forgotten", "forgotten")]);
+        a.mirror_local("bookmarks", &old, &kinds, None, Report::Changed, T0);
+        route.sync(&c, &mut a, T0);
+        route.sync(&c, &mut b, T0);
+        // While a is away, b renames one and deletes the other; a year on, the group forgets
+        // the delete.
+        b.edit(
+            "kept",
+            Kind::Bookmark,
+            "title",
+            json!("kept by b"),
+            T0 + HOUR,
+        );
+        b.delete("forgotten", Kind::Bookmark, T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        let later = T0 + HOUR + TOMBSTONE_MILLIS + 1;
+        b.snapshot_first = true;
+        route.sync(&c, &mut b, later);
+        route.sync(&c, &mut b, later + 2 * HOUR);
+        assert!(b.records().get("forgotten").is_none());
+
+        let back = later + 3 * HOUR;
+        assert!(a.came_back(back));
+        // While it reads the group again, its platform reports its year-old tree, with a
+        // bookmark made just now, and what it applied.
+        let mut now_tree = old.clone();
+        now_tree.extend(tree(&[("now", "now")]));
+        assert!(a.mirror_local("bookmarks", &now_tree, &kinds, None, Report::Changed, back));
+        assert!(!a.mirror_local("bookmarks", &old, &kinds, None, Report::Applied, back));
+        // Nothing goes up before it has read the group through.
+        a.held_at = Some(1);
+        assert!(a.next_upload(&c, back).is_none());
+        a.held_at = None;
+        route.sync(&c, &mut a, back);
+        assert_eq!(title(&a, "kept").as_deref(), Some("kept by b"));
+        assert!(a.records().get("forgotten").is_none());
+        assert_eq!(title(&a, "now").as_deref(), Some("now"));
+        assert!(!a.has_mirror_base("bookmarks"));
+        assert!(a.replaced_after_away());
+        route.sync(&c, &mut b, back + MIN);
+        assert_eq!(title(&b, "kept").as_deref(), Some("kept by b"));
+        assert_eq!(title(&b, "now").as_deref(), Some("now"));
+        assert!(b.records().get("forgotten").is_none());
+    }
+
+    #[test]
+    fn a_device_back_after_a_year_keeps_the_groups_tokens_until_it_has_read_the_group() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let group = ["a", "b"].map(hash).to_vec();
+        // A token the store kept for being new has grown old: due.
+        a.sweep_after = Some(T0 + MIN);
+        let back = T0 + TOMBSTONE_MILLIS + DAY;
+        assert!(a.came_back(back));
+        // Its records are only its own edits now, but the group's tokens are kept, and none
+        // taken off before it has read the group.
+        assert_eq!(a.group_token_hashes(usize::MAX, back), group);
+        assert_eq!(a.tokens_to_keep(back), None);
+        let reloaded = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
+        assert_eq!(reloaded.away, a.away);
+        route.sync(&c, &mut a, back);
+        assert_eq!(a.tokens_to_keep(back), Some(group));
+        // A file held for the next check: not yet either.
+        a.held_at = Some(1);
+        assert_eq!(a.tokens_to_keep(back), None);
+    }
+
+    #[test]
+    fn a_clock_set_back_for_a_while_doesnt_make_a_device_look_away() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = device(&c, "a");
+        a.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        route.sync(&c, &mut a, T0);
+        // A check while the clock is years behind, then the clock is put right.
+        route.sync(&c, &mut a, T0 - 3 * TOMBSTONE_MILLIS);
+        assert_eq!(a.read_at(), Some(T0));
+        assert!(!a.came_back(T0 + HOUR));
+        route.sync(&c, &mut a, T0 + HOUR);
+        assert!(!a.replaced_after_away());
+        assert_eq!(title(&a, "mine").as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_device_its_group_knew_of_learns_it_was_removed() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + HOUR);
+        let mut new = Engine::welcomed(
+            "new",
+            key.clone(),
+            a.give_keys(&key.public),
+            Some(a.device_key().public),
+        )
+        .unwrap();
+        new.register("Phone", "android", &hash("new"), T0 + HOUR);
+        route.sync(&c, &mut a, T0 + HOUR);
+        route.sync(&c, &mut new, T0 + HOUR + MIN);
+        route.sync(&c, &mut b, T0 + HOUR + 2 * MIN);
+        b.remove("new", T0 + HOUR + 3 * MIN);
+        route.sync(&c, &mut b, T0 + HOUR + 3 * MIN);
+        let read = route.read(&c, &mut new, T0 + HOUR + 4 * MIN);
+        assert!(read.contains(&Received::Removed), "{read:?}");
+    }
+
     /// The epoch keys the holder of `key` can open from the route's key files.
     fn keys_for(c: &FakeCrypto, route: &Route, key: &DeviceKey) -> Vec<EpochKeys> {
         route
@@ -3443,7 +7621,7 @@ mod tests {
 
         let phrase = RecoveryPhrase::generate(&c, [1; 16]);
         assert_eq!(
-            a.set_recovery(&phrase.key(&c).public, "hash-r1", T0 + MIN),
+            a.set_recovery(&phrase.key(&c).public, &hash("r1"), T0 + MIN),
             None
         );
         let kinds = route.sync(&c, &mut a, T0 + MIN);
@@ -3462,8 +7640,8 @@ mod tests {
         // A new phrase: the old one opens nothing newer, and its token goes.
         let newer = RecoveryPhrase::generate(&c, [1; 16]);
         assert_eq!(
-            a.set_recovery(&newer.key(&c).public, "hash-r2", T0 + 2 * HOUR),
-            Some("hash-r1".into())
+            a.set_recovery(&newer.key(&c).public, &hash("r2"), T0 + 2 * HOUR),
+            Some(hash("r1"))
         );
         route.sync(&c, &mut a, T0 + 2 * HOUR);
         let epoch = a.current_keys().epoch;
@@ -3476,11 +7654,11 @@ mod tests {
 
         // Setting the same one again changes nothing.
         assert_eq!(
-            a.set_recovery(&newer.key(&c).public, "hash-r2", T0 + 3 * HOUR),
+            a.set_recovery(&newer.key(&c).public, &hash("r2"), T0 + 3 * HOUR),
             None
         );
         // Removing it: the next epoch isn't sealed to it.
-        assert_eq!(a.remove_recovery(T0 + 3 * HOUR), Some("hash-r2".into()));
+        assert_eq!(a.remove_recovery(T0 + 3 * HOUR), Some(hash("r2")));
         assert_eq!(a.remove_recovery(T0 + 3 * HOUR), None);
         route.sync(&c, &mut a, T0 + 3 * HOUR);
         let last = a.current_keys().epoch;
@@ -3493,7 +7671,7 @@ mod tests {
         // A phrase made again after that: the group has one, and the next epoch opens with it.
         let third = RecoveryPhrase::generate(&c, [3; 16]);
         assert_eq!(
-            a.set_recovery(&third.key(&c).public, "hash-r3", T0 + 4 * HOUR),
+            a.set_recovery(&third.key(&c).public, &hash("r3"), T0 + 4 * HOUR),
             None
         );
         assert!(a.has_recovery());
@@ -3509,7 +7687,7 @@ mod tests {
     fn forged_key_file(c: &FakeCrypto, epoch: u32, recipients: &[Key]) -> (EpochKeys, Vec<u8>) {
         let theirs = EpochKeys::generate(c, epoch);
         let guessed = EpochKeys::generate(c, epoch - 1);
-        let bytes = keys::key_file(c, &guessed, &theirs, &DeviceKey::generate(c), recipients);
+        let bytes = keys::key_file_v3(c, &guessed, &theirs, &DeviceKey::generate(c), recipients);
         (theirs, bytes)
     }
 
@@ -3522,14 +7700,20 @@ mod tests {
         // A key of the attacker's sealed to b's public key, which every device of the group knows.
         let (theirs, forged) = forged_key_file(&c, 2, &[b.device_key().public]);
         route.put("forged", forged);
-        route.sync(&c, &mut b, T0 + HOUR);
+        // As one that changed on the way would be, it is read again a few times first.
+        for _ in 0..READ_TRIES {
+            assert_eq!(b.files().get("forged"), None);
+            route.sync(&c, &mut b, T0 + HOUR);
+        }
         assert_eq!(b.files().get("forged"), Some(&Known::Unreadable));
         assert!(!b.all_keys().contains(&theirs));
         assert_eq!(b.current_keys(), a.current_keys());
         // b keeps writing under the group's key, and a reads it.
         b.edit("x", Kind::Setting, "value", json!(1), T0 + HOUR);
         route.sync(&c, &mut b, T0 + HOUR);
-        route.sync(&c, &mut a, T0 + HOUR + MIN);
+        for _ in 0..READ_TRIES {
+            route.sync(&c, &mut a, T0 + HOUR + MIN);
+        }
         assert!(a.records().get("x").is_some());
         assert_eq!(a.current_keys().epoch, 1);
     }
@@ -3547,18 +7731,12 @@ mod tests {
             route.put(name, forged);
         }
         for e in [&mut a, &mut b] {
-            let after = e.cursor();
-            let listed: Vec<_> = route
-                .files
-                .iter()
-                .filter(|(f, _)| f.cursor > after)
-                .cloned()
-                .collect();
-            for (entry, bytes) in listed {
-                assert!(matches!(
-                    e.received(&c, &entry, &bytes, T0 + HOUR),
-                    Received::Unreadable(_)
-                ));
+            for _ in 0..READ_TRIES {
+                let read = route.read(&c, e, T0 + HOUR);
+                assert!(!read.contains(&Received::Removed), "{read:?}");
+            }
+            for name in ["next", "ahead"] {
+                assert_eq!(e.files().get(name), Some(&Known::Unreadable));
             }
             assert_eq!(e.current_keys().epoch, 1);
         }
@@ -3612,7 +7790,7 @@ mod tests {
         // it, with a key that sorts first, sealed to the devices that remain.
         let theirs = EpochKeys::derive(&c, 2, [0; 32]);
         let remaining = [a.device_key().public, b.device_key().public];
-        let forged = keys::key_file(&c, &group(&c), &theirs, lost.device_key(), &remaining);
+        let forged = keys::key_file_v3(&c, &group(&c), &theirs, lost.device_key(), &remaining);
         assert!(keys::key_file_authentic(&c, &group(&c), &forged));
         route.put("forged", forged);
         // The version before says nothing of who wrote it.
@@ -3622,7 +7800,7 @@ mod tests {
         for e in [&a, &b] {
             assert_eq!(e.files().get("forged"), Some(&Known::Unreadable));
             assert_eq!(e.files().get("legacy"), Some(&Known::Unreadable));
-            assert!(!e.all_keys().contains(&theirs));
+            assert!(!e.all_keys().contains(&theirs) || e.keys.retired(&theirs.id) == Some(0));
             assert_ne!(e.current_keys(), &theirs);
         }
         assert_eq!(a.current_keys(), b.current_keys());
@@ -3744,7 +7922,7 @@ mod tests {
             b.device_key().public,
             lost.device_key().public,
         ];
-        let first = keys::key_file(&c, &group(&c), &theirs, lost.device_key(), &everyone);
+        let first = keys::key_file_v3(&c, &group(&c), &theirs, lost.device_key(), &everyone);
         route.put("first", first);
         let mut members = RecordSet::new();
         for device in ["a", "b"] {
@@ -3802,7 +7980,7 @@ mod tests {
         let mut e = Engine::new("one", one.clone(), group(&c));
         // The first key sorts before the later one: still, the later one is written with.
         let first_keys = EpochKeys::derive(&c, 2, [0; 32]);
-        let first = keys::key_file(
+        let first = keys::key_file_v3(
             &c,
             &group(&c),
             &first_keys,
@@ -3812,7 +7990,7 @@ mod tests {
         assert_eq!(e.received(&c, &entry(1), &first, T0), Received::Read);
         assert_eq!(e.current_keys(), &first_keys);
         // From a device it didn't go to: refused, even though it is authentic.
-        let from_outsider = keys::key_file(
+        let from_outsider = keys::key_file_v3(
             &c,
             &group(&c),
             &EpochKeys::generate(&c, 2),
@@ -3824,7 +8002,7 @@ mod tests {
             Received::Unreadable(_)
         ));
         // To someone it left out: refused.
-        let wider = keys::key_file(
+        let wider = keys::key_file_v3(
             &c,
             &group(&c),
             &EpochKeys::generate(&c, 2),
@@ -3838,7 +8016,7 @@ mod tests {
         assert_eq!(e.current_keys(), &first_keys);
         // From one of its devices, to some of them: the later one is written with.
         let narrower_keys = EpochKeys::derive(&c, 2, [9; 32]);
-        let narrower = keys::key_file(
+        let narrower = keys::key_file_v3(
             &c,
             &group(&c),
             &narrower_keys,
@@ -3848,7 +8026,7 @@ mod tests {
         assert_eq!(e.received(&c, &entry(4), &narrower, T0), Received::Read);
         assert_eq!(e.current_keys(), &narrower_keys);
         // Now the narrower one decides: two, left out, can't add one.
-        let from_two = keys::key_file(
+        let from_two = keys::key_file_v3(
             &c,
             &group(&c),
             &EpochKeys::generate(&c, 2),
@@ -3860,7 +8038,7 @@ mod tests {
             Received::Unreadable(_)
         ));
         // A later key file of the epoch not sealed to this device removes no one.
-        let not_ours = keys::key_file(
+        let not_ours = keys::key_file_v3(
             &c,
             &group(&c),
             &EpochKeys::generate(&c, 2),
@@ -3887,7 +8065,7 @@ mod tests {
         let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
         settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
         let earlier = EpochKeys::generate(&c, 2);
-        let only_b = keys::key_file(
+        let only_b = keys::key_file_v3(
             &c,
             &group(&c),
             &earlier,
@@ -3895,7 +8073,7 @@ mod tests {
             &[b.device_key().public],
         );
         route.put("only-b", only_b);
-        a.set_recovery(&DeviceKey::generate(&c).public, "hash-r", T0 + HOUR);
+        a.set_recovery(&DeviceKey::generate(&c).public, &hash("r"), T0 + HOUR);
         let up = a.next_upload(&c, T0 + HOUR).unwrap();
         assert_eq!(up.kind, UploadKind::Keys);
         let at = route.put(&up.name, up.bytes);
@@ -3931,6 +8109,81 @@ mod tests {
         );
         route.sync(&c, &mut old, T0 + HOUR + MIN);
         assert_eq!(old.current_keys(), a.current_keys());
+    }
+
+    #[test]
+    fn key_files_say_what_their_writer_had_read_once_every_device_reads_that() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut old) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "old", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut old], T0, 2);
+        // What a device that reads version 3 key files, and no later, says in its record.
+        let reads_3 = |e: &mut Engine, at: u64| {
+            e.records.set(
+                "old",
+                Kind::Device,
+                DEVICE_READS,
+                json!(3),
+                Stamp::new(at, 0, "old"),
+            )
+        };
+        reads_3(&mut a, T0 + HOUR);
+        a.remove("b", T0 + HOUR);
+        route.sync(&c, &mut a, T0 + HOUR);
+        assert_eq!(key_version_on(&route, 2), Some(keys::KEY_FILE_V3));
+        route.sync(&c, &mut old, T0 + HOUR + MIN);
+        assert_eq!(old.current_keys(), a.current_keys());
+        // Once it reads version 4 too, the next epoch's key file is of version 4, and says how
+        // far its writer had read.
+        settle(&c, &mut route, &mut [&mut a, &mut old], T0 + 2 * HOUR, 2);
+        assert_eq!(
+            a.records().get("old").and_then(|r| r.value(DEVICE_READS)),
+            Some(&json!(READS_FILE_VERSION))
+        );
+        old.remove("a", T0 + 3 * HOUR);
+        route.read(&c, &mut old, T0 + 3 * HOUR);
+        let read = old.cursor();
+        route.write(&c, &mut old, T0 + 3 * HOUR);
+        assert_eq!(key_version_on(&route, 3), Some(keys::KEY_FILE_VERSION));
+        let (_, bytes) = route
+            .files
+            .iter()
+            .find(|(_, bytes)| keys::is_key_file(bytes) && keys::key_file_epoch(bytes) == Ok(3))
+            .unwrap();
+        assert_eq!(keys::key_file_read_to(bytes), Ok(Some(read)));
+        assert!(b.current_keys().epoch < 3);
+    }
+
+    #[test]
+    fn a_key_sealed_to_a_new_device_is_of_version_3_while_a_device_reads_no_later() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, _b, mut new, _) = welcomed_during_an_epoch(&c, &mut route);
+        a.records.set(
+            "b",
+            Kind::Device,
+            DEVICE_READS,
+            json!(3),
+            Stamp::new(T0 + HOUR, 0, "b"),
+        );
+        route.sync(&c, &mut a, T0 + HOUR + 2 * MIN);
+        let resealed = route
+            .files
+            .iter()
+            .filter(|(_, bytes)| {
+                keys::is_key_file(bytes)
+                    && keys::read_key_file(&c, new.device_key(), None, bytes)
+                        .is_ok_and(|f| f.writer == Some(a.device_key().public))
+            })
+            .map(|(_, bytes)| keys::key_file_version(bytes))
+            .collect::<Vec<_>>();
+        assert_eq!(resealed, [Ok(keys::KEY_FILE_VERSION)]);
+        route.sync(&c, &mut new, T0 + HOUR + 3 * MIN);
+        assert_eq!(epoch_of(&new), 2);
     }
 
     #[test]
@@ -4010,7 +8263,15 @@ mod tests {
                 .filter(|(_, bytes)| file::file_epoch(bytes).is_ok_and(|e| e < 3))
                 .count()
         };
-        assert_eq!(old_files(&route), 0);
+        // But the read marker of the device that is away, which says since when.
+        assert_eq!(old_files(&route), 1);
+        let kept = a.files().values().filter(|k| k.file_epoch() == Some(1));
+        assert!(kept.eq([a
+            .files()
+            .values()
+            .find(|k| { matches!(k, Known::Marker { device, .. } if device == "away") })]
+        .into_iter()
+        .flatten()));
 
         // A changed copy of the newest key file comes first: it is left alone.
         let (_, real) = route
@@ -4053,7 +8314,7 @@ mod tests {
         let key = DeviceKey::generate(&c);
         a.admit(&c, &hello("new", &key), T0 + 2 * HOUR);
         let mut new = Engine::joined("new", key, a.all_keys()).unwrap();
-        new.register("Phone", "android", "hash-new", T0 + 2 * HOUR);
+        new.register("Phone", "android", &hash("new"), T0 + 2 * HOUR);
         settle(&c, &mut route, &mut [&mut a, &mut new], T0 + 2 * HOUR, 2);
         rotate(&c, &mut route, &mut a, "t2", T0 + 3 * HOUR);
         route.sync(&c, &mut new, T0 + 3 * HOUR);
@@ -4077,12 +8338,12 @@ mod tests {
     fn a_recovery_record_deleted_by_an_older_version_comes_back_with_a_new_phrase() {
         let c = FakeCrypto::default();
         let mut a = registered(&c, "a", T0);
-        a.set_recovery(&[1; 32], "hash-r1", T0);
+        a.set_recovery(&[1; 32], &hash("r1"), T0);
         a.delete(RECOVERY_RECORD, Kind::Recovery, T0 + 1);
         assert!(!a.has_recovery());
-        a.set_recovery(&[2; 32], "hash-r2", T0 + 2);
+        a.set_recovery(&[2; 32], &hash("r2"), T0 + 2);
         assert!(a.has_recovery());
-        assert_eq!(a.recovery_token_hash().as_deref(), Some("hash-r2"));
+        assert_eq!(a.recovery_token_hash(), Some(hash("r2")));
     }
 
     /// The format version of `e`'s next upload.
@@ -4179,7 +8440,7 @@ mod tests {
             T0,
             2,
         );
-        a.set_recovery(&[4; 32], "hash-r", T0 + MIN);
+        a.set_recovery(&[4; 32], &hash("r"), T0 + MIN);
         left.leave(T0 + MIN);
         settle(
             &c,
@@ -4192,9 +8453,11 @@ mod tests {
         assert_eq!(b.tokens_to_keep(T0 + HOUR), None);
 
         a.remove("c", T0 + HOUR);
-        let group = ["hash-a", "hash-b", "hash-r"].map(String::from).to_vec();
+        let group = ["r", "a", "b"].map(hash).to_vec();
         assert_eq!(a.tokens_to_keep(T0 + HOUR), Some(group.clone()));
-        // The others, once they read it, as much: the device that removed it may not ask.
+        // The others, once they read it, as much: the device that removed it may not ask. Each
+        // names itself before the others.
+        let group = ["r", "b", "a"].map(hash).to_vec();
         assert_eq!(b.tokens_to_keep(T0 + HOUR), None);
         settle(&c, &mut route, &mut [&mut a, &mut b], T0 + HOUR, 1);
         assert_eq!(b.tokens_to_keep(T0 + 2 * HOUR), Some(group.clone()));
@@ -4206,7 +8469,7 @@ mod tests {
         b.tokens_kept(None, T0 + 3 * HOUR);
         assert_eq!(b.tokens_to_keep(T0 + DAY), None);
         // Saved and loaded, that holds; another removal asks again.
-        let loaded = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
+        let mut loaded = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
         assert_eq!(loaded.tokens_to_keep(T0 + DAY), None);
         b.tokens_kept(Some(MIN), T0 + 3 * HOUR);
         let loaded = Engine::load(&b.save(), b.device_key().clone(), b.all_keys()).unwrap();
@@ -4214,7 +8477,7 @@ mod tests {
         b.remove("a", T0 + DAY);
         assert_eq!(
             b.tokens_to_keep(T0 + DAY),
-            Some(["hash-b", "hash-r"].map(String::from).to_vec())
+            Some(["r", "b"].map(hash).to_vec())
         );
     }
 
@@ -4226,7 +8489,7 @@ mod tests {
         let fields = saved.as_object_mut().unwrap();
         fields.remove("swept");
         fields.remove("sweep_after");
-        let loaded =
+        let mut loaded =
             Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
         assert_eq!(loaded.tokens_to_keep(T0), None);
         let mut b = registered(&c, "b", T0);
@@ -4236,7 +8499,7 @@ mod tests {
         a.tokens_kept(None, T0 + MIN);
         let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
         saved.as_object_mut().unwrap().remove("swept");
-        let loaded =
+        let mut loaded =
             Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys()).unwrap();
         assert!(loaded.tokens_to_keep(T0 + MIN).is_some());
         for (field, value) in [("swept", json!("b")), ("sweep_after", json!("soon"))] {
@@ -4262,11 +8525,11 @@ mod tests {
             T0,
             2,
         );
-        a.set_recovery(&[4; 32], "hash-r", T0 + MIN);
+        a.set_recovery(&[4; 32], &hash("r"), T0 + MIN);
         // Before they were removed, stolen devices named b's token as their own, and the
         // recovery phrase's.
-        lost.keep_token_hash("hash-b", T0 + MIN);
-        lost2.keep_token_hash("hash-r", T0 + MIN);
+        lost.keep_token_hash(&hash("b"), T0 + MIN);
+        lost2.keep_token_hash(&hash("r"), T0 + MIN);
         settle(
             &c,
             &mut route,
@@ -4277,7 +8540,7 @@ mod tests {
         assert_eq!(a.remove("lost", T0 + HOUR), Some(String::new()));
         assert_eq!(a.remove("lost2", T0 + HOUR), Some(String::new()));
         // Its own: that one.
-        assert_eq!(a.remove("b", T0 + HOUR), Some("hash-b".into()));
+        assert_eq!(a.remove("b", T0 + HOUR), Some(hash("b")));
         assert_eq!(a.remove("nobody", T0 + HOUR), None);
     }
 
@@ -4301,15 +8564,15 @@ mod tests {
             b.records().get("b").unwrap().text(DEVICE_TOKEN_HASH),
             Some("forged")
         );
-        b.keep_token_hash("hash-b", T0 + 2 * MIN);
+        b.keep_token_hash(&hash("b"), T0 + 2 * MIN);
         settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 2 * MIN, 1);
         assert_eq!(
             a.records().get("b").unwrap().text(DEVICE_TOKEN_HASH),
-            Some("hash-b")
+            Some(hash("b").as_str())
         );
         // Nothing to write when it is right, or the device left.
         assert!(!b.has_pending());
-        b.keep_token_hash("hash-b", T0 + HOUR);
+        b.keep_token_hash(&hash("b"), T0 + HOUR);
         assert!(!b.has_pending());
         b.leave(T0 + HOUR);
         route.sync(&c, &mut b, T0 + HOUR);
@@ -4321,7 +8584,7 @@ mod tests {
     fn next_key_file_writer(c: &FakeCrypto, e: &mut Engine, now: u64) -> Option<Key> {
         let upload = e.next_upload(c, now)?;
         assert_eq!(upload.kind, UploadKind::Keys);
-        keys::read_key_file(c, e.device_key(), &upload.bytes)
+        keys::read_key_file(c, e.device_key(), None, &upload.bytes)
             .unwrap()
             .writer
     }
@@ -4334,35 +8597,71 @@ mod tests {
         let mut b = registered(&c, "b", T0);
         settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
         let phrase = DeviceKey::generate(&c);
-        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
-        a.anchor_recovery(&c, &phrase);
-        // Kept through a restart before it goes up.
-        let mut a = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
+        a.set_recovery(&phrase.public, &hash("r"), T0 + MIN);
+        a.keep_phrase(&phrase);
+        // The shell keeps the phrase's key with the others until it isn't needed: a browser that
+        // quits before the key file went up, or before it heard that it did, writes it all the
+        // same.
+        let restarted = |a: &Engine| {
+            let mut again = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
+            assert!(again.phrase().is_none(), "the saved state has it");
+            again.keep_phrase(a.phrase().unwrap());
+            again
+        };
+        let mut a = restarted(&a);
         assert_eq!(
             next_key_file_writer(&c, &mut a, T0 + MIN),
             Some(phrase.public)
         );
-        route.sync(&c, &mut a, T0 + MIN);
-        assert_eq!(a.recovery_key_file, None);
+        route.write(&c, &mut a, T0 + MIN);
+        let mut a = restarted(&a);
         route.sync(&c, &mut b, T0 + MIN);
         assert_eq!(b.current_keys(), a.current_keys());
-        assert!(!a.rotation_due() && !b.rotation_due());
+        assert!(!a.rotation_due(&c, T0) && !b.rotation_due(&c, T0));
+        // Until a copy of everything has been up under the epoch's key for a while.
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        assert_eq!(a.phrase().map(|p| p.public), Some(phrase.public));
+        route.sync(&c, &mut a, T0 + MIN + MARKER_MIN_MILLIS);
+        assert!(a.phrase().is_none());
     }
 
     #[test]
-    fn a_phrases_key_file_for_devices_that_changed_since_isnt_used() {
+    fn a_device_that_leaves_a_lost_group_puts_no_key_files_back() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        a.remove("x", T0);
+        let next = EpochKeys::generate(&c, 2);
+        start_epoch(&mut a, next, 9);
+        a.route_lost();
+        assert!(a.keys.off_route().is_some());
+        a.leave(T0 + MIN);
+        let mut route = Route::default();
+        for _ in 0..10 {
+            route.sync(&c, &mut a, T0 + MIN);
+        }
+        let key_files = route.files.iter().filter(|(_, b)| keys::is_key_file(b));
+        assert_eq!(key_files.count(), 0);
+        // Another device of the group does.
+        assert!(route.files.iter().any(|(_, b)| !keys::is_key_file(b)));
+    }
+
+    #[test]
+    fn a_phrases_epoch_goes_to_the_devices_the_group_has_when_it_starts() {
         let c = FakeCrypto::default();
         let mut route = Route::default();
         let mut a = registered(&c, "a", T0);
         let mut b = registered(&c, "b", T0);
         settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
         let phrase = DeviceKey::generate(&c);
-        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
-        a.anchor_recovery(&c, &phrase);
+        a.set_recovery(&phrase.public, &hash("r"), T0 + MIN);
+        a.keep_phrase(&phrase);
         a.remove("b", T0 + MIN);
-        let own = a.device_key().public;
-        assert_eq!(next_key_file_writer(&c, &mut a, T0 + MIN), Some(own));
-        assert_eq!(a.recovery_key_file, None);
+        let upload = a.next_upload(&c, T0 + MIN).unwrap();
+        let file = keys::read_key_file(&c, a.device_key(), None, &upload.bytes).unwrap();
+        assert_eq!(file.writer, Some(phrase.public));
+        assert!(!file.recipients.unwrap().contains(&b.device_key().public));
     }
 
     #[test]
@@ -4374,26 +8673,1085 @@ mod tests {
         settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
         let phrase = DeviceKey::generate(&c);
         // Not the group's phrase.
-        a.anchor_recovery(&c, &phrase);
-        assert_eq!(a.recovery_key_file, None);
+        a.keep_phrase(&phrase);
+        assert!(a.phrase().is_none());
         // Replaced, or removed, before it went up.
-        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
-        a.anchor_recovery(&c, &phrase);
-        a.set_recovery(&[5; 32], "hash-r2", T0 + MIN);
-        assert_eq!(a.recovery_key_file, None);
-        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
-        a.anchor_recovery(&c, &phrase);
+        a.set_recovery(&phrase.public, &hash("r"), T0 + MIN);
+        a.keep_phrase(&phrase);
+        assert!(a.phrase().is_some());
+        a.set_recovery(&[5; 32], &hash("r2"), T0 + MIN);
+        assert!(a.phrase().is_none());
+        a.set_recovery(&phrase.public, &hash("r"), T0 + MIN);
+        a.keep_phrase(&phrase);
         a.remove_recovery(T0 + MIN);
-        assert_eq!(a.recovery_key_file, None);
-        // A device that reads only key files naming no writer.
-        a.set_recovery(&phrase.public, "hash-r", T0 + MIN);
-        a.edit("b", Kind::Device, DEVICE_READS, json!(2), T0 + MIN);
-        a.anchor_recovery(&c, &phrase);
-        assert_eq!(a.recovery_key_file, None);
-        // State with a broken one doesn't load.
-        let mut bad: Value = serde_json::from_str(&a.save()).unwrap();
-        bad["recovery_key_file"] = json!("not base64!");
-        let err = Engine::load(&bad.to_string(), a.device_key().clone(), a.all_keys());
-        assert_eq!(err.err(), Some(LoadError("recovery_key_file".into())));
+        assert!(a.phrase().is_none());
+        // By another device.
+        a.set_recovery(&phrase.public, &hash("r"), T0 + MIN);
+        a.keep_phrase(&phrase);
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + MIN);
+        b.set_recovery(&[5; 32], &hash("r2"), T0 + 2 * MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        assert!(a.phrase().is_none());
+        // While a device reads only key files that name no writer, none does.
+        a.set_recovery(&phrase.public, &hash("r"), T0 + HOUR);
+        a.v3_at = None;
+        a.edit("b", Kind::Device, DEVICE_READS, json!(2), T0 + HOUR);
+        a.keep_phrase(&phrase);
+        assert_eq!(next_key_file_writer(&c, &mut a, T0 + HOUR), None);
+    }
+
+    #[test]
+    fn a_delete_or_a_return_here_wins_over_a_clock_running_ahead() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let kind = Kind::PinnedTab;
+        let ahead = |counter| Stamp::new(T0 + 3 * DAYS, counter, "b");
+        a.records.set(
+            "p",
+            kind.clone(),
+            "title",
+            json!("P"),
+            Stamp::new(T0, 0, "b"),
+        );
+        // Deleted by a device whose clock runs ahead, made again here: back.
+        a.records.delete("p", kind.clone(), ahead(0));
+        assert!(a.revive("p", kind.clone(), T0 + MIN));
+        assert!(!a.records().get("p").unwrap().is_deleted());
+        // Made again by that device, deleted here: gone.
+        a.records.delete("p", kind.clone(), ahead(5));
+        a.records.revive("p", kind.clone(), ahead(9));
+        assert!(!a.records().get("p").unwrap().is_deleted());
+        assert!(a.delete("p", kind, T0 + 2 * MIN));
+        assert!(a.records().get("p").unwrap().is_deleted());
+    }
+
+    #[test]
+    fn a_phrase_made_or_removed_here_wins_over_one_from_a_clock_running_ahead() {
+        let c = FakeCrypto::default();
+        for replacing in [true, false] {
+            let mut route = Route::default();
+            let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+            settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+            let ahead = T0 + 3 * DAY;
+            a.set_recovery(&DeviceKey::generate(&c).public, "old-hash", ahead);
+            route.sync(&c, &mut a, ahead);
+            route.sync(&c, &mut b, T0 + HOUR);
+            assert_eq!(b.recovery_token_hash().as_deref(), Some("old-hash"));
+            let old = if replacing {
+                let new = DeviceKey::generate(&c);
+                let old = b.set_recovery(&new.public, "new-hash", T0 + 2 * HOUR);
+                assert_eq!(b.recovery_token_hash().as_deref(), Some("new-hash"));
+                assert_eq!(b.recovery_public_key(), Some(b64(&new.public).as_str()));
+                old
+            } else {
+                let old = b.remove_recovery(T0 + 2 * HOUR);
+                assert!(!b.has_recovery());
+                old
+            };
+            assert_eq!(old.as_deref(), Some("old-hash"));
+            // One stamp for both fields, so another device's edit keeps both or neither.
+            let record = b.records().get(RECOVERY_RECORD).unwrap();
+            assert_eq!(
+                record.fields[RECOVERY_PUBLIC_KEY].stamp,
+                record.fields[RECOVERY_TOKEN_HASH].stamp
+            );
+        }
+    }
+
+    #[test]
+    fn a_node_moved_here_from_another_scope_goes_up_whole() {
+        let c = FakeCrypto::default();
+        let (mut a, _, _) = with_profile(&c);
+        a.edit("q", Kind::Profile, "name", json!("Home"), T0 + MIN);
+        a.pending = RecordSet::new();
+        let profile = json!("q");
+        let scope = Scope {
+            field: "profile",
+            value: &profile,
+        };
+        assert!(a.mirror_local(
+            "bm|q",
+            &[bookmark("bk", "q")],
+            &[Kind::Bookmark],
+            Some(scope),
+            Report::Changed,
+            T0 + 2 * MIN,
+        ));
+        // Its title is as the records have it, and goes along: a device that dropped the
+        // bookmark with its old profile gets all of it.
+        let up = a.pending.get("bk").unwrap();
+        assert_eq!(up.value("profile"), Some(&json!("q")));
+        assert_eq!(up.value("title"), Some(&json!("bk")));
+    }
+
+    #[test]
+    fn the_base_of_a_kind_kept_by_key_follows_its_items() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let item = |id: &str, value: i64| LocalNode {
+            id: id.into(),
+            kind: Kind::Setting,
+            parent: None,
+            fields: [("value".to_string(), json!(value))].into(),
+        };
+        let report = |a: &mut Engine, nodes: &[LocalNode], report, now| {
+            a.mirror_local("s", nodes, &[Kind::Setting], None, report, now);
+        };
+        report(&mut a, &[item("x", 1), item("y", 1)], Report::Changed, T0);
+        report(&mut a, &[item("z", 1)], Report::Items, T0 + MIN);
+        report(&mut a, &[item("x", 2)], Report::Items, T0 + 2 * MIN);
+        assert!(a.delete("y", Kind::Setting, T0 + 3 * MIN));
+        // What the platform has now: what it lacks at its next start was removed there, and what
+        // differs was changed there.
+        let base: Vec<(&str, &Value)> = a
+            .mirror_base("s")
+            .unwrap()
+            .iter()
+            .map(|n| (n.id.as_str(), &n.fields["value"]))
+            .collect();
+        assert_eq!(base, [("z", &json!(1)), ("x", &json!(2))]);
+    }
+
+    #[test]
+    fn items_of_a_deleted_profile_dont_go_up() {
+        let c = FakeCrypto::default();
+        let extension = LocalNode {
+            id: "ext|p".into(),
+            kind: Kind::Extension,
+            parent: None,
+            fields: [("profile".to_string(), json!("p"))].into(),
+        };
+        for away in [false, true] {
+            let (mut a, _, _) = with_profile(&c);
+            a.delete("p", Kind::Profile, T0 + MIN);
+            a.away = away.then(RecordSet::new);
+            for report in [Report::Items, Report::Changed] {
+                assert!(!a.mirror_local(
+                    "x|p",
+                    std::slice::from_ref(&extension),
+                    &[Kind::Extension],
+                    None,
+                    report,
+                    T0 + 2 * MIN,
+                ));
+            }
+            assert!(a.records().get("ext|p").is_none(), "away: {away}");
+        }
+    }
+
+    #[test]
+    fn a_profiles_confirmation_says_it_is_deleted_too() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        assert!(b.confirm_profile_gone("p", T0 + 2 * MIN));
+        // A device that reads b's file alone gets a deleted profile, not one with no name.
+        let mut alone = RecordSet::new();
+        alone.merge(b.pending.get("p").unwrap());
+        assert!(alone.get("p").unwrap().is_deleted());
+    }
+
+    #[test]
+    fn a_renewed_profile_takes_its_folders_along_and_its_own_base() {
+        let c = FakeCrypto::default();
+        let (mut a, _, _) = with_profile(&c);
+        a.edit("f", Kind::BookmarkFolder, "profile", json!("p"), T0 + MIN);
+        a.edit("f", Kind::BookmarkFolder, "title", json!("Trips"), T0 + MIN);
+        let profile = profiles::Profile {
+            id: "p".into(),
+            name: "Work".into(),
+        };
+        let nodes = profiles::to_nodes(&[profile]);
+        let kinds = [Kind::Profile];
+        a.mirror_local("profile", &nodes, &kinds, None, Report::Applied, T0 + MIN);
+        a.delete("p", Kind::Profile, T0 + 2 * MIN);
+        let new = a.renew_profile(&c, "p", T0 + 3 * MIN).unwrap();
+        let folder = a.records().get("f").unwrap();
+        assert_eq!(folder.text("profile"), Some(new.as_str()));
+        assert_eq!(folder.text("title"), Some("Trips"));
+        // Renamed here, not made and deleted: its base has it under the new id.
+        assert_eq!(a.mirror_base("profile").unwrap()[0].id, new);
+    }
+
+    #[test]
+    fn a_device_that_left_holds_back_neither_tab_records_nor_a_profiles_end() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        // One from before tab records, which turned sync off.
+        let mut old = registered(&c, "old", T0 + MIN);
+        old.edit("old", Kind::Device, DEVICE_TABS, Value::Null, T0 + MIN);
+        old.leave(T0 + MIN);
+        let own = old.records.get("old").unwrap().clone();
+        a.records.merge(&own);
+        b.records.merge(&own);
+        assert!(a.group_knows_tabs());
+        a.delete("p", Kind::Profile, T0 + 2 * MIN);
+        a.confirm_profile_gone("p", T0 + 2 * MIN);
+        route.sync(&c, &mut a, T0 + 2 * MIN);
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        b.confirm_profile_gone("p", T0 + 3 * MIN);
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        assert_eq!(b.prune(T0 + 4 * MIN), 3);
+        assert!(b.records().get("bk").is_none());
+    }
+
+    #[test]
+    fn a_device_waiting_for_its_key_takes_nothing_from_a_removed_one() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut gone) = (
+            registered(&c, "a", T0),
+            registered(&c, "b", T0),
+            registered(&c, "c", T0),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut gone], T0, 2);
+        // a lets a device in while b removes c: b's key file leaves the new device out.
+        let key = DeviceKey::generate(&c);
+        a.admit(&c, &hello("new", &key), T0 + HOUR);
+        let by = Some(a.device_key().public);
+        let keys = a.give_keys(&key.public);
+        let mut new = Engine::welcomed("new", key, keys, by).unwrap();
+        b.remove("c", T0 + HOUR);
+        let up = b.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(up.kind, UploadKind::Keys);
+        let at = route.put(&up.name, up.bytes);
+        b.uploaded(at);
+        // Right after it, c writes with the older key, which that key file replaced.
+        route.put("planted", change_under(&c, &group(&c), "c", "planted", 99));
+        let read = route.read(&c, &mut new, T0 + HOUR + MIN);
+        assert!(!read.contains(&Received::Removed), "{read:?}");
+        assert_eq!(epoch_of(&new), 1);
+        assert!(new.records().get("planted").is_none());
+        assert_eq!(new.files().get("planted"), Some(&Known::Refused));
+    }
+
+    #[test]
+    fn a_device_whose_admitter_left_doesnt_wait_for_its_key_any_more() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, _, mut new, _) = welcomed_during_an_epoch(&c, &mut route);
+        let entry = FileEntry {
+            name: "late".into(),
+            cursor: 99,
+            size: 0,
+        };
+        new.records.merge(a.records.get("a").unwrap());
+        for _ in 0..3 * READ_TRIES {
+            assert!(new.read_again(&entry, &FileError::Epoch(2)));
+        }
+        a.leave(T0 + HOUR + 2 * MIN);
+        new.records.merge(a.records.get("a").unwrap());
+        let tries = (0..=READ_TRIES)
+            .take_while(|_| new.read_again(&entry, &FileError::Epoch(2)))
+            .count();
+        assert!(tries < READ_TRIES as usize, "{tries}");
+    }
+
+    #[test]
+    fn what_was_on_its_way_up_when_a_device_came_back_after_a_year_stays() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = device(&c, "a");
+        a.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        route.sync(&c, &mut a, T0);
+        // Made offline, and in an upload the store never answered.
+        a.edit("new", Kind::Bookmark, "title", json!("n"), T0 + HOUR);
+        assert!(a.next_upload(&c, T0 + HOUR).is_some());
+        let back = T0 + HOUR + TOMBSTONE_MILLIS + 1;
+        assert!(a.came_back(back));
+        route.sync(&c, &mut a, back);
+        assert_eq!(title(&a, "new").as_deref(), Some("n"));
+        assert_eq!(title(&a, "mine").as_deref(), Some("x"));
+        assert!(!a.has_pending());
+    }
+
+    #[test]
+    fn an_edit_kept_while_a_device_reads_again_after_a_year_survives_a_restart() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = device(&c, "a");
+        a.edit("mine", Kind::Bookmark, "title", json!("x"), T0);
+        a.edit("mine", Kind::Bookmark, "url", json!("https://x/"), T0);
+        route.sync(&c, &mut a, T0);
+        let back = T0 + TOMBSTONE_MILLIS + 1;
+        a.edit("mine", Kind::Bookmark, "title", json!("renamed"), back);
+        // It reads the group's files, and the browser quits before the check goes on.
+        route.read(&c, &mut a, back);
+        let mut a = Engine::load(&a.save(), a.device_key().clone(), a.all_keys()).unwrap();
+        route.sync(&c, &mut a, back + MIN);
+        assert_eq!(title(&a, "mine").as_deref(), Some("renamed"));
+        assert_eq!(
+            a.records().get("mine").unwrap().text("url"),
+            Some("https://x/")
+        );
+    }
+
+    #[test]
+    fn a_profile_deleted_while_the_store_cant_be_reached_stays_deleted() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        a.edit("p", Kind::Profile, "name", json!("Work"), T0);
+        a.edit("bk", Kind::Bookmark, "title", json!("Payroll"), T0);
+        a.edit("bk", Kind::Bookmark, "profile", json!("p"), T0);
+        route.sync(&c, &mut a, T0);
+        // The group's only device deletes the profile offline. Its check ends at the first
+        // request, and the shell then drops what sync no longer keeps, as after every check.
+        a.delete("p", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p", T0 + MIN);
+        a.after_merge(T0 + 2 * MIN);
+        // Online again, and then a second device joins.
+        route.sync(&c, &mut a, T0 + HOUR);
+        a.after_merge(T0 + HOUR);
+        let mut b = registered(&c, "b", T0 + 2 * HOUR);
+        route.sync(&c, &mut b, T0 + 2 * HOUR);
+        let live: Vec<&str> = b
+            .records()
+            .live()
+            .filter(|r| r.kind == Kind::Profile)
+            .map(|r| r.id.as_str())
+            .collect();
+        assert!(live.is_empty(), "the deleted profile is back: {live:?}");
+    }
+
+    #[test]
+    fn a_confirmation_that_hasnt_gone_up_yet_isnt_dropped_with_its_profile() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p", T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        a.after_merge(T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        b.after_merge(T0 + 2 * MIN);
+        // b deletes it too, the last to; its next check can't reach the store.
+        assert!(b.confirm_profile_gone("p", T0 + 3 * MIN));
+        b.after_merge(T0 + 3 * MIN);
+        // The next can.
+        route.sync(&c, &mut b, T0 + 4 * MIN);
+        b.after_merge(T0 + 4 * MIN);
+        route.sync(&c, &mut a, T0 + 5 * MIN);
+        a.after_merge(T0 + 5 * MIN);
+        for e in [&a, &b] {
+            let left: Vec<&str> = ["p", "bk", "sp"]
+                .into_iter()
+                .filter(|id| e.records().get(id).is_some())
+                .collect();
+            assert!(left.is_empty(), "{} keeps {left:?}", e.device());
+        }
+    }
+
+    #[test]
+    fn a_wrong_clock_is_told_by_when_its_marker_was_first_read() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        // a's clock runs three days ahead when it writes its read marker.
+        route.sync(&c, &mut a, T0 + 3 * DAY);
+        route.sync(&c, &mut b, T0);
+        let wrong = |now| {
+            let devices = b.devices(now);
+            devices.iter().find(|d| d.id == "a").unwrap().wrong_clock
+        };
+        assert!(wrong(T0));
+        // Once that time has passed, its clock is no less wrong.
+        assert!(wrong(T0 + 4 * DAY));
+    }
+
+    #[test]
+    fn a_route_that_lost_its_files_needs_the_waiting_devices_key_again() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, _, _, _) = welcomed_during_an_epoch(&c, &mut route);
+        route.sync(&c, &mut a, T0 + HOUR + 2 * MIN);
+        assert_eq!(a.keys.current().given.len(), 1);
+        a.route_lost();
+        assert!(a.keys.off_route().is_some(), "its key file is gone too");
+    }
+
+    /// `by` lets a device in, whose first check is still to come.
+    fn let_in(c: &FakeCrypto, by: &mut Engine, name: &str, now: u64) -> Engine {
+        let key = DeviceKey::generate(c);
+        by.admit(c, &hello(name, &key), now);
+        let given = by.give_keys(&key.public);
+        let admitter = Some(by.device_key().public);
+        let mut new = Engine::welcomed(name, key, given, admitter).unwrap();
+        new.register("Phone", "android", &hash(name), now);
+        new
+    }
+
+    /// The device's next key file, uploaded with nothing after it yet.
+    fn upload_epoch(c: &FakeCrypto, route: &mut Route, e: &mut Engine, now: u64) {
+        let up = e.next_upload(c, now).unwrap();
+        assert_eq!(up.kind, UploadKind::Keys);
+        let cursor = route.put(&up.name, up.bytes);
+        e.uploaded(cursor);
+    }
+
+    #[test]
+    fn a_device_let_in_later_refuses_what_a_removed_one_wrote() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, lost) = removed_from_three(&c, &mut route);
+        // Under the key the removed device had: a record, and a recovery phrase of its own.
+        let one = group(&c);
+        route.put("planted", change_under(&c, &one, "lost", "planted", 99));
+        let back = DeviceKey::generate(&c);
+        let mut records = RecordSet::new();
+        for (field, value) in [
+            (RECOVERY_PUBLIC_KEY, b64(&back.public)),
+            (RECOVERY_TOKEN_HASH, hash("back")),
+        ] {
+            let stamp = Stamp::new(T0 + 2 * HOUR, 0, "lost");
+            records.set(RECOVERY_RECORD, Kind::Recovery, field, json!(value), stamp);
+        }
+        let file = SyncFile {
+            device: "lost".into(),
+            seq: 100,
+            time: T0 + 2 * HOUR,
+            content: Content::Change,
+            records,
+        };
+        route.put("phrase", seal_file(&c, &one, &file));
+        route.sync(&c, &mut a, T0 + 3 * HOUR);
+        let mut new = let_in(&c, &mut a, "new", T0 + 3 * HOUR);
+        // The new device reads first, before anyone deleted those files.
+        route.sync(&c, &mut new, T0 + 3 * HOUR + MIN);
+        for name in ["planted", "phrase"] {
+            assert_eq!(new.files().get(name), Some(&Known::Refused), "{name}");
+        }
+        let all = &mut [&mut a, &mut b, &mut new];
+        settle(&c, &mut route, all, T0 + 4 * HOUR, 4);
+        for e in [&a, &b, &new] {
+            assert!(e.records().get("planted").is_none() && !e.has_recovery());
+            assert_eq!(e.current_keys(), a.current_keys());
+        }
+        assert!(keys_for(&c, &route, &back).is_empty());
+        assert!(keys_for(&c, &route, lost.device_key()).is_empty());
+    }
+
+    // The same key as before, in the epoch after: it was in epoch 2, and epoch 3 left it out.
+    #[test]
+    fn a_removed_device_cannot_bring_back_the_epoch_it_was_in() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, lost) = removed_from_three(&c, &mut route);
+        let mut out = let_in(&c, &mut a, "out", T0 + HOUR + MIN);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut out],
+            T0 + 2 * HOUR,
+            2,
+        );
+        assert_eq!(epoch_of(&out), 2);
+        a.remove("out", T0 + DAY);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + DAY, 2);
+        assert_eq!((epoch_of(&a), epoch_of(&b)), (3, 3));
+        // A second key file of epoch 2, authentic, to the devices that remain.
+        let theirs = EpochKeys::generate(&c, 2);
+        let to = [a.device_key(), b.device_key(), out.device_key()].map(|k| k.public);
+        let again = keys::key_file(&c, &group(&c), &theirs, out.device_key(), &to, out.cursor());
+        route.put("again", again);
+        route.put("planted", change_under(&c, &theirs, "out", "planted", 99));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + DAY + HOUR, 2);
+        for e in [&a, &b] {
+            assert_eq!(e.files().get("again"), Some(&Known::Unreadable));
+            assert!(e.records().get("planted").is_none());
+            assert_eq!(epoch_of(e), 3);
+        }
+        assert!(keys_for(&c, &route, lost.device_key()).is_empty());
+    }
+
+    // a and b each remove another device at the same moment, b two of them one after the other.
+    #[test]
+    fn epochs_started_at_once_bring_everyone_to_one_key_and_lose_no_edit() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut x, mut y, mut z] =
+            ["a", "b", "x", "y", "z"].map(|name| registered(&c, name, T0));
+        let all = &mut [&mut a, &mut b, &mut x, &mut y, &mut z];
+        settle(&c, &mut route, all, T0, 2);
+        let now = T0 + DAY;
+        a.remove("x", now);
+        b.remove("y", now);
+        a.edit("from-a", Kind::Setting, "value", json!(1), now);
+        b.edit("from-b", Kind::Setting, "value", json!(1), now);
+        // Both have read the same route; a's files land first.
+        route.write(&c, &mut a, now + 1);
+        upload_epoch(&c, &mut route, &mut b, now + 2);
+        b.remove("x", now + 3);
+        route.write(&c, &mut b, now + 4);
+        for i in 0..4 {
+            let at = now + HOUR + i * 11 * MIN;
+            settle(&c, &mut route, &mut [&mut a, &mut b], at, 1);
+        }
+        assert_eq!(a.current_keys(), b.current_keys());
+        // A day of use, over which files are tidied away, before z is opened again.
+        for i in 0..24 {
+            let at = now + DAY + i * HOUR;
+            a.edit(&format!("a{i}"), Kind::Setting, "value", json!(i), at);
+            b.edit(&format!("b{i}"), Kind::Setting, "value", json!(i), at);
+            settle(&c, &mut route, &mut [&mut a, &mut b], at, 1);
+        }
+        settle(&c, &mut route, &mut [&mut a, &mut z], now + 3 * DAY, 1);
+        assert_eq!(z.current_keys(), a.current_keys());
+        for e in [&a, &b, &z] {
+            let has = |id: &str| e.records().get(id).is_some();
+            assert!(has("from-a") && has("from-b"), "{}", e.device());
+            let all = (0..24).all(|i| has(&format!("a{i}")) && has(&format!("b{i}")));
+            assert!(all, "{}", e.device());
+        }
+        for gone in [&x, &y] {
+            let opens = keys_for(&c, &route, gone.device_key());
+            assert!(!opens.contains(a.current_keys()), "{}", gone.device());
+        }
+    }
+
+    #[test]
+    fn a_device_waiting_for_an_epochs_key_starts_none_itself() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut x] = ["a", "b", "x"].map(|name| registered(&c, name, T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut x], T0, 2);
+        let now = T0 + DAY;
+        x.leave(now);
+        route.sync(&c, &mut x, now);
+        // b starts the epoch without x as a lets a phone in.
+        route.read(&c, &mut b, now + MIN);
+        let mut new = let_in(&c, &mut a, "new", now + MIN);
+        upload_epoch(&c, &mut route, &mut b, now + MIN);
+        // The phone reads that x left, and a key file not sealed to it.
+        assert!(!route
+            .sync(&c, &mut new, now + 2 * MIN)
+            .contains(&UploadKind::Keys));
+        assert!(!new.is_left_out(now + 2 * MIN));
+        let all = &mut [&mut a, &mut b, &mut new];
+        settle(&c, &mut route, all, now + 3 * MIN, 3);
+        for e in [&a, &new] {
+            assert_eq!(e.current_keys(), b.current_keys(), "{}", e.device());
+        }
+        assert_eq!(epoch_of(&b), 2);
+    }
+
+    // Until `tokens/keep`, a removed device can still upload: files nobody can open.
+    #[test]
+    fn a_removed_device_cannot_put_its_removal_off() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut lost] = ["a", "b", "lost"].map(|name| registered(&c, name, T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b, &mut lost], T0, 2);
+        let wrong = EpochKeys::generate(&c, 1);
+        a.remove("lost", T0 + DAY);
+        // It goes on until the epoch leaves it out and its tokens go off the store.
+        let mut kept = None;
+        for i in 0..10 {
+            let junk = change_under(&c, &wrong, "lost", "junk", 50 + i);
+            route.put(&format!("junk{i}"), junk);
+            let at = T0 + DAY + i * 10 * MIN;
+            settle(&c, &mut route, &mut [&mut b, &mut a], at, 1);
+            kept = a.tokens_to_keep(at).filter(|_| epoch_of(&a) == 2);
+            if kept.is_some() {
+                break;
+            }
+        }
+        let keep = kept.unwrap();
+        assert!(!keep.contains(&hash("lost")));
+    }
+
+    #[test]
+    fn a_device_let_in_lets_another_in_and_removes_one() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        let mut phone = let_in(&c, &mut a, "phone", T0 + DAY);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut b, &mut phone],
+            T0 + DAY,
+            2,
+        );
+        let mut tablet = let_in(&c, &mut phone, "tablet", T0 + 2 * DAY);
+        phone.remove("b", T0 + 2 * DAY);
+        route.sync(&c, &mut phone, T0 + 2 * DAY);
+        assert_eq!(key_version_on(&route, 3), Some(keys::KEY_FILE_VERSION));
+        let all = &mut [&mut tablet, &mut a, &mut phone];
+        settle(&c, &mut route, all, T0 + 2 * DAY + MIN, 3);
+        for e in [&a, &tablet] {
+            assert_eq!(e.current_keys(), phone.current_keys(), "{}", e.device());
+            assert_eq!(epoch_of(e), 3);
+        }
+        assert!(route
+            .read(&c, &mut b, T0 + 3 * DAY)
+            .contains(&Received::Removed));
+    }
+
+    #[test]
+    fn what_a_waiting_device_wrote_under_the_old_key_goes_up_again() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, mut new, _) = welcomed_during_an_epoch(&c, &mut route);
+        let now = T0 + HOUR + 2 * MIN;
+        new.edit("mine", Kind::Setting, "value", json!(1), now);
+        route.write(&c, &mut new, now);
+        let all = &mut [&mut a, &mut b, &mut new];
+        settle(&c, &mut route, all, now + MIN, 4);
+        assert_eq!(epoch_of(&new), 2);
+        for e in [&a, &b] {
+            assert!(e.records().get("mine").is_some(), "{}", e.device());
+        }
+    }
+
+    // Its first upload landed and the answer was lost, so it reads its own file.
+    #[test]
+    fn its_own_file_doesnt_tell_a_device_that_the_group_knows_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b] = ["a", "b"].map(|name| registered(&c, name, T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let mut new = let_in(&c, &mut a, "new", T0 + HOUR);
+        route.read(&c, &mut new, T0 + HOUR);
+        let up = new.next_upload(&c, T0 + HOUR).unwrap();
+        route.put(&up.name, up.bytes);
+        new.upload_failed();
+        route.read(&c, &mut new, T0 + HOUR + 1);
+        assert_eq!(new.known(), None);
+        route.sync(&c, &mut a, T0 + HOUR + 2);
+        route.read(&c, &mut new, T0 + HOUR + 3);
+        assert!(new.known().is_some());
+    }
+
+    // It keeps its own records until it has read the group's, tab records among them.
+    #[test]
+    fn pinned_tabs_reported_while_a_device_back_after_a_year_reads_arent_doubled() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b] = ["a", "b"].map(|name| registered(&c, name, T0));
+        let pinned = [ptab("", "https://a/"), ptab("", "https://b/")];
+        let (pinned, _) = report_in((&mut a, "s"), &c, &pinned, &[], T0);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let later = T0 + crate::sync::records::TOMBSTONE_MILLIS + DAY;
+        settle(&c, &mut route, &mut [&mut b], later - HOUR, 1);
+        assert!(a.came_back(later));
+        assert!(a.group_knows_tabs());
+        // Its saved session lost the ids.
+        let unnamed = [ptab("", "https://a/"), ptab("", "https://b/")];
+        report_in((&mut a, "s"), &c, &unnamed, &[], later);
+        settle(&c, &mut route, &mut [&mut a, &mut b], later, 2);
+        let ids: Vec<String> = pinned.iter().map(|t| t.id.clone()).collect();
+        for e in [&a, &b] {
+            assert_eq!(tab_ids(e, "s"), (ids.clone(), vec![]), "{}", e.device());
+        }
+    }
+
+    #[test]
+    fn the_tab_bases_of_a_space_that_is_gone_go_with_it() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        let space = |id: &str| LocalNode {
+            id: id.into(),
+            kind: Kind::Space,
+            parent: None,
+            fields: [("name".to_string(), json!(id))].into(),
+        };
+        let kinds = [Kind::Space];
+        let both = [space("s1"), space("s2")];
+        a.mirror_local("spaces", &both, &kinds, None, Report::Changed, T0);
+        let of = |id: &str| format!("tab,tab_group|space,pinned|[\"{id}\",true]");
+        for id in ["s1", "s2"] {
+            a.mirrors.insert(of(id), Arc::default());
+        }
+        a.mirror_local("spaces", &both, &kinds, None, Report::Changed, T0 + 1);
+        assert!(a.has_mirror_base(&of("s1")) && a.has_mirror_base(&of("s2")));
+        a.mirror_local("spaces", &both[1..], &kinds, None, Report::Changed, T0 + 2);
+        assert!(!a.has_mirror_base(&of("s1")));
+        assert!(a.has_mirror_base(&of("s2")));
+    }
+
+    /// Device `a` back after over a year: `gone` was deleted meanwhile and is forgotten, `kept`
+    /// is still there; its platform's tree hasn't taken the group's copy yet.
+    fn back_after_a_year(c: &FakeCrypto) -> (Engine, u64) {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(c, "a", T0), registered(c, "b", T0));
+        let nodes = [bookmark("gone", "p"), bookmark("kept", "p")];
+        let kinds = [Kind::Bookmark];
+        a.mirror_local("bm|p", &nodes, &kinds, None, Report::Changed, T0);
+        a.edit("set", Kind::Setting, "value", json!(1), T0);
+        settle(c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        b.delete("gone", Kind::Bookmark, T0 + HOUR);
+        b.delete("set", Kind::Setting, T0 + HOUR);
+        route.sync(c, &mut b, T0 + HOUR);
+        let later = T0 + HOUR + TOMBSTONE_MILLIS + 1;
+        b.prune(later);
+        b.snapshot_first = true;
+        route.sync(c, &mut b, later);
+        route.sync(c, &mut b, later + 2 * HOUR);
+        // Made while away.
+        a.edit("new", Kind::Bookmark, "title", json!("new"), later);
+        route.sync(c, &mut a, later + 3 * HOUR);
+        assert!(a.replaced_after_away() && a.records().get("gone").is_none());
+        assert!(a.records().get("new").is_some() && a.before_away.get("new").is_none());
+        (a, later + 3 * HOUR)
+    }
+
+    #[test]
+    fn what_a_device_had_before_a_year_away_never_goes_up_again() {
+        let c = FakeCrypto::default();
+        let (mut a, now) = back_after_a_year(&c);
+        let kinds = [Kind::Bookmark];
+        let report = |a: &mut Engine, ids: &[&str], report, now| {
+            let nodes: Vec<_> = ids.iter().map(|id| bookmark(id, "p")).collect();
+            let profile = json!("p");
+            let scope = Scope {
+                field: "profile",
+                value: &profile,
+            };
+            a.mirror_local("bm|p", &nodes, &kinds, Some(scope), report, now)
+        };
+        // Its old tree, with one made meanwhile: only that one goes up.
+        report(&mut a, &["gone", "kept", "made"], Report::Changed, now + 1);
+        assert!(a.records().get("gone").is_none());
+        assert!(a.records().get("made").is_some());
+        // The platform couldn't remove it: it still doesn't.
+        report(&mut a, &["gone", "kept", "made"], Report::Applied, now + 2);
+        report(&mut a, &["gone", "kept", "made"], Report::Changed, now + 3);
+        assert!(a.records().get("gone").is_none());
+        assert!(!a.records().get("kept").unwrap().is_deleted());
+        // Of another kind, what was before is still told apart.
+        assert!(a.before_away.get("set").is_some());
+        // Gone from the platform's tree too: one with its id later is one the user brought back.
+        assert!(report(&mut a, &["kept", "made"], Report::Applied, now + 4));
+        assert!(a.before_away.get("gone").is_none());
+        assert!(a.before_away.get("kept").is_none());
+        assert!(a.before_away.get("set").is_some());
+        report(&mut a, &["gone", "kept", "made"], Report::Changed, now + 5);
+        assert!(a.records().get("gone").is_some());
+    }
+
+    #[test]
+    fn a_profile_of_ones_own_comes_through_a_year_away_whole() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let later = T0 + TOMBSTONE_MILLIS + DAY;
+        route.sync(&c, &mut b, later);
+        // Made while away.
+        a.edit("mine", Kind::Profile, "name", json!("Mine"), later);
+        a.edit("sp", Kind::Space, "profile", json!("mine"), later);
+        route.sync(&c, &mut a, later + 1);
+        assert!(a.replaced_after_away());
+        for id in ["mine", "sp"] {
+            assert!(a.records().get(id).is_some(), "{id}");
+            assert!(a.before_away.get(id).is_none(), "{id}");
+        }
+        route.sync(&c, &mut b, later + 2);
+        assert!(b.records().get("sp").is_some());
+    }
+
+    #[test]
+    fn a_confirmation_carries_only_the_other_confirmations() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p", T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        assert!(b.confirm_profile_gone("p", T0 + 2 * MIN));
+        let fields: Vec<&String> = b.pending.get("p").unwrap().fields.keys().collect();
+        assert_eq!(fields, ["done:a", "done:b"]);
+    }
+
+    #[test]
+    fn an_edit_that_names_a_dropped_profile_doesnt_go_up() {
+        let c = FakeCrypto::default();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        for (e, at) in [(&mut a, T0 + MIN), (&mut b, T0 + 2 * MIN)] {
+            route.sync(&c, e, at);
+            e.confirm_profile_gone("p", at);
+            route.sync(&c, e, at);
+        }
+        route.read(&c, &mut a, T0 + 3 * MIN);
+        a.edit("bk", Kind::Bookmark, "title", json!("late"), T0 + 3 * MIN);
+        assert!(a.prune(T0 + 3 * MIN) > 0);
+        assert!(a.pending.get("bk").is_none());
+    }
+
+    #[test]
+    fn a_profile_not_confirmed_yet_keeps_its_id_and_a_confirmed_one_is_renewed() {
+        let c = FakeCrypto::default();
+        let local = [crate::sync::profiles::Profile {
+            id: "p".into(),
+            name: "Work".into(),
+        }];
+        let new = crate::sync::ids::derived(&c, "p");
+        let (mut a, _, _) = with_profile(&c);
+        let had = Arc::new(profiles::to_nodes(&local));
+        a.mirrors.insert("profile||".into(), had);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        // Another device kept it under the new id: here it is still to be deleted.
+        a.edit(&new, Kind::Profile, "name", json!("Work"), T0 + MIN);
+        let same = vec!["p".to_string()];
+        assert_eq!(a.meet_profiles(&c, &local, T0 + 2 * MIN), (same, false));
+        // Confirmed, and yet the profile is here: it is kept under a new id.
+        let (mut a, _, _) = with_profile(&c);
+        let had = Arc::new(profiles::to_nodes(&local));
+        a.mirrors.insert("profile||".into(), had);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        a.confirm_profile_gone("p", T0 + MIN);
+        assert_eq!(a.meet_profiles(&c, &local, T0 + 2 * MIN), (vec![new], true));
+    }
+
+    #[test]
+    fn the_token_hashes_of_a_group_are_whole_different_and_no_more_than_asked() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        for (id, value) in [("b", hash("b")), ("c", hash("b")), ("d", "short".into())] {
+            a.edit(id, Kind::Device, DEVICE_TOKEN_HASH, json!(value), T0);
+        }
+        assert_eq!(a.group_token_hashes(10, T0), [hash("a"), hash("b")]);
+        assert_eq!(a.group_token_hashes(1, T0), [hash("a")]);
+    }
+
+    #[test]
+    fn no_tokens_are_taken_off_while_a_file_waits_to_be_read_again() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        b.edit("x", Kind::Setting, "value", json!(1), T0 + 2 * HOUR);
+        route.sync(&c, &mut b, T0 + 2 * HOUR);
+        let whole = route.files.last().unwrap().1.clone();
+        *route.files.last_mut().unwrap().1.last_mut().unwrap() ^= 1;
+        route.read(&c, &mut a, T0 + 3 * HOUR);
+        assert_eq!(a.tokens_to_keep(T0 + 3 * HOUR), None);
+        route.files.last_mut().unwrap().1 = whole;
+        route.read(&c, &mut a, T0 + 4 * HOUR);
+        assert!(a.tokens_to_keep(T0 + 4 * HOUR).is_some());
+    }
+
+    #[test]
+    fn a_device_that_left_starts_no_epoch() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR, 2);
+        a.leave(T0 + DAY);
+        let kinds = route.sync(&c, &mut a, T0 + DAY);
+        assert!(!kinds.contains(&UploadKind::Keys));
+        // The other one does.
+        let kinds = route.sync(&c, &mut b, T0 + DAY + HOUR);
+        assert!(kinds.contains(&UploadKind::Keys));
+    }
+
+    #[test]
+    fn only_the_newest_read_marker_of_a_device_is_kept_track_of() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        let mut markers = 0;
+        for i in 0..6 {
+            let at = T0 + i * 2 * DAY;
+            b.edit("x", Kind::Setting, "value", json!(i), at);
+            markers += usize::from(route.sync(&c, &mut b, at).contains(&UploadKind::Marker));
+            a.edit("y", Kind::Setting, "value", json!(i), at);
+            // Before a tidies the route.
+            route.read(&c, &mut a, at + MIN);
+        }
+        assert!(markers > 1, "{markers}");
+        let of_b = |k: &&Known| matches!(k, Known::Marker { device, .. } if device == "b");
+        assert_eq!(a.files().values().filter(of_b).count(), 1);
+    }
+
+    // Which key file version the group is at outlives the devices' records of what they read.
+    #[test]
+    fn once_a_key_file_named_its_writer_one_that_doesnt_is_refused() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, lost) = removed_from_three(&c, &mut route);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR, 2);
+        for e in [&a, &b] {
+            assert!(e.v3_at.is_some(), "written or read");
+        }
+        // Even if a device's record says that it reads no later version.
+        a.edit("old", Kind::Device, "name", json!("Old"), T0 + 3 * HOUR);
+        assert!(a.writes_v3());
+        let two = a.current_keys().clone();
+        let to = [a.device_key().public, b.device_key().public];
+        let theirs = EpochKeys::generate(&c, 3);
+        route.put("legacy", keys::legacy_key_file(&c, &two, &theirs, &to));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 4 * HOUR, 2);
+        for e in [&a, &b] {
+            assert_eq!(e.files().get("legacy"), Some(&Known::Unreadable));
+            assert_ne!(e.current_keys(), &theirs);
+        }
+        // On a route made again too, where cursors begin anew.
+        a.route_lost();
+        assert_eq!(a.v3_at, Some(0));
+        let _ = lost;
+    }
+
+    // It waits for longer than a file that doesn't open is tried, then reads all it passed by.
+    #[test]
+    fn a_device_reads_what_it_passed_by_once_its_key_comes_however_late() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        let mut lost = registered(&c, "lost", T0);
+        let mut other = registered(&c, "other", T0);
+        let all = &mut [&mut a, &mut b, &mut lost, &mut other];
+        settle(&c, &mut route, all, T0, 2);
+        // b removes a device at the moment a lets one in, and then another.
+        let mut new = let_in(&c, &mut a, "new", T0 + HOUR);
+        b.remove("lost", T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        b.remove("other", T0 + HOUR);
+        route.sync(&c, &mut b, T0 + HOUR);
+        assert_eq!(epoch_of(&b), 3);
+        b.edit("x", Kind::Setting, "value", json!(1), T0 + HOUR + 1);
+        route.sync(&c, &mut b, T0 + HOUR + 1);
+        for i in 0..2 * u64::from(READ_TRIES) {
+            route.sync(&c, &mut new, T0 + HOUR + (i + 1) * MIN);
+            assert!(new.records().get("x").is_none());
+            assert!(!new.is_left_out(T0 + HOUR + (i + 1) * MIN));
+        }
+        // Each epoch's key in turn, then what it passed by.
+        settle(&c, &mut route, &mut [&mut a, &mut new], T0 + 2 * HOUR, 4);
+        assert_eq!(new.current_keys(), b.current_keys());
+        assert!(new.records().get("x").is_some());
+        assert_eq!(new.waiting_since, None);
+        // The device that gave it the key counts it in the epoch.
+        let record = a.records().get(&epoch_record_id(3)).unwrap();
+        assert_eq!(record.value(&member_field("new")), Some(&json!(true)));
+    }
+
+    #[test]
+    fn a_file_given_up_on_is_read_once_a_key_file_brings_its_key() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let two = EpochKeys::generate(&c, 2);
+        route.put("early", change_under(&c, &two, "b", "early", 99));
+        settle(&c, &mut route, &mut [&mut a], T0 + HOUR, 5);
+        assert_eq!(a.files().get("early"), Some(&Known::Unreadable));
+        let to = [a.device_key().public, b.device_key().public];
+        let file = keys::key_file(&c, &group(&c), &two, b.device_key(), &to, b.cursor());
+        route.put("keys", file);
+        for i in 0..2 {
+            route.sync(&c, &mut a, T0 + 3 * HOUR + i);
+        }
+        assert_eq!(a.current_keys(), &two);
+        assert!(a.records().get("early").is_some());
+    }
+
+    #[test]
+    fn key_files_of_version_2_follow_each_other() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        route.sync(&c, &mut a, T0);
+        let to = [a.device_key().public];
+        let (two, three) = (EpochKeys::generate(&c, 2), EpochKeys::generate(&c, 3));
+        route.put("two", keys::legacy_key_file(&c, &group(&c), &two, &to));
+        route.put("three", keys::legacy_key_file(&c, &two, &three, &to));
+        route.read(&c, &mut a, T0 + MIN);
+        assert_eq!(a.current_keys(), &three);
+        assert_eq!(a.v3_at, None);
+    }
+
+    // The epoch's key went to a device whose record hasn't come yet.
+    #[test]
+    fn no_tokens_are_taken_off_before_every_device_of_the_epoch_is_known() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b, _lost) = removed_from_three(&c, &mut route);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR, 2);
+        let stranger = DeviceKey::generate(&c);
+        let to = [a.device_key(), b.device_key(), &stranger].map(|k| k.public);
+        // The last may be a recovery phrase's.
+        let to = [to[2], to[0], to[1]];
+        let two = a.current_keys().clone();
+        let three = EpochKeys::generate(&c, 3);
+        route.put(
+            "three",
+            keys::key_file(&c, &two, &three, b.device_key(), &to, b.cursor()),
+        );
+        route.read(&c, &mut a, T0 + 3 * HOUR);
+        assert_eq!(a.current_keys(), &three);
+        assert_eq!(a.tokens_to_keep(T0 + 3 * HOUR), None);
+        let key = json!(b64(&stranger.public));
+        a.edit("s", Kind::Device, DEVICE_PUBLIC_KEY, key, T0 + 3 * HOUR);
+        assert!(a.tokens_to_keep(T0 + 3 * HOUR).is_some());
+    }
+
+    // Read once whole, the key file refuses what a removed device wrote after it.
+    #[test]
+    fn nothing_after_a_key_file_that_came_damaged_counts_before_it_does() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (_a, mut b, _lost) = removed_from_three(&c, &mut route);
+        let planted = change_under(&c, &group(&c), "lost", "planted", 99);
+        route.put("planted", planted);
+        let key_file = route
+            .files
+            .iter()
+            .position(|(_, bytes)| keys::is_key_file(bytes))
+            .unwrap();
+        let whole = route.files[key_file].1.clone();
+        *route.files[key_file].1.last_mut().unwrap() ^= 1;
+        route.read(&c, &mut b, T0 + 2 * HOUR);
+        assert!(b.records().get("planted").is_none());
+        route.files[key_file].1 = whole;
+        route.read(&c, &mut b, T0 + 3 * HOUR);
+        assert_eq!(epoch_of(&b), 2);
+        assert!(b.records().get("planted").is_none());
+        assert_eq!(b.files().get("planted"), Some(&Known::Refused));
+    }
+
+    #[test]
+    fn a_deleted_profile_goes_with_a_snapshot_only_of_one_who_knew_it_was_confirmed() {
+        let c = FakeCrypto::default();
+        let none = RecordSet::new();
+        let (mut a, mut b, mut route) = with_profile(&c);
+        a.delete("p", Kind::Profile, T0 + MIN);
+        route.sync(&c, &mut a, T0 + MIN);
+        route.sync(&c, &mut b, T0 + 2 * MIN);
+        let covers = |b: &Engine, seq: u64| -> Seqs { [(b.device().to_string(), seq)].into() };
+        let all = covers(&b, u64::MAX);
+        assert!(!b.drop_with_snapshot(&none, &all), "not confirmed");
+        b.confirm_profile_gone("p", T0 + 2 * MIN);
+        assert!(!b.drop_with_snapshot(&none, &all), "still to go up");
+        route.sync(&c, &mut b, T0 + 3 * MIN);
+        let before = covers(&b, b.seq - 1);
+        assert!(!b.drop_with_snapshot(&none, &before), "not merged there");
+        let has_it = b.records.clone();
+        assert!(!b.drop_with_snapshot(&has_it, &all), "still in it");
+        assert!(b.drop_with_snapshot(&none, &all));
+        assert!(b.records().get("p").is_none() && b.records().get("bk").is_none());
+    }
+
+    #[test]
+    fn a_lost_routes_cursors_mean_nothing_on_the_new_one() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, mut b) = (registered(&c, "a", T0), registered(&c, "b", T0));
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0, 2);
+        let mut new = let_in(&c, &mut a, "new", T0 + HOUR);
+        settle(&c, &mut route, &mut [&mut a, &mut new], T0 + HOUR, 2);
+        assert!(new.known().is_some_and(|at| at > 0));
+        new.sweep_after = Some(T0 + 2 * HOUR);
+        new.route_lost();
+        assert_eq!(new.known(), Some(0));
+        assert!(new.known_under.is_empty() && new.sweep_after.is_none());
     }
 }

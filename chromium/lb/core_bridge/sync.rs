@@ -15,12 +15,13 @@ use bssl_crypto::hkdf::{HkdfSha256, Salt};
 use bssl_crypto::x25519;
 use lb_core::sync::crypto::{self, Crypto, Key, Pake};
 use lb_core::sync::driver::{self, Driver, Progress, Stage, Step};
-use lb_core::sync::engine::Engine;
+use lb_core::sync::engine::{Engine, Report};
 use lb_core::sync::join::{JoinFailure, JoinStep, Joining, POLL_MS};
 use lb_core::sync::keys::{DeviceKey, EpochKeys};
 use lb_core::sync::mirror::{self, Scope};
 use lb_core::sync::own_copy;
 use lb_core::sync::pinned;
+use lb_core::sync::tabs;
 use lb_core::sync::today;
 use lb_core::sync::{history, keyed};
 use lb_core::sync::profiles::{self, Profile};
@@ -144,6 +145,9 @@ mod ffi {
         Done,
         /// Another device removed this one.
         Removed,
+        /// The store has no group and this device hadn't reached it for over a year: sync
+        /// stopped, the data stays, and sync is to be set up again (Driver::group_gone).
+        GroupGone,
     }
 
     struct SyncStep {
@@ -250,6 +254,9 @@ mod ffi {
         device_private_key: Vec<u8>,
         token: Vec<u8>,
         keys: Vec<SyncEpochKey>,
+        /// The key of a recovery phrase made here, while this device still needs it
+        /// (Engine::phrase); empty for none.
+        phrase_key: Vec<u8>,
     }
 
     /// A page another device sent to this one (lb_core::sync::sent).
@@ -278,6 +285,9 @@ mod ffi {
         /// "" when BoringSSL gives every standard test vector, and its CPace's two sides agree;
         /// otherwise what differs.
         fn sync_crypto_known_answers() -> String;
+        /// The header naming this client (`macos/159.0.8154.112-1`) for a request to `path`:
+        /// an empty name when that request doesn't carry it (lb-core's `store::client_header`).
+        fn sync_client_header(path: &str, platform: &str, release: &str) -> SyncHeader;
 
         /// A new group, started by this device: a new device key, store token and epoch key.
         fn sync_start_group(
@@ -336,6 +346,17 @@ mod ffi {
         /// Whether this device has read the group's files since it joined or started it
         /// (Driver::has_read).
         fn has_read(self: &SyncSession) -> bool;
+        /// Whether the group is gone from the store after this device hadn't reached it for
+        /// over a year (Driver::group_gone): sync stopped and Settings → Sync asks for it to be
+        /// set up again.
+        fn group_gone(self: &SyncSession) -> bool;
+        /// Whether this device took the group's records in place of its own, back after over a
+        /// year away, and the shell hasn't noted it (Engine::replaced_after_away): it replaces
+        /// what its models have with the records before it mirrors them again.
+        fn replaced_after_away(self: &SyncSession) -> bool;
+        /// The shell has that on disk (Engine::replacement_noted). Whether there is something to
+        /// save.
+        fn replacement_noted(self: &mut SyncSession) -> bool;
         /// The id each of the device's spaces (each one's id, name and profile's sync id, in
         /// order) takes on meeting the group's spaces (spaces::adopted_ids).
         fn space_ids(
@@ -364,21 +385,77 @@ mod ffi {
         /// The live records of `kind` as a JSON array of `{"id", "fields": {name: value}}`.
         fn records_json(self: &SyncSession, kind: &str) -> String;
 
-        /// A platform tree's changes (lb_core::sync::mirror): `kinds` comma-separated,
-        /// `nodes_json` its nodes in order (mirror::nodes_to_json's format), within the records
-        /// whose `scope_field` is `scope_value_json` ("" for all). Adds, moves and edits only: a
-        /// node the platform removed is deleted with `delete_record`, so a tree that just doesn't
-        /// have other devices' nodes yet deletes nothing. Only what changed on the platform since
-        /// its tree last went up is written (Engine::mirror_local), and a node made again after
-        /// its record was deleted brings the record back.
+        /// A platform's report of its tree (lb_core::sync::mirror, Engine::mirror_local):
+        /// `kinds` comma-separated, `nodes_json` its nodes in order (mirror::nodes_to_json's
+        /// format), within the records whose `scope_field` is `scope_value_json` ("" for all).
+        /// `applied`: the tree after applying `mirror_target`'s, which becomes the base and
+        /// sends nothing; otherwise the tree changed here, and what changed since the base goes
+        /// up, a node the base had and the tree hasn't deleted. Kinds kept by key send only the
+        /// items that changed (a removed one with `delete_record`). Whether there is something
+        /// to save now; the base is saved later (`settle_bases`).
         fn mirror_local(
             self: &mut SyncSession,
             kinds: &str,
             scope_field: &str,
             scope_value_json: &str,
             nodes_json: &str,
+            applied: bool,
             now_ms: u64,
         ) -> bool;
+        /// The base of the tree of `kinds` within the scope (Engine::mirror_base), in
+        /// mirror::nodes_to_json's format; "null" without one: it wasn't reported since sync was
+        /// turned on or this device joined, and the platform meets the group (the records win
+        /// where they have a node, and the rest goes up).
+        fn mirror_base(
+            self: &SyncSession,
+            kinds: &str,
+            scope_field: &str,
+            scope_value_json: &str,
+        ) -> String;
+        /// Drops that base, or every mirror's: the model isn't the one it is of
+        /// (Engine::forget_base, Engine::forget_bases). Whether there was one, to save.
+        fn forget_base(
+            self: &mut SyncSession,
+            kinds: &str,
+            scope_field: &str,
+            scope_value_json: &str,
+        ) -> bool;
+        fn forget_bases(self: &mut SyncSession) -> bool;
+        /// Brings the saved bases up to date with the models on disk (Engine::settle_bases):
+        /// all of them when every model is `written`.
+        fn settle_bases(self: &mut SyncSession, written: bool) -> SyncSettled;
+        /// A space's pinned and today tabs here, each in order (in pinned::tabs_to_json's format,
+        /// each with its saved sync id, empty for none; "" for a part that doesn't sync here),
+        /// reported after a change here or after the records were `applied` (tabs::mirror_tabs):
+        /// each gets its id, `others` being the sync ids of the device's other tabs (a part that
+        /// doesn't sync, and other spaces'). The tabs with their ids, to keep.
+        fn mirror_tabs(
+            self: &mut SyncSession,
+            space: &str,
+            pinned_json: &str,
+            today_json: &str,
+            others: &Vec<String>,
+            applied: bool,
+            now_ms: u64,
+        ) -> SyncTabsMirrored;
+        /// The pinned (or today) tabs of `space` the records describe, in pinned::tabs_to_json's
+        /// format (tabs::tabs_target).
+        fn tabs_target(self: &SyncSession, space: &str, pinned: bool) -> String;
+        /// The deleted profiles this device hasn't confirmed (Engine::unconfirmed_profiles).
+        fn unconfirmed_profiles(self: &SyncSession) -> Vec<String>;
+        /// Confirms that this device no longer has deleted profile `id`.
+        fn confirm_profile_gone(self: &mut SyncSession, id: &str, now_ms: u64) -> bool;
+        /// Keeps deleted profile `id` under its derived new id (Engine::renew_profile): the new
+        /// id, "" when it isn't deleted.
+        fn renew_profile(self: &mut SyncSession, id: &str, now_ms: u64) -> String;
+        /// The id each of the device's profiles (ids and names, in order) takes on meeting the
+        /// group's (Engine::meet_profiles).
+        fn meet_profiles(
+            self: &mut SyncSession,
+            ids: &Vec<String>,
+            names: &Vec<String>,
+            now_ms: u64,
+        ) -> SyncProfilesMet;
         /// The tree the records describe, in the same format: what the platform applies.
         fn mirror_target(
             self: &SyncSession,
@@ -387,12 +464,6 @@ mod ffi {
             scope_value_json: &str,
         ) -> String;
 
-        /// A space's pinned tabs and pinned groups as the mirror's nodes (lb_core::sync::pinned),
-        /// each tab with its record id: `tabs_json` in pinned::tabs_to_json's format, without
-        /// ids. "[]" for anything else.
-        fn sync_pinned_nodes(space: &str, tabs_json: &str) -> String;
-        /// The pinned tabs the mirror's target for one space describes, in tabs_to_json's format.
-        fn sync_pinned_tabs(nodes_json: &str) -> String;
         /// Whether coming to the front checks now, `since_last_ms` after the last check ended
         /// (-1: none has since the browser opened), unless one runs (`checking`;
         /// schedule::check_on_front).
@@ -409,29 +480,48 @@ mod ffi {
             unreachable: bool,
             full: bool,
         ) -> SyncStatus;
-        /// For each synced pinned tab's link (`wanted`), the index of the device's pinned tab it is
-        /// among `live` (their links), or -1 for one to add (pinned::matching).
-        fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64>;
-        /// A space's grouped today tabs (`tabs_json` in pinned::tabs_to_json's format, each with
-        /// the id its device keeps for it) as the mirror's nodes (today::to_nodes).
-        fn sync_today_nodes(space: &str, tabs_json: &str) -> String;
-        /// The grouped today tabs the mirror's target for one space describes, in
-        /// pinned::tabs_to_json's format.
-        fn sync_today_tabs(nodes_json: &str) -> String;
-        /// For each synced today tab's id (`wanted`), the index of the device's grouped today
-        /// tab with that id among `live` (their ids), or -1 for one to add (today::matching).
-        fn sync_today_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64>;
+        /// For each synced tab (`wanted_ids` and `wanted_links`), the index of the device's tab it
+        /// is among `live_ids` and `live_links` (empty id: none saved yet), or -1 for one to add
+        /// (tabs::matching).
+        fn sync_tabs_matching(
+            live_ids: &Vec<String>,
+            live_links: &Vec<String>,
+            wanted_ids: &Vec<String>,
+            wanted_links: &Vec<String>,
+        ) -> Vec<i64>;
         /// Which of a window's today tabs in groups (their sync ids, in order) need a new id
         /// (today::needs_new_ids).
         fn sync_today_needs_new_ids(ids: &Vec<String>) -> Vec<bool>;
         /// A profile's items of `kind` (a kind kept by key: `setting`, `address`,
         /// `history_visit`, `extension`), keyed::to_json's format, as the mirror's nodes.
         fn sync_keyed_nodes(kind: &str, profile: &str, items_json: &str) -> String;
+        /// The items of `kind` (kept by key, or `setting`) that a mirror's nodes (its base) have,
+        /// in keyed::to_json's format.
+        fn sync_keyed_items(kind: &str, nodes_json: &str) -> String;
         /// The record id of a profile's item `key` of `kind` (keyed::record_id).
         fn sync_keyed_id(kind: &str, profile: &str, key: &str) -> String;
+        /// The items of `local_json` the model has, as in `model_json` (keyed::in_model): what a
+        /// mirror whose model answers later reports as applied.
+        fn sync_keyed_in_model(local_json: &str, model_json: &str) -> String;
+        /// Those it hasn't, each with what it has instead (keyed::awaited), for
+        /// `sync_keyed_changed`.
+        fn sync_keyed_awaited(local_json: &str, model_json: &str) -> String;
+        /// What changed in a profile's items of `kind` here since they last went up or came
+        /// down, at `now_ms` (keyed::changed_awaiting).
+        fn sync_keyed_changed(
+            kind: &str,
+            known_json: &str,
+            local_json: &str,
+            model_json: &str,
+            awaited_json: &str,
+            now_ms: i64,
+        ) -> SyncSettingsChanged;
+        /// Whether the items here aren't of the model the base (`known_json`) is of: its store
+        /// was lost (keyed::lost).
+        fn sync_keyed_lost(kind: &str, known_json: &str, local_json: &str) -> bool;
         /// What makes a profile's items of `kind` here (`local_json`) and the mirror's target for
         /// them (`target_json`, its nodes) agree at `now_ms` (keyed::plan; history::plan for
-        /// `history_visit`).
+        /// `history_visit`, keyed::plan_addresses for `address`).
         fn sync_keyed_plan(
             kind: &str,
             local_json: &str,
@@ -454,22 +544,19 @@ mod ffi {
             archived: u32,
         ) -> bool;
         /// own_copy::sends_own_copy over the kept state (`state` "": not replacing; `profile`
-        /// "": a mirror of every profile): whether the mirror sends its copy up, and the state to
-        /// keep.
-        fn sync_own_copy_sends(state: &str, mirror: &str, profile: &str) -> SyncOwnCopySends;
+        /// "": a mirror of every profile; `space` "": not one of a space's): whether the mirror
+        /// sends its copy up.
+        fn sync_own_copy_sends(state: &str, mirror: &str, profile: &str, space: &str) -> bool;
+        /// own_copy::took_groups_copy and own_copy::met_spaces: the state to keep ("" when not
+        /// replacing).
+        fn sync_own_copy_took(state: &str, mirror: &str) -> String;
+        fn sync_own_copy_met_spaces(state: &str, spaces: &Vec<String>) -> String;
         /// own_copy::met_profiles_in: the state to keep ("" when not replacing).
         fn sync_own_copy_met_profiles(state: &str, target_json: &str) -> String;
         /// own_copy::group_had.
         fn sync_own_copy_group_had(state: &str, profile: &str) -> bool;
         /// The device's profiles (each one's id and name, in order) as the mirror's nodes.
         fn sync_profile_nodes(ids: &Vec<String>, names: &Vec<String>) -> String;
-        /// The id each of the device's profiles takes on meeting the group's, which the mirror's
-        /// target for profiles (`target_json`) describes (profiles::adopted_ids).
-        fn sync_profile_ids(
-            ids: &Vec<String>,
-            names: &Vec<String>,
-            target_json: &str,
-        ) -> Vec<String>;
         /// What changes the device's profiles to match the mirror's target (profiles::changes).
         fn sync_profile_changes(
             ids: &Vec<String>,
@@ -482,14 +569,25 @@ mod ffi {
         /// The record id of a profile's setting `key` (settings::record_id).
         fn sync_setting_id(profile: &str, key: &str) -> String;
         /// What changed in a profile's settings here (`local_json`) since they last went up or came
-        /// down (`known_json`), both in settings::to_json's format (settings::changed).
-        fn sync_settings_changed(known_json: &str, local_json: &str) -> SyncSettingsChanged;
+        /// down (`known_json`), both in settings::to_json's format, `unchosen` the keys of those
+        /// nobody chose here (settings::changed).
+        fn sync_settings_changed(
+            known_json: &str,
+            local_json: &str,
+            unchosen: &Vec<String>,
+        ) -> SyncSettingsChanged;
+        /// Whether the search engine is the user's again (settings::shows_again): it meets the
+        /// group's.
+        fn sync_settings_show_again(known_json: &str, local_json: &str) -> bool;
+        /// The search engine's value while an extension or a policy sets it (settings::held).
+        fn sync_setting_held() -> String;
         /// What makes a profile's settings here (`local_json`) and the mirror's target for them
         /// (`target_json`, its nodes) agree (settings::plan).
         fn sync_settings_plan(
             local_json: &str,
             target_json: &str,
             meeting: bool,
+            unchosen: &Vec<String>,
         ) -> SyncSettingsPlan;
 
         fn devices(self: &SyncSession, now_ms: u64) -> Vec<SyncDevice>;
@@ -580,15 +678,34 @@ mod ffi {
         fn offer_cancel(self: &mut SyncSession) -> SyncRequest;
     }
 
+    /// tabs::mirror_tabs's answer: each part's tabs with their ids (pinned::tabs_to_json's
+    /// format, "" for a part that doesn't sync), and whether the state changed.
+    struct SyncTabsMirrored {
+        pinned_json: String,
+        today_json: String,
+        changed: bool,
+    }
+
+    /// Engine::meet_profiles's answer: each profile's id, and whether the state changed.
+    struct SyncProfilesMet {
+        ids: Vec<String>,
+        changed: bool,
+    }
+
+    /// engine::Settled: whether the state changed, to save, and whether to ask again later.
+    struct SyncSettled {
+        save: bool,
+        again: bool,
+    }
+
     /// What a device does to its profiles so they match the records (profiles::changes):
-    /// profiles to make (`create_ids`, `create_names`), its profiles to rename (indexes into the
-    /// profiles given, `rename_to` their names) and those deleted elsewhere (`gone`).
+    /// profiles to make (`create_ids`, `create_names`) and its profiles to rename (indexes into
+    /// the profiles given, `rename_to` their names).
     struct SyncProfileChanges {
         create_ids: Vec<String>,
         create_names: Vec<String>,
         rename: Vec<i64>,
         rename_to: Vec<String>,
-        gone: Vec<i64>,
     }
 
     /// settings::Plan: the settings to set here (`apply_json`, settings::to_json's format), to
@@ -601,18 +718,12 @@ mod ffi {
 
     /// keyed::Plan (history::Plan): the items to set here (`apply_json`, keyed::to_json's
     /// format), to remove here (their keys), to send up (`upload_json`) and whose records go
-    /// (`expired`, history's only).
-    /// sync_own_copy_sends's answer.
-    struct SyncOwnCopySends {
-        sends: bool,
-        state: String,
-    }
-
+    /// (`twins`: addresses equal to another one's).
     struct SyncKeyedPlan {
         apply_json: String,
         remove: Vec<String>,
         upload_json: String,
-        expired: Vec<String>,
+        twins: Vec<String>,
     }
 
     /// settings::Changed (keyed::changed, for every kind kept by key): the items to send up
@@ -647,16 +758,6 @@ pub struct SyncSession {
     restoring: Option<Restoring>,
     /// A recovery phrase being made, until the store let its token in.
     phrase: Option<RecoveryPhrase>,
-}
-
-fn sync_pinned_nodes(space: &str, tabs_json: &str) -> String {
-    let tabs = pinned::tabs_from_json(tabs_json).unwrap_or_default();
-    mirror::nodes_to_json(&pinned::to_nodes(space, &pinned::with_ids(B, space, &tabs)))
-}
-
-fn sync_pinned_tabs(nodes_json: &str) -> String {
-    let nodes = mirror::nodes_from_json(nodes_json).unwrap_or_default();
-    pinned::tabs_to_json(&pinned::from_nodes(&nodes))
 }
 
 fn sync_check_on_front(checking: bool, since_last_ms: i64) -> bool {
@@ -724,13 +825,6 @@ fn sync_status(
     }
 }
 
-fn sync_pinned_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64> {
-    pinned::matching(live, wanted)
-        .into_iter()
-        .map(|i| i.map_or(-1, |i| i as i64))
-        .collect()
-}
-
 fn profiles_of(ids: &[String], names: &[String]) -> Vec<Profile> {
     ids.iter()
         .zip(names)
@@ -745,25 +839,23 @@ fn target_profiles(target_json: &str) -> Vec<Profile> {
     profiles::from_nodes(&mirror::nodes_from_json(target_json).unwrap_or_default())
 }
 
-fn sync_today_nodes(space: &str, tabs_json: &str) -> String {
-    let tabs = pinned::tabs_from_json(tabs_json).unwrap_or_default();
-    mirror::nodes_to_json(&today::to_nodes(space, &tabs))
-}
-
-fn sync_today_tabs(nodes_json: &str) -> String {
-    let nodes = mirror::nodes_from_json(nodes_json).unwrap_or_default();
-    pinned::tabs_to_json(&today::from_nodes(&nodes))
+fn sync_tabs_matching(
+    live_ids: &Vec<String>,
+    live_links: &Vec<String>,
+    wanted_ids: &Vec<String>,
+    wanted_links: &Vec<String>,
+) -> Vec<i64> {
+    let zip = |ids: &Vec<String>, links: &Vec<String>| -> Vec<(String, String)> {
+        ids.iter().cloned().zip(links.iter().cloned()).collect()
+    };
+    tabs::matching(&zip(live_ids, live_links), &zip(wanted_ids, wanted_links))
+        .into_iter()
+        .map(|i| i.map_or(-1, |i| i as i64))
+        .collect()
 }
 
 fn sync_today_needs_new_ids(ids: &Vec<String>) -> Vec<bool> {
     today::needs_new_ids(ids)
-}
-
-fn sync_today_matching(live: &Vec<String>, wanted: &Vec<String>) -> Vec<i64> {
-    today::matching(live, wanted)
-        .into_iter()
-        .map(|i| i.map_or(-1, |i| i as i64))
-        .collect()
 }
 
 fn sync_keyed_nodes(kind: &str, profile: &str, items_json: &str) -> String {
@@ -771,8 +863,57 @@ fn sync_keyed_nodes(kind: &str, profile: &str, items_json: &str) -> String {
     mirror::nodes_to_json(&keyed::to_nodes(B, &Kind::from_name(kind), profile, &items))
 }
 
+fn sync_keyed_items(kind: &str, nodes_json: &str) -> String {
+    let nodes = mirror::nodes_from_json(nodes_json).unwrap_or_default();
+    keyed::to_json(&keyed::from_nodes(&Kind::from_name(kind), &nodes))
+}
+
 fn sync_keyed_id(kind: &str, profile: &str, key: &str) -> String {
     keyed::record_id(B, &Kind::from_name(kind), profile, key)
+}
+
+fn sync_keyed_in_model(local_json: &str, model_json: &str) -> String {
+    let local = keyed::from_json(local_json).unwrap_or_default();
+    let model = keyed::from_json(model_json).unwrap_or_default();
+    keyed::to_json(&keyed::in_model(&local, &model))
+}
+
+fn sync_keyed_awaited(local_json: &str, model_json: &str) -> String {
+    let local = keyed::from_json(local_json).unwrap_or_default();
+    let model = keyed::from_json(model_json).unwrap_or_default();
+    keyed::to_json(&keyed::awaited(&local, &model))
+}
+
+fn sync_keyed_changed(
+    kind: &str,
+    known_json: &str,
+    local_json: &str,
+    model_json: &str,
+    awaited_json: &str,
+    now_ms: i64,
+) -> ffi::SyncSettingsChanged {
+    let known = keyed::from_json(known_json).unwrap_or_default();
+    let local = keyed::from_json(local_json).unwrap_or_default();
+    let model = keyed::from_json(model_json).unwrap_or_default();
+    let awaited = keyed::awaited_from_json(awaited_json).unwrap_or_default();
+    let changed = keyed::changed_awaiting(
+        &Kind::from_name(kind),
+        &known,
+        &local,
+        &model,
+        &awaited,
+        u64::try_from(now_ms).unwrap_or(0),
+    );
+    ffi::SyncSettingsChanged {
+        set_json: keyed::to_json(&changed.set),
+        gone: changed.gone,
+    }
+}
+
+fn sync_keyed_lost(kind: &str, known_json: &str, local_json: &str) -> bool {
+    let known = keyed::from_json(known_json).unwrap_or_default();
+    let local = keyed::from_json(local_json).unwrap_or_default();
+    keyed::lost(&Kind::from_name(kind), &known, &local)
 }
 
 fn sync_keyed_plan(
@@ -786,21 +927,16 @@ fn sync_keyed_plan(
     let local = keyed::from_json(local_json).unwrap_or_default();
     let nodes = mirror::nodes_from_json(target_json).unwrap_or_default();
     let target = keyed::from_nodes(&kind, &nodes);
-    if kind == Kind::HistoryVisit {
-        let plan = history::plan(&local, &target, meeting, now_ms);
-        return ffi::SyncKeyedPlan {
-            apply_json: keyed::to_json(&plan.apply),
-            remove: plan.remove,
-            upload_json: keyed::to_json(&plan.upload),
-            expired: plan.expired,
-        };
-    }
-    let plan = keyed::plan(&local, &target, meeting);
+    let (plan, twins) = match kind {
+        Kind::HistoryVisit => (history::plan(&local, &target, meeting, now_ms), vec![]),
+        Kind::Address => keyed::plan_addresses(&local, &target, meeting),
+        _ => (keyed::plan(&local, &target, meeting), vec![]),
+    };
     ffi::SyncKeyedPlan {
         apply_json: keyed::to_json(&plan.apply),
         remove: plan.remove,
         upload_json: keyed::to_json(&plan.upload),
-        expired: vec![],
+        twins,
     }
 }
 
@@ -826,33 +962,37 @@ fn sync_own_copy_asks(profiles: u32, spaces: u32, bookmarks: u32, pinned: u32, a
     })
 }
 
-fn some_state(state: &str) -> Option<&str> {
-    (!state.is_empty()).then_some(state)
+fn some_text(text: &str) -> Option<&str> {
+    (!text.is_empty()).then_some(text)
 }
 
-fn sync_own_copy_sends(state: &str, mirror: &str, profile: &str) -> ffi::SyncOwnCopySends {
-    let (sends, state) =
-        own_copy::sends_own_copy(some_state(state), mirror, some_state(profile));
-    ffi::SyncOwnCopySends {
-        sends,
-        state: state.unwrap_or_default(),
-    }
+fn sync_own_copy_sends(state: &str, mirror: &str, profile: &str, space: &str) -> bool {
+    own_copy::sends_own_copy(
+        some_text(state),
+        mirror,
+        some_text(profile),
+        some_text(space),
+    )
+}
+
+fn sync_own_copy_took(state: &str, mirror: &str) -> String {
+    own_copy::took_groups_copy(some_text(state), mirror).unwrap_or_default()
+}
+
+fn sync_own_copy_met_spaces(state: &str, spaces: &Vec<String>) -> String {
+    own_copy::met_spaces(some_text(state), spaces).unwrap_or_default()
 }
 
 fn sync_own_copy_met_profiles(state: &str, target_json: &str) -> String {
-    own_copy::met_profiles_in(some_state(state), target_json).unwrap_or_default()
+    own_copy::met_profiles_in(some_text(state), target_json).unwrap_or_default()
 }
 
 fn sync_own_copy_group_had(state: &str, profile: &str) -> bool {
-    own_copy::group_had(some_state(state), profile)
+    own_copy::group_had(some_text(state), profile)
 }
 
 fn sync_profile_nodes(ids: &Vec<String>, names: &Vec<String>) -> String {
     mirror::nodes_to_json(&profiles::to_nodes(&profiles_of(ids, names)))
-}
-
-fn sync_profile_ids(ids: &Vec<String>, names: &Vec<String>, target_json: &str) -> Vec<String> {
-    profiles::adopted_ids(&profiles_of(ids, names), &target_profiles(target_json))
 }
 
 fn sync_profile_changes(
@@ -866,7 +1006,6 @@ fn sync_profile_changes(
         create_names: c.create.into_iter().map(|p| p.name).collect(),
         rename: c.rename.iter().map(|(i, _)| *i as i64).collect(),
         rename_to: c.rename.into_iter().map(|(_, name)| name).collect(),
-        gone: c.gone.into_iter().map(|i| i as i64).collect(),
     }
 }
 
@@ -879,10 +1018,15 @@ fn sync_setting_id(profile: &str, key: &str) -> String {
     settings::record_id(B, profile, key)
 }
 
-fn sync_settings_plan(local_json: &str, target_json: &str, meeting: bool) -> ffi::SyncSettingsPlan {
+fn sync_settings_plan(
+    local_json: &str,
+    target_json: &str,
+    meeting: bool,
+    unchosen: &Vec<String>,
+) -> ffi::SyncSettingsPlan {
     let local = settings::from_json(local_json).unwrap_or_default();
     let target = settings::from_nodes(&mirror::nodes_from_json(target_json).unwrap_or_default());
-    let plan = settings::plan(&local, &target, meeting);
+    let plan = settings::plan(&local, &target, meeting, &unchosen.iter().cloned().collect());
     ffi::SyncSettingsPlan {
         apply_json: settings::to_json(&plan.apply),
         remove: plan.remove,
@@ -890,14 +1034,34 @@ fn sync_settings_plan(local_json: &str, target_json: &str, meeting: bool) -> ffi
     }
 }
 
-fn sync_settings_changed(known_json: &str, local_json: &str) -> ffi::SyncSettingsChanged {
+fn sync_settings_show_again(known_json: &str, local_json: &str) -> bool {
     let known = settings::from_json(known_json).unwrap_or_default();
     let local = settings::from_json(local_json).unwrap_or_default();
-    let changed = settings::changed(&known, &local);
+    settings::shows_again(&known, &local)
+}
+
+fn sync_setting_held() -> String {
+    settings::held().to_string()
+}
+
+fn sync_settings_changed(
+    known_json: &str,
+    local_json: &str,
+    unchosen: &Vec<String>,
+) -> ffi::SyncSettingsChanged {
+    let known = settings::from_json(known_json).unwrap_or_default();
+    let local = settings::from_json(local_json).unwrap_or_default();
+    let changed = settings::changed(&known, &local, &unchosen.iter().cloned().collect());
     ffi::SyncSettingsChanged {
         set_json: settings::to_json(&changed.set),
         gone: changed.gone,
     }
+}
+
+fn sync_client_header(path: &str, platform: &str, release: &str) -> ffi::SyncHeader {
+    let (name, value) = lb_core::sync::store::client_header(path, platform, release)
+        .unwrap_or_default();
+    ffi::SyncHeader { name, value }
 }
 
 fn sync_crypto_known_answers() -> String {
@@ -960,8 +1124,15 @@ fn sync_load(saved: &str, secrets: &SyncSecrets) -> Box<SyncSession> {
         keys.push(EpochKeys::derive(B, k.epoch, sync_key));
     }
     match Driver::load(saved, DeviceKey::from_private(B, private), keys, token) {
-        Ok(driver) => Box::new(SyncSession {
-            driver: Some(driver),
+        Ok(mut driver) => Box::new(SyncSession {
+            driver: {
+                if let Some(phrase) = key32(&secrets.phrase_key) {
+                    driver
+                        .engine_mut()
+                        .keep_phrase(&DeviceKey::from_private(B, phrase));
+                }
+                Some(driver)
+            },
             error: String::new(),
             activity: Activity::InUse,
             misses: 0,
@@ -1077,6 +1248,11 @@ fn to_request(r: store::Request) -> SyncRequest {
     }
 }
 
+/// The engine's name for a mirror, as SyncService's MirrorTargets names it: its kinds and scope.
+fn mirror_name(kinds: &str, scope_field: &str, scope_value_json: &str) -> String {
+    format!("{kinds}|{scope_field}|{scope_value_json}")
+}
+
 fn parse_kinds(kinds: &str) -> Vec<Kind> {
     kinds
         .split(',')
@@ -1104,6 +1280,7 @@ impl SyncSession {
                 device_private_key: vec![],
                 token: vec![],
                 keys: vec![],
+                phrase_key: vec![],
             };
         };
         SyncSecrets {
@@ -1118,6 +1295,11 @@ impl SyncSession {
                     sync_key: k.sync_key.to_vec(),
                 })
                 .collect(),
+            phrase_key: d
+                .engine()
+                .phrase()
+                .map(|key| key.private.to_vec())
+                .unwrap_or_default(),
         }
     }
 
@@ -1200,6 +1382,10 @@ impl SyncSession {
                 kind: SyncStepKind::Removed,
                 ..done(Outcome::Checked, self.activity)
             },
+            Step::GroupGone => SyncStep {
+                kind: SyncStepKind::GroupGone,
+                ..done(Outcome::Checked, self.activity)
+            },
         }
     }
 
@@ -1209,6 +1395,22 @@ impl SyncSession {
 
     fn has_read(&self) -> bool {
         self.driver.as_ref().is_some_and(Driver::has_read)
+    }
+
+    fn group_gone(&self) -> bool {
+        self.driver.as_ref().is_some_and(Driver::group_gone)
+    }
+
+    fn replaced_after_away(&self) -> bool {
+        self.driver
+            .as_ref()
+            .is_some_and(|d| d.engine().replaced_after_away())
+    }
+
+    fn replacement_noted(&mut self) -> bool {
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().replacement_noted())
     }
 
     fn space_ids(
@@ -1288,23 +1490,144 @@ impl SyncSession {
         scope_field: &str,
         scope_value_json: &str,
         nodes_json: &str,
+        applied: bool,
         now_ms: u64,
     ) -> bool {
         let (Some(d), Some(nodes)) = (&mut self.driver, mirror::nodes_from_json(nodes_json)) else {
             return false;
         };
-        // Named as SyncService's MirrorTargets names it: its kinds and scope.
-        let name = format!("{kinds}|{scope_field}|{scope_value_json}");
+        let name = mirror_name(kinds, scope_field, scope_value_json);
         let kinds = parse_kinds(kinds);
         // Kinds kept by key send only the items that changed; the trees send all their nodes.
-        let whole = !kinds.iter().all(Kind::kept_by_key);
+        let report = if applied {
+            Report::Applied
+        } else if kinds.iter().all(Kind::kept_by_key) {
+            Report::Items
+        } else {
+            Report::Changed
+        };
         let scope_value = serde_json::from_str::<Value>(scope_value_json).ok();
         let scope = scope_value.as_ref().map(|value| Scope {
             field: scope_field,
             value,
         });
         d.engine_mut()
-            .mirror_local(&name, &nodes, &kinds, scope, whole, now_ms)
+            .mirror_local(&name, &nodes, &kinds, scope, report, now_ms)
+    }
+
+    fn mirror_base(&self, kinds: &str, scope_field: &str, scope_value_json: &str) -> String {
+        self.driver
+            .as_ref()
+            .and_then(|d| {
+                d.engine()
+                    .mirror_base(&mirror_name(kinds, scope_field, scope_value_json))
+                    .map(mirror::nodes_to_json)
+            })
+            .unwrap_or_else(|| "null".into())
+    }
+
+    fn forget_base(&mut self, kinds: &str, scope_field: &str, scope_value_json: &str) -> bool {
+        let name = mirror_name(kinds, scope_field, scope_value_json);
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().forget_base(&name))
+    }
+
+    fn forget_bases(&mut self) -> bool {
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().forget_bases())
+    }
+
+    fn settle_bases(&mut self, written: bool) -> ffi::SyncSettled {
+        let Some(d) = &mut self.driver else {
+            return ffi::SyncSettled {
+                save: false,
+                again: false,
+            };
+        };
+        let settled = d.engine_mut().settle_bases(written);
+        ffi::SyncSettled {
+            save: settled.save,
+            again: settled.again,
+        }
+    }
+
+    fn mirror_tabs(
+        &mut self,
+        space: &str,
+        pinned_json: &str,
+        today_json: &str,
+        others: &Vec<String>,
+        applied: bool,
+        now_ms: u64,
+    ) -> ffi::SyncTabsMirrored {
+        let Some(d) = &mut self.driver else {
+            return ffi::SyncTabsMirrored {
+                pinned_json: pinned_json.to_string(),
+                today_json: today_json.to_string(),
+                changed: false,
+            };
+        };
+        let parts = tabs::Parts {
+            pinned: some_text(pinned_json).and_then(pinned::tabs_from_json),
+            today: some_text(today_json).and_then(pinned::tabs_from_json),
+        };
+        let (parts, changed) =
+            tabs::mirror_tabs(d.engine_mut(), B, space, &parts, others, applied, now_ms);
+        let json = |tabs: Option<Vec<pinned::PinnedTab>>| {
+            tabs.map(|t| pinned::tabs_to_json(&t)).unwrap_or_default()
+        };
+        ffi::SyncTabsMirrored {
+            pinned_json: json(parts.pinned),
+            today_json: json(parts.today),
+            changed,
+        }
+    }
+
+    fn tabs_target(&self, space: &str, pinned: bool) -> String {
+        match &self.driver {
+            Some(d) => pinned::tabs_to_json(&tabs::tabs_target(d.engine(), space, pinned)),
+            None => "null".into(),
+        }
+    }
+
+    fn unconfirmed_profiles(&self) -> Vec<String> {
+        self.driver
+            .as_ref()
+            .map(|d| d.engine().unconfirmed_profiles())
+            .unwrap_or_default()
+    }
+
+    fn confirm_profile_gone(&mut self, id: &str, now_ms: u64) -> bool {
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().confirm_profile_gone(id, now_ms))
+    }
+
+    fn renew_profile(&mut self, id: &str, now_ms: u64) -> String {
+        self.driver
+            .as_mut()
+            .and_then(|d| d.engine_mut().renew_profile(B, id, now_ms))
+            .unwrap_or_default()
+    }
+
+    fn meet_profiles(
+        &mut self,
+        ids: &Vec<String>,
+        names: &Vec<String>,
+        now_ms: u64,
+    ) -> ffi::SyncProfilesMet {
+        let Some(d) = &mut self.driver else {
+            return ffi::SyncProfilesMet {
+                ids: ids.clone(),
+                changed: false,
+            };
+        };
+        let (ids, changed) = d
+            .engine_mut()
+            .meet_profiles(B, &profiles_of(ids, names), now_ms);
+        ffi::SyncProfilesMet { ids, changed }
     }
 
     fn mirror_target(&self, kinds: &str, scope_field: &str, scope_value_json: &str) -> String {

@@ -68,15 +68,19 @@ class AddressMirror : public KeyedMirror, public AddressDataManager::Observer {
            autofill::prefs::IsAutofillProfileEnabled(profile()->GetPrefs());
   }
 
-  base::DictValue Local() override {
+  std::optional<base::DictValue> Model() override {
     base::DictValue items;
     for (const AutofillProfile* address : addresses_->GetProfilesByRecordType(
              AutofillProfile::RecordType::kLocalOrSyncable)) {
       items.Set(address->guid(), AddressValue(*address));
     }
+    return items;
+  }
+
+  base::DictValue Local() override {
     // Addresses are saved to a database first: what the mirror applied shows as applied until
     // they are, so the notice that follows isn't taken for an edit made here.
-    return applied_.Overlay(std::move(items), base::Time::Now());
+    return applied_.Overlay(*Model(), base::Time::Now());
   }
 
   void Set(const std::string& guid, const base::Value& value) override {

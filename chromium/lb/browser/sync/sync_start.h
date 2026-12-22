@@ -44,14 +44,20 @@ class MirrorTargets {
   // The mirror's copy went up.
   void Exported(const std::string& mirror);
 
+  // Records were deleted by their ids, of whatever mirror: a target asked for before has them, and
+  // applying it would bring them back.
+  void Deleted();
+
   // What a target of the mirror asked for now keeps, for Current.
   int Asked(const std::string& mirror) const;
 
-  // Whether a target of the mirror asked for at `asked` has what its copy last sent up.
+  // Whether a target of the mirror asked for at `asked` has what its copy last sent up, deletes
+  // included.
   bool Current(const std::string& mirror, int asked) const;
 
  private:
   std::map<std::string, int> exports_;
+  int deletes_ = 0;
 };
 
 }  // namespace lb

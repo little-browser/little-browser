@@ -58,11 +58,31 @@ bool LoadableSyncState(std::string_view state) {
   return base::IsStringUTF8(state);
 }
 
+bool SyncStopped(SyncState state) {
+  return state == SyncState::kRemoved || state == SyncState::kGroupGone;
+}
+
+SyncState LoadedSyncState(bool group_gone) {
+  return group_gone ? SyncState::kGroupGone : SyncState::kOn;
+}
+
+std::optional<SyncState> StateAfterStopping(SyncState stopped, bool turning_off) {
+  if (turning_off) {
+    return std::nullopt;
+  }
+  return stopped;
+}
+
+ProfilesStart ProfilesStartFor(bool sends_own_copy) {
+  return sends_own_copy ? ProfilesStart::kSendThenApply : ProfilesStart::kApplyThenSend;
+}
+
 TurnOnStep TurnOnFrom(SyncState state) {
   switch (state) {
     case SyncState::kOff:
       return TurnOnStep::kStart;
     case SyncState::kRemoved:
+    case SyncState::kGroupGone:
       return TurnOnStep::kForgetFirst;
     case SyncState::kLoading:
     case SyncState::kOn:

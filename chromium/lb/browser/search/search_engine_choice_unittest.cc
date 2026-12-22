@@ -65,6 +65,20 @@ TEST_F(SearchEngineChoiceTest, GoogleIsOursSearchOnlyAndAddedOnce) {
   EXPECT_EQ(service().GetDefaultSearchProvider(), google);
 }
 
+// Only ungoogled-chromium's stand-in: Android's engine of the same id is a real one.
+TEST_F(SearchEngineChoiceTest, OnlyNoSearchIsNoSearchEngine) {
+  TemplateURLData data;
+  data.SetShortName(u"No Search");
+  data.SetKeyword(u"nosearch");
+  data.SetURL("http://{searchTerms}");
+  data.prepopulate_id = 1;
+  EXPECT_TRUE(IsNoSearchEngine(TemplateURL(data)));
+  data.SetShortName(u"Google");
+  data.SetKeyword(u"google.com");
+  data.SetURL("https://google.com/search?q={searchTerms}");
+  EXPECT_FALSE(IsNoSearchEngine(TemplateURL(data)));
+}
+
 TEST_F(SearchEngineChoiceTest, AnEngineNotOfferedChangesNothing) {
   const TemplateURL* before = service().GetDefaultSearchProvider();
   EXPECT_FALSE(SetSearchEngine(service(), "yahoo"));

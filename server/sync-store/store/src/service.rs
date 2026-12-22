@@ -30,6 +30,8 @@ pub const NONCE_HEADER: &str = "x-sync-nonce";
 /// The body's SHA-256 in hex. CloudFront needs it to sign requests to Little Browser's store;
 /// when it is sent, every store checks it.
 pub const BODY_HASH_HEADER: &str = "x-amz-content-sha256";
+/// The client's platform and release, `macos/159.0.8154.112-1` (README, "Headers").
+pub const CLIENT_HEADER: &str = "x-sync-client";
 
 /// Unix seconds.
 pub trait Clock: Send + Sync + 'static {
@@ -136,6 +138,43 @@ impl Metric {
 pub struct Handled {
     pub response: Response<Bytes>,
     pub metrics: Vec<(Metric, u64)>,
+    /// For a check, the client its [`CLIENT_HEADER`] names: the checks are counted by it too.
+    pub checked_by: Option<Client>,
+}
+
+/// What a check's [`CLIENT_HEADER`] says: the platform and version it names, when it is short
+/// and plain. Whether that is a release is for whoever counts it to say ([`crate::releases`]),
+/// so a client can't make up a new count per check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Client {
+    /// No header: a client from before it.
+    Legacy,
+    Named {
+        platform: String,
+        version: String,
+    },
+    /// A header that doesn't name a platform and a version plainly.
+    Other,
+}
+
+impl Client {
+    pub fn from_header(value: Option<&str>) -> Self {
+        let Some(value) = value else {
+            return Client::Legacy;
+        };
+        let plain = |s: &str| {
+            (1..=32).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        };
+        match value.split_once('/') {
+            Some((platform, version)) if plain(platform) && plain(version) => Client::Named {
+                platform: platform.to_string(),
+                version: version.to_string(),
+            },
+            _ => Client::Other,
+        }
+    }
 }
 
 /// The tokens a group keeps when a device names the ones to keep (`listed`, its own among
@@ -181,6 +220,8 @@ struct Refusal {
     status: StatusCode,
     code: &'static str,
     retry_after: Option<u64>,
+    /// `file_exists`: the cursor of the file listed under the name.
+    cursor: Option<u64>,
 }
 
 fn refuse(status: StatusCode, code: &'static str) -> Refusal {
@@ -188,6 +229,16 @@ fn refuse(status: StatusCode, code: &'static str) -> Refusal {
         status,
         code,
         retry_after: None,
+        cursor: None,
+    }
+}
+
+/// `file_exists`, with where the file under the name is listed: file names are random, so it is
+/// an earlier send of the same file, whose answer the client lost.
+fn file_exists(entry: &FileEntry) -> Refusal {
+    Refusal {
+        cursor: Some(entry.cursor),
+        ..refuse(StatusCode::CONFLICT, "file_exists")
     }
 }
 
@@ -269,6 +320,10 @@ struct CreateGroup {
     token: String,
     challenge: String,
     nonce: u64,
+    /// Made again after the store lost it: the hashes of the group's other tokens (its devices'
+    /// and its recovery phrase's), let in with it.
+    #[serde(default)]
+    tokens: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -324,7 +379,11 @@ impl<S: Storage> Service<S> {
                 if refusal.status == StatusCode::SERVICE_UNAVAILABLE {
                     metrics.push((Metric::StorageErrors, 1));
                 }
-                let mut response = json_response(refusal.status, json!({ "error": refusal.code }));
+                let mut answer = json!({ "error": refusal.code });
+                if let Some(cursor) = refusal.cursor {
+                    answer["cursor"] = json!(cursor);
+                }
+                let mut response = json_response(refusal.status, answer);
                 if let Some(seconds) = refusal.retry_after {
                     response
                         .headers_mut()
@@ -336,7 +395,16 @@ impl<S: Storage> Service<S> {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        Handled { response, metrics }
+        let checked_by = metrics.iter().any(|(m, _)| *m == Metric::Checks).then(|| {
+            // One that isn't text names nothing, which isn't the same as having none.
+            let named = request.headers().get(CLIENT_HEADER);
+            Client::from_header(named.map(|v| v.to_str().unwrap_or("")))
+        });
+        Handled {
+            response,
+            metrics,
+            checked_by,
+        }
     }
 
     async fn route(&self, request: &Request<Bytes>, metrics: &mut Vec<(Metric, u64)>) -> Reply {
@@ -434,15 +502,31 @@ impl<S: Storage> Service<S> {
         let request: CreateGroup = parse_json(body)?;
         let id = GroupId::parse(&request.group).ok_or(bad_request("bad_group"))?;
         let token = Token::parse(&request.token).ok_or(bad_request("bad_token"))?;
+        let mut tokens = request
+            .tokens
+            .iter()
+            .map(|t| unb64::<32>(t).ok_or(bad_request("bad_token")))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        tokens.insert(token.hash());
+        if tokens.len() > self.limits.group_tokens {
+            return Err(refuse(StatusCode::CONFLICT, "too_many_tokens"));
+        }
         self.spend(&request.challenge, request.nonce, Purpose::Group, metrics)
             .await?;
         let now = self.clock.now();
-        let group = Group::new(id, token.hash(), now, now + self.limits.retention_seconds());
+        let mut group = Group::new(id, token.hash(), now, now + self.limits.retention_seconds());
+        // Let in with the group, by no token of it: removing the device that made it again
+        // takes none of them off.
+        group.tokens = tokens.into_iter().collect();
         if !self.storage.create_group(&group, now).await? {
             return Err(refuse(StatusCode::CONFLICT, "group_exists"));
         }
         metrics.push((Metric::GroupsCreated, 1));
-        Ok(json_response(StatusCode::CREATED, json!({})))
+        let mut answer = json!({});
+        if let Some(incarnation) = group.incarnation {
+            answer["incarnation"] = json!(b64(&incarnation));
+        }
+        Ok(json_response(StatusCode::CREATED, answer))
     }
 
     /// The group, if the request carries its token. A device connecting moves the group's
@@ -523,14 +607,15 @@ impl<S: Storage> Service<S> {
         match (method, rest) {
             (Method::GET, ["head"]) => {
                 metrics.push((Metric::Checks, 1));
-                Ok(json_response(
-                    StatusCode::OK,
-                    json!({
-                        "cursor": group.cursor,
-                        "bytes": group.bytes,
-                        "max_bytes": self.limits.group_bytes,
-                    }),
-                ))
+                let mut answer = json!({
+                    "cursor": group.cursor,
+                    "bytes": group.bytes,
+                    "max_bytes": self.limits.group_bytes,
+                });
+                if let Some(incarnation) = group.incarnation {
+                    answer["incarnation"] = json!(b64(&incarnation));
+                }
+                Ok(json_response(StatusCode::OK, answer))
             }
             (Method::GET, ["files"]) => self.list(&group, request.uri().query(), metrics).await,
             (Method::PUT, ["files", file]) => {
@@ -769,6 +854,7 @@ impl<S: Storage> Service<S> {
                 status: StatusCode::TOO_MANY_REQUESTS,
                 code: "too_many_uploads",
                 retry_after: Some((hour + 1) * 3600 - now),
+                cursor: None,
             });
         }
         if group.bytes + size > self.limits.group_bytes {
@@ -802,7 +888,7 @@ impl<S: Storage> Service<S> {
                 StatusCode::OK,
                 json!({ "cursor": entry.cursor }),
             ))),
-            Some(_) => Err(refuse(StatusCode::CONFLICT, "file_exists")),
+            Some(entry) => Err(file_exists(&entry)),
         }
     }
 
@@ -837,8 +923,8 @@ impl<S: Storage> Service<S> {
         metrics: &mut Vec<(Metric, u64)>,
     ) -> Reply {
         let now = self.clock.now();
-        if self.storage.file(&group.id, name).await?.is_some() {
-            return Err(refuse(StatusCode::CONFLICT, "file_exists"));
+        if let Some(entry) = self.storage.file(&group.id, name).await? {
+            return Err(file_exists(&entry));
         }
         self.check_upload(group, size, now)
             .inspect_err(|r| Self::count_refusal(r, metrics))?;
@@ -969,7 +1055,7 @@ impl<S: Storage> Service<S> {
                 match self.storage.file(&group.id, &name).await.map_err(unknown)? {
                     Some(entry) if entry.key == key => return Ok(Listed::Now(entry.cursor)),
                     Some(entry) if retry_of(&entry) => return Ok(Listed::Before(entry.cursor)),
-                    Some(_) => return Err((refuse(StatusCode::CONFLICT, "file_exists"), true)),
+                    Some(entry) => return Err((file_exists(&entry), true)),
                     None => {}
                 }
                 group = self
@@ -1039,6 +1125,7 @@ impl<S: Storage> Service<S> {
                 status: StatusCode::TOO_MANY_REQUESTS,
                 code: "download_limit",
                 retry_after: Some((day + 1) * 86_400 - now),
+                cursor: None,
             });
         }
         metrics.push((Metric::Downloads, 1));
@@ -1097,6 +1184,7 @@ impl<S: Storage> Service<S> {
                 status: StatusCode::TOO_MANY_REQUESTS,
                 code: "rate_limited",
                 retry_after: Some(wait),
+                cursor: None,
             });
         }
         let slot = Slot {

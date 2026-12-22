@@ -84,7 +84,8 @@ impl Store {
             .to_string()
     }
 
-    /// A request with its body's hash, as every client sends it.
+    /// A request with its body's hash, as every client sends it, and to the store, the client
+    /// it comes from (a version alone, which Little Browser's store counts as a `dev` build).
     async fn send(
         &self,
         method: Method,
@@ -93,6 +94,9 @@ impl Store {
         body: Vec<u8>,
     ) -> reqwest::Response {
         let mut request = self.client.request(method, self.url(path));
+        if path.starts_with("v1/") {
+            request = request.header("x-sync-client", "linux/0.0.0.0");
+        }
         for (name, value) in headers {
             request = request.header(*name, value);
         }
@@ -176,23 +180,33 @@ async fn a_group_syncs_and_pairs() {
     let token = Token::random().to_string();
     let g = |rest: &str| format!("v1/groups/{group}{rest}");
 
-    // Create.
+    // Create, with another device's token, as a device that makes a lost group again does.
+    let other = Token::random().to_string();
+    let other_hash = sync_store::ids::b64(&Token::parse(&other).unwrap().hash());
     let (challenge, nonce) = store.solved("group").await;
-    let (status, _) = store
+    let (status, made) = store
         .json(
             Method::POST,
             "v1/groups",
             "",
-            json!({ "group": group, "token": token, "challenge": challenge, "nonce": nonce }),
+            json!({ "group": group, "token": token, "tokens": [other_hash],
+                    "challenge": challenge, "nonce": nonce }),
         )
         .await;
-    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let incarnation = made["incarnation"].as_str().unwrap();
+    assert_eq!(sync_store::ids::unb64::<16>(incarnation).unwrap().len(), 16);
 
     let (status, head) = store
         .json(Method::GET, &g("/head"), &token, Value::Null)
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(head["cursor"], 0);
+    assert_eq!(head["incarnation"], incarnation);
+    let (status, _) = store
+        .json(Method::GET, &g("/head"), &other, Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK);
 
     // A small file, sent in the request.
     let small = random_body(10_000);
@@ -205,6 +219,18 @@ async fn a_group_syncs_and_pairs() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::CREATED);
+
+    // Sent again, as after a lost answer: the same file is where it was listed, and one
+    // of another size under its name is told so.
+    let headers = [("x-sync-token", token.clone())];
+    let path = g("/files/change-1");
+    let again = |body| store.send(Method::PUT, &path, &headers, body);
+    let response = again(small.clone()).await;
+    assert!(response.status().is_success(), "{}", response.status());
+    let response = again(random_body(9_000)).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let exists: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    assert_eq!(exists, json!({ "error": "file_exists", "cursor": 1 }));
 
     // A large one, through an upload address.
     let large = random_body(LARGE);
@@ -236,6 +262,17 @@ async fn a_group_syncs_and_pairs() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{committed}");
     assert_eq!(committed["cursor"], 2);
+    // Asked for again, as after a lost answer: the store says where the file is.
+    let (status, exists) = store
+        .json(
+            Method::POST,
+            &g("/files/snapshot-1/upload"),
+            &token,
+            json!({ "size": LARGE }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(exists, json!({ "error": "file_exists", "cursor": 2 }));
 
     // Another device catches up.
     let (_, head) = store
@@ -289,7 +326,12 @@ async fn a_group_syncs_and_pairs() {
             json!({ "tokens": [second] }),
         )
         .await;
-    assert_eq!((status, &kept["removed"]), (StatusCode::OK, &json!(0)));
+    // The token the group was made with goes: nobody named it, and no kept token let it in.
+    assert_eq!((status, &kept["removed"]), (StatusCode::OK, &json!(1)));
+    let (status, _) = store
+        .json(Method::GET, &g("/head"), &other, Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(kept["again_after"].as_u64().is_some());
     let (status, kept) = store
         .json(

@@ -10,7 +10,8 @@
 //! The data itself (§8.3): [`records`] holds records whose fields carry [`clock`] stamps and
 //! merges them; [`tree`] reads parents and order from them; [`position`] makes the order keys.
 //! Encryption (§8.5): [`crypto`] is the platform's primitives, [`keys`] the sync and device keys
-//! and the epoch's key file, [`file`] the encrypted file a device uploads. Over a route (§8.4):
+//! and the epoch's key file, [`keyring`] which of its keys the group goes by, [`file`] the
+//! encrypted file a device uploads. Over a route (§8.4):
 //! [`engine`] is one device's side of it, [`schedule`] when it checks again, [`store`] the
 //! client of Little Browser's sync store (§8.8), [`driver`] a whole check of it, request by
 //! request, and [`status`] what Settings → Sync says of it. [`pairing`] adds a device to a
@@ -26,8 +27,10 @@ pub mod engine;
 pub(crate) mod fake_store;
 pub mod file;
 pub mod history;
+pub mod ids;
 pub mod join;
 pub mod keyed;
+mod keyring;
 pub mod keys;
 pub mod mirror;
 pub mod own_copy;
@@ -44,6 +47,7 @@ pub mod settings;
 pub mod spaces;
 pub mod status;
 pub mod store;
+pub mod tabs;
 pub mod today;
 pub mod tree;
 pub mod typed;

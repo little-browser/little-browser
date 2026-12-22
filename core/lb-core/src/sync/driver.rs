@@ -14,6 +14,7 @@
 //!         Step::Send(request) => answer = Some(send(request)),
 //!         Step::Done(outcome) => break,   // schedule::next_check(activity, outcome)
 //!         Step::Removed => break,         // "This device was removed from sync"
+//!         Step::GroupGone => break,       // "... and its sync group is gone"
 //!     }
 //! }
 //! ```
@@ -32,13 +33,11 @@ use serde_json::{json, Value};
 use super::crypto::{Crypto, Key};
 use super::engine::{Engine, LoadError, Received, Upload};
 use super::keys::{DeviceKey, EpochKeys};
+use super::records::TOMBSTONE_MILLIS;
 use super::schedule::Outcome;
 use super::store::{
     self, Code, Download, FileEntry, Group, Purpose, Request, Response, StoreError, UploadAddress,
 };
-
-/// The cursor of an upload whose answer was lost: none the engine reads as the next one.
-const UNKNOWN_CURSOR: u64 = 0;
 
 /// What the shell does next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +47,13 @@ pub enum Step {
     Send(Request),
     /// The check is over.
     Done(Outcome),
-    /// The store refuses this device's token: another device removed it.
+    /// Another device removed this one: the store refuses its token, or a new epoch's key went to
+    /// the others alone.
     Removed,
+    /// The store has no group, and this device hasn't reached it for more than a year (the
+    /// store deletes a group no device used for a year): sync stops, the data stays, and Settings
+    /// → Sync asks for sync to be set up again (docs/design.md §8.4).
+    GroupGone,
 }
 
 /// What a check is doing, for Settings → Sync to show while it runs (docs/ux.md §15, "When it
@@ -112,8 +116,10 @@ pub struct Driver {
     /// The listed files whose contents came with the list, by name: read without a download.
     bodies: BTreeMap<String, Vec<u8>>,
     to_delete: VecDeque<String>,
-    /// Upload through an address even when small: the store refused the file inline.
-    via_address: bool,
+    /// The smallest file the store refused in the request (`too_large`): one as large goes
+    /// through an address. Smaller ones, read markers and most change files, still go in the
+    /// request, in one round trip rather than three.
+    refused_inline: Option<usize>,
     uploaded: bool,
     /// The store refused an upload for want of room: this check deletes what can go, then tries
     /// once more if that freed anything (`retried`), and otherwise ends.
@@ -123,7 +129,20 @@ pub struct Driver {
     retried: bool,
     changed: bool,
     removed: bool,
+    /// The store lost the group and this device hadn't reached it for over a year
+    /// ([`Step::GroupGone`]).
+    gone: bool,
+    /// When this device last reached the group on the store (wall clock, milliseconds): a
+    /// device that did within the last year makes a lost group again. One back after longer
+    /// hasn't until it has read the group.
+    reached: Option<u64>,
+    /// The group's incarnation this device read (`head`'s): another one means it was made
+    /// again, to be read from the start. `Some(None)`: the store gave none, as for a group made
+    /// before incarnations; `None`: this device doesn't know (state saved before they were kept).
+    incarnation: Option<Option<String>>,
     running: bool,
+    /// This check read everything the route has ([`Engine::has_read_all`]).
+    read_all: bool,
     /// This check kept the group's store tokens already.
     kept: bool,
 }
@@ -142,14 +161,18 @@ impl Driver {
             listed: 0,
             bodies: BTreeMap::new(),
             to_delete: VecDeque::new(),
-            via_address: false,
+            refused_inline: None,
             uploaded: false,
             full: false,
             freed: false,
             retried: false,
             changed: false,
             removed: false,
+            gone: false,
+            reached: None,
+            incarnation: None,
             running: false,
+            read_all: false,
             kept: false,
         }
     }
@@ -159,12 +182,17 @@ impl Driver {
     }
 
     /// The state to save, without secrets: the engine's (see [`Engine::save`]), the group's id,
-    /// whether the store has it, whether this device has read it and whether it was removed. The
-    /// device key, the epoch keys and the write token go in the keychain.
+    /// whether the store has it, whether this device has read it, whether it was removed or the
+    /// group is gone, when it last reached the group and which incarnation it read. The device
+    /// key, the epoch keys and the write token go in the keychain.
     pub fn save(&self) -> String {
-        json!({"engine": self.engine.save(), "group": store::b64(&self.group.id),
-               "exists": self.exists, "read": self.read, "removed": self.removed})
-        .to_string()
+        let mut state = json!({"engine": self.engine.save(), "group": store::b64(&self.group.id),
+               "exists": self.exists, "read": self.read, "removed": self.removed,
+               "gone": self.gone, "reached": self.reached});
+        if let Some(incarnation) = &self.incarnation {
+            state["incarnation"] = json!(incarnation);
+        }
+        state.to_string()
     }
 
     /// A driver from [`Driver::save`]'s state and the secrets from the keychain.
@@ -191,6 +219,24 @@ impl Driver {
         driver.read = v["read"].as_bool().unwrap_or(false);
         // The key file that said so is known already, so no later check would see it again.
         driver.removed = v["removed"].as_bool().unwrap_or(false);
+        // Missing in state saved before they were kept: not gone, and reached when it last read
+        // the group through, as far as its engine knows.
+        driver.gone = match v.get("gone") {
+            None => false,
+            Some(g) => g.as_bool().ok_or_else(|| bad("gone"))?,
+        };
+        driver.reached = match v.get("reached") {
+            None => driver.engine.read_at(),
+            Some(Value::Null) => None,
+            Some(r) => Some(r.as_u64().ok_or_else(|| bad("reached"))?),
+        };
+        driver.incarnation = match v.get("incarnation") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(i) => Some(Some(
+                i.as_str().ok_or_else(|| bad("incarnation"))?.to_string(),
+            )),
+        };
         Ok(driver)
     }
 
@@ -213,6 +259,12 @@ impl Driver {
     /// missing from them (a joining device's profiles wait for it, docs/design.md §8.3).
     pub fn has_read(&self) -> bool {
         self.read
+    }
+
+    /// Whether the store lost the group after this device hadn't reached it for over a year:
+    /// sync stopped ([`Step::GroupGone`]), and Settings → Sync asks for it to be set up again.
+    pub fn group_gone(&self) -> bool {
+        self.gone
     }
 
     /// Whether the records changed since the last call: the shell updates its models.
@@ -267,7 +319,9 @@ impl Driver {
         self.freed = false;
         self.retried = false;
         self.kept = false;
+        self.read_all = false;
         self.running = true;
+        self.engine.start_reading();
     }
 
     /// The next step, given the answer to the last request (`None` right after
@@ -277,12 +331,24 @@ impl Driver {
             self.running = false;
             return Step::Removed;
         }
+        if self.gone {
+            self.running = false;
+            return Step::GroupGone;
+        }
         if !self.running {
             return Step::Done(Outcome::Checked);
+        }
+        if let Some(time) = answer.as_ref().and_then(store::read_time) {
+            self.engine.store_says(time);
         }
         let step = self.step(crypto, answer, now);
         if !matches!(step, Step::Send(_)) {
             self.running = false;
+        }
+        // Not after a check that ended before it had read everything: what this device then
+        // knows of the group, its devices among it, may be only a part.
+        if matches!(step, Step::Done(_)) && self.read_all {
+            self.changed |= self.engine.after_merge(now);
         }
         step
     }
@@ -298,13 +364,20 @@ impl Driver {
         match step {
             Ok(Some(step)) => step,
             Ok(None) => self.after_reading(crypto, now),
-            Err(err) => self.failed(err),
+            Err(err) => self.failed(err, now),
         }
     }
 
     fn send(&mut self, waiting: Waiting, request: Request) -> Option<Step> {
         self.waiting = waiting;
         Some(Step::Send(request))
+    }
+
+    /// Asks for the files after `cursor`, and for the small ones' contents with them unless most
+    /// were read in an earlier check: while a file waits for its key, each check lists the same
+    /// ones, and their contents would use up what the store sends the group in a day.
+    fn list(&self, cursor: u64) -> Request {
+        self.group.list(cursor, None, !self.engine.reads_again())
     }
 
     fn begin(&mut self) -> Option<Step> {
@@ -328,13 +401,26 @@ impl Driver {
                 let challenge = store::read_challenge(answer)?;
                 let nonce =
                     store::solve(crypto, &challenge).ok_or(StoreError::Unexpected("challenge"))?;
-                let create = self.group.create(crypto, &challenge.challenge, nonce);
+                // Made again after the store lost it: with every other token of the group, so
+                // its devices and recovery phrase keep their access. None for a new group.
+                let own = store::token_hash(crypto, &self.group.token);
+                let others: Vec<String> = self
+                    .engine
+                    .group_token_hashes(usize::MAX, now)
+                    .into_iter()
+                    .filter(|h| *h != own)
+                    .take(store::GROUP_TOKENS_MAX - 1)
+                    .collect();
+                let create = self
+                    .group
+                    .create(crypto, &challenge.challenge, nonce, &others);
                 Ok(self.send(Waiting::Create, create))
             }
             Waiting::Create => {
-                match store::read_done(answer) {
-                    Ok(()) => {}
-                    // Made already: by this device, when the answer got lost.
+                match store::read_created(answer) {
+                    Ok(incarnation) => self.incarnation = Some(incarnation),
+                    // Made already: by this device, when the answer got lost, or by another
+                    // device of the group making it again. Its head says which incarnation.
                     Err(err) if err.code() == Some(&Code::GroupExists) => {}
                     Err(err) => return Err(err),
                 }
@@ -343,15 +429,26 @@ impl Driver {
             }
             Waiting::Head => {
                 let head = store::read_head(answer)?;
-                if head.cursor < self.engine.cursor() {
-                    // The store's group is newer than what this device read: it was lost and
-                    // made again.
+                // Another incarnation (a group never gets its first one later, so one where there
+                // was none counts), or a group whose newest file comes before what this device
+                // read (a store from before incarnations made it again, or one put back from a
+                // copy): what it has isn't what this device read.
+                let made_again = match (&self.incarnation, &head.incarnation) {
+                    (Some(read), Some(now)) if read.as_ref() != Some(now) => true,
+                    _ => head.cursor < self.engine.cursor(),
+                };
+                if made_again {
                     self.engine.route_lost();
                 }
+                // Away for longer than the group keeps deletes: read it all again, in place of
+                // what this device has.
+                self.engine.came_back(now);
+                self.incarnation = Some(head.incarnation);
+                self.reached_group(now);
                 if head.cursor == self.engine.cursor() {
                     return Ok(None);
                 }
-                Ok(self.send(Waiting::List, self.group.list(self.engine.cursor(), None)))
+                Ok(self.send(Waiting::List, self.list(self.engine.cursor())))
             }
             Waiting::List => {
                 let list = store::read_list(answer)?;
@@ -366,7 +463,7 @@ impl Driver {
                 self.bodies.extend(list.bodies);
                 if list.more {
                     if let Some(after) = last {
-                        return Ok(self.send(Waiting::List, self.group.list(after, None)));
+                        return Ok(self.send(Waiting::List, self.list(after)));
                     }
                 }
                 Ok(self.fetch_next(crypto, now))
@@ -403,17 +500,18 @@ impl Driver {
                     Ok(self.write(crypto, now))
                 }
                 Err(err) if err.code() == Some(&Code::TooLarge) => {
-                    self.via_address = true;
+                    let size = upload.bytes.len();
+                    self.refused_inline = Some(self.refused_inline.map_or(size, |s| s.min(size)));
                     Ok(self.upload(crypto, upload))
                 }
-                Err(err) => self.upload_refused(crypto, err, now),
+                Err(err) => self.upload_refused(crypto, err, answer, now),
             },
             Waiting::Address(upload) => match store::read_upload_address(answer) {
                 Ok(address) => {
                     let request = store::upload(&address, upload.bytes.clone());
                     Ok(self.send(Waiting::Upload(upload, address), request))
                 }
-                Err(err) => self.upload_refused(crypto, err, now),
+                Err(err) => self.upload_refused(crypto, err, answer, now),
             },
             Waiting::Upload(upload, address) => {
                 if !(200..300).contains(&answer.status) {
@@ -427,7 +525,7 @@ impl Driver {
                     self.confirmed(cursor);
                     Ok(self.write(crypto, now))
                 }
-                Err(err) => self.upload_refused(crypto, err, now),
+                Err(err) => self.upload_refused(crypto, err, answer, now),
             },
             Waiting::Delete(name) => {
                 store::read_done(answer)?;
@@ -454,13 +552,17 @@ impl Driver {
         &mut self,
         crypto: &dyn Crypto,
         err: StoreError,
+        answer: &Response,
         now: u64,
     ) -> Result<Option<Step>, StoreError> {
         match err.code() {
             // Its name is listed already: file names are random, so it is this very file, sent
-            // before when the answer got lost. Its cursor comes with the next list.
+            // before when the answer got lost. The store says where; one from before that says
+            // nothing, and then the file is no later than what this device has read (it read
+            // the file itself, unknown, since), or than its last upload.
             Some(Code::FileExists) => {
-                self.confirmed(UNKNOWN_CURSOR);
+                let cursor = store::existing_cursor(answer).unwrap_or(self.engine.cursor());
+                self.confirmed(cursor);
                 Ok(self.write(crypto, now))
             }
             // No room: the file wasn't kept, so it goes back to waiting (changes made since go up
@@ -511,9 +613,28 @@ impl Driver {
         }
     }
 
+    /// The group is on the store and this device is up to date enough to make it again if the
+    /// store loses it: not one back after over a year, until it has read the group.
+    fn reached_group(&mut self, now: u64) {
+        if !self.engine.is_away() {
+            // Never back: a clock set back for a while doesn't make it look away later.
+            let now = self.engine.age_from(now);
+            self.reached = Some(self.reached.map_or(now, |at| at.max(now)));
+        }
+    }
+
     /// Reading is done: write.
     fn after_reading(&mut self, crypto: &dyn Crypto, now: u64) -> Step {
-        self.read = true;
+        // Before anything is written: a device back after over a year goes by the group's
+        // records from here on, which may say that it was removed.
+        self.changed |= self.engine.read_through(now);
+        if self.engine.is_left_out(now) {
+            self.removed = true;
+            return Step::Removed;
+        }
+        self.reached_group(now);
+        self.read_all = self.engine.has_read_all();
+        self.read |= self.read_all;
         let own = store::token_hash(crypto, &self.group.token);
         self.engine.keep_token_hash(&own, now);
         self.write(crypto, now)
@@ -535,7 +656,8 @@ impl Driver {
     }
 
     fn upload(&mut self, crypto: &dyn Crypto, upload: Upload) -> Option<Step> {
-        if self.via_address || upload.bytes.len() > store::INLINE_MAX {
+        let size = upload.bytes.len();
+        if size > store::INLINE_MAX || self.refused_inline.is_some_and(|s| size >= s) {
             let request =
                 self.group
                     .upload_address(crypto, &upload.name, upload.bytes.len() as u64);
@@ -594,7 +716,7 @@ impl Driver {
         })
     }
 
-    fn failed(&mut self, err: StoreError) -> Step {
+    fn failed(&mut self, err: StoreError, now: u64) -> Step {
         self.to_fetch.clear();
         self.bodies.clear();
         self.to_delete.clear();
@@ -605,6 +727,21 @@ impl Driver {
                 Code::WrongToken => {
                     self.removed = true;
                     Step::Removed
+                }
+                // Let in by another device, and it hasn't read the group yet: made again by this
+                // one, the group would let none of its other devices in. One of them makes it.
+                Code::NoGroup if !self.read && self.engine.was_let_in() => {
+                    Step::Done(Outcome::Unreachable)
+                }
+                Code::NoGroup
+                    if self.reached.is_some_and(|at| {
+                        self.engine.age_from(now).saturating_sub(at) > TOMBSTONE_MILLIS
+                    }) =>
+                {
+                    // Gone for longer than the group's deletes are kept: making it again would
+                    // bring back what the others forgot. Sync stops; the data stays.
+                    self.gone = true;
+                    Step::GroupGone
                 }
                 Code::NoGroup => {
                     // The store lost the group: make it again and start over with a snapshot.
@@ -641,6 +778,7 @@ mod tests {
     use super::*;
 
     const T0: u64 = 1_700_000_000_000;
+    const DAY: u64 = 86_400_000;
 
     /// Runs one whole check; answers the outcome.
     fn check(c: &FakeCrypto, store: &mut FakeStore, d: &mut Driver, now: u64) -> Step {
@@ -829,6 +967,45 @@ mod tests {
         assert_eq!(value(&b, "x"), Some(json!(1)));
     }
 
+    /// So many letters that don't compress.
+    fn letters(count: usize) -> String {
+        let mut n: u64 = 1;
+        (0..count)
+            .map(|_| {
+                n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                char::from(b'a' + (n >> 59) as u8)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_files_as_large_as_one_refused_inline_go_through_an_address() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            inline_max: 5000,
+            ..FakeStore::default()
+        };
+        let (mut a, mut b) = pair(&c, &mut store);
+        // For a file larger than the store takes in the request.
+        let big = letters(12_000);
+        a.engine_mut()
+            .edit("big", Kind::Setting, "value", json!(big), T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        assert!(store.requests.iter().any(|r| r.ends_with("/upload")));
+        // A small file after it goes in the request again.
+        store.requests.clear();
+        edit(&mut a, "small", 1, T0 + 2);
+        check(&c, &mut store, &mut a, T0 + 2);
+        assert!(store
+            .requests
+            .iter()
+            .any(|r| r.starts_with("PUT v1/groups")));
+        assert!(!store.requests.iter().any(|r| r.ends_with("/upload")));
+        check(&c, &mut store, &mut b, T0 + 3);
+        assert_eq!(value(&b, "big"), Some(json!(big)));
+        assert_eq!(value(&b, "small"), Some(json!(1)));
+    }
+
     #[test]
     fn a_removed_device_is_told() {
         let c = FakeCrypto::default();
@@ -996,8 +1173,10 @@ mod tests {
     fn a_store_that_lost_the_group_gets_it_back_with_a_snapshot() {
         let c = FakeCrypto::default();
         let mut store = FakeStore::default();
-        let (mut a, _b) = pair(&c, &mut store);
+        let (mut a, mut b) = pair(&c, &mut store);
         edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        check(&c, &mut store, &mut b, T0 + 1);
         check(&c, &mut store, &mut a, T0 + 1);
         store.groups.clear();
         assert_eq!(
@@ -1008,10 +1187,250 @@ mod tests {
         check(&c, &mut store, &mut a, T0 + 3);
         assert!(a.exists());
         assert!(store.files(a.group()) > 0);
+        // Made again with the other devices' tokens, not its own twice.
+        let made = store.requests.iter().position(|r| r == "POST v1/groups");
+        assert!(made.is_some());
+        let tokens = &store.created.last().unwrap()["tokens"];
+        assert_eq!(tokens, &json!([store::token_hash(&c, &[2; 32])]));
+        // b is let in, sees another incarnation and reads it from the start, though its
+        // cursor is past the new group's newest file.
+        assert!(b.engine().cursor() > store.groups[&b64(&b.group().id)].cursor);
+        edit(&mut b, "y", 2, T0 + 4);
+        assert_eq!(
+            check(&c, &mut store, &mut b, T0 + 4),
+            Step::Done(Outcome::Uploaded)
+        );
+        check(&c, &mut store, &mut a, T0 + 5);
+        assert_eq!(value(&a, "y"), Some(json!(2)));
+        assert_eq!(value(&b, "x"), Some(json!(1)));
         let mut fresh = device(&c, "f", 7, true);
         store.add_token(fresh.group(), &[7; 32]);
-        check(&c, &mut store, &mut fresh, T0 + 4);
+        check(&c, &mut store, &mut fresh, T0 + 6);
         assert_eq!(value(&fresh, "x"), Some(json!(1)));
+        assert_eq!(value(&fresh, "y"), Some(json!(2)));
+    }
+
+    #[test]
+    fn another_incarnation_is_read_from_the_start_whatever_its_cursor() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        check(&c, &mut store, &mut b, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        // The group is made again by a, which writes z early and then as many files as b had
+        // read: the cursor alone wouldn't tell b to read z.
+        let seen = b.engine().cursor();
+        store.groups.clear();
+        check(&c, &mut store, &mut a, T0 + 2);
+        check(&c, &mut store, &mut a, T0 + 3);
+        edit(&mut a, "z", 1, T0 + 3);
+        check(&c, &mut store, &mut a, T0 + 3);
+        let id = b64(&b.group().id);
+        assert!(store.groups[&id].cursor < seen);
+        let mut i = 0;
+        while store.groups[&id].cursor < seen {
+            edit(&mut a, &format!("w{i}"), 1, T0 + 4);
+            check(&c, &mut store, &mut a, T0 + 4);
+            i += 1;
+        }
+        check(&c, &mut store, &mut b, T0 + 5);
+        assert_eq!(value(&b, "z"), Some(json!(1)));
+        // A store from before incarnations: the cursor rule alone.
+        store.old = true;
+        assert_eq!(read_head_of(&mut store, &b).incarnation, None);
+    }
+
+    #[test]
+    fn a_group_put_back_from_a_copy_is_read_from_the_start() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        let id = b64(&b.group().id);
+        let copy = |store: &FakeStore| {
+            let g = &store.groups[&id];
+            (g.files.clone(), g.cursor)
+        };
+        let earlier = copy(&store);
+        for (i, at) in (1..4).map(|i| (i, T0 + i)) {
+            edit(&mut a, &format!("x{i}"), 1, at);
+            check(&c, &mut store, &mut a, at);
+        }
+        check(&c, &mut store, &mut b, T0 + 5);
+        // The store is put back as it was earlier: the same incarnation, an older cursor.
+        let g = store.groups.get_mut(&id).unwrap();
+        (g.files, g.cursor) = earlier;
+        edit(&mut a, "after", 1, T0 + 6);
+        check(&c, &mut store, &mut a, T0 + 6);
+        check(&c, &mut store, &mut b, T0 + 7);
+        assert_eq!(value(&b, "after"), Some(json!(1)));
+        assert_eq!(value(&b, "x2"), Some(json!(1)));
+    }
+
+    #[test]
+    fn a_clock_set_back_for_a_while_doesnt_make_a_lost_group_look_gone() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        check(&c, &mut store, &mut a, T0 + 1);
+        // A check while the clock is years behind, then the clock is put right.
+        check(&c, &mut store, &mut a, T0 - 3 * TOMBSTONE_MILLIS);
+        assert_eq!(a.reached, Some(T0 + 1));
+        store.groups.clear();
+        assert_eq!(
+            check(&c, &mut store, &mut a, T0 + 2),
+            Step::Done(Outcome::Uploaded)
+        );
+        assert!(!a.group_gone());
+    }
+
+    fn read_head_of(store: &mut FakeStore, d: &Driver) -> store::Head {
+        store::read_head(&store.answer(&d.group().head())).unwrap()
+    }
+
+    #[test]
+    fn a_device_that_hasnt_reached_its_group_for_a_year_doesnt_make_it_again() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        store.groups.clear();
+        let later = T0 + 1 + TOMBSTONE_MILLIS + 1;
+        assert_eq!(check(&c, &mut store, &mut a, later), Step::GroupGone);
+        assert!(a.group_gone());
+        // It stays so, without asking the store, across a restart, and keeps its data.
+        let mut a = Driver::load(
+            &a.save(),
+            a.engine().device_key().clone(),
+            a.engine().all_keys(),
+            a.group().token,
+        )
+        .unwrap();
+        assert!(a.group_gone());
+        store.requests.clear();
+        assert_eq!(check(&c, &mut store, &mut a, later + 1), Step::GroupGone);
+        assert!(store.requests.is_empty());
+        assert!(!store.groups.contains_key(&b64(&a.group().id)));
+        assert_eq!(value(&a, "x"), Some(json!(1)));
+        // Within the year it is made again, as by a device that reached it a moment ago.
+        let (mut d, _) = pair(&c, &mut FakeStore::default());
+        let mut store = FakeStore::default();
+        assert_eq!(
+            check(&c, &mut store, &mut d, T0 + TOMBSTONE_MILLIS),
+            Step::Done(Outcome::Uploaded)
+        );
+        assert!(!d.group_gone());
+    }
+
+    #[test]
+    fn a_device_back_after_a_year_takes_the_groups_records() {
+        use crate::sync::records::TOMBSTONE_MILLIS;
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        check(&c, &mut store, &mut b, T0 + 2);
+        // b goes on syncing a year and more; a doesn't.
+        let later = T0 + TOMBSTONE_MILLIS + DAY;
+        check(&c, &mut store, &mut b, later);
+        assert!(!a.engine().replaced_after_away());
+        check(&c, &mut store, &mut a, later + 1);
+        assert!(a.engine().replaced_after_away());
+        assert_eq!(value(&a, "x"), Some(json!(1)));
+    }
+
+    #[test]
+    fn state_saved_before_reaching_was_kept_goes_by_when_it_last_read() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        let mut v: Value = serde_json::from_str(&a.save()).unwrap();
+        for field in ["reached", "incarnation", "gone"] {
+            v.as_object_mut().unwrap().remove(field);
+        }
+        a = Driver::load(
+            &v.to_string(),
+            a.engine().device_key().clone(),
+            a.engine().all_keys(),
+            a.group().token,
+        )
+        .unwrap();
+        assert!(a.reached.is_some());
+        assert_eq!(a.reached, a.engine().read_at());
+        store.groups.clear();
+        assert_eq!(
+            check(&c, &mut store, &mut a, T0 + 1000 * DAY),
+            Step::GroupGone
+        );
+        for (field, bad) in [
+            ("reached", json!("x")),
+            ("incarnation", json!(4)),
+            ("gone", json!(1)),
+        ] {
+            let mut v: Value = serde_json::from_str(&a.save()).unwrap();
+            v[field] = bad;
+            let loaded = Driver::load(
+                &v.to_string(),
+                a.engine().device_key().clone(),
+                a.engine().all_keys(),
+                a.group().token,
+            );
+            assert_eq!(loaded.err(), Some(LoadError(field.into())));
+        }
+    }
+
+    #[test]
+    fn a_device_away_holds_no_snapshot_back_and_reads_it_when_it_comes_back() {
+        use crate::sync::engine::{SNAPSHOT_AFTER_FILES, SNAPSHOT_GRACE_MILLIS};
+        const MIN: u64 = 60 * 1000;
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        let mut away = device(&c, "c", 3, true);
+        store.add_token(away.group(), &[3; 32]);
+        for d in [&mut b, &mut away] {
+            check(&c, &mut store, d, T0 + 1);
+        }
+        check(&c, &mut store, &mut a, T0 + 2);
+        // `away` checks no more; a and b go on.
+        for i in 0..SNAPSHOT_AFTER_FILES {
+            edit(&mut a, &format!("k{i}"), i as i64, T0 + 3);
+            check(&c, &mut store, &mut a, T0 + 3);
+        }
+        check(&c, &mut store, &mut b, T0 + 11 * MIN);
+        check(&c, &mut store, &mut a, T0 + 12 * MIN);
+        let snapshots = |d: &Driver| {
+            d.engine()
+                .files()
+                .values()
+                .filter(|k| matches!(k, crate::sync::engine::Known::Snapshot { .. }))
+                .count()
+        };
+        assert!(snapshots(&a) > 0, "a snapshot while one device is away");
+        // An hour on, the change files it covers go, though `away` never merged them.
+        let later = T0 + 13 * MIN + SNAPSHOT_GRACE_MILLIS;
+        check(&c, &mut store, &mut a, later);
+        check(&c, &mut store, &mut b, later);
+        let changes_left = a
+            .engine()
+            .files()
+            .values()
+            .filter(
+                |k| matches!(k, crate::sync::engine::Known::Change { device, .. } if device == "a"),
+            )
+            .count();
+        assert!(changes_left < SNAPSHOT_AFTER_FILES, "{changes_left}");
+        // `away` comes back, reads the snapshot instead, and ends with the same records.
+        check(&c, &mut store, &mut away, later + MIN);
+        for i in 0..SNAPSHOT_AFTER_FILES {
+            assert_eq!(value(&away, &format!("k{i}")), Some(json!(i)), "k{i}");
+        }
+        assert_eq!(away.engine().records(), a.engine().records());
     }
 
     #[test]
@@ -1254,6 +1673,88 @@ mod tests {
             check(&c, &mut store, &mut b, T0 + 3);
             assert_eq!(value(&b, "x"), Some(json!(1)), "{redirect}");
         }
+    }
+
+    #[test]
+    fn an_upload_that_landed_after_a_new_key_goes_up_again_under_it() {
+        for (inline_max, old) in [(0, false), (1, false), (1, true)] {
+            let c = FakeCrypto::default();
+            let mut store = FakeStore {
+                inline_max,
+                old,
+                ..FakeStore::default()
+            };
+            let [mut a, mut b, _third] = three_with_a_hidden_token(&c, &mut store);
+            edit(&mut b, "x", 1, T0 + 10);
+            a.engine_mut().remove("c", T0 + 10);
+            // As b's upload goes out, a starts a new epoch without c; b's file lands after a's
+            // key file, under the key it replaced, and b doesn't hear back.
+            let mut raced = false;
+            check_with(&c, &mut store, &mut b, T0 + 10, |s, r| {
+                let uploading = r.path.ends_with("/commit")
+                    || (r.method == Method::Put && r.path.contains("/files/"));
+                if uploading && !raced {
+                    raced = true;
+                    check(&c, s, &mut a, T0 + 10);
+                    s.answer(r);
+                    return Response::default();
+                }
+                s.answer(r)
+            });
+            assert!(raced);
+            check(&c, &mut store, &mut b, T0 + 11);
+            check(&c, &mut store, &mut b, T0 + 12);
+            check(&c, &mut store, &mut a, T0 + 13);
+            assert_eq!(value(&a, "x"), Some(json!(1)), "{inline_max} {old}");
+        }
+    }
+
+    #[test]
+    fn a_download_changed_on_the_way_is_read_again_at_the_next_check() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        for (i, id) in ["x", "y"].into_iter().enumerate() {
+            edit(&mut a, id, i as i64, T0 + 1);
+            check(&c, &mut store, &mut a, T0 + 1);
+        }
+        // The file with x: a's change file before its last.
+        let files = &store.groups.values().next().unwrap().files;
+        let changes: Vec<&String> = files
+            .iter()
+            .filter(|f| {
+                let known = a.engine().files().get(&f.0);
+                matches!(known, Some(super::super::engine::Known::Change { device, .. }) if device == "a")
+            })
+            .map(|f| &f.0)
+            .collect();
+        let first = changes[changes.len() - 2].clone();
+        check_with(&c, &mut store, &mut b, T0 + 2, |s, r| {
+            let mut answer = s.answer(r);
+            if is_file_get(r) && r.path.ends_with(&first) {
+                *answer.body.last_mut().unwrap() ^= 1;
+            }
+            answer
+        });
+        assert_eq!(value(&b, "x"), None);
+        assert_eq!(value(&b, "y"), Some(json!(1)), "what comes after is read");
+        // Its profiles wait: they would meet a group that may have more than this device read.
+        assert!(!b.has_read());
+        store.requests.clear();
+        check(&c, &mut store, &mut b, T0 + 3);
+        assert_eq!(value(&b, "x"), Some(json!(0)));
+        assert!(b.has_read());
+        // Most of what is listed is known: only what isn't is sent again.
+        let sent = |r: &String| r.contains("files") && r.starts_with("GET");
+        let asked: Vec<&String> = store.requests.iter().filter(|r| sent(r)).collect();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(!asked[0].contains("bodies"), "{asked:?}");
+        assert!(asked[1].ends_with(&first), "{asked:?}");
+        edit(&mut a, "z", 2, T0 + 4);
+        check(&c, &mut store, &mut a, T0 + 4);
+        store.requests.clear();
+        check(&c, &mut store, &mut b, T0 + 5);
+        assert!(store.requests.iter().any(|r| r.contains("bodies=1")));
     }
 
     /// The bytes the store holds, for every group.
@@ -1587,5 +2088,265 @@ mod tests {
         let c = FakeCrypto::default();
         let (token, hash) = new_device_token(&c);
         assert_eq!(hash, store::token_hash(&c, &token));
+    }
+
+    /// `by` lets a device in, whose first check is still to come.
+    fn let_in(c: &FakeCrypto, store: &mut FakeStore, by: &mut Driver, now: u64) -> Driver {
+        let key = DeviceKey::generate(c);
+        let hello = crate::sync::pairing::Hello {
+            device: "new".into(),
+            name: "Phone".into(),
+            platform: "android".into(),
+            public_key: key.public,
+            token: Some([5; 32]),
+            reads: Some(crate::sync::file::READS_FILE_VERSION),
+        };
+        store.add_token(by.group(), &[5; 32]);
+        by.engine_mut().admit(c, &hello, now);
+        let given = by.engine_mut().give_keys(&key.public);
+        let admitter = Some(by.engine().device_key().public);
+        let mut engine = Engine::welcomed("new", key, given, admitter).unwrap();
+        engine.register("Phone", "android", &store::token_hash(c, &[5; 32]), now);
+        let group = Group {
+            id: [9; 16],
+            token: [5; 32],
+        };
+        Driver::new(engine, group, true)
+    }
+
+    // Made again by it, the group would let in none of the devices it never heard of.
+    #[test]
+    fn a_device_that_never_read_its_group_doesnt_make_it_again() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0 + 1);
+        for d in [&mut a, &mut b] {
+            check(&c, &mut store, d, T0 + 1);
+        }
+        check(&c, &mut store, &mut a, T0 + 2);
+        let mut new = let_in(&c, &mut store, &mut a, T0 + 3);
+        store.groups.clear();
+        for _ in 0..3 {
+            let end = check(&c, &mut store, &mut new, T0 + 3);
+            assert_eq!(end, Step::Done(Outcome::Unreachable));
+        }
+        assert!(store.groups.is_empty());
+        // The device that let it in makes the group again, with its token and b's.
+        for i in 0..2 {
+            for d in [&mut a, &mut new, &mut b] {
+                assert_ne!(check(&c, &mut store, d, T0 + 4 + i), Step::Removed);
+            }
+        }
+        assert_eq!(value(&new, "x"), Some(json!(1)));
+        assert_eq!(value(&b, "x"), Some(json!(1)));
+    }
+
+    /// The profiles the platform is told the group has.
+    fn profiles(d: &Driver) -> Vec<String> {
+        let live = d.engine().records().live();
+        let profiles = live.filter(|r| r.kind == Kind::Profile);
+        profiles.map(|r| r.id.clone()).collect()
+    }
+
+    /// Two devices with two profiles, `a` away since for over a year, `b` just before `later`.
+    fn away_for_a_year(c: &FakeCrypto, store: &mut FakeStore) -> (Driver, Driver, u64) {
+        let (mut a, mut b) = pair(c, store);
+        for id in ["p1", "p2"] {
+            let engine = a.engine_mut();
+            engine.edit(id, Kind::Profile, "name", json!(id), T0);
+            check(c, store, &mut a, T0);
+        }
+        check(c, store, &mut b, T0 + 1);
+        let later = T0 + TOMBSTONE_MILLIS + DAY;
+        check(c, store, &mut b, later - 3_600_000);
+        (a, b, later)
+    }
+
+    #[test]
+    fn a_check_after_a_year_away_shows_no_part_of_the_group_whenever_it_stops() {
+        let c = FakeCrypto::default();
+        let mut whole = 0;
+        for stops_at in 0..30 {
+            let mut store = FakeStore {
+                bodies: false,
+                ..FakeStore::default()
+            };
+            let (mut a, _, later) = away_for_a_year(&c, &mut store);
+            let mut sent = 0;
+            let end = check_with(&c, &mut store, &mut a, later, |store, r| {
+                sent += 1;
+                if sent > stops_at {
+                    return Response::default();
+                }
+                store.answer(r)
+            });
+            assert_eq!(profiles(&a), ["p1", "p2"], "stopped after {stops_at}");
+            if end == Step::Done(Outcome::Unreachable) {
+                assert!(!a.engine().replaced_after_away() || sent > 4);
+            } else {
+                whole += 1;
+            }
+            // The next check gets there.
+            check(&c, &mut store, &mut a, later + 1);
+            assert!(a.engine().replaced_after_away(), "stopped after {stops_at}");
+            assert_eq!(profiles(&a), ["p1", "p2"]);
+        }
+        assert!(whole > 0);
+    }
+
+    // The store lost the group, and b makes it again: a's first check after the year comes
+    // before each of b's files in turn.
+    #[test]
+    fn a_group_not_whole_on_the_store_yet_replaces_nothing_after_a_year_away() {
+        let c = FakeCrypto::default();
+        for files in 0..2 {
+            for removes in [false, true] {
+                let mut store = FakeStore::default();
+                let (mut a, mut b, later) = away_for_a_year(&c, &mut store);
+                store.groups.clear();
+                check(&c, &mut store, &mut b, later);
+                if removes {
+                    // Then b's first file is a key file.
+                    b.engine_mut()
+                        .edit("x", Kind::Setting, "value", json!(1), later);
+                    b.engine_mut().admit(
+                        &c,
+                        &crate::sync::pairing::Hello {
+                            device: "y".into(),
+                            name: "Y".into(),
+                            platform: "macos".into(),
+                            public_key: DeviceKey::generate(&c).public,
+                            token: Some([8; 32]),
+                            reads: Some(crate::sync::file::READS_FILE_VERSION),
+                        },
+                        later,
+                    );
+                    b.engine_mut().remove("y", later);
+                }
+                let mut puts = 0;
+                let mut between = None;
+                check_with(&c, &mut store, &mut b, later + 1, |store, r| {
+                    if r.method == Method::Put {
+                        if puts == files && between.is_none() {
+                            check(&c, store, &mut a, later + 2);
+                            between = Some(profiles(&a));
+                        }
+                        puts += 1;
+                    }
+                    store.answer(r)
+                });
+                let context = format!("{files} files, removes {removes}");
+                assert_eq!(between.unwrap(), ["p1", "p2"], "{context}");
+                for i in 1..4 {
+                    check(&c, &mut store, &mut a, later + i * 60_000);
+                    check(&c, &mut store, &mut b, later + i * 60_000 + 1);
+                }
+                for d in [&a, &b] {
+                    assert_eq!(profiles(d), ["p1", "p2"], "{context}");
+                }
+            }
+        }
+    }
+
+    // The tidying up at the end of a check: here, a delete older than a year.
+    #[test]
+    fn a_check_tidies_up_only_once_it_read_everything() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0);
+        check(&c, &mut store, &mut a, T0);
+        a.engine_mut().delete("x", Kind::Setting, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 300 * DAY);
+        assert!(a.engine().records().get("x").is_some());
+        a.take_changed();
+        let later = T0 + TOMBSTONE_MILLIS + DAY;
+        let cut = check_with(&c, &mut store, &mut a, later, |_, _| Response::default());
+        assert_eq!(cut, Step::Done(Outcome::Unreachable));
+        assert!(a.engine().records().get("x").is_some());
+        check(&c, &mut store, &mut a, later);
+        assert!(a.engine().records().get("x").is_none());
+        assert!(a.take_changed());
+    }
+
+    // By its own clock it was away for over a year; the store's says an hour.
+    #[test]
+    fn a_device_whose_clock_ran_ahead_goes_by_the_stores_time() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        edit(&mut a, "x", 1, T0);
+        check(&c, &mut store, &mut a, T0);
+        let ahead = T0 + TOMBSTONE_MILLIS + DAY;
+        // T0 is Tue, 14 Nov 2023 22:13:20 GMT.
+        let dated = |store: &mut FakeStore, r: &Request| {
+            let mut answer = store.answer(r);
+            let date = "Tue, 14 Nov 2023 23:13:20 GMT";
+            answer.headers.push(("date".into(), date.into()));
+            answer
+        };
+        check_with(&c, &mut store, &mut a, ahead, dated);
+        assert!(!a.engine().replaced_after_away());
+        assert_eq!(a.engine().read_at(), Some(T0 + 3_600_000));
+        // That time counts for its own check only.
+        check(&c, &mut store, &mut a, ahead + DAY);
+        assert!(a.engine().replaced_after_away());
+    }
+
+    #[test]
+    fn a_check_that_got_only_the_head_has_reached_the_group() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        check(&c, &mut store, &mut b, T0 + 1);
+        edit(&mut b, "x", 1, T0 + 1);
+        check(&c, &mut store, &mut b, T0 + 1);
+        let end = check_with(&c, &mut store, &mut a, T0 + 5 * DAY, |store, r| {
+            if r.path.ends_with("/head") {
+                return store.answer(r);
+            }
+            Response::default()
+        });
+        assert_eq!(end, Step::Done(Outcome::Unreachable));
+        assert_eq!(a.reached, Some(T0 + 5 * DAY));
+        assert_eq!(a.engine().read_at(), Some(T0));
+    }
+
+    #[test]
+    fn a_device_left_out_of_an_epoch_asks_the_store_nothing_more() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        check(&c, &mut store, &mut b, T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 2);
+        a.engine_mut().remove("b", T0 + 3);
+        check(&c, &mut store, &mut a, T0 + 3);
+        // Its token is back, as if nobody had taken it off.
+        store.add_token(b.group(), &b.group().token.clone());
+        assert_eq!(check(&c, &mut store, &mut b, T0 + 4), Step::Removed);
+        store.requests.clear();
+        assert_eq!(check(&c, &mut store, &mut b, T0 + 5), Step::Removed);
+        assert!(store.requests.is_empty(), "{:?}", store.requests);
+    }
+
+    #[test]
+    fn a_large_file_isnt_tried_inline_first() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, mut b) = pair(&c, &mut store);
+        let large = letters(2 * store::INLINE_MAX);
+        a.engine_mut()
+            .edit("x", Kind::Setting, "value", json!(large), T0 + 1);
+        let mut inline = 0;
+        check_with(&c, &mut store, &mut a, T0 + 1, |store, r| {
+            let to_store = r.path.starts_with("v1/");
+            inline = inline.max(if to_store { r.body.len() } else { 0 });
+            store.answer(r)
+        });
+        assert!(inline <= store::INLINE_MAX, "{inline}");
+        check(&c, &mut store, &mut b, T0 + 2);
+        assert_eq!(value(&b, "x"), Some(json!(large)));
     }
 }

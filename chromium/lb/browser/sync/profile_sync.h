@@ -15,12 +15,14 @@ namespace lb {
 // lb-core's sync/profiles.rs). Each profile is a record with its name, under its sync id
 // (sync_profiles.h).
 //
-// Once this device has read the group (after joining it or starting it, and at every start
-// after), its profiles meet the group's: one the group doesn't know takes the id of the group's
-// profile with its name, so every device's "Personal" is one profile. Only then do the other
-// mirrors (bookmarks, spaces, pinned tabs) run (SyncService::ready()), so their records name the
-// group's profiles. From then on a profile made, renamed or deleted on one device is on the
-// others; one this device can't delete (the shell says) goes up again as a new profile.
+// Once this device has read the group (after joining it or starting it, and at every start after),
+// its profiles meet the group's: one the group never had takes the id of the group's profile with
+// its name, so every device's "Personal" is one profile. Only then do the other mirrors (bookmarks,
+// spaces, pinned tabs) run (SyncService::ready()), so their records name the group's profiles. From
+// then on a profile made, renamed or deleted on one device is on the others. Deleting one writes
+// only its record's delete; each device confirms once it no longer has it, and one that can't
+// delete it (the shell says) keeps it under an id derived from the old one (lb-core's
+// Engine::renew_profile).
 
 // What the platform does with its profiles for sync: on macOS the sidebar's, on Android the
 // phone shell's through JNI.
@@ -41,6 +43,10 @@ void SetProfileSyncShell(ProfileSyncShell* shell);
 // The name a profile has in its record: its own, or "Personal" for the first profile while it
 // has Chromium's default name.
 std::u16string SyncedProfileName(const ProfileAttributesEntry& entry);
+
+// Profile `dir` is being deleted here: its record's delete goes now, before its spaces are
+// removed, so their removal deletes none of their records (docs/design.md §8.3, Profiles).
+void DeleteSyncedProfile(const std::string& dir);
 
 // Starts mirroring (StartSync). Safe to call more than once.
 void StartProfileSync();

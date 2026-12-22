@@ -4,7 +4,18 @@
 
 #include "lb/browser/sync/sync_data.h"
 
+#include <memory>
+#include <string_view>
+
+#include "base/files/file_util.h"
+#include "base/files/scoped_temp_dir.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/test/task_environment.h"
 #include "base/time/time.h"
+#include "components/prefs/json_pref_store.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service_factory.h"
 #include "components/prefs/testing_pref_service.h"
 #include "lb/browser/prefs/lb_prefs.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -39,6 +50,35 @@ TEST(SyncDataTest, ForgettingTheGroupForgetsWhatItLeft) {
   EXPECT_TRUE(local_state.GetString(kSyncReplacingPref).empty());
   EXPECT_TRUE(LastSynced(local_state).is_null());
   EXPECT_FALSE(SyncsData(local_state, SyncData::kHistory));  // the switches stay
+}
+
+TEST(SyncDataTest, ReplacingStartsAfreshAndKeepingClearsIt) {
+  TestingPrefServiceSimple local_state;
+  RegisterLocalStatePrefs(local_state.registry());
+  local_state.SetString(kSyncReplacingPref, R"({"profiles":["p"],"taken":["profile"]})");
+  // Back after a year with a replace still noted: every mirror takes the group's copy again.
+  SetReplacingOwnCopy(local_state, true);
+  EXPECT_EQ(local_state.GetString(kSyncReplacingPref), "{}");
+  SetReplacingOwnCopy(local_state, false);
+  EXPECT_TRUE(local_state.GetString(kSyncReplacingPref).empty());
+}
+
+TEST(SyncDataTest, PrefsWhoseFileCouldntBeReadAreLost) {
+  base::test::TaskEnvironment task_environment;
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::FilePath file = dir.GetPath().AppendASCII("Local State");
+  const auto lost = [&file] {
+    auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+    PrefServiceFactory factory;
+    factory.set_user_prefs(base::MakeRefCounted<JsonPrefStore>(file));
+    return PrefsLost(*factory.Create(registry));
+  };
+  EXPECT_TRUE(lost());  // no file
+  ASSERT_TRUE(base::WriteFile(file, R"({"lb": {"spaces": []}})"));
+  EXPECT_FALSE(lost());
+  ASSERT_TRUE(base::WriteFile(file, R"({"lb": {"spa)"));  // cut off
+  EXPECT_TRUE(lost());
 }
 
 TEST(SyncDataTest, ThePlatformsKinds) {

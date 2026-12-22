@@ -45,8 +45,8 @@ use super::records::{Field, Kind, Record, RecordSet};
 pub const FILE_VERSION: u8 = 1;
 /// The file format's version whose content is the JSON compressed with raw deflate.
 pub const COMPRESSED_FILE_VERSION: u8 = 2;
-/// What a device's record says it reads: 2, compressed files; 3, those and key files of version 3
-/// ([`super::keys::KEY_FILE_VERSION`]).
+/// What a device's record says it reads: 2, compressed files; 3, those and key files of version
+/// 3; 4, key files of version 4 too ([`super::keys::KEY_FILE_VERSION`]).
 pub const READS_FILE_VERSION: u8 = super::keys::KEY_FILE_VERSION;
 /// The most a compressed file's JSON may take once decompressed: past the store's largest file
 /// (200 MiB), so a file that decompresses to more isn't one of ours.
@@ -55,6 +55,9 @@ pub const MAX_FILE_JSON: u64 = 256 * 1024 * 1024;
 pub const HEADER_LEN: usize = 1 + 4 + 32;
 /// The smallest size bucket.
 pub const MIN_BUCKET: usize = 4096;
+
+/// The smallest sync file's size: the header, the smallest bucket and the tag.
+pub const MIN_FILE_LEN: usize = HEADER_LEN + MIN_BUCKET + 16;
 
 const FILE_KEY_INFO: &[u8] = b"little-browser sync file";
 
@@ -177,12 +180,22 @@ pub(crate) fn seqs_json(seqs: &Seqs) -> Value {
     Value::Object(seqs.iter().map(|(d, n)| (d.clone(), json!(n))).collect())
 }
 
+/// The largest number a file may have: far beyond any real one, and far below where the numbers
+/// after it would run out. (It is also the largest every JSON reader keeps exact.)
+pub(crate) const MAX_SEQ: u64 = 1 << 53;
+
+/// Reads [`seqs_json`]'s format. A number no device can have reached makes it malformed.
 pub(crate) fn parse_seqs(v: &Value, what: &str) -> Result<Seqs, FileError> {
     v.as_object()
         .ok_or_else(|| format_error(what))?
         .iter()
-        .map(|(d, n)| Ok((d.clone(), n.as_u64().ok_or_else(|| format_error(what))?)))
+        .map(|(d, n)| Ok((d.clone(), parse_seq(n).ok_or_else(|| format_error(what))?)))
         .collect()
+}
+
+/// A file's number, or none for one past [`MAX_SEQ`].
+pub(crate) fn parse_seq(v: &Value) -> Option<u64> {
+    v.as_u64().filter(|n| *n <= MAX_SEQ)
 }
 
 fn to_json(file: &SyncFile) -> Vec<u8> {
@@ -207,7 +220,7 @@ fn to_json(file: &SyncFile) -> Vec<u8> {
 fn from_json(bytes: &[u8]) -> Result<SyncFile, FileError> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| format_error("not JSON"))?;
     let device = v["device"].as_str().ok_or_else(|| format_error("device"))?;
-    let seq = v["seq"].as_u64().ok_or_else(|| format_error("seq"))?;
+    let seq = parse_seq(&v["seq"]).ok_or_else(|| format_error("seq"))?;
     let time = v["time"].as_u64().ok_or_else(|| format_error("time"))?;
     let content = match v["type"].as_str().ok_or_else(|| format_error("type"))? {
         "change" => Content::Change,

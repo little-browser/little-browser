@@ -27,28 +27,40 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
   A shell keeps its saved form and its own types around them (the Chromium builds' are in
   `chromium/lb`, through `core_bridge/rules.rs` and `core_bridge/tabs.rs`). A rule that only one shell has
   stays in that shell.
-- **Sync.** `sync/` has the (`docs/design.md` §8.3): clock stamps (`clock.rs`), records and their merge
-  (`records.rs`), reading parents and order from them (`tree.rs`) and position keys
-  (`position.rs`); and encryption (§8.5): the platform's primitives as the `Crypto` trait with
-  the known-answer vectors every implementation runs (`crypto.rs`), keys and the epoch's key file
-  (`keys.rs`) and the encrypted file (`file.rs`); one device's side of a route (§8.4, §8.7:
-  `engine.rs`, with change files, read markers, snapshots, device records, leaving, removing,
-  new epochs and the state the shell saves) and when
-  it checks again (`schedule.rs`); a whole check of the sync store, request by request, for the
-  shells to send (`driver.rs`, run against the real store by
-  `server/sync-store/store/tests/lb_core_driver.rs`); pairing by an 8-digit code a group device shows and the new device's user types, over CPace (§8.6): the group device's side (`typed.rs`, the platform's CPace through `Crypto::pake`), the new device's side of joining (`join.rs`), and the pairing slot's two messages, the hello and the welcome, with the group device's letting the new one in once it says yes (`pairing.rs`, `LettingIn`: the token, the welcome, admitting it); mirroring a platform's own ordered tree (bookmarks, pinned groups)
-  into records and back (`mirror.rs`), with a space's pinned tabs and pinned groups as such a tree (`pinned.rs`); the profiles as records, and how a device's profiles meet the group's (`profiles.rs`) and its spaces the group's spaces with their names (`sync/spaces.rs`); each profile's synced settings and what goes up or comes down (`settings.rs`); a space's today tabs and today groups as a tree, with their last use (`today.rs`); a page sent to another device, and taking those sent to this one (`sent.rs`); restoring a group from it on a new device (`restore.rs`); the recovery phrase (`recovery.rs`, §8.7, on the BIP-39 English word
-  list in `bip39_english.txt`, which the `lb_core` target lists as an input); and the sync
-  store's client (`store.rs`, §8.8),
-  which builds requests and reads answers for the shell to send, and which
-  `server/sync-store/store/tests/lb_core_client.rs` runs against the store itself. The driver's and restoring's tests run against an in-memory store (`fake_store.rs`, tests only). Unit tests use a stand-in `Crypto` that
-  protects nothing, since the Chromium build compiles them without RustCrypto; the real
-  primitives and the format's own vectors are in `tests/crypto.rs`. A change to the format, a
-  key label or the padding changes those vectors: that breaks every existing group, so it needs a
-  new format version instead. The core is sans-IO: the shell passes in the time and carries out what the
-  engine asks of the route (our sync store, the user's own storage). Merging is our own record
-  merge, not a CRDT library; any change to it keeps the merge commutative, associative and
-  idempotent, with a test for each merge order.
+- **Sync.** `sync/` has the rules of `docs/design.md` §8:
+  - Records (§8.3): clock stamps (`clock.rs`), records and their merge (`records.rs`), reading
+    parents and order from them (`tree.rs`), position keys (`position.rs`) and ids (`ids.rs`).
+  - Mirrors, a platform's own models into records and back (§8.3): an ordered tree against its base
+    (`mirror.rs`); a space's tabs and tab groups (`tabs.rs`), and the kinds they had in groups with
+    a device of an older version (`pinned.rs`, whose tab format every shell uses, and `today.rs`);
+    profiles, how they meet the group's and are deleted (`profiles.rs`), and spaces (`spaces.rs`);
+    the kinds kept by key (`keyed.rs`), with settings (`settings.rs`) and history (`history.rs`);
+    what a joining device does with its own data (`own_copy.rs`); and a page sent to another device
+    (`sent.rs`).
+  - Encryption (§8.5): the platform's primitives as the `Crypto` trait with the known-answer vectors
+    every implementation runs (`crypto.rs`), keys and the epoch's key file (`keys.rs`), which keys
+    the group goes by (`keyring.rs`), and the encrypted file (`file.rs`).
+  - One device's side of a route (§8.4, §8.7): `engine.rs`, with change files, read markers,
+    snapshots, device records, leaving, removing, new epochs, mirrors' bases and the state the shell
+    saves; when it checks again (`schedule.rs`); and what the status card says (`status.rs`).
+  - The sync store (§8.8): its client (`store.rs`), which builds requests and reads answers for the
+    shell to send, and a whole check, request by request (`driver.rs`).
+    `server/sync-store/store/tests/lb_core_client.rs` and `lb_core_driver.rs` run both against the
+    store itself; their tests here run against an in-memory one (`fake_store.rs`, tests only).
+  - Pairing by an 8-digit code over CPace (§8.6): the group device's side (`typed.rs`, the
+    platform's CPace through `Crypto::pake`), the new device's (`join.rs`), and the slot's two
+    messages, the hello and the welcome, with letting the new device in (`pairing.rs`, `LettingIn`).
+  - The recovery phrase (§8.7: `recovery.rs`, on the BIP-39 English word list in
+    `bip39_english.txt`, which the `lb_core` target lists as an input) and restoring a group from it
+    (`restore.rs`).
+
+  Unit tests use a stand-in `Crypto` that protects nothing, since the Chromium build compiles them
+  without RustCrypto; the real primitives and the format's own vectors are in `tests/crypto.rs`. A
+  change to the format, a key label or the padding changes those vectors: that breaks every existing
+  group, so it needs a new format version instead. The core is sans-IO: the shell passes in the time
+  and carries out what the engine asks of the route (our sync store, the user's own storage).
+  Merging is our own record merge, not a CRDT library; any change to it keeps the merge commutative,
+  associative and idempotent, with a test for each merge order.
 - **Import.** `import/` mirrors `docs/ux.md` §13: it parses other browsers' files from their text
   and their SQLite rows as plain structs, and decides what comes along and where it goes. It does
   no file or SQLite access, so tests use inline strings; never put real browser data in a test.

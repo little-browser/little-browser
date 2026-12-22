@@ -14,31 +14,12 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
-#include "base/token.h"
 #include "base/values.h"
 #include "lb/browser/rust_strings.h"
 #include "lb/core_bridge/sync.rs.h"
 
 namespace lb {
 namespace {
-
-// The record ids and kinds of mirror nodes.
-std::map<std::string, std::string> IdsOf(const std::string& nodes_json) {
-  std::map<std::string, std::string> ids;
-  std::optional<base::Value> nodes = base::JSONReader::Read(nodes_json, base::JSON_PARSE_RFC);
-  if (!nodes || !nodes->is_list()) {
-    return ids;
-  }
-  for (const base::Value& node : nodes->GetList()) {
-    const base::DictValue* dict = node.GetIfDict();
-    const std::string* id = dict ? dict->FindString("id") : nullptr;
-    const std::string* kind = dict ? dict->FindString("kind") : nullptr;
-    if (id && kind) {
-      ids.emplace(*id, *kind);
-    }
-  }
-  return ids;
-}
 
 std::vector<std::string> Specs(const std::vector<GURL>& urls) {
   std::vector<std::string> specs;
@@ -52,7 +33,7 @@ std::vector<std::string> Specs(const std::vector<GURL>& urls) {
 // A tab as lb-core's pinned::tabs_to_json has it.
 base::DictValue TabJson(const GURL& link, const std::u16string& title, const SavedTab& tab) {
   base::DictValue json;
-  json.Set("id", tab.custom.sync_id);  // a today tab's own; a pinned tab's comes from lb-core
+  json.Set("id", tab.custom.sync_id);  // its own, empty for none yet: lb-core gives it one
   json.Set("link", link.spec());
   json.Set("title", title);
   json.Set("name", tab.custom.name);
@@ -67,8 +48,15 @@ base::DictValue TabJson(const GURL& link, const std::u16string& title, const Sav
   return json;
 }
 
-double Ms(base::Time time) {
-  return time.is_null() ? 0 : time.InMillisecondsSinceUnixEpoch();
+// A last use as its record has it: up to the next whole hour, so a tab in use doesn't change its
+// record, and every device's sync, each time it is shown.
+double UsedMs(base::Time time) {
+  if (time.is_null()) {
+    return 0;
+  }
+  constexpr int64_t kHour = base::Time::kMillisecondsPerSecond * 3600;
+  const int64_t ms = time.InMillisecondsSinceUnixEpoch();
+  return static_cast<double>((ms + kHour - 1) / kHour * kHour);
 }
 
 // A synced tab, from lb-core's pinned::tabs_to_json format.
@@ -117,19 +105,67 @@ std::optional<std::vector<Wanted>> ReadWanted(const std::string& tabs_json) {
   return wanted;
 }
 
-bool IsTargetList(std::string_view target_nodes_json) {
-  const std::optional<base::Value> nodes =
-      base::JSONReader::Read(target_nodes_json, base::JSON_PARSE_RFC);
-  return nodes && nodes->is_list();
+// For each of `wanted`, the index of the tab among `live` it is (lb-core's tabs::matching): the
+// one with its sync id, else one with its link that none is by id; -1 for a tab to add.
+std::vector<int> MatchTabs(const std::vector<const SavedTab*>& live,
+                           GURL (*link_of)(const SavedTab&),
+                           const std::vector<Wanted>& wanted) {
+  std::vector<std::string> live_ids, live_links, wanted_ids, wanted_links;
+  for (const SavedTab* tab : live) {
+    live_ids.push_back(tab->custom.sync_id);
+    live_links.push_back(link_of(*tab).spec());
+  }
+  for (const Wanted& w : wanted) {
+    wanted_ids.push_back(w.id);
+    wanted_links.push_back(w.link.spec());
+  }
+  const rust::Vec<int64_t> match =
+      core::sync_tabs_matching(ToRustStrings(live_ids), ToRustStrings(live_links),
+                               ToRustStrings(wanted_ids), ToRustStrings(wanted_links));
+  return std::vector<int>(match.begin(), match.end());
 }
 
-// A today tab that syncs: not the welcome page, the desktop's own, which stays on its device.
+GURL AddressOf(const SavedTab& tab) {
+  return tab.url;
+}
+
+// The link a tab goes up with.
+GURL LinkOf(const SavedTab& tab) {
+  return tab.pinned ? PinnedLinkOf(tab) : tab.url;
+}
+
+// Whether a tab syncs: one on the welcome page doesn't, nor a blank one that never did. One that
+// went to a blank page still does: its record keeps the link it had.
 bool Syncs(const SavedTab& tab) {
-  return !tab.pinned && !IsWelcomePageUrl(tab.url);
+  const GURL link = LinkOf(tab);
+  return !IsWelcomePageUrl(link) && !(IsBlankTabUrl(link) && tab.custom.sync_id.empty());
 }
 
-bool Synced(const SavedTab& tab) {
-  return Syncs(tab) && !tab.custom.sync_id.empty();
+bool SyncsAs(const SavedTab& tab, bool pinned) {
+  return tab.pinned == pinned && Syncs(tab);
+}
+
+// The link and title of a tab's record: none for a blank page, and lb-core keeps the record's.
+std::pair<GURL, std::u16string> ReportedPage(const SavedTab& tab, std::u16string title) {
+  const GURL link = LinkOf(tab);
+  return IsBlankTabUrl(link) ? std::make_pair(GURL(), std::u16string())
+                             : std::make_pair(link, std::move(title));
+}
+
+// `wanted` without the tabs with `ids`.
+void LeaveOut(std::vector<Wanted>& wanted, const std::set<std::string>& ids) {
+  std::erase_if(wanted, [&](const Wanted& w) { return ids.contains(w.id); });
+}
+
+// Whether a tab here that no record is stays: one that doesn't sync, or one that didn't go up yet,
+// unless the records replace this device's tabs.
+bool StaysUnsynced(const SavedTab& tab, bool replacing) {
+  return !Syncs(tab) || (tab.custom.sync_id.empty() && !replacing);
+}
+
+SavedTab Unsynced(SavedTab tab) {
+  tab.custom.sync_id.clear();
+  return tab;
 }
 
 // Splits whose tabs aren't each other's neighbours in one group (or none) any more come apart.
@@ -181,66 +217,141 @@ void CollapseGroupsNewHere(std::vector<SavedTab>& tabs, const std::set<std::stri
 
 }  // namespace
 
+bool SyncsTodayTabAt(const GURL& url) {
+  return !IsWelcomePageUrl(url);
+}
+
 GURL PinnedLinkOf(const SavedTab& tab) {
   return tab.custom.pinned_url.is_valid() ? tab.custom.pinned_url : tab.url;
 }
 
-std::string PinnedNodesJson(std::string_view space_id, const std::vector<SavedTab>& tabs) {
+std::string PinnedTabsJson(const std::vector<SavedTab>& tabs) {
   base::ListValue list;
   for (const SavedTab& tab : tabs) {
-    if (!tab.pinned) {
+    if (!SyncsAs(tab, /*pinned=*/true)) {
       continue;
     }
-    list.Append(TabJson(PinnedLinkOf(tab),
-                        tab.custom.pinned_title.empty() ? tab.title : tab.custom.pinned_title,
-                        tab));
+    const auto [link, title] = ReportedPage(
+        tab, tab.custom.pinned_title.empty() ? tab.title : tab.custom.pinned_title);
+    list.Append(TabJson(link, title, tab));
   }
-  const std::string json = base::WriteJson(list).value_or("[]");
-  return std::string(core::sync_pinned_nodes(rust::Str(space_id.data(), space_id.size()),
-                                             rust::Str(json.data(), json.size())));
+  return base::WriteJson(list).value_or("[]");
 }
 
-std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
-                                           std::string_view target_nodes_json) {
-  if (!IsTargetList(target_nodes_json)) {
-    return tabs;
-  }
-  const std::optional<std::vector<Wanted>> read = ReadWanted(std::string(core::sync_pinned_tabs(
-      rust::Str(target_nodes_json.data(), target_nodes_json.size()))));
-  if (!read) {
-    return tabs;
-  }
-  const std::vector<Wanted>& wanted = *read;
-
-  std::vector<const SavedTab*> live;
-  std::vector<GURL> live_links;
+std::string TodayTabsJson(const std::vector<SavedTab>& tabs) {
+  base::ListValue list;
   for (const SavedTab& tab : tabs) {
-    if (tab.pinned) {
-      live.push_back(&tab);
-      live_links.push_back(PinnedLinkOf(tab));
+    if (SyncsAs(tab, /*pinned=*/false)) {
+      const auto [link, title] = ReportedPage(tab, tab.title);
+      list.Append(TabJson(link, title, tab).Set("used", UsedMs(tab.last_used)));
     }
   }
-  std::vector<GURL> wanted_links;
-  for (const Wanted& w : wanted) {
-    wanted_links.push_back(w.link);
+  return base::WriteJson(list).value_or("[]");
+}
+
+std::vector<SavedTab> WithSyncIds(std::vector<SavedTab> tabs,
+                                  const SyncSpaceTabs& sent,
+                                  const SyncSpaceTabs& answer) {
+  struct Entry {
+    std::string id;
+    std::string link;
+    std::string new_id;
+    bool used = false;
+  };
+  const auto text = [](const base::Value& item, std::string_view key) {
+    const base::DictValue* dict = item.GetIfDict();
+    const std::string* value = dict ? dict->FindString(key) : nullptr;
+    return value ? *value : std::string();
+  };
+  for (const bool pinned : {true, false}) {
+    const std::optional<base::Value> before =
+        base::JSONReader::Read(pinned ? sent.pinned : sent.today, base::JSON_PARSE_RFC);
+    const std::optional<base::Value> after =
+        base::JSONReader::Read(pinned ? answer.pinned : answer.today, base::JSON_PARSE_RFC);
+    if (!before || !before->is_list() || !after || !after->is_list() ||
+        before->GetList().size() != after->GetList().size()) {
+      continue;
+    }
+    std::vector<Entry> entries;
+    for (size_t i = 0; i < before->GetList().size(); ++i) {
+      entries.push_back({text(before->GetList()[i], "id"), text(before->GetList()[i], "link"),
+                         text(after->GetList()[i], "id")});
+    }
+    for (SavedTab& tab : tabs) {
+      if (!SyncsAs(tab, pinned)) {
+        continue;
+      }
+      const std::string link = LinkOf(tab).spec();
+      const std::string& id = tab.custom.sync_id;
+      auto entry = std::ranges::find_if(entries, [&](const Entry& e) {
+        return !e.used && e.id == id && e.link == link;
+      });
+      if (entry == entries.end() && !id.empty()) {
+        entry = std::ranges::find_if(entries,
+                                     [&](const Entry& e) { return !e.used && e.id == id; });
+      }
+      if (entry != entries.end()) {
+        entry->used = true;
+        tab.custom.sync_id = entry->new_id;
+      }
+    }
   }
-  const std::vector<int> match = MatchPinnedTabs(live_links, wanted_links);
+  return tabs;
+}
+
+std::vector<std::string> SyncIdsOf(const std::vector<SavedTab>& tabs, bool pinned) {
+  std::vector<std::string> ids;
+  for (const SavedTab& tab : tabs) {
+    if (tab.pinned == pinned && !tab.custom.sync_id.empty()) {
+      ids.push_back(tab.custom.sync_id);
+    }
+  }
+  return ids;
+}
+
+namespace {
+
+// `tabs` with their pinned tabs made `wanted`, in order, before the today tabs.
+std::vector<SavedTab> WithPinned(const std::vector<SavedTab>& tabs,
+                                 const std::vector<Wanted>& wanted,
+                                 bool replacing) {
+  std::vector<const SavedTab*> live;
+  for (const SavedTab& tab : tabs) {
+    if (SyncsAs(tab, /*pinned=*/true)) {
+      live.push_back(&tab);
+    }
+  }
+  const std::vector<int> match = MatchTabs(live, &PinnedLinkOf, wanted);
 
   std::vector<SavedTab> result;
+  std::set<const SavedTab*> matched;
   std::set<std::string> new_here;
   for (size_t i = 0; i < wanted.size(); ++i) {
     const Wanted& w = wanted[i];
     SavedTab tab;
     if (match[i] >= 0) {
       tab = *live[match[i]];
+      matched.insert(live[match[i]]);
+      // Its title at the link is this device's own, once it has one: each device's page may have
+      // another (an unread count, a language), and taking the record's would send its own up again.
+      if (PinnedLinkOf(tab) != w.link || tab.custom.pinned_title.empty()) {
+        tab.custom.pinned_title = w.title;
+      }
+    } else if (IsBlankTabUrl(w.link)) {
+      continue;  // nothing to open
     } else {
       tab.url = w.link;
       tab.title = w.title;
       tab.pinned = true;
+      tab.custom.pinned_title = w.title;
+    }
+    // The record's link: one edited on another device reaches this tab, which keeps showing its
+    // page until it goes back to its link.
+    if (!IsBlankTabUrl(w.link)) {
       tab.custom.pinned_url = w.link;
     }
+    tab.custom.sync_id = w.id;
     tab.custom.name = w.name;
-    tab.custom.pinned_title = w.title;
     if (!w.group_id.empty()) {
       tab.group_id = w.group_id;
       tab.group_title = w.group_title;
@@ -260,6 +371,11 @@ std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
     result.push_back(std::move(tab));
   }
   for (const SavedTab& tab : tabs) {
+    if (tab.pinned && !matched.contains(&tab) && StaysUnsynced(tab, replacing)) {
+      result.push_back(Unsynced(tab));
+    }
+  }
+  for (const SavedTab& tab : tabs) {
     if (!tab.pinned) {
       result.push_back(tab);
     }
@@ -268,67 +384,23 @@ std::vector<SavedTab> WithSyncedPinnedTabs(const std::vector<SavedTab>& tabs,
   return result;
 }
 
-std::vector<int> MatchPinnedTabs(const std::vector<GURL>& live, const std::vector<GURL>& wanted) {
-  const rust::Vec<int64_t> match =
-      core::sync_pinned_matching(ToRustStrings(Specs(live)), ToRustStrings(Specs(wanted)));
-  return std::vector<int>(match.begin(), match.end());
-}
-
-std::string TodayNodesJson(std::string_view space_id, const std::vector<SavedTab>& tabs) {
-  base::ListValue list;
-  for (const SavedTab& tab : tabs) {
-    if (Syncs(tab)) {
-      list.Append(TabJson(tab.url, tab.title, tab).Set("used", Ms(tab.last_used)));
-    }
-  }
-  const std::string json = base::WriteJson(list).value_or("[]");
-  return std::string(core::sync_today_nodes(rust::Str(space_id.data(), space_id.size()),
-                                            rust::Str(json.data(), json.size())));
-}
-
-std::vector<SavedTab> WithTodaySyncIds(std::vector<SavedTab> tabs) {
-  std::vector<SavedTab*> today;
-  std::vector<std::string> ids;
-  for (SavedTab& tab : tabs) {
-    if (Syncs(tab)) {
-      today.push_back(&tab);
-      ids.push_back(tab.custom.sync_id);
-    } else if (!tab.pinned) {
-      tab.custom.sync_id.clear();
-    }
-  }
-  const std::vector<bool> needs = NeedsNewSyncId(ids);
-  for (size_t i = 0; i < today.size() && i < needs.size(); ++i) {
-    if (needs[i]) {
-      today[i]->custom.sync_id = base::Token::CreateRandom().ToString();
-    }
-  }
-  return tabs;
-}
-
-std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
-                                          std::string_view target_nodes_json) {
-  if (!IsTargetList(target_nodes_json)) {
-    return tabs;
-  }
-  const std::optional<std::vector<Wanted>> wanted = ReadWanted(std::string(core::sync_today_tabs(
-      rust::Str(target_nodes_json.data(), target_nodes_json.size()))));
-  if (!wanted) {
-    return tabs;
-  }
+// `tabs` with their today tabs made `wanted`, in order, after the pinned tabs.
+std::vector<SavedTab> WithToday(const std::vector<SavedTab>& tabs,
+                                const std::vector<Wanted>& wanted,
+                                bool replacing) {
   std::vector<const SavedTab*> live;
-  std::vector<std::string> live_ids;
   for (const SavedTab& tab : tabs) {
-    if (Synced(tab)) {
+    if (SyncsAs(tab, /*pinned=*/false)) {
       live.push_back(&tab);
-      live_ids.push_back(tab.custom.sync_id);
     }
   }
-  std::vector<std::string> wanted_ids;
-  for (const Wanted& w : *wanted) {
-    wanted_ids.push_back(w.id);
+  const std::vector<int> match = MatchTabs(live, &AddressOf, wanted);
+  std::set<const SavedTab*> matched;
+  for (int m : match) {
+    if (m >= 0) {
+      matched.insert(live[m]);
+    }
   }
-  const std::vector<int> match = MatchTodayTabs(live_ids, wanted_ids);
 
   std::vector<SavedTab> result;
   std::set<std::string> new_here;
@@ -337,16 +409,18 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
       result.push_back(tab);
     }
   }
-  for (size_t i = 0; i < wanted->size(); ++i) {
-    const Wanted& w = (*wanted)[i];
+  for (size_t i = 0; i < wanted.size(); ++i) {
+    const Wanted& w = (wanted)[i];
     SavedTab tab;
     if (match[i] >= 0) {
       tab = *live[match[i]];
+    } else if (IsBlankTabUrl(w.link)) {
+      continue;  // nothing to open
     } else {
       tab.url = w.link;
       tab.title = w.title;
-      tab.custom.sync_id = w.id;
     }
+    tab.custom.sync_id = w.id;
     tab.custom.name = w.name;
     tab.last_used = LaterUse(tab.last_used, w.used);
     tab.group_id = w.group_id;
@@ -362,20 +436,53 @@ std::vector<SavedTab> WithSyncedTodayTabs(const std::vector<SavedTab>& tabs,
     tab.group_collapsed = collapsed.value_or(false);
     result.push_back(std::move(tab));
   }
+  // A tab the records don't have: not synced (the welcome page) or not gone up yet (no id) stays;
+  // a synced tab with an id the records don't have was closed elsewhere, and goes. (A tab opened
+  // here after the target was worked out isn't one: its report goes before the next target.)
   for (const SavedTab& tab : tabs) {
-    if (!tab.pinned && !Synced(tab)) {
-      SavedTab kept = tab;
-      if (!Syncs(kept)) {
-        kept.custom.sync_id.clear();
-      }
-      result.push_back(std::move(kept));
+    if (!tab.pinned && !matched.contains(&tab) && StaysUnsynced(tab, replacing)) {
+      result.push_back(Unsynced(tab));
     }
+  }
+  CollapseGroupsNewHere(result, new_here);
+  return result;
+}
+
+}  // namespace
+
+std::vector<SavedTab> WithSyncedTabs(const std::vector<SavedTab>& tabs,
+                                     const SyncSpaceTabs& target,
+                                     SyncTabParts replacing) {
+  std::optional<std::vector<Wanted>> pinned = ReadWanted(target.pinned);
+  std::optional<std::vector<Wanted>> today = ReadWanted(target.today);
+  std::vector<SavedTab> result = tabs;
+  if (pinned && today) {
+    // One pinned or unpinned on another device is still this tab: it moves, as it is.
+    for (SavedTab& tab : result) {
+      const std::vector<Wanted>& other = tab.pinned ? *today : *pinned;
+      if (!tab.custom.sync_id.empty() &&
+          std::ranges::contains(other, tab.custom.sync_id, &Wanted::id)) {
+        tab.pinned = !tab.pinned;
+        tab.custom.pinned_url = GURL();
+        tab.custom.pinned_title.clear();
+      }
+    }
+    std::ranges::stable_partition(result, &SavedTab::pinned);
+  } else if (pinned || today) {
+    // A tab of the part that doesn't sync here stays there, whatever another device did with it.
+    const std::vector<std::string> here = SyncIdsOf(tabs, /*pinned=*/!pinned);
+    LeaveOut(pinned ? *pinned : *today, std::set<std::string>(here.begin(), here.end()));
+  }
+  if (pinned) {
+    result = WithPinned(result, *pinned, replacing.pinned);
+  }
+  if (today) {
+    result = WithToday(result, *today, replacing.today);
   }
   KeepSplitsOfNeighbours(result);
   if (!result.empty() && std::ranges::none_of(result, &SavedTab::active)) {
     result.front().active = true;
   }
-  CollapseGroupsNewHere(result, new_here);
   return result;
 }
 
@@ -387,30 +494,14 @@ base::Time LaterUse(base::Time own, base::Time synced) {
   return std::max(own, synced);
 }
 
-std::vector<int> MatchTodayTabs(const std::vector<std::string>& live,
-                                const std::vector<std::string>& wanted) {
-  const rust::Vec<int64_t> match =
-      core::sync_today_matching(ToRustStrings(live), ToRustStrings(wanted));
+std::vector<int> MatchSyncedTabs(const std::vector<std::string>& live_ids,
+                                const std::vector<GURL>& live_links,
+                                const std::vector<std::string>& wanted_ids,
+                                const std::vector<GURL>& wanted_links) {
+  const rust::Vec<int64_t> match = core::sync_tabs_matching(
+      ToRustStrings(live_ids), ToRustStrings(Specs(live_links)), ToRustStrings(wanted_ids),
+      ToRustStrings(Specs(wanted_links)));
   return std::vector<int>(match.begin(), match.end());
-}
-
-std::map<std::string, std::string> GoneRecords(const std::map<std::string, std::string>& before,
-                                               const std::map<std::string, std::string>& now) {
-  std::set<std::string> kept;
-  for (const auto& [space, nodes] : now) {
-    for (const auto& [id, kind] : IdsOf(nodes)) {
-      kept.insert(id);
-    }
-  }
-  std::map<std::string, std::string> gone;
-  for (const auto& [space, nodes] : before) {
-    for (const auto& [id, kind] : IdsOf(nodes)) {
-      if (!kept.contains(id)) {
-        gone.emplace(id, kind);
-      }
-    }
-  }
-  return gone;
 }
 
 }  // namespace lb

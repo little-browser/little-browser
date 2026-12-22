@@ -91,6 +91,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * The shell's hooks from Chromium: where no shell runs they leave Chromium alone; with one, the
@@ -140,51 +141,42 @@ public class LbPhoneShellTest {
                 new LoadProgressLineTest.Rules());
         mMoves = new ArrayList<>();
         LbPhoneShell.setWindowMoverForTesting((from, taskId) -> mMoves.add(taskId));
-        // lb-core's pinned::matching: the same link, as often before it.
         Sync.Natives sync = mock(Sync.Natives.class);
         mSync = sync;
+        // lb-core's tabs::matching: the first free live tab with the id, else the first free one
+        // with the link.
         doAnswer(
                         call -> {
-                            String[] live = call.getArgument(0);
-                            String[] wanted = call.getArgument(1);
-                            boolean[] used = new boolean[live.length];
-                            int[] match = new int[wanted.length];
-                            for (int i = 0; i < wanted.length; i++) {
+                            String[] liveIds = call.getArgument(0);
+                            String[] liveLinks = call.getArgument(1);
+                            String[] wantedIds = call.getArgument(2);
+                            String[] wantedLinks = call.getArgument(3);
+                            boolean[] used = new boolean[liveIds.length];
+                            int[] match = new int[wantedIds.length];
+                            for (int i = 0; i < wantedIds.length; i++) {
                                 match[i] = -1;
-                                for (int j = 0; j < live.length; j++) {
-                                    if (!used[j] && live[j].equals(wanted[i])) {
+                                for (int j = 0; j < liveIds.length; j++) {
+                                    if (!used[j]
+                                            && !wantedIds[i].isEmpty()
+                                            && liveIds[j].equals(wantedIds[i])) {
                                         used[j] = true;
                                         match[i] = j;
                                         break;
                                     }
                                 }
                             }
-                            return match;
-                        })
-                .when(sync)
-                .matchPinnedTabs(any(), any());
-        // lb-core's today::matching: the first live tab with the id; an empty id is no tab's.
-        doAnswer(
-                        call -> {
-                            String[] live = call.getArgument(0);
-                            String[] wanted = call.getArgument(1);
-                            boolean[] used = new boolean[live.length];
-                            int[] match = new int[wanted.length];
-                            for (int i = 0; i < wanted.length; i++) {
-                                match[i] = -1;
-                                int j =
-                                        wanted[i].isEmpty()
-                                                ? -1
-                                                : Arrays.asList(live).indexOf(wanted[i]);
-                                if (j >= 0 && !used[j]) {
-                                    used[j] = true;
-                                    match[i] = j;
+                            for (int i = 0; i < wantedIds.length; i++) {
+                                for (int j = 0; match[i] < 0 && j < liveIds.length; j++) {
+                                    if (!used[j] && liveLinks[j].equals(wantedLinks[i])) {
+                                        used[j] = true;
+                                        match[i] = j;
+                                    }
                                 }
                             }
                             return match;
                         })
                 .when(sync)
-                .matchTodayTabs(any(), any());
+                .matchSyncedTabs(any(), any(), any(), any());
         // lb::SyncedGroupCollapsed: as it is here, or collapsed when new here; never while it
         // holds the shown tab.
         doAnswer(
@@ -210,6 +202,21 @@ public class LbPhoneShellTest {
                         })
                 .when(sync)
                 .sentTabSpace(any(), any());
+        // lb::SentNoticeTabs: the tab the page opened in, then the sender's if it shows the page.
+        doAnswer(
+                        call -> {
+                            String openedIn = call.getArgument(0);
+                            String sender = call.getArgument(1);
+                            String mirror = call.getArgument(2);
+                            String url = call.getArgument(3);
+                            return !sender.isEmpty()
+                                            && !sender.equals(openedIn)
+                                            && mirror.equals(url)
+                                    ? new String[] {openedIn, sender}
+                                    : new String[] {openedIn};
+                        })
+                .when(sync)
+                .sentNoticeTabs(any(), any(), any(), any());
         Sync.setNativesForTesting(sync);
         mArchive = new FakeArchive();
         // The shell's tests give tabs small timestamps to order them: the archive tests turn
@@ -691,7 +698,8 @@ public class LbPhoneShellTest {
             Map<String, String> groups = new HashMap<>();
             String[] ids = new String[groupIds.length * 2];
             for (int i = 0; i < groupIds.length; i++) {
-                ids[2 * i] = new Token(0x5e5e, mNextId++).toString();
+                // A sync id, as lb::RestoredTabsOf makes one: a random lower-case UUID.
+                ids[2 * i] = new UUID(0x5e5e, mNextId++).toString();
                 ids[2 * i + 1] =
                         groupIds[i].isEmpty()
                                 ? ""
@@ -999,6 +1007,20 @@ public class LbPhoneShellTest {
             tabs.put(id, list);
         }
 
+        final Map<String, Map<Integer, String>> windowTabs = new HashMap<>();
+
+        @Override
+        public void writeWindowTabs(String id, int[] tabIds, String[] syncIds) {
+            Map<Integer, String> tabs = new HashMap<>();
+            for (int i = 0; i < tabIds.length; i++) tabs.put(tabIds[i], syncIds[i]);
+            windowTabs.put(id, tabs);
+        }
+
+        @Override
+        public String windowTabSyncId(String id, int tabId) {
+            return windowTabs.getOrDefault(id, Map.of()).getOrDefault(tabId, "");
+        }
+
         @Override
         public boolean isBlankUrl(String url) {
             return url.startsWith("chrome-native://newtab");
@@ -1223,6 +1245,19 @@ public class LbPhoneShellTest {
                             })
                     .when(model)
                     .pinTab(anyInt(), anyBoolean());
+            doAnswer(
+                            i -> {
+                                Tab tab = byId(i.getArgument(0));
+                                pinned.remove(tab);
+                                // Chromium moves an unpinned tab to just after the pinned ones.
+                                tabs.remove(tab);
+                                int at = 0;
+                                while (at < tabs.size() && pinned.contains(tabs.get(at))) at++;
+                                tabs.add(at, tab);
+                                return null;
+                            })
+                    .when(model)
+                    .unpinTab(anyInt());
             doAnswer(
                             i -> {
                                 // Chromium's moveTab: before index newIndex, counted with the tab.
@@ -1882,25 +1917,23 @@ public class LbPhoneShellTest {
         assertEquals("Default", mArchive.keptWith.get(mArchive.entries.get(0).id));
     }
 
-    // A today tab pinned then unpinned is a new today tab: its record was deleted as it was
-    // pinned, and a deleted record never comes back, so it takes a new sync id.
+    // A today tab pinned then unpinned keeps its sync id: pinning changes its one record, so
+    // other devices pin and unpin the same tab rather than close it and open another.
     @Test
-    public void anUnpinnedTabTakesANewSyncId() {
+    public void aTabPinnedAndUnpinnedKeepsItsSyncId() {
         useFakes();
         Window w = new Window("Default");
         Tab tab = w.tab("https://t/", false);
         w.restored(w.tab("https://shown/", false), tab).start();
         w.shell.saveNow();
         String before = syncIdOf("a", "https://t/");
-        assertEquals(32, before.length());
+        assertEquals(36, before.length());
         w.pinned.add(tab);
         for (TabModelObserver o : new ArrayList<>(w.observers)) o.didChangePinState(tab);
         w.pinned.remove(tab);
         for (TabModelObserver o : new ArrayList<>(w.observers)) o.didChangePinState(tab);
         w.shell.saveNow();
-        String after = syncIdOf("a", "https://t/");
-        assertEquals(32, after.length());
-        assertNotEquals(before, after);
+        assertEquals(before, syncIdOf("a", "https://t/"));
     }
 
     // A closed tab opened again (undo, recent tabs) is a new today tab with a new sync id: what
@@ -1917,7 +1950,7 @@ public class LbPhoneShellTest {
         w.add(tab);
         w.shell.saveNow();
         String after = syncIdOf("a", "https://t/");
-        assertEquals(32, after.length());
+        assertEquals(36, after.length());
         assertNotEquals(before, after);
     }
 
@@ -2050,7 +2083,7 @@ public class LbPhoneShellTest {
         assertEquals("https://trip1/", w.shown().getUrl().getSpec());
         assertEquals(Arrays.asList("https://lone/"), mArchive.archivedUrls());
         List<SpaceStore.SavedTab> saved = mFakeStore.of("c");
-        assertEquals(32, saved.get(0).syncId.length());
+        assertEquals(36, saved.get(0).syncId.length());
         assertNotEquals("t1", saved.get(0).syncId);
         assertNotEquals("t2", saved.get(1).syncId);
         assertNotEquals(saved.get(0).syncId, saved.get(1).syncId);
@@ -3831,7 +3864,9 @@ public class LbPhoneShellTest {
         Tab gone = w.tab("https://gone/", true);
         Tab t = w.tab("https://t/", false);
         w.restored(pa, pb, gone, t).start();
-        // What pinned tab sync wrote: pb, a new pc, then pa named and in a group.
+        w.shell.saveNow();
+        String todayId = syncIdOf("a", "https://t/");
+        // What tab sync wrote: pb, a new pc, then pa named and in a group; the today tab as it is.
         List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
         synced.clear();
         synced.add(saved("https://pb/", true));
@@ -3843,8 +3878,8 @@ public class LbPhoneShellTest {
         named.groupId = "g";
         named.groupTitle = "Work";
         synced.add(named);
-        synced.add(saved("https://t/", false));
-        w.shell.showSyncedPinnedTabs();
+        synced.add(looseSaved("https://t/", todayId));
+        w.shell.showSyncedTabs();
         assertEquals(
                 List.of("https://pb/", "https://pc/", "https://pa/", "https://t/"), w.urls());
         List<TabInfo> tabs = w.shell.snapshot();
@@ -3856,6 +3891,101 @@ public class LbPhoneShellTest {
         assertEquals(
                 List.of("https://pb/", "https://pc/", "https://pa/", "https://t/"),
                 mFakeStore.urls("a"));
+    }
+
+    // A tab pinned on another device moves among the pinned tabs, the same tab on the page it
+    // shows; it isn't closed and opened again. The same as it is unpinned.
+    @Test
+    public void aTabPinnedOnAnotherDeviceMovesAsItIs() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab p = w.tab("https://p/", true);
+        Tab t = w.tab("https://t/", false);
+        w.restored(p, w.tab("https://shown/", false), t).start();
+        w.shell.extra(p).syncId = "p1";
+        w.shell.extra(t).syncId = "t1";
+        w.shell.saveNow();
+        String shownId = syncIdOf("a", "https://shown/");
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        synced.clear();
+        SpaceStore.SavedTab pinned = saved("https://t/", true);
+        pinned.syncId = "t1";
+        synced.add(pinned);
+        synced.add(looseSaved("https://p/", "p1"));
+        synced.add(looseSaved("https://shown/", shownId));
+        w.shell.showSyncedTabs();
+        assertEquals(List.of("https://t/", "https://p/", "https://shown/"), w.urls());
+        assertSame(t, w.tabs.get(0));
+        assertTrue(t.getIsPinned());
+        assertSame(p, w.tabs.get(1));
+        assertFalse(p.getIsPinned());
+        verify(w.remover, never()).forceCloseTabs(any());
+    }
+
+    // A synced tab that went to a blank page is still that tab: it stays saved. Closed on another
+    // device, it stays here as a tab of its own.
+    @Test
+    public void aSyncedTabOnABlankPageStaysTheSameTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab t = w.tab("chrome-native://newtab/", false);
+        w.restored(w.tab("https://shown/", false), t).start();
+        w.shell.extra(t).syncId = "t1";
+        w.shell.saveNow();
+        assertEquals("t1", syncIdOf("a", "chrome-native://newtab/"));
+        w.shell.showSyncedTabs();
+        assertSame(t, w.tabs.get(1));
+        assertEquals("t1", w.shell.extra(t).syncId);
+        mFakeStore.of("a").removeIf(tab -> tab.syncId.equals("t1"));
+        w.shell.showSyncedTabs();
+        assertTrue(w.tabs.contains(t));
+        assertEquals("", w.shell.extra(t).syncId);
+    }
+
+    // A tab closed on another device while the app was gone closes as Chromium restores it: it
+    // doesn't come back as a new tab, here and then on every device. One the window never saved
+    // stays.
+    @Test
+    public void aTabClosedElsewhereWhileTheAppWasGoneDoesntComeBack() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab kept = w.tab("https://kept/", false);
+        Tab closed = w.tab("https://closed/", false);
+        Tab fresh = w.tab("https://fresh/", false);
+        mFakeStore.of("a").add(looseSaved("https://kept/", "k1"));
+        mFakeStore.windowTabs.put("a", Map.of(kept.getId(), "k1", closed.getId(), "c1"));
+        w.restored(kept, closed, fresh).start();
+        assertFalse(w.tabs.contains(closed));
+        assertTrue(w.tabs.contains(kept));
+        assertTrue(w.tabs.contains(fresh));
+        assertFalse(mFakeStore.urls("a").contains("https://closed/"));
+    }
+
+    // The same when that was the space's last tab: a new tab opens in its place.
+    @Test
+    public void theLastTabClosedElsewhereWhileTheAppWasGoneLeavesANewTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab closed = w.tab("https://closed/", false);
+        mFakeStore.windowTabs.put("a", Map.of(closed.getId(), "c1"));
+        w.restored(closed).start();
+        assertEquals(List.of("chrome-native://newtab/"), w.urls());
+        assertTrue(mFakeStore.of("a").isEmpty());
+    }
+
+    // A restored tab is its record by Chromium's tab id, though it went to another page after the
+    // last save.
+    @Test
+    public void aRestoredTabIsItsRecordWhateverPageItShows() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab t = w.tab("https://next/", false);
+        mFakeStore.of("a").add(looseSaved("https://t/", "t1"));
+        mFakeStore.windowTabs.put("a", Map.of(t.getId(), "t1"));
+        w.restored(t).start();
+        assertEquals(List.of("https://next/"), w.urls());
+        assertEquals("t1", w.shell.extra(t).syncId);
+        assertEquals("t1", syncIdOf("a", "https://next/"));
     }
 
     private static SpaceStore.SavedTab grouped(String url, Token group, String title) {
@@ -3895,16 +4025,79 @@ public class LbPhoneShellTest {
         w.shell.saveNow();
         String aId = syncIdOf("a", "https://a/");
         String bId = syncIdOf("a", "https://b/");
-        assertEquals(32, aId.length());
-        assertEquals(32, bId.length());
+        assertEquals(36, aId.length());
+        assertEquals(36, bId.length());
         assertNotEquals(aId, bId);
         assertEquals("", syncIdOf("a", "https://p/"));
         String looseId = syncIdOf("a", "https://loose/");
-        assertEquals(32, looseId.length());
+        assertEquals(36, looseId.length());
         assertNotEquals(aId, looseId);
         w.shell.saveNow();
         assertEquals(aId, syncIdOf("a", "https://a/"));
         assertEquals(looseId, syncIdOf("a", "https://loose/"));
+    }
+
+    // A today tab here that lost its sync id (or never went up) is the synced tab on its address,
+    // and takes that tab's id: it isn't doubled by a new tab, nor closed.
+    @Test
+    public void aTodayTabWithoutItsIdIsTheSyncedTabOnItsAddress() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab t = w.tab("https://t/", false);
+        w.restored(w.tab("https://shown/", false), t).start();
+        w.shell.saveNow();
+        String shownId = syncIdOf("a", "https://shown/");
+        w.shell.extra(t).syncId = "";
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        synced.clear();
+        synced.add(looseSaved("https://shown/", shownId));
+        synced.add(looseSaved("https://t/", "r1"));
+        w.shell.showSyncedTabs();
+        assertEquals(Arrays.asList("https://shown/", "https://t/"), w.urls());
+        assertSame(t, w.tabs.get(1));
+        assertEquals("r1", w.shell.extra(t).syncId);
+    }
+
+    // A pinned tab takes the id of its record, which it keeps as it is unpinned.
+    @Test
+    public void aSyncedPinnedTabTakesItsRecordsId() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab p = w.tab("https://p/", true);
+        w.restored(p, w.tab("https://shown/", false)).start();
+        w.shell.saveNow();
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        for (SpaceStore.SavedTab tab : synced) {
+            if (tab.pinned) tab.syncId = "pin-1";
+        }
+        w.shell.showSyncedTabs();
+        assertEquals("pin-1", w.shell.extra(p).syncId);
+        w.pinned.remove(p);
+        for (TabModelObserver o : new ArrayList<>(w.observers)) o.didChangePinState(p);
+        w.shell.saveNow();
+        assertEquals("pin-1", syncIdOf("a", "https://p/"));
+    }
+
+    // A pinned tab whose link was edited on another device stays the same tab, by its id, and
+    // takes the new link; it isn't closed and opened again.
+    @Test
+    public void aPinnedTabWhoseLinkWasEditedElsewhereStaysTheSameTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab p = w.tab("https://p/", true);
+        w.restored(p, w.tab("https://shown/", false)).start();
+        w.shell.extra(p).syncId = "pin-1";
+        List<SpaceStore.SavedTab> synced = mFakeStore.of("a");
+        synced.clear();
+        SpaceStore.SavedTab edited = saved("https://q/", true);
+        edited.pinnedUrl = "https://q/";
+        edited.syncId = "pin-1";
+        synced.add(edited);
+        synced.add(saved("https://shown/", false));
+        w.shell.showSyncedTabs();
+        assertSame(p, w.tabs.get(0));
+        assertEquals("https://q/", w.shell.extra(p).custom.pinnedUrl);
+        assertEquals("pin-1", w.shell.extra(p).syncId);
     }
 
     private static SpaceStore.SavedTab looseSaved(String url, String syncId) {
@@ -3954,7 +4147,7 @@ public class LbPhoneShellTest {
         SpaceStore.SavedTab inG3 = grouped("https://loose2/", g3, "Shop", loose2Id);
         inG3.groupCollapsed = true;
         synced.add(inG3);
-        w.shell.showSyncedTodayTabs();
+        w.shell.showSyncedTabs();
         assertEquals(
                 List.of(
                         "https://p/",
@@ -4001,7 +4194,7 @@ public class LbPhoneShellTest {
         synced.add(saved("https://p/", true));
         synced.add(grouped("https://a/", g1, "Holiday", aId));
         synced.add(grouped("https://new/", g1, "Holiday", "n1"));
-        w.shell.showSyncedTodayTabs();
+        w.shell.showSyncedTabs();
         assertEquals(List.of("https://p/", "https://a/", "https://new/"), w.urls());
         verify(w.model).setTabGroupCollapsed(g1, true);
         verify(w.model, never()).setTabGroupCollapsed(g1, false);
@@ -4037,7 +4230,7 @@ public class LbPhoneShellTest {
         SpaceStore.SavedTab m = grouped("https://m/", g, "Trip", "m1");
         m.groupCollapsed = true;
         synced.add(m);
-        w.shell.showSyncedTodayTabs();
+        w.shell.showSyncedTabs();
         assertEquals(List.of("https://p/", "https://m/"), w.urls());
         assertEquals(1, w.index);
         verify(w.model).setTabGroupCollapsed(g, false);
@@ -4066,7 +4259,7 @@ public class LbPhoneShellTest {
         thereRecord.lastUsedMs = 7_200_000L;
         synced.add(hereRecord);
         synced.add(thereRecord);
-        w.shell.showSyncedTodayTabs();
+        w.shell.showSyncedTabs();
         assertEquals(9_000_000L, w.shell.snapshot().get(0).lastUsedMs);
         assertEquals(7_200_000L, w.shell.snapshot().get(1).lastUsedMs);
     }
@@ -4132,6 +4325,39 @@ public class LbPhoneShellTest {
         w.shell.showTabWithSyncId(there);
         assertEquals("https://there/", w.shown().getUrl().getSpec());
         assertNull(LbPhoneShell.mirrorUrl("nobody"));
+    }
+
+    // A page sent before the sender's own tab synced here opens in a tab of its own; once sync
+    // gives that tab the sender's tab's id (it took over that record on the same page), the
+    // notice's Show brings it up all the same. A sender's tab showing another page isn't shown.
+    @Test
+    public void aSentPagesNoticeFollowsItsTabIntoTheSendersRecord() {
+        useFakes();
+        NoticeActivity activity =
+                Robolectric.buildActivity(NoticeActivity.class, intent("Default", null))
+                        .setup()
+                        .get();
+        Window w = new Window(activity);
+        w.restored(w.tab("https://here/", false)).start();
+        w.shell.openSentTab("Mac", "https://sent/", "Sent", "a", "sender");
+        assertEquals(2, w.tabs.size());
+        Tab sent = w.tabs.get(1);
+        w.shell.extra(sent).syncId = "sender";
+        ArgumentCaptor<Snackbar> notice = ArgumentCaptor.forClass(Snackbar.class);
+        verify(activity.mManager).showSnackbar(notice.capture());
+        assertEquals("https://here/", w.shown().getUrl().getSpec());
+        ((Runnable) notice.getValue().getActionData()).run();
+        assertEquals(sent, w.shown());
+
+        w.shell.openSentTab("Mac", "https://other/", "Other", "a", "elsewhere");
+        Tab other = w.tabs.get(2);
+        Tab moved = w.tab("https://moved/", false);
+        w.add(moved);
+        w.shell.extra(other).syncId = "gone";
+        w.shell.extra(moved).syncId = "elsewhere";
+        verify(activity.mManager, org.mockito.Mockito.atLeast(2)).showSnackbar(notice.capture());
+        ((Runnable) notice.getValue().getActionData()).run();
+        assertEquals(sent, w.shown());
     }
 
     // Open tabs sync leaves the page each device's tab shows alone: when the mirror here shows

@@ -7,8 +7,11 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/strings/string_util.h"
+#include "components/content_settings/core/browser/content_settings_info.h"
+#include "components/content_settings/core/browser/content_settings_registry.h"
 #include "components/content_settings/core/browser/content_settings_utils.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
@@ -75,6 +78,18 @@ void AddSyncedContentSettings(HostContentSettingsMap& map, base::DictValue& sett
       }
     }
   }
+}
+
+std::vector<std::string> UnchosenContentSettings(HostContentSettingsMap& map) {
+  std::vector<std::string> unchosen;
+  for (const SyncedContentSetting& setting : kSynced) {
+    const content_settings::ContentSettingsInfo* info =
+        content_settings::ContentSettingsRegistry::GetInstance()->Get(setting.type);
+    if (info && map.GetDefaultContentSetting(setting.type) == info->GetInitialDefaultSetting()) {
+      unchosen.push_back(setting.key);
+    }
+  }
+  return unchosen;
 }
 
 bool SetSyncedContentSetting(HostContentSettingsMap& map,

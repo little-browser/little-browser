@@ -30,9 +30,9 @@ class SentTabsShell {
  public:
   virtual ~SentTabsShell() = default;
   // A page sent to this device: if a tab here mirrors the one it was sent from (its sync id is
-  // `tab.tab`), only the "From ‹device›" notice shows (SentFromNotice), bringing that tab up;
-  // otherwise it opens as a background today tab in its space (`tab.space`, else the shown one)
-  // with the notice, which brings the new tab up.
+  // `tab.tab`) and shows that page, only the "From ‹device›" notice shows (SentFromNotice),
+  // bringing that tab up; otherwise it opens as a background today tab in its space (`tab.space`,
+  // else the shown one) with the notice, which brings the new tab up.
   virtual void OpenSentTab(const SyncSentTab& tab) = 0;
 };
 

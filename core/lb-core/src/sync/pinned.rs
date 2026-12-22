@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A space's pinned tabs and pinned groups as records (docs/design.md §8.3, docs/ux.md §15), the
-//! same on every device: each one a record whose `space` field names its space, a pinned tab in a
+//! A space's pinned tabs and pinned groups in the kinds they have while a device of the group
+//! doesn't know tab records yet ([`super::tabs`]; docs/design.md §8.3, docs/ux.md §15), the same on
+//! every device: each one a record whose `space` field names its space, a pinned tab in a
 //! group with the group as its `parent`, all in their order ([`super::mirror`] keeps it in
 //! `position` keys).
 //!
@@ -15,7 +16,8 @@
 //!   space (the first, the second…), so a device needs to keep no id of its own: two devices that
 //!   pin the same link in a space have one tab, and a tab given another link is another tab.
 //!
-//! The shells pass the tabs across as JSON ([`tabs_to_json`]), as the mirror's nodes are.
+//! The shells pass a space's tabs, pinned or today, of either kind, across as JSON
+//! ([`tabs_to_json`]), as the mirror's nodes are.
 
 use std::collections::BTreeMap;
 
@@ -67,26 +69,6 @@ pub fn with_ids(crypto: &dyn Crypto, space: &str, tabs: &[PinnedTab]) -> Vec<Pin
                 id: format!("pin-{hex}"),
                 ..tab.clone()
             }
-        })
-        .collect()
-}
-
-/// Which of a device's pinned tabs (`live`, their links in order) each of the synced ones
-/// (`wanted`) is: the index of the live tab with the same link that comes as often before it
-/// (the first with a link is the first, the second the second, as their ids say), or `None` for a
-/// tab to add. A live tab that no wanted one is closes.
-pub fn matching(live: &[String], wanted: &[String]) -> Vec<Option<usize>> {
-    let mut at: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (i, link) in live.iter().enumerate() {
-        at.entry(link.as_str()).or_default().push(i);
-    }
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    wanted
-        .iter()
-        .map(|link| {
-            let nth = seen.entry(link.as_str()).or_default();
-            *nth += 1;
-            at.get(link.as_str()).and_then(|v| v.get(*nth - 1)).copied()
         })
         .collect()
 }
@@ -378,6 +360,7 @@ mod tests {
         let mut set = RecordSet::new();
         for (i, edit) in mirror::local_edits(&to_nodes("s1", &tabs), &set, &kinds, scope)
             .into_iter()
+            .filter(|e| !matches!(e, mirror::Edit::Whole { .. }))
             .enumerate()
         {
             let mirror::Edit::Set {
@@ -434,25 +417,6 @@ mod tests {
         assert_eq!(tabs.len(), 1);
         assert_eq!((tabs[0].id.as_str(), tabs[0].group.as_ref()), ("t2", None));
         assert_eq!(tabs[0].title, "");
-    }
-
-    #[test]
-    fn synced_tabs_match_the_live_ones_by_link_and_which_with_it_they_are() {
-        let links = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let live = links(&["https://a/", "https://b/", "https://a/", "https://c/"]);
-        let wanted = links(&[
-            "https://b/",
-            "https://a/",
-            "https://d/",
-            "https://a/",
-            "https://a/",
-        ]);
-        assert_eq!(
-            matching(&live, &wanted),
-            [Some(1), Some(0), None, Some(2), None]
-        );
-        assert_eq!(matching(&[], &wanted[..1]), [None]);
-        assert!(matching(&live, &[]).is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::fs::FsStorage;
 use crate::ids::{BlobKey, FileName, GroupId, SlotId, Token};
 use crate::limits::Limits;
 use crate::rate::ClientAddress;
-use crate::service::{Clock, Limit, Metric, Report, Service, body_hash};
+use crate::service::{Client, Clock, Limit, Metric, Report, Service, body_hash};
 use crate::signed::{self, Secret, solve};
 use crate::storage::{
     Address, Commit, CommitOutcome, FileEntry, Group, Result, Slot, Storage, StorageError,
@@ -293,6 +293,7 @@ struct Reply {
     headers: HeaderMap,
     body: Bytes,
     metrics: Vec<(Metric, u64)>,
+    checked_by: Option<Client>,
 }
 
 impl Reply {
@@ -420,6 +421,7 @@ impl Test {
             headers: parts.headers,
             body,
             metrics: handled.metrics,
+            checked_by: handled.checked_by,
         }
     }
 
@@ -585,6 +587,84 @@ async fn creating_groups() {
     assert_eq!(get.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+/// SHA-256 of a token, base64url: how a client names it.
+fn hash_of(token: &str) -> String {
+    let token = Token::parse(token).unwrap();
+    crate::ids::b64(&token.hash())
+}
+
+#[tokio::test]
+async fn a_group_made_again_lets_its_devices_in_and_is_another_incarnation() {
+    let t = Test::new().await;
+    let made = t.create().await;
+    let head = t.group_call(&made, Method::GET, "/head", b"").await;
+    let first = head.json()["incarnation"].as_str().unwrap().to_owned();
+    assert_eq!(crate::ids::unb64::<16>(&first).map(|_| ()), Some(()));
+    // The store loses it; a device makes it again with the other devices' token hashes.
+    t.group_call(&made, Method::DELETE, "", b"").await;
+    let (phone, recovery) = (Token::random().to_string(), Token::random().to_string());
+    let (challenge, nonce) = t.solved("group").await;
+    let body = json!({
+        "group": made.id, "token": made.token, "challenge": challenge, "nonce": nonce,
+        "tokens": [hash_of(&phone), hash_of(&recovery), hash_of(&made.token)],
+    });
+    let reply = t
+        .call(Method::POST, "/v1/groups", &[], body.to_string().as_bytes())
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.error());
+    let again = reply.json()["incarnation"].as_str().unwrap().to_owned();
+    assert_ne!(again, first);
+    for token in [&made.token, &phone, &recovery] {
+        let device = Made {
+            id: made.id.clone(),
+            token: token.clone(),
+        };
+        let head = t.group_call(&device, Method::GET, "/head", b"").await;
+        assert_eq!(head.status, StatusCode::OK);
+        assert_eq!(head.json()["incarnation"], json!(again));
+    }
+    let group = t.group(&made).await.unwrap();
+    assert_eq!(group.tokens.len(), 3);
+    // Let in with the group, not by its maker: removing the maker leaves them.
+    assert!(group.minted.is_empty());
+}
+
+#[tokio::test]
+async fn a_group_is_made_with_at_most_its_limit_of_tokens() {
+    let t = Test::new().await;
+    let post = |tokens: Value| {
+        let t = &t;
+        async move {
+            let (challenge, nonce) = t.solved("group").await;
+            let body = json!({
+                "group": GroupId::random().to_string(), "token": Token::random().to_string(),
+                "challenge": challenge, "nonce": nonce, "tokens": tokens,
+            });
+            t.call(Method::POST, "/v1/groups", &[], body.to_string().as_bytes())
+                .await
+        }
+    };
+    let max = test_limits().group_tokens;
+    let hashes = |n: usize| {
+        json!(
+            (0..n)
+                .map(|_| hash_of(&Token::random().to_string()))
+                .collect::<Vec<_>>()
+        )
+    };
+    assert_eq!(post(hashes(max - 1)).await.status, StatusCode::CREATED);
+    let too_many = post(hashes(max)).await;
+    assert_eq!(
+        (too_many.status, too_many.error().as_str()),
+        (StatusCode::CONFLICT, "too_many_tokens")
+    );
+    let bad = post(json!(["not a hash"])).await;
+    assert_eq!(
+        (bad.status, bad.error().as_str()),
+        (StatusCode::BAD_REQUEST, "bad_token")
+    );
+}
+
 #[tokio::test]
 async fn authentication() {
     let t = Test::new().await;
@@ -658,9 +738,11 @@ async fn head_and_keeping_a_group_alive() {
     let made = t.create().await;
     let reply = t.group_call(&made, Method::GET, "/head", b"").await;
     assert_eq!(reply.status, StatusCode::OK);
+    let incarnation = t.group(&made).await.unwrap().incarnation.unwrap();
     assert_eq!(
         reply.json(),
-        json!({ "cursor": 0, "bytes": 0, "max_bytes": 1_000 })
+        json!({ "cursor": 0, "bytes": 0, "max_bytes": 1_000,
+                "incarnation": crate::ids::b64(&incarnation) })
     );
     assert_eq!(reply.counted(Metric::Checks), 1);
     // A device connecting moves the deletion date.
@@ -790,6 +872,8 @@ async fn retried_and_clashing_uploads() {
         (clash.status, clash.error().as_str()),
         (StatusCode::CONFLICT, "file_exists")
     );
+    // The name's file and where it is: an earlier send of this same file, names being random.
+    assert_eq!(clash.json()["cursor"], 1);
     assert_eq!(t.group(&made).await.unwrap().bytes, 4);
 }
 
@@ -948,6 +1032,7 @@ async fn large_uploads_through_the_stores_own_address() {
         .group_call(&made, Method::POST, "/files/big/commit", other.as_bytes())
         .await;
     assert_eq!(clash.error(), "file_exists");
+    assert_eq!(clash.json()["cursor"], 1);
     let get = t.group_call(&made, Method::GET, "/files/big", b"").await;
     assert_eq!(get.body.len(), 500);
 
@@ -960,6 +1045,7 @@ async fn large_uploads_through_the_stores_own_address() {
         )
         .await;
     assert_eq!(exists.error(), "file_exists");
+    assert_eq!(exists.json()["cursor"], 1);
     let huge = t
         .group_call(
             &made,
@@ -1850,6 +1936,83 @@ async fn storage_failing_mid_request() {
     t.storage().fail.store(true, Ordering::SeqCst);
     let reply = t.call(Method::PUT, &url, &[], b"abc").await;
     assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn checks_are_counted_by_the_client_they_name() {
+    let t = Test::new().await;
+    let made = t.create().await;
+    let path = format!("/v1/groups/{}/head", made.id);
+    let check = |client: Option<&'static str>| {
+        let mut headers = vec![("x-sync-token", made.token.as_str())];
+        headers.extend(client.map(|c| ("x-sync-client", c)));
+        let path = path.clone();
+        let t = &t;
+        async move { t.call(Method::GET, &path, &headers, b"").await.checked_by }
+    };
+    let named = |platform: &str, version: &str| {
+        Some(Client::Named {
+            platform: platform.into(),
+            version: version.into(),
+        })
+    };
+    // As it names them: whether they are a release is for whoever counts them to say.
+    assert_eq!(
+        check(Some("macos/159.0.8154.112-1")).await,
+        named("macos", "159.0.8154.112-1")
+    );
+    assert_eq!(check(Some("beos/1.0.0.1")).await, named("beos", "1.0.0.1"));
+    assert_eq!(check(None).await, Some(Client::Legacy));
+    for client in [
+        "macos",
+        "/159.0.8154.112-1",
+        "macos/",
+        "macOS/159.0.8154.112-1",
+        "macos/159.0 beta",
+        "macos/159.0.8154.112/1",
+    ] {
+        assert_eq!(check(Some(client)).await, Some(Client::Other), "{client}");
+    }
+    let long = format!("macos/{}", "1".repeat(33));
+    let headers = vec![
+        ("x-sync-token", made.token.as_str()),
+        ("x-sync-client", long.as_str()),
+    ];
+    let reply = t.call(Method::GET, &path, &headers, b"").await;
+    assert_eq!(reply.checked_by, Some(Client::Other));
+    let headers = vec![
+        ("x-sync-token", made.token.as_str()),
+        ("x-sync-client", "macos/159.0.8154.112-1\u{e9}"),
+    ];
+    let reply = t.call(Method::GET, &path, &headers, b"").await;
+    assert_eq!(reply.checked_by, Some(Client::Other));
+    // Only checks are counted by it.
+    let reply = t
+        .call(
+            Method::GET,
+            &format!("/v1/groups/{}/files", made.id),
+            &[
+                ("x-sync-token", &made.token),
+                ("x-sync-client", "macos/159.0.8154.112-1"),
+            ],
+            b"",
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.checked_by, None);
+    // A check the store refused counts nothing.
+    let refused = t
+        .call(
+            Method::GET,
+            &path,
+            &[
+                ("x-sync-token", "x"),
+                ("x-sync-client", "macos/159.0.8154.112-1"),
+            ],
+            b"",
+        )
+        .await;
+    assert_eq!(refused.checked_by, None);
 }
 
 #[test]

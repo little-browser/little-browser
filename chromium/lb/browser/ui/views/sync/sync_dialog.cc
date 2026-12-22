@@ -184,6 +184,9 @@ constexpr char16_t kJoinWrongCode[] =
     u"again.";
 constexpr char16_t kRemoved[] =
     u"This device was removed from sync. It keeps what it synced and gets nothing new.";
+constexpr char16_t kGroupGone[] =
+    u"This device hadn't synced for over a year, and its sync group is gone. It keeps what it "
+    u"synced. Turn sync on to start again, then add your other devices.";
 constexpr char16_t kDone[] = u"Done";
 constexpr char16_t kPhraseHeading[] = u"Recovery phrase";
 constexpr char16_t kPhraseNoneHeadline[] = u"No recovery phrase yet";
@@ -573,7 +576,7 @@ class SyncDialog : public BrowserModalDialog,
   void OnSyncStateChanged() override {
     const SyncState state = SyncService::Get().state();
     switch (OnSyncDialogChange(DialogState(),
-                               state == SyncState::kOff || state == SyncState::kRemoved)) {
+                               state == SyncState::kOff || SyncStopped(state))) {
       case SyncDialogOnChange::kStay:
         return;
       case SyncDialogOnChange::kRedraw:
@@ -628,7 +631,10 @@ class SyncDialog : public BrowserModalDialog,
         Relayout();
         return;
       case SyncState::kRemoved:
-        ShowRemoved();
+        ShowStopped(kRemoved);
+        return;
+      case SyncState::kGroupGone:
+        ShowStopped(kGroupGone);
         return;
       case SyncState::kOn:
         SyncService::Get().Devices(base::BindOnce(&SyncDialog::OnDevices, weak_.GetWeakPtr()));
@@ -1378,9 +1384,11 @@ class SyncDialog : public BrowserModalDialog,
     Show();
   }
 
-  void ShowRemoved() {
+  // Sync stopped here (removed, or the group gone): `why`, and Turn on sync, which forgets the
+  // group first.
+  void ShowStopped(const char16_t* why) {
     Clear();
-    AddText(kRemoved);
+    AddText(why);
     AddButton(kTurnOn, base::BindRepeating([] {
                 // Forgets the group first; sync can then be turned on afresh.
                 SyncService::Get().TurnOff();

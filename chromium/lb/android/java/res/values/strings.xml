@@ -204,6 +204,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_turn_off_confirm">Everything stays on this device. It stops syncing and leaves your other devices.</string>
     <string name="lb_sync_turn_off_action">Turn off</string>
     <string name="lb_sync_removed">This device was removed from sync. It keeps what it synced and gets nothing new.</string>
+    <string name="lb_sync_group_gone">This device hadn\'t synced for over a year, and its sync group is gone. It keeps what it synced. Turn sync on to start again, then add your other devices.</string>
     <string name="lb_sync_join_waiting">Joining… On your other device, choose Add to let this one in.</string>
     <string name="lb_sync_join_expired">That code stopped working before this phone was added: it ran out or was already used, or the other device said no. Choose Add a device there for a new code.</string>
     <string name="lb_sync_join_unreachable">Little Browser\'s servers can\'t be reached right now. Try again with a new code.</string>

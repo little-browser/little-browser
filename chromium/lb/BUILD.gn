@@ -80,8 +80,10 @@ rust_static_library("lb_core") {
     "//lb_core/src/sync/fake_store.rs",
     "//lb_core/src/sync/file.rs",
     "//lb_core/src/sync/history.rs",
+    "//lb_core/src/sync/ids.rs",
     "//lb_core/src/sync/join.rs",
     "//lb_core/src/sync/keyed.rs",
+    "//lb_core/src/sync/keyring.rs",
     "//lb_core/src/sync/keys.rs",
     "//lb_core/src/sync/mirror.rs",
     "//lb_core/src/sync/own_copy.rs",
@@ -99,6 +101,7 @@ rust_static_library("lb_core") {
     "//lb_core/src/sync/spaces.rs",
     "//lb_core/src/sync/status.rs",
     "//lb_core/src/sync/store.rs",
+    "//lb_core/src/sync/tabs.rs",
     "//lb_core/src/sync/today.rs",
     "//lb_core/src/sync/tree.rs",
     "//lb_core/src/sync/typed.rs",
@@ -416,6 +419,9 @@ source_set("browser") {
     "//third_party/protobuf:protobuf_lite",
     "//url",
   ]
+  if (!is_android) {
+    deps += [ "//chrome/browser/lifetime:termination_notification" ]  # sync: saves as it quits
+  }
   if (is_android) {
     # The native side of the Android shell's Java (//lb/android).
     sources += [
@@ -506,6 +512,8 @@ if (!is_android) {
       "browser/tabs/toolbar_place.h",
       "browser/tabs/window_buttons_row.cc",  # Linux: the window buttons in the title row
       "browser/tabs/window_buttons_row.h",
+      "browser/tabs/window_save.cc",
+      "browser/tabs/window_save.h",
       "browser/ui/lb_command_ids.h",  # also in the sidebar's views target, which includes it
       "browser/update/update_reminder.cc",
       "browser/update/update_reminder.h",
@@ -684,6 +692,7 @@ if (!is_android) {
       "browser/tabs/tab_to_show_unittest.cc",
       "browser/tabs/toolbar_place_unittest.cc",
       "browser/tabs/window_buttons_row_unittest.cc",
+      "browser/tabs/window_save_unittest.cc",
       "browser/ui/views/frame/contents_card_unittest.cc",
       "core_bridge/core_bridge_unittest.cc",
       "common/page_names_unittest.cc",

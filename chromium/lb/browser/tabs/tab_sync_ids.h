@@ -9,16 +9,15 @@
 
 namespace lb {
 
-// The id sync knows a today tab by (TabCustom::sync_id) as a tab changes. Unit tested in
-// tab_sync_ids_unittest.cc.
+// The id sync knows a tab by (TabCustom::sync_id, docs/design.md §8.3, Tabs) as a tab changes.
+// Unit tested in tab_sync_ids_unittest.cc.
 
-// `custom` for a tab that is `pinned` now, or was `reopened` after it closed (⌘⇧T; not the
-// session restored at startup): neither keeps its today sync id. A pinned tab's record is the
-// pinned list's, so the id it had as a today tab was deleted when it was pinned; a closed tab's
-// record was deleted when it closed. A deleted record never comes back, so a tab reusing that id
-// would vanish at the next sync. A today tab without an id gets a new one when its space is saved
-// (NeedsNewSyncId).
-TabCustom TabCustomForSync(TabCustom custom, bool pinned, bool reopened);
+// `custom` for a tab that was `reopened` after it closed (⌘⇧T; not the session restored at
+// startup): it is another tab, and doesn't keep the id of the one that closed, whose record was
+// deleted. Pinning or unpinning a tab keeps its id: it changes its one record (while its group
+// still keeps the older kinds, lb-core gives it a new one there). A tab without an id gets one
+// when its space is next reported to sync (lb-core's tabs::ids).
+TabCustom TabCustomForSync(TabCustom custom, bool reopened);
 
 }  // namespace lb
 

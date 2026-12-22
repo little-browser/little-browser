@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "base/uuid.h"
 #include "components/prefs/testing_pref_service.h"
 #include "build/build_config.h"
 #include "lb/browser/prefs/lb_prefs.h"
@@ -20,15 +21,15 @@ TEST(SyncProfilesTest, EachProfileGetsOneLastingId) {
   RegisterLocalStatePrefs(local_state.registry());
   const std::string def = SyncProfileId(local_state, "Default");
   const std::string other = SyncProfileId(local_state, "Profile 1");
-  EXPECT_EQ(def.size(), 32u);
+  EXPECT_TRUE(base::Uuid::ParseLowercase(def).is_valid());
   EXPECT_NE(def, other);
   EXPECT_EQ(SyncProfileId(local_state, "Default"), def);
   EXPECT_EQ(ProfileDirForSyncId(local_state, other), "Profile 1");
   EXPECT_EQ(ProfileDirForSyncId(local_state, "another device's"), std::nullopt);
 }
 
-// A profile takes the group's id, a new one, or none once deleted.
-TEST(SyncProfilesTest, AnIdIsSetRenewedAndForgotten) {
+// A profile takes the group's id, or none once deleted, and a new one after.
+TEST(SyncProfilesTest, AnIdIsSetAndForgotten) {
   TestingPrefServiceSimple local_state;
   RegisterLocalStatePrefs(local_state.registry());
   const std::string mine = SyncProfileId(local_state, "Default");
@@ -36,13 +37,12 @@ TEST(SyncProfilesTest, AnIdIsSetRenewedAndForgotten) {
   EXPECT_EQ(SyncProfileId(local_state, "Default"), "the group's");
   EXPECT_EQ(ProfileDirForSyncId(local_state, "the group's"), "Default");
   EXPECT_EQ(ProfileDirForSyncId(local_state, mine), std::nullopt);
-  const std::string renewed = NewSyncProfileId(local_state, "Default");
-  EXPECT_EQ(renewed.size(), 32u);
-  EXPECT_NE(renewed, "the group's");
-  EXPECT_EQ(SyncProfileId(local_state, "Default"), renewed);
   ForgetSyncProfileId(local_state, "Default");
-  EXPECT_EQ(ProfileDirForSyncId(local_state, renewed), std::nullopt);
-  EXPECT_NE(SyncProfileId(local_state, "Default"), renewed);
+  EXPECT_EQ(FindSyncProfileId(local_state, "Default"), std::nullopt);
+  EXPECT_EQ(ProfileDirForSyncId(local_state, "the group's"), std::nullopt);
+  const std::string renewed = SyncProfileId(local_state, "Default");
+  EXPECT_NE(renewed, "the group's");
+  EXPECT_NE(renewed, mine);
 }
 
 // A profile sync made from another device's was set up there: what sync brings, it doesn't ask.

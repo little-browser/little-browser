@@ -42,8 +42,11 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/search_engines/template_url_service_observer.h"
 #include "lb/browser/prefs/lb_prefs.h"
+#include "lb/browser/rust_strings.h"
+#include "lb/browser/search/search_engine_choice.h"
 #include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/sync/mirror_rules.h"
+#include "lb/browser/sync/sync_data.h"
 #include "lb/browser/sync/sync_profiles.h"
 #include "lb/browser/sync/sync_service.h"
 #include "lb/browser/sync/sync_start.h"
@@ -154,9 +157,15 @@ class ProfileSettings : public TemplateURLServiceObserver,
   // The settings here, as lb-core's sync/settings.rs keys them.
   base::DictValue Local() {
     base::DictValue settings;
-    if (templates_observation_.IsObserving() && !templates_->is_default_search_managed()) {
+    if (templates_observation_.IsObserving()) {
       const TemplateURL* engine = templates_->GetDefaultSearchProvider();
-      if (engine && engine->type() == TemplateURL::NORMAL) {
+      if (templates_->is_default_search_managed() ||
+          (engine && engine->type() != TemplateURL::NORMAL)) {
+        // A policy's or an extension's: the user's own is there again after it.
+        if (std::optional<base::DictValue> held = ReadDict(std::string(core::sync_setting_held()))) {
+          settings.Set(kSearchEngine, *std::move(held));
+        }
+      } else if (engine && !NoSearchEngineChosen(*templates_)) {
         settings.Set(kSearchEngine, base::DictValue()
                                         .Set("name", base::UTF16ToUTF8(engine->short_name()))
                                         .Set("keyword", base::UTF16ToUTF8(engine->keyword()))
@@ -170,6 +179,9 @@ class ProfileSettings : public TemplateURLServiceObserver,
 
   std::string LocalJson() { return base::WriteJson(Local()).value_or("{}"); }
 
+  // The keys of those here that nobody chose.
+  rust::Vec<rust::String> Unchosen() { return ToRustStrings(UnchosenContentSettings(*map_)); }
+
   std::string NodesOf(const std::string& settings_json) {
     return std::string(core::sync_setting_nodes(scope_.id(), settings_json));
   }
@@ -181,7 +193,32 @@ class ProfileSettings : public TemplateURLServiceObserver,
     if (!start_.Update(Ready())) {
       return;
     }
+    // Waits for the base: nothing goes up or comes down meanwhile.
     meeting_ = true;
+    SyncService::Get().MirrorBase(
+        kKind, kScopeField, JsonString(scope_.id()),
+        base::BindOnce(&ProfileSettings::OnBase, weak_.GetWeakPtr(), scope_.id()));
+  }
+
+  // With a base, the settings go on from it as after being offline; without one (sync turned on,
+  // or a group joined), the records' settings come and only the others go up.
+  void OnBase(const std::string& asked, std::string base_json) {
+    if (asked != scope_.id() || !start_.started()) {
+      return;
+    }
+    // Without the profile's preferences, its settings are Chromium's defaults, which the user
+    // didn't choose: the group's come back, once.
+    const bool lost = std::exchange(prefs_lost_, false);
+    if (base_json != "null") {
+      if (!lost) {
+        meeting_ = false;
+        known_ = std::string(core::sync_keyed_items(kKind, base_json));
+        Export();
+        Apply();
+        return;
+      }
+      SyncService::Get().ForgetBase(kKind, kScopeField, JsonString(scope_.id()));
+    }
     SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(scope_.id()),
                                     base::BindOnce(&ProfileSettings::OnTarget, weak_.GetWeakPtr(),
                                                    scope_.id(), /*meeting=*/true));
@@ -199,19 +236,27 @@ class ProfileSettings : public TemplateURLServiceObserver,
     // Only what changed here: a setting unchanged here never writes over a newer one from
     // another device that hasn't arrived yet.
     const std::string local = LocalJson();
-    const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local);
-    for (const rust::String& key : changed.gone) {
-      SyncService::Get().DeleteRecord(
-          std::string(core::sync_setting_id(scope_.id(), std::string(key))), kKind);
-    }
+    const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local, Unchosen());
+    SyncService::Get().DeleteRecords(
+        RecordIds(std::vector<std::string>(changed.gone.begin(), changed.gone.end())), kKind);
     // A site's ads choice set again after it was removed (here or elsewhere) comes back.
-    for (const std::string& key : AddedKeys(known_, local)) {
-      SyncService::Get().Revive(std::string(core::sync_setting_id(scope_.id(), key)), kKind);
-    }
+    SyncService::Get().Revive(RecordIds(AddedKeys(known_, local)), kKind);
+    const bool engine_again = core::sync_settings_show_again(known_, local);
     known_ = local;
     VLOG(1) << "settings " << scope_.id() << " up: " << std::string(changed.set_json);
     SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_.id()),
                                    NodesOf(std::string(changed.set_json)));
+    if (engine_again) {
+      Apply();  // the user's engine from before a policy or an extension set one: the group's wins
+    }
+  }
+
+  std::vector<std::string> RecordIds(const std::vector<std::string>& keys) {
+    std::vector<std::string> ids;
+    for (const std::string& key : keys) {
+      ids.push_back(std::string(core::sync_setting_id(scope_.id(), key)));
+    }
+    return ids;
   }
 
   void Apply() {
@@ -250,11 +295,12 @@ class ProfileSettings : public TemplateURLServiceObserver,
       return;
     }
     const std::string local = LocalJson();
-    const core::SyncSettingsPlan plan = core::sync_settings_plan(local, json, meeting);
+    const core::SyncSettingsPlan plan = core::sync_settings_plan(local, json, meeting, Unchosen());
     VLOG(1) << "settings " << scope_.id() << (meeting ? " meet" : " apply") << ": here " << local
             << "; set " << std::string(plan.apply_json) << "; up " << std::string(plan.upload_json)
             << "; remove " << plan.remove.size();
-    if (meeting) {
+    // One the group doesn't have yet goes up at any time, not only as they meet.
+    if (meeting || std::string(plan.upload_json) != "{}") {
       SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_.id()),
                                      NodesOf(std::string(plan.upload_json)));
     }
@@ -269,6 +315,9 @@ class ProfileSettings : public TemplateURLServiceObserver,
     }
     applying_ = false;
     known_ = LocalJson();
+    // What the settings are now becomes the base.
+    SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(scope_.id()), NodesOf(known_),
+                                   /*applied=*/true);
   }
 
   void Set(const std::string& key, const base::Value& value) {
@@ -296,8 +345,8 @@ class ProfileSettings : public TemplateURLServiceObserver,
     }
     TemplateURL* engine = nullptr;
     for (TemplateURL* t : templates_->GetTemplateURLs()) {
-      if (t->type() != TemplateURL::NORMAL) {
-        continue;
+      if (t->type() != TemplateURL::NORMAL || IsNoSearchEngine(*t)) {
+        continue;  // "No Search" has the id Chromium's Google has on Android
       }
       if (prepopulate_id != 0 && t->prepopulate_id() == prepopulate_id) {
         engine = t;
@@ -325,6 +374,8 @@ class ProfileSettings : public TemplateURLServiceObserver,
   const raw_ptr<Profile> profile_;
   const raw_ptr<TemplateURLService> templates_;
   const raw_ptr<HostContentSettingsMap> map_;
+  // The base may be of preferences lost since: until it was asked for.
+  bool prefs_lost_ = PrefsLost(*profile_->GetPrefs());
   SyncScope scope_;
   base::OnceCallback<void(Profile*)> gone_;
   SyncStart start_;
@@ -374,6 +425,14 @@ class BrowserSettings : public SyncObserver {
 
   std::string LocalJson() { return base::WriteJson(Local()).value_or("{}"); }
 
+  // Auto-archive's key while nobody chose it.
+  static rust::Vec<rust::String> Unchosen() {
+    const PrefService::Preference* pref =
+        g_browser_process->local_state()->FindPreference(kAutoArchivePref);
+    return pref && pref->IsDefaultValue() ? ToRustStrings({kAutoArchive})
+                                          : rust::Vec<rust::String>();
+  }
+
   std::string NodesOf(const std::string& settings_json) {
     return std::string(core::sync_setting_nodes(kBrowserScope, settings_json));
   }
@@ -390,6 +449,22 @@ class BrowserSettings : public SyncObserver {
       return;
     }
     meeting_ = true;
+    SyncService::Get().MirrorBase(kKind, kScopeField, JsonString(kBrowserScope),
+                                  base::BindOnce(&BrowserSettings::OnBase, weak_.GetWeakPtr()));
+  }
+
+  // As ProfileSettings::OnBase.
+  void OnBase(std::string base_json) {
+    if (!start_.started()) {
+      return;
+    }
+    if (base_json != "null") {
+      meeting_ = false;
+      known_ = std::string(core::sync_keyed_items(kKind, base_json));
+      Export();
+      Apply();
+      return;
+    }
     SyncService::Get().MirrorTarget(kKind, kScopeField, JsonString(kBrowserScope),
                                     base::BindOnce(&BrowserSettings::OnTarget, weak_.GetWeakPtr(),
                                                    /*meeting=*/true));
@@ -401,7 +476,8 @@ class BrowserSettings : public SyncObserver {
       return;
     }
     const std::string local = LocalJson();
-    const core::SyncSettingsChanged changed = core::sync_settings_changed(known_, local);
+    const core::SyncSettingsChanged changed =
+        core::sync_settings_changed(known_, local, Unchosen());
     known_ = local;
     SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(kBrowserScope),
                                    NodesOf(std::string(changed.set_json)));
@@ -429,8 +505,9 @@ class BrowserSettings : public SyncObserver {
     if (!Ready() || !start_.started()) {
       return;
     }
-    const core::SyncSettingsPlan plan = core::sync_settings_plan(LocalJson(), json, meeting);
-    if (meeting) {
+    const core::SyncSettingsPlan plan =
+        core::sync_settings_plan(LocalJson(), json, meeting, Unchosen());
+    if (meeting || std::string(plan.upload_json) != "{}") {
       SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(kBrowserScope),
                                      NodesOf(std::string(plan.upload_json)));
     }
@@ -444,6 +521,8 @@ class BrowserSettings : public SyncObserver {
     }
     applying_ = false;
     known_ = LocalJson();
+    SyncService::Get().MirrorLocal(kKind, kScopeField, JsonString(kBrowserScope), NodesOf(known_),
+                                   /*applied=*/true);
   }
 
   bool started_ = false;

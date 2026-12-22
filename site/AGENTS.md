@@ -61,7 +61,7 @@ step, no cookies, no analytics.
 
 ## Languages
 
-English pages in `site/` are the source. `desktop/scripts/site_i18n.py build` writes a translated
+English pages in `site/` are the source. `python3 desktop/scripts/site_i18n.py build` writes a translated
 copy of every page under `site/<code>/` (`es`, `fr`, `de`, `pt-br`, `ja`, `zh`, `ru`, `uk`, `be`, `el`, `vi`, `hi`), the hreflang links
 and language switcher (the globe in the header) between the `i18n:` comment markers of every page,
 and `sitemap.xml` with each page's alternates. Never edit the copies, the marked places or
@@ -73,7 +73,7 @@ and `sitemap.xml` with each page's alternates. Never edit the copies, the marked
   `site.js` writes (`t('…')`), and `listing` for the lines of the Android store listing
   (`android/listing/en-US`), whose copies `build` writes to `android/listing/<Play's code>/`
   (`PLAY_LOCALES`) within Play's lengths. A translation keeps the English text's tags, links and
-  `{0}` placeholders, and no raw `"`. `site_i18n.py todo <code>` lists what a language still lacks.
+  `{0}` placeholders, and no raw `"`. `python3 desktop/scripts/site_i18n.py todo <code>` lists what a language still lacks.
 - **Changing English text** changes its key: the old translation becomes unused and the new text
   missing, and `check` (a CI gate) fails until the language files are updated. Translate the new
   text into every language in the same change.

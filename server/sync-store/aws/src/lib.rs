@@ -7,7 +7,7 @@
 //!
 //! | Item | `pk` | `sk` | Fields |
 //! |---|---|---|---|
-//! | Group | `G#<group>` | `META` | `tokens` (a binary set of token hashes), `m_<token hash, hex>` for each token another let in (that token's hash, then when, 8 bytes big-endian), `cursor`, `bytes`, `uploads_hour`, `hour`, `download_bytes_day`, `day`, `seen_day`, `expires` |
+//! | Group | `G#<group>` | `META` | `tokens` (a binary set of token hashes), `m_<token hash, hex>` for each token another let in (that token's hash, then when, 8 bytes big-endian), `cursor`, `bytes`, `uploads_hour`, `hour`, `download_bytes_day`, `day`, `seen_day`, `expires`, `incarnation` (16 random bytes per creation; none on groups made before) |
 //! | File, by cursor | `G#<group>` | `F#<cursor, 20 digits>` | `file`, `size`, `key` |
 //! | File, by name | `G#<group>` | `N#<file>` | `cursor`, `size`, `key` |
 //! | Pairing slot | `P#<slot>` | `P` | `body`, `expires` |
@@ -19,6 +19,8 @@
 //! a group's `META` disappearing (TTL or `DELETE /v1/groups/…`) reaches the cleanup function
 //! through the table's stream, which removes the rest of the group (`purge_group`). Once a day
 //! the cleanup function also purges any gone group the stream left (`sweep`).
+
+pub mod published;
 
 use aws_sdk_dynamodb::Client as Dynamo;
 use aws_sdk_dynamodb::error::ProvideErrorMetadata;
@@ -222,6 +224,14 @@ impl AwsStorage {
             day: get_n(item, "day")?,
             seen_day: get_n(item, "seen_day")?,
             expires: get_n(item, "expires")?,
+            incarnation: match item.get("incarnation") {
+                None => None,
+                Some(_) => Some(
+                    get_b(item, "incarnation")?
+                        .try_into()
+                        .map_err(|_| StorageError("incarnation isn't 16 bytes".into()))?,
+                ),
+            },
         })
     }
 
@@ -656,9 +666,14 @@ impl Storage for AwsStorage {
         {
             return Ok(false);
         }
-        let result = self
-            .dynamo
-            .put_item()
+        let mut put = self.dynamo.put_item();
+        if let Some(incarnation) = group.incarnation {
+            put = put.item(
+                "incarnation",
+                AttributeValue::B(incarnation.to_vec().into()),
+            );
+        }
+        let result = put
             .table_name(&self.table)
             .item("pk", s(group_pk(&group.id)))
             .item("sk", s("META"))
@@ -1455,6 +1470,30 @@ pub fn emf_line(namespace: &str, metrics: &[(Metric, u64)], timestamp_ms: u64) -
     Some(line.to_string())
 }
 
+/// The metric a check is counted under once more, by the client it named.
+pub const CHECKS_BY_CLIENT: &str = "ChecksByClient";
+
+/// The EMF line counting one check under the platform and version its client is counted as
+/// (`Platform`, `Version`, from [`sync_store::releases::Releases::counted_as`]): what releases
+/// the groups' devices run, and how many of each check, summed over every group with nothing
+/// about any one.
+pub fn emf_client_line(namespace: &str, client: &(String, String), timestamp_ms: u64) -> String {
+    serde_json::json!({
+        "_aws": {
+            "Timestamp": timestamp_ms,
+            "CloudWatchMetrics": [{
+                "Namespace": namespace,
+                "Dimensions": [["Platform", "Version"]],
+                "Metrics": [{ "Name": CHECKS_BY_CLIENT, "Unit": "Count" }],
+            }],
+        },
+        "Platform": client.0,
+        "Version": client.1,
+        CHECKS_BY_CLIENT: 1,
+    })
+    .to_string()
+}
+
 /// The daily report on the store's groups: counts and sizes over all of them, nothing about
 /// any one group (`docs/design.md` §8.8).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -1721,6 +1760,20 @@ mod tests {
         assert_eq!(
             spec["Metrics"],
             json!([{ "Name": "Uploads", "Unit": "Count" }, { "Name": "UploadBytes", "Unit": "Bytes" }])
+        );
+        assert_eq!(value["_aws"]["Timestamp"], 1_700_000_000_000u64);
+        let client = ("macos".to_string(), "159.0.8154.112-1".to_string());
+        let line = emf_client_line("LittleBrowser/SyncStore/dev", &client, 1_700_000_000_000);
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["ChecksByClient"], 1);
+        assert_eq!(value["Platform"], "macos");
+        assert_eq!(value["Version"], "159.0.8154.112-1");
+        let spec = &value["_aws"]["CloudWatchMetrics"][0];
+        assert_eq!(spec["Namespace"], "LittleBrowser/SyncStore/dev");
+        assert_eq!(spec["Dimensions"], json!([["Platform", "Version"]]));
+        assert_eq!(
+            spec["Metrics"],
+            json!([{ "Name": "ChecksByClient", "Unit": "Count" }])
         );
         assert_eq!(value["_aws"]["Timestamp"], 1_700_000_000_000u64);
     }
