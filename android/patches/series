@@ -58,6 +58,8 @@ peek-open-as-tab.patch              # Peek's open as tab keeps the page: the she
 peek-sheet-span.patch               # tablets: Peek's sheet laid out over the page area, as the desktop's
 peek-follows-tab-deps.patch         # the Peek sheet's build: PeekTabFollower, and our Java for TabRules (native half of the next)
 peek-follows-tab.patch              # Peek stays with its tab: hidden while another tab is shown, back as it was with it
+peek-dialogs-native.patch           # a page in a Peek shows its dialogs: alert, confirm, prompt (native half of the next)
+peek-dialogs.patch                  # the Peek sheet has a dialog queue of its own, which the open sheet doesn't hold back
 peek-reload-layout.patch            # the Peek sheet's header: a Reload button, hidden (native half of the next)
 peek-reload.patch                   # Peek's header has Reload, which asks before sending a form again
 link-menu-phone.patch               # tablets: holding a link gives the phone's link menu

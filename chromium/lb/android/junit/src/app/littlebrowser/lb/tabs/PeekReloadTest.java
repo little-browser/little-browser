@@ -36,7 +36,6 @@ import org.chromium.ui.base.TestActivity;
 import org.chromium.ui.base.WindowAndroid;
 import org.chromium.ui.modaldialog.DialogDismissalCause;
 import org.chromium.ui.modaldialog.ModalDialogManager;
-import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogPriority;
 import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogType;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modelutil.PropertyModel;
@@ -54,9 +53,7 @@ public class PeekReloadTest {
     @Mock private WebContents mPage;
     @Mock private NavigationController mNavigation;
     @Mock private WindowAndroid mWindow;
-    @Mock private WindowAndroid mSheetWindow;
     @Mock private ModalDialogManager mDialogs;
-    @Mock private ModalDialogManager.Presenter mPresenter;
 
     private Activity mActivity;
     private ViewGroup mHeader;
@@ -72,9 +69,8 @@ public class PeekReloadTest {
                                 .inflate(R.layout.sheet_tab_toolbar, null, false);
         mReload = mHeader.findViewById(R.id.lb_peek_reload);
         doReturn(mNavigation).when(mPage).getNavigationController();
-        // The page is in the sheet's own window, which has no dialogs (ThinWebViewImpl).
-        doReturn(mSheetWindow).when(mPage).getTopLevelNativeWindow();
-        doReturn(new WeakReference<>(mActivity)).when(mSheetWindow).getContext();
+        // The page is in the sheet's own window, which has dialogs of its own (PeekDialogsTest).
+        doReturn(mWindow).when(mPage).getTopLevelNativeWindow();
         doReturn(new WeakReference<>(mActivity)).when(mWindow).getContext();
         doReturn(mDialogs).when(mWindow).getModalDialogManager();
     }
@@ -87,13 +83,9 @@ public class PeekReloadTest {
     }
 
     private PropertyModel question() {
-        PeekReload.askToResend(mPage, mWindow);
+        PeekReload.askToResend(mPage);
         ArgumentCaptor<PropertyModel> model = ArgumentCaptor.forClass(PropertyModel.class);
-        verify(mDialogs)
-                .showDialog(
-                        model.capture(),
-                        eq(ModalDialogType.APP),
-                        eq(ModalDialogPriority.VERY_HIGH));
+        verify(mDialogs).showDialog(model.capture(), eq(ModalDialogType.APP));
         return model.getValue();
     }
 
@@ -157,17 +149,6 @@ public class PeekReloadTest {
     }
 
     @Test
-    public void theQuestionShowsOverTheOpenSheet() {
-        ModalDialogManager dialogs = new ModalDialogManager(mPresenter, ModalDialogType.APP);
-        doReturn(dialogs).when(mWindow).getModalDialogManager();
-        // What an open sheet does to dialogs (ExpandedSheetHelperImpl).
-        dialogs.suspendType(ModalDialogType.APP);
-        dialogs.suspendType(ModalDialogType.TAB);
-        PeekReload.askToResend(mPage, mWindow);
-        assertTrue(dialogs.isShowing());
-    }
-
-    @Test
     public void resendReloads() {
         answer(DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
         verify(mNavigation).continuePendingReload();
@@ -193,8 +174,15 @@ public class PeekReloadTest {
     @Test
     public void theReloadIsDroppedWhenNobodyCanBeAsked() {
         doReturn(null).when(mWindow).getModalDialogManager();
-        PeekReload.askToResend(mPage, mWindow);
+        PeekReload.askToResend(mPage);
         verifyNoInteractions(mDialogs);
+        verify(mNavigation).cancelPendingReload();
+    }
+
+    @Test
+    public void theReloadIsDroppedForAPageInNoWindow() {
+        doReturn(null).when(mPage).getTopLevelNativeWindow();
+        PeekReload.askToResend(mPage);
         verify(mNavigation).cancelPendingReload();
     }
 }

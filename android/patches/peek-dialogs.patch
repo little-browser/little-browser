@@ -1,0 +1,120 @@
+# Little Browser (Android): a page in a Peek shows its dialogs (docs/ux.md §7), and the Peek's own
+# question does too (peek-reload.patch). An open sheet holds back the activity's dialogs until it
+# closes, so a view that shows its page's has a queue of its own, as Chromium's sheets that ask for
+# permissions do. A sheet Chromium moves out of sight, for the address bar, hides its page, which
+# then shows none. The payments and About this site sheets don't ask for it, and show none.
+
+diff --git a/components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java b/components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java
+--- a/components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java
++++ b/components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java
+@@ -26,12 +26,19 @@
+      */
+     public boolean ignoreSizeChanges;
+ 
++    /**
++     * Little Browser: whether the page's dialogs (alert, confirm, prompt) show, in a queue of the
++     * view's own: an open sheet holds back the activity's.
++     */
++    public boolean showsPageDialogs;
++
+     @Override
+     public ThinWebViewConstraints clone() {
+         ThinWebViewConstraints clone = new ThinWebViewConstraints();
+         clone.supportsOpacity = supportsOpacity;
+         clone.backgroundColor = backgroundColor;
+         clone.ignoreSizeChanges = ignoreSizeChanges;
++        clone.showsPageDialogs = showsPageDialogs;
+         return clone;
+     }
+ }
+diff --git a/components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java b/components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java
+--- a/components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java
++++ b/components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java
+@@ -59,6 +59,7 @@
+     private final boolean mOwnsWindowAndroid;
+     private final boolean mEnablePermissionRequests;
+     private final boolean mIgnoreSizeChanges;
++    private final boolean mShowsPageDialogs;
+     private @Nullable ModalDialogManager mModalDialogManager;
+ 
+     /**
+@@ -76,8 +77,9 @@
+             boolean enablePermissionRequests) {
+         super(context);
+         mEnablePermissionRequests = enablePermissionRequests;
++        mShowsPageDialogs = constraints.showsPageDialogs;
+ 
+-        if (mEnablePermissionRequests) {
++        if (mEnablePermissionRequests || mShowsPageDialogs) {
+             mModalDialogManager =
+                     new ModalDialogManager(
+                             new AppModalPresenter(context), ModalDialogManager.ModalDialogType.APP);
+@@ -128,6 +130,7 @@
+         mWindowAndroid = windowAndroid;
+         mOwnsWindowAndroid = false;
+         mEnablePermissionRequests = false;
++        mShowsPageDialogs = constraints.showsPageDialogs;
+         mIgnoreSizeChanges = constraints.ignoreSizeChanges;
+         init(context, constraints);
+     }
+@@ -158,6 +161,9 @@
+         // Native code holds only a weak reference to this object.
+         mWebContentsDelegate = attachParams.webContentsDelegate;
+         setContentView(contentView);
++        if (mShowsPageDialogs) {
++            ThinWebViewImplJni.get().showPageDialogs(mNativeThinWebViewImpl);
++        }
+         ThinWebViewImplJni.get()
+                 .setWebContents(
+                         mNativeThinWebViewImpl,
+@@ -264,6 +270,8 @@
+         void setContextMenuPopulatorFactory(
+                 JniPtr<NativeThinWebView> self, ContextMenuPopulatorFactory factory);
+ 
++        void showPageDialogs(JniPtr<NativeThinWebView> self);
++
+         void sizeChanged(JniPtr<NativeThinWebView> self, int width, int height);
+     }
+ }
+diff --git a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
+@@ -158,10 +158,13 @@
+      */
+     @EnsuresNonNull({"mThinWebView", "mSheetContentView"})
+     private void createThinWebView(int maxSheetHeight, IntentRequestTracker intentRequestTracker) {
++        // Little Browser: a link's Peek, the sheet with a context menu, shows its page's dialogs.
++        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
++        constraints.showsPageDialogs = mContextMenuPopulatorFactory != null;
+         mThinWebView =
+                 ThinWebViewFactory.create(
+                         mContext,
+-                        new ThinWebViewConstraints(),
++                        constraints,
+                         intentRequestTracker,
+                         /* enablePermissionRequests= */ false);
+ 
+diff --git a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
+@@ -10,6 +10,7 @@
+ import android.graphics.drawable.Drawable;
+ import android.view.View;
+ 
++import app.littlebrowser.lb.tabs.PeekPage;
+ import app.littlebrowser.lb.tabs.PeekTabFollower;
+ 
+ import org.chromium.base.Callback;
+@@ -332,6 +333,12 @@
+                         @Override
+                         public void onSheetStateChanged(int newState, int reason) {
+                             if (mSheetContent == null) return;
++                            // Little Browser: a link's Peek out of sight (the address bar has the
++                            // focus) shows no dialogs.
++                            if (mPeekHasContextMenu && mWebContents != null) {
++                                PeekPage.showWithSheet(
++                                        mWebContents, newState != SheetState.HIDDEN);
++                            }
+                             switch (newState) {
+                                 case SheetState.PEEK:
+                                     if (!mPeeked) {

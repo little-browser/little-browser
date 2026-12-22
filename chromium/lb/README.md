@@ -23,8 +23,11 @@ lb/android/                         the Android shell (docs/android-ui.md): its 
   media/AutoPip                     auto-PiP's setting and question, and whether leaving the app
                                     takes it into picture-in-picture for the shown tab's video
   tabs/TabRules                     lb-core's pinned-close and tab-to-show rules
-  tabs/PeekTabFollower              a link Peek's sheet stays with its tab (lb-core's rule), in
-                                    :peek_java, which Chromium's sheet depends on
+  tabs/PeekTabFollower              a link Peek's sheet stays with its tab (lb-core's rule); with the
+                                    next two in :peek_java, which Chromium's sheet depends on
+  tabs/PeekReload                   the Peek sheet's Reload, and its question before a form is sent
+                                    again
+  tabs/PeekPage                     a Peek's page shows only while its sheet does
 lb/browser/importer/                import from other browsers (docs/desktop-ui.md "Import")
   import_choices.*                  what each source offers, labels, the summary line (unit tested)
   chromium_profile_reader.*         reads a Chrome-family profile (copies of its files) through

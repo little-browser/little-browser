@@ -64,6 +64,7 @@ android_library("java") {
 # tabs, which depend on :java (through site settings).
 android_library("peek_java") {
   sources = [
+    "java/src/app/littlebrowser/lb/tabs/PeekPage.java",
     "java/src/app/littlebrowser/lb/tabs/PeekReload.java",
     "java/src/app/littlebrowser/lb/tabs/PeekTabFollower.java",
   ]
@@ -299,6 +300,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/tabs/LoadProgressTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PinnedGroupsTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabNamesTest.java",
+    "junit/src/app/littlebrowser/lb/tabs/PeekPageTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PeekReloadTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PeekTabFollowerTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabRulesTest.java",
@@ -312,6 +314,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/org/chromium/chrome/browser/omnibox/UrlBarBlankWarningTest.java",
     "junit/src/org/chromium/chrome/browser/omnibox/suggestions/LbTabRowsProcessorTest.java",
     "junit/src/org/chromium/chrome/browser/tab/PlatformAutofillLiveTest.java",
+    "junit/src/org/chromium/components/thinwebview/internal/PeekDialogsTest.java",
   ]
   deps = [
     ":java",
@@ -349,12 +352,17 @@ robolectric_binary("lb_junit_tests") {
     "//chrome/browser/settings:java",
     "//components/browser_ui/bottomsheet/android:java",
     "//components/browser_ui/settings/android:java",
+    "//components/embedder_support/android:content_view_java",
+    "//components/embedder_support/android:context_menu_java",
+    "//components/embedder_support/android:web_contents_delegate_java",
     "//components/security_state/content/android:java",
     "//components/security_state/core:security_state_enums_java",
     "//chrome/browser/ui/android/native_page:java",
     "//components/gcm_driver/android:gcm_driver_java",
     "//components/prefs/android:java",
     "//components/search_engines/android:java",
+    "//components/thin_webview:java",
+    "//components/thin_webview/internal:internal_java",
     "//third_party/androidx:androidx_appcompat_appcompat_java",
     "//third_party/androidx:androidx_constraintlayout_constraintlayout_java",
     "//third_party/androidx:androidx_core_core_java",

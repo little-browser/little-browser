@@ -12,7 +12,6 @@ import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.base.WindowAndroid;
 import org.chromium.ui.modaldialog.DialogDismissalCause;
 import org.chromium.ui.modaldialog.ModalDialogManager;
-import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogPriority;
 import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogType;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modaldialog.SimpleModalDialogController;
@@ -38,17 +37,20 @@ public final class PeekReload {
     }
 
     /**
-     * Asks whether to send {@code page}'s form again, for a reload that would, in the activity's
-     * {@code window}: the page's own window is the sheet's, which shows no dialogs. The reload waits
-     * for the answer, and is dropped when nobody can be asked.
+     * Asks whether to send {@code page}'s form again, for a reload that would, among the sheet's own
+     * dialogs (android/patches/peek-dialogs.patch): the activity's wait until the sheet closes. The
+     * reload waits for the answer, and is dropped when nobody can be asked.
      */
-    public static void askToResend(WebContents page, WindowAndroid window) {
-        Context context = window.getContext().get();
-        ModalDialogManager dialogs = window.getModalDialogManager();
+    public static void askToResend(WebContents page) {
+        WindowAndroid window = page.getTopLevelNativeWindow();
+        Context context = window == null ? null : window.getContext().get();
+        ModalDialogManager dialogs = window == null ? null : window.getModalDialogManager();
         if (context == null || dialogs == null) {
             page.getNavigationController().cancelPendingReload();
             return;
         }
+        // Asked already (a second quick tap): that question's answer is this reload's too.
+        if (dialogs.isShowing()) return;
         PropertyModel question =
                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
                         .with(
@@ -69,8 +71,7 @@ public final class PeekReload {
                                 context.getString(R.string.cancel))
                         .with(ModalDialogProperties.CANCEL_ON_TOUCH_OUTSIDE, true)
                         .build();
-        // An open sheet holds back every dialog of a lower priority until it closes.
-        dialogs.showDialog(question, ModalDialogType.APP, ModalDialogPriority.VERY_HIGH);
+        dialogs.showDialog(question, ModalDialogType.APP);
     }
 
     private static void onAnswer(WebContents page, @DialogDismissalCause int cause) {

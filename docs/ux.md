@@ -485,7 +485,7 @@ groups, Teal makes cyan); the group menu changes it.
   tooltip names; as in a tab, it asks before a form is sent again). Esc, ⌘W or a left click on the
   backdrop also close it; Esc closes it even on a page that uses Esc itself (to close its own
   menu, say), as the page never gets it. A page that asks before it is left ("Leave site?") asks
-  first.
+  first; on Android closing the Peek doesn't ask, as closing a tab there doesn't.
 - **Find** (⌘F, ⌘G, ⇧⌘G) searches the Peek's page, in Chromium's find bar at the card's top right.
   Esc closes the find bar first, wherever the keyboard is, and the next Esc the Peek. The find bar
   closes when the Peek shows another page or its page becomes a tab.
@@ -672,7 +672,8 @@ switch.
 
 **Peek** — holding a link and picking **Preview page** opens our **Peek sheet**: a scrollable
 bottom sheet, its header naming the site; its Reload button loads the page again, its open-in-tab
-button opens it as a tab (no reload), and dragging it down or Back closes it.
+button opens it as a tab (no reload), and dragging it down, Back, its Close button or a tap beside
+it closes it, without asking first.
 
 **Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back
 to its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename

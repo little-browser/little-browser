@@ -1,0 +1,134 @@
+# Little Browser (Android): a page in a Peek shows its dialogs (docs/ux.md §7; native half of
+# peek-dialogs.patch). The view Chromium's sheets show a page in named no dialog manager, so
+# alert(), confirm() and prompt() returned at once and nothing showed. A view that asks for them
+# (ShowPageDialogs) shows its page's while the page is visible, with Chromium's app-modal manager:
+# they cover the whole window, the sheet's Close with it, and that manager offers to stop a page
+# that keeps showing them. They go with the view. The views that don't ask still show none.
+
+diff --git a/components/thin_webview/DEPS b/components/thin_webview/DEPS
+--- a/components/thin_webview/DEPS
++++ b/components/thin_webview/DEPS
+@@ -2,6 +2,7 @@
+   "+cc/input/browser_controls_offset_tag_modifications.h",
+   "+cc/input/browser_controls_state.h",
+   "+components/embedder_support/android",
++  "+components/javascript_dialogs",
+   "+content/public/android/java/src/org/chromium/content_public",
+   "+ui/android",
+ ]
+diff --git a/components/thin_webview/internal/BUILD.gn b/components/thin_webview/internal/BUILD.gn
+--- a/components/thin_webview/internal/BUILD.gn
++++ b/components/thin_webview/internal/BUILD.gn
+@@ -17,6 +17,7 @@
+   deps = [
+     ":jni_headers",
+     "//cc/slim",
++    "//components/javascript_dialogs",
+     "//skia",
+   ]
+ 
+diff --git a/components/thin_webview/internal/thin_webview.h b/components/thin_webview/internal/thin_webview.h
+--- a/components/thin_webview/internal/thin_webview.h
++++ b/components/thin_webview/internal/thin_webview.h
+@@ -46,6 +46,10 @@
+       JNIEnv* env,
+       const base::android::JavaRef<jobject>& jpopulator_factory);
+ 
++  // Little Browser: the page set next shows its dialogs (alert, confirm,
++  // prompt), in the window's ModalDialogManager.
++  void ShowPageDialogs(JNIEnv* env);
++
+   void SizeChanged(JNIEnv* env, int32_t width, int32_t height);
+ 
+  private:
+@@ -66,6 +70,7 @@
+   std::unique_ptr<web_contents_delegate_android::WebContentsDelegateAndroid>
+       web_contents_delegate_;
+   gfx::Size view_size_;
++  bool shows_page_dialogs_ = false;
+   base::WeakPtr<content::WebContents> web_contents_;
+ };
+ 
+diff --git a/components/thin_webview/internal/thin_webview.cc b/components/thin_webview/internal/thin_webview.cc
+--- a/components/thin_webview/internal/thin_webview.cc
++++ b/components/thin_webview/internal/thin_webview.cc
+@@ -9,8 +9,10 @@
+ #include "cc/input/browser_controls_state.h"
+ #include "cc/slim/layer.h"
+ #include "components/embedder_support/android/delegate/web_contents_delegate_android.h"
++#include "components/javascript_dialogs/app_modal_dialog_manager.h"
+ #include "components/thin_webview/thin_webview_initializer.h"
+ #include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/visibility.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ // Must come after all headers that specialize FromJniType() / ToJniType().
+@@ -21,6 +23,32 @@
+ 
+ namespace thin_webview::android {
+ 
++namespace {
++
++// Little Browser: shows the page's dialogs, if the view was asked to, while the
++// page itself shows. They cover the window, so they are the app-modal ones,
++// which offer to stop a page that keeps showing them.
++class ViewDelegate : public WebContentsDelegateAndroid {
++ public:
++  ViewDelegate(JNIEnv* env, const JavaRef<jobject>& obj, bool shows_dialogs)
++      : WebContentsDelegateAndroid(env, obj), shows_dialogs_(shows_dialogs) {}
++
++  content::JavaScriptDialogManager* GetJavaScriptDialogManager(
++      content::WebContents* source) override {
++    return shows_dialogs_
++               ? javascript_dialogs::AppModalDialogManager::GetInstance()
++               : nullptr;
++  }
++  bool ShouldSuppressDialogs(content::WebContents* source) override {
++    return source->GetVisibility() == content::Visibility::HIDDEN;
++  }
++
++ private:
++  const bool shows_dialogs_;
++};
++
++}  // namespace
++
+ static jni_zero::JniUniquePtr<ThinWebView> JNI_ThinWebViewImpl_Init(
+     JNIEnv* env,
+     const JavaRef<jobject>& obj,
+@@ -43,7 +71,14 @@
+       window_android_(window_android),
+       web_contents_(nullptr) {}
+ 
+-ThinWebView::~ThinWebView() = default;
++ThinWebView::~ThinWebView() {
++  // Little Browser: the page may outlive this view, its delegate and its window
++  // (a Peek's does, in a tab): its dialogs don't.
++  if (shows_page_dialogs_ && web_contents_) {
++    javascript_dialogs::AppModalDialogManager::GetInstance()->CancelDialogs(
++        web_contents_.get(), /*reset_state=*/true);
++  }
++}
+ 
+ void ThinWebView::PrimaryPageChanged(content::Page& page) {
+   // Disable browser controls when used for thin webview.
+@@ -65,7 +100,7 @@
+   WebContentsDelegateAndroid* delegate =
+       jweb_contents_delegate.is_null()
+           ? nullptr
+-          : new WebContentsDelegateAndroid(env, jweb_contents_delegate);
++          : new ViewDelegate(env, jweb_contents_delegate, shows_page_dialogs_);
+   SetWebContents(web_contents, delegate, enable_permission_requests,
+                  support_theming, enable_browser_autofill);
+ }
+@@ -110,6 +145,10 @@
+       web_contents_.get(), jpopulator_factory);
+ }
+ 
++void ThinWebView::ShowPageDialogs(JNIEnv* env) {
++  shows_page_dialogs_ = true;
++}
++
+ void ThinWebView::SizeChanged(JNIEnv* env, int32_t width, int32_t height) {
+   view_size_ = gfx::Size(width, height);
+ 
