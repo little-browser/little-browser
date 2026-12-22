@@ -1301,6 +1301,33 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // ------------------------------------------------------------------ previews
+
+    // A preview covers its card's, whichever way the window was turned when it was captured: its
+    // top kept, its sides cut evenly.
+    @Test
+    public void aPreviewCoversItsCard() {
+        for (int[] captured : new int[][] {{1071, 430}, {540, 1000}, {498, 446}}) {
+            AllTabsView.TopCropImageView preview = new AllTabsView.TopCropImageView(mActivity);
+            preview.setImageBitmap(
+                    android.graphics.Bitmap.createBitmap(
+                            captured[0], captured[1], android.graphics.Bitmap.Config.ARGB_8888));
+            layOut(preview, 498, 446);
+            android.graphics.RectF image =
+                    new android.graphics.RectF(
+                            0,
+                            0,
+                            preview.getDrawable().getIntrinsicWidth(),
+                            preview.getDrawable().getIntrinsicHeight());
+            preview.getImageMatrix().mapRect(image);
+            assertEquals(0, image.top, 0.01);
+            assertTrue(image.bottom >= 445.99);
+            assertTrue(image.left <= 0.01);
+            assertTrue(image.right >= 497.99);
+            assertEquals(498, image.left + image.right, 0.1);
+        }
+    }
+
     static void layOut(View view, int width, int height) {
         view.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

@@ -1303,7 +1303,10 @@ final class AllTabsView {
         }
     }
 
-    /** An image scaled to fill its width, its top kept: a page's preview shows its top. */
+    /**
+     * An image scaled to cover the view, its top kept and its sides cut evenly: a page's preview
+     * shows its top, also one captured with the window turned the other way.
+     */
     static final class TopCropImageView extends ImageView {
         TopCropImageView(Context context) {
             super(context);
@@ -1314,10 +1317,14 @@ final class AllTabsView {
         protected boolean setFrame(int l, int t, int r, int b) {
             boolean changed = super.setFrame(l, t, r, b);
             android.graphics.drawable.Drawable image = getDrawable();
-            if (image != null && image.getIntrinsicWidth() > 0) {
-                float scale = (float) (r - l) / image.getIntrinsicWidth();
+            if (image != null && image.getIntrinsicWidth() > 0 && image.getIntrinsicHeight() > 0) {
+                float scale =
+                        Math.max(
+                                (float) (r - l) / image.getIntrinsicWidth(),
+                                (float) (b - t) / image.getIntrinsicHeight());
                 android.graphics.Matrix matrix = new android.graphics.Matrix();
                 matrix.setScale(scale, scale);
+                matrix.postTranslate((r - l - image.getIntrinsicWidth() * scale) / 2, 0);
                 setImageMatrix(matrix);
             }
             return changed;
