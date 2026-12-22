@@ -39,6 +39,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "components/content_settings/browser/page_specific_content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
@@ -659,11 +660,18 @@ class PeekDemo {
   }
   bool ResendQuestionUp() { return ResendQuestion() != nullptr; }
   void DeclineResend() {
+    question_was_active_ = ResendQuestion()->GetWidget()->IsActive();
     ResendQuestion()->CancelDialog();
     WaitFor("the question to close", Is(&PeekDemo::NoPeekDialog), &PeekDemo::AfterDecline);
   }
   void AfterDecline() { After(base::Milliseconds(500), &PeekDemo::ReadStampAfterDecline); }
   void ReadStampAfterDecline() {
+    if (question_was_active_) {
+      Check("cancel_gives_page_the_keyboard", IsPeekActiveForTesting(browser_.get()) &&
+                                                  PeekPageHasKeyboardForTesting(browser_.get()));
+    } else {
+      detail_ += " cancel_gives_page_the_keyboard=not-checked(the window isn't active)";
+    }
     Read(peek(), u"window.lbLoaded", &stamp_after_);
     WaitFor("the page's load stamp after Cancel", Is(&PeekDemo::HaveStampAfter),
             &PeekDemo::AskAgain);
@@ -689,7 +697,11 @@ class PeekDemo {
   void QuestionSettles() { After(base::Milliseconds(300), &PeekDemo::AcceptResend); }
   bool QuestionShownAgain() { return PeekShownAgain() && ResendQuestionUp(); }
   void AcceptResend() {
-    const bool question_active = ResendQuestion()->GetWidget()->IsActive();
+    views::DialogDelegate* question = ResendQuestion();
+    if (!question) {
+      return Finish("the question went after it showed again");
+    }
+    const bool question_active = question->GetWidget()->IsActive();
     if (question_active || browser_->GetWindow()->IsActive() ||
         IsPeekActiveForTesting(browser_.get())) {
       Check("question_keeps_the_keyboard",
@@ -697,7 +709,7 @@ class PeekDemo {
     } else {
       detail_ += " question_keeps_the_keyboard=not-checked(the window isn't active)";
     }
-    ResendQuestion()->AcceptDialog();
+    question->AcceptDialog();
     After(base::Milliseconds(500), &PeekDemo::AfterAccept);
   }
   void AfterAccept() {
@@ -1338,7 +1350,12 @@ class PeekDemo {
     find->Show(/*find_next=*/false, /*forward_direction=*/true);
     find->SetText(u"nowhere");
     find->EndFindSession(find_in_page::SelectionAction::kKeep, find_in_page::ResultAction::kKeep);
-    Check("tab_find_gives_page_the_keyboard", !find->find_bar()->HasFocus());
+    BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_.get());
+    views::FocusManager* focus = view->GetFocusManager();
+    const views::View* page = view->contents_web_view_for_testing();
+    Check("tab_find_gives_page_the_keyboard",
+          !find->find_bar()->HasFocus() &&
+              (focus->GetFocusedView() == page || focus->GetStoredFocusView() == page));
     Check("not_reloaded", stamp_before_ != "-" && stamp_before_ == stamp_after_);
     Check("in_history", in_history_.value_or(false));
     find->Show(/*find_next=*/false, /*forward_direction=*/true);
@@ -1617,6 +1634,7 @@ class PeekDemo {
   }
   void PeekInClosingLittle() {
     Check("little_window_notice_again", BackgroundTabNoticeForTesting(little_.get()).has_value());
+    HoverBackgroundTabNoticeForTesting(little_.get(), true);  // stays while the Peek opens
     // A Peek with its find bar open goes with the window too.
     next_click_ = base::TimeTicks();
     WaitFor("a Peek in the closing little window", Is(&PeekDemo::ClickedLittlePeekSettled),
@@ -1630,10 +1648,8 @@ class PeekDemo {
   bool LittleFindOpen() { return little_ && GetPeekFindForTesting(little_.get()).open; }
   void CloseLittleWithNotice() {
     Check("little_window_find", true);
-    // Shown again if the Peek took longer than its time.
-    if (!BackgroundTabNoticeForTesting(little_.get())) {
-      ShowNotice(little_.get(), u"Peek demo", u"Peek demo", base::DoNothing());
-    }
+    Check("little_window_notice_stays", BackgroundTabNoticeForTesting(little_.get()).has_value());
+    HoverBackgroundTabNoticeForTesting(little_.get(), false);  // its timer runs as the window goes
     little_->GetWindow()->Close();
     After(base::Seconds(1), &PeekDemo::CheckNoticeGone);
   }
