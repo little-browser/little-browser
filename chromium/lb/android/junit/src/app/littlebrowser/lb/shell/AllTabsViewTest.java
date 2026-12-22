@@ -56,6 +56,7 @@ import app.littlebrowser.lb.tabs.TabNames;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /** The all-tabs view covers the window while shown, and leaves no trace once dismissed. */
@@ -831,6 +832,115 @@ public class AllTabsViewTest {
         next.show(/* forNewTab= */ false);
         assertTrue(AllTabsView.look().pinnedCards);
         next.dismiss();
+    }
+
+    // Opened over a page, home has that page's tab in view, as a card or a row; one in view
+    // already moves nothing, and once open the scroll is the user's.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void homeOpensAtTheShownPagesTab() {
+        manyTabs(/* shown= */ 30);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        // "Pinned", "Tabs", then the tabs.
+        assertInView(page, 32);
+        page.scrollToPosition(0);
+        drawFrames();
+        assertInView(page, 0);
+        view.dismiss();
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void homeOpensAtTheShownPagesRow() {
+        manyTabs(/* shown= */ 38);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ((ViewGroup) bind(pageAdapter(view, 0), 1)).getChildAt(1).performClick(); // rows
+        drawFrames();
+        assertInView((RecyclerView) pager(view).getChildAt(0), 40);
+        view.dismiss();
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void homeStaysAtTheTopWhenTheShownTabIsInView() {
+        manyTabs(/* shown= */ 1);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        assertInView(page, 0);
+        assertInView(page, 3);
+        view.dismiss();
+    }
+
+    // A new tab's home has no page's tab to show: it opens at the top.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aNewTabsHomeOpensAtTheTop() {
+        manyTabs(/* shown= */ 30);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ true);
+        drawFrames();
+        assertInView((RecyclerView) pager(view).getChildAt(0), 0);
+        view.dismiss();
+    }
+
+    // Whichever tab the window's edge or ＋ would cut off, home shows it whole.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void homeShowsAnyShownTabWhole() {
+        for (int shown = 0; shown < 12; shown++) {
+            manyTabs(shown);
+            AllTabsView view = new AllTabsView(mActivity, mShell);
+            view.show(/* forNewTab= */ false);
+            drawFrames();
+            assertInView((RecyclerView) pager(view).getChildAt(0), shown + 2);
+            view.dismiss();
+        }
+    }
+
+    // In a window with little more room than a card, a quarter down would leave it under ＋.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h480dp")
+    public void homeShowsTheShownTabWholeInAShortWindow() {
+        manyTabs(/* shown= */ 30);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        View card = page.findViewHolderForAdapterPosition(32).itemView;
+        int room = page.getHeight() - page.getPaddingTop() - page.getPaddingBottom();
+        assertTrue("room " + room + ", card " + card.getHeight(), card.getHeight() <= room);
+        assertTrue("room " + room + ", card " + card.getHeight(), card.getHeight() > room * 3 / 4);
+        assertInView(page, 32);
+        view.dismiss();
+    }
+
+    private static final String PHONE = "w411dp-h891dp";
+
+    /** Lays out and draws the window, as the frames after opening home do. */
+    private static void drawFrames() {
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+    }
+
+    private void manyTabs(int shown) {
+        List<TabInfo> tabs = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            tabs.add(new TabInfo(i + 1, "https://t" + i + ".example/", "T" + i, false));
+        }
+        tabs.get(shown).active = true;
+        doReturn(tabs).when(mShell).snapshot();
+    }
+
+    private static void assertInView(RecyclerView page, int position) {
+        View tab = page.getLayoutManager().findViewByPosition(position);
+        assertNotNull("item " + position + " isn't laid out", tab);
+        assertTrue(tab.getTop() >= page.getPaddingTop());
+        assertTrue(tab.getBottom() <= page.getHeight() - page.getPaddingBottom());
     }
 
     // Incognito's page is dark, so the accent is the dark one.

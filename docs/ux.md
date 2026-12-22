@@ -647,6 +647,8 @@ tab is a new tab too; picking a tab from a new tab's home closes that new tab. O
 takes home away; on a new tab's home it closes that new tab and shows the tab shown before it (or,
 with no other tab, leaves the app). One page per space; drag sideways to move between spaces. Nothing sits above the
 tabs: the page's tint and the bar's space button say which space it is.
+Opened over a page, home has that page's tab in view (for a collapsed group, the group's header),
+scrolled to only if it isn't in view already; a new tab's home opens at the top.
 Each page scrolls as one list: **Pinned**, then **Tabs** (every tab not pinned), both headings
 shown even when their section is empty, so a tab can be held and dragged into either. Each section is
 **rows** or **cards with page previews**, switched by the icon at the right of its heading

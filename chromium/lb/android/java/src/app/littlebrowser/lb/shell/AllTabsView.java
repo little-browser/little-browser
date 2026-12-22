@@ -89,6 +89,9 @@ final class AllTabsView {
     private boolean mSheetOpen;
     // Shown for a blank new tab, in place of its page, rather than over a page.
     private boolean mForNewTab;
+    // Opened over a page, whose tab isn't brought into view yet: how many more looks at it
+    // (revealShownTab), each a frame.
+    private int mRevealsLeft;
     private final View.OnLayoutChangeListener mDock =
             (v, l, t, r, b, ol, ot, or, ob) -> dock();
     // Chromium slides its bottom bar (after the keyboard goes, say) by translation, which lays
@@ -96,7 +99,8 @@ final class AllTabsView {
     private final android.view.ViewTreeObserver.OnPreDrawListener mDockBeforeDrawing =
             () -> {
                 dock();
-                return true;
+                // A frame that would show the list before it scrolls to the shown tab isn't drawn.
+                return !revealShownTab();
             };
 
     AllTabsView(Activity activity, LbPhoneShell shell) {
@@ -231,7 +235,45 @@ final class AllTabsView {
         // aside for the search.
         mShell.setNewTabPageHidden(mForNewTab);
         refresh();
-        if (!wasShown) scrollToSpace(mShell.currentSpaceId());
+        if (!wasShown) {
+            scrollToSpace(mShell.currentSpaceId());
+            mRevealsLeft = forNewTab ? 0 : 2;
+        }
+    }
+
+    /**
+     * Home opened over a page: once its list is laid out, scrolls it to that page's tab, unless
+     * the tab is in view already, clear of ＋. Once per opening: from then on the scroll is the
+     * user's. Returns whether it scrolled.
+     */
+    private boolean revealShownTab() {
+        if (mRevealsLeft <= 0 || !mShown || mRoot.isLayoutRequested()) return false;
+        String shownPage = mIncognito ? "" : mShell.currentSpaceId();
+        for (int i = 0; i < mPager.getChildCount(); i++) {
+            RecyclerView page = (RecyclerView) mPager.getChildAt(i);
+            if (!shownPage.equals(page.getTag()) || page.getChildCount() == 0) continue;
+            PageAdapter adapter = (PageAdapter) page.getAdapter();
+            GridLayoutManager grid = (GridLayoutManager) page.getLayoutManager();
+            int position = AllTabsPage.itemOfShownTab(adapter.mItems, adapter.mTabs);
+            View tab = position < 0 ? null : grid.findViewByPosition(position);
+            // A tab not laid out yet has no height: scroll there, then look once more.
+            mRevealsLeft = position >= 0 && tab == null ? mRevealsLeft - 1 : 0;
+            if (position < 0) return false;
+            int top = 0;
+            int height = 0;
+            if (tab != null) {
+                ViewGroup.MarginLayoutParams margins =
+                        (ViewGroup.MarginLayoutParams) tab.getLayoutParams();
+                top = tab.getTop() - margins.topMargin - page.getPaddingTop();
+                height = tab.getHeight() + margins.topMargin + margins.bottomMargin;
+            }
+            int room = page.getHeight() - page.getPaddingTop() - page.getPaddingBottom();
+            int offset = AllTabsPage.revealOffset(room, top, height);
+            if (offset == AllTabsPage.IN_VIEW) return false;
+            grid.scrollToPositionWithOffset(position, offset);
+            return true;
+        }
+        return false;
     }
 
     boolean isForNewTab() {

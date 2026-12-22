@@ -313,4 +313,48 @@ public class AllTabsPageTest {
         assertArrayEquals(new String[] {"g", "g2"}, groups.getValue());
         assertArrayEquals(new boolean[] {false, true}, collapsed.getValue());
     }
+
+    // Home opens on the shown tab's item: its own, or the header of the collapsed group it is in.
+    @Test
+    public void theShownTabsItem() {
+        List<TabInfo> tabs =
+                Arrays.asList(
+                        tab(false, "", false),
+                        tab(false, "g", true),
+                        tab(false, "g", true),
+                        tab(false, "", false));
+        List<AllTabsPage.Item> items = AllTabsPage.items(tabs);
+        assertEquals(
+                Arrays.asList(
+                        "LABEL@-1", "LABEL@-1", "CARD@0", "DIVIDER@-1", "GROUP@1 2 collapsed",
+                        "DIVIDER@-1", "CARD@3"),
+                render(items));
+        assertEquals(-1, AllTabsPage.itemOfShownTab(items, tabs)); // none is shown
+        tabs.get(3).active = true;
+        assertEquals(6, AllTabsPage.itemOfShownTab(items, tabs));
+        tabs.get(3).active = false;
+        tabs.get(2).active = true;
+        assertEquals(4, AllTabsPage.itemOfShownTab(items, tabs));
+        // The group open: the tab itself, not its header.
+        tabs.get(1).groupCollapsed = false;
+        tabs.get(2).groupCollapsed = false;
+        List<AllTabsPage.Item> open = AllTabsPage.items(tabs);
+        assertEquals("CARD@2 indented", open.get(6).toString());
+        assertEquals(6, AllTabsPage.itemOfShownTab(open, tabs));
+    }
+
+    // Home scrolls the shown tab's item a quarter down the room, only if it isn't in view, and never
+    // under ＋, which the room ends above.
+    @Test
+    public void whereHomeScrollsTheShownTab() {
+        assertEquals(200, AllTabsPage.revealOffset(800, 0, 0)); // not laid out
+        assertEquals(AllTabsPage.IN_VIEW, AllTabsPage.revealOffset(800, 100, 234));
+        assertEquals(AllTabsPage.IN_VIEW, AllTabsPage.revealOffset(800, 0, 234));
+        assertEquals(AllTabsPage.IN_VIEW, AllTabsPage.revealOffset(800, 566, 234));
+        assertEquals(200, AllTabsPage.revealOffset(800, -1, 234)); // cut off at the top
+        assertEquals(200, AllTabsPage.revealOffset(800, 567, 234)); // cut off at the bottom
+        assertEquals(46, AllTabsPage.revealOffset(280, 70, 234)); // a short window
+        assertEquals(AllTabsPage.IN_VIEW, AllTabsPage.revealOffset(280, 46, 234));
+        assertEquals(0, AllTabsPage.revealOffset(200, 50, 234)); // no room for all of it
+    }
 }

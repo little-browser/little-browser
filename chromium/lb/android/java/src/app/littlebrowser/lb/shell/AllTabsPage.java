@@ -237,6 +237,41 @@ public final class AllTabsPage {
         return items;
     }
 
+    /** {@link #revealOffset}'s answer for an item in view: scroll nothing. */
+    static final int IN_VIEW = -1;
+
+    /**
+     * Where home, opened over a page, scrolls the item of that page's tab: how far below the top of
+     * the list's room ({@code room} high: what shows clear of ＋), or {@link #IN_VIEW}. {@code top}
+     * (from the room's top) and {@code height} are the item's, margins included; {@code height} is
+     * 0 while it isn't laid out. A quarter down, so tabs above it show too, or less where it would
+     * end under ＋.
+     */
+    static int revealOffset(int room, int top, int height) {
+        if (height <= 0) return room / 4;
+        if (top >= 0 && top + height <= room) return IN_VIEW;
+        return Math.max(0, Math.min(room / 4, room - height));
+    }
+
+    /**
+     * Where the shown tab of {@code tabs} is among {@code items}, for home to open on: its own
+     * item, or the header of the collapsed group it is in. -1 when it isn't listed.
+     */
+    public static int itemOfShownTab(List<Item> items, List<TabInfo> tabs) {
+        int header = -1;
+        for (int i = 0; i < items.size(); i++) {
+            Item item = items.get(i);
+            if (item.isTab()) {
+                if (tabs.get(item.tab).active) return i;
+            } else if (item.kind == Kind.GROUP || item.kind == Kind.PINNED_GROUP) {
+                for (int t = item.tab; t < item.tab + item.count && t < tabs.size(); t++) {
+                    if (tabs.get(t).active) header = i;
+                }
+            }
+        }
+        return header;
+    }
+
     private static Item divider() {
         return new Item(Kind.DIVIDER, -1, false, false, 0, false);
     }
