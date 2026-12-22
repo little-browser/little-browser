@@ -5,6 +5,8 @@
 #include "lb/browser/little_window/little_window_rules.h"
 
 #include <cstdlib>
+#include <optional>
+#include <vector>
 
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -111,6 +113,94 @@ TEST(LittleWindowRulesTest, OpenInSpaceLabel) {
   EXPECT_EQ(OpenInSpaceLabel("Work"), u"Open in Work");
   EXPECT_EQ(OpenInSpaceLabel("Ma vie privée"), u"Open in Ma vie privée");
   EXPECT_EQ(OpenInSpaceLabel(""), u"Open in a tab");
+}
+
+// The space keys: a little window of profile P. Spaces 0 and 1 are P's, 2 and 3 Q's, 4 R's.
+const std::vector<std::string> kSpaceProfiles = {"P", "P", "Q", "Q", "R"};
+using Front = SpaceKeyPlan::Front;
+
+SpaceWindow Own(size_t active, bool hidden = false) {
+  return {.same_profile = true, .hidden = hidden, .profile = "P", .active = active};
+}
+SpaceWindow OtherProfiles(size_t active, bool hidden = false) {
+  return {.hidden = hidden, .profile = "Q", .active = active};
+}
+std::optional<SpaceKeyPlan> Plan(const std::vector<SpaceWindow>& windows, const SpaceKey& key) {
+  return PlanSpaceKey(windows, kSpaceProfiles, key);
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysSwitchTheWindowTheButtonNames) {
+  const SpaceKey second = {.index = 1};
+  EXPECT_EQ(Plan({Own(0)}, second), (SpaceKeyPlan{.window = 0, .space = 1}));
+  // Also when another profile's window was used since; the most recent of several.
+  EXPECT_EQ(Plan({OtherProfiles(2), Own(0), Own(1)}, second),
+            (SpaceKeyPlan{.window = 1, .space = 1}));
+  // The arrows step from the space it shows.
+  EXPECT_EQ(Plan({OtherProfiles(2), Own(1), Own(0)}, {.step = -1}),
+            (SpaceKeyPlan{.window = 1, .space = 0}));
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysBringBackTheHiddenWindowTheButtonNames) {
+  // Behind the little window, in place of the window that hid it; never another visible window of
+  // the profile, which the button doesn't name.
+  const SpaceKeyPlan back = {
+      .window = 1, .space = 1, .comes_back = true, .in_place_of = 0, .front = Front::kLittleWindow};
+  EXPECT_EQ(Plan({OtherProfiles(2), Own(0, /*hidden=*/true), Own(1)}, {.index = 1}), back);
+  // Also for the space it shows already.
+  EXPECT_EQ(Plan({OtherProfiles(2), Own(1, /*hidden=*/true)}, {.index = 1}), back);
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysBringBackAHiddenWindowWithNoneInItsPlace) {
+  const SpaceKeyPlan back = {
+      .window = 0, .space = 1, .comes_back = true, .front = Front::kLittleWindow};
+  EXPECT_EQ(Plan({Own(0, /*hidden=*/true)}, {.index = 1}), back);
+  // An older window isn't the one in its place.
+  EXPECT_EQ(Plan({Own(0, /*hidden=*/true), Own(0)}, {.index = 1}), back);
+  EXPECT_EQ(Plan({Own(0, /*hidden=*/true), OtherProfiles(2)}, {.index = 1}), back);
+  // Nor is a private window, nor a hidden one.
+  EXPECT_EQ(
+      Plan({{.is_private = true}, OtherProfiles(2, /*hidden=*/true), Own(0, true)}, {.index = 1}),
+      (SpaceKeyPlan{.window = 2, .space = 1, .comes_back = true, .front = Front::kLittleWindow}));
+}
+
+TEST(LittleWindowRulesTest, AnotherProfilesSpaceComesUpInItsOwnWindow) {
+  // The switch brings that window up in place of this one.
+  EXPECT_EQ(Plan({Own(0)}, {.index = 2}), (SpaceKeyPlan{.window = 0, .space = 2}));
+  EXPECT_EQ(Plan({Own(1)}, {.step = 1}), (SpaceKeyPlan{.window = 0, .space = 2}));
+  // From the window on screen while the button's is hidden: a third profile's space.
+  EXPECT_EQ(Plan({OtherProfiles(2), Own(0, /*hidden=*/true)}, {.index = 4}),
+            (SpaceKeyPlan{.window = 0, .space = 4}));
+  // With none on screen, from the button's.
+  EXPECT_EQ(Plan({Own(0, /*hidden=*/true)}, {.index = 2}), (SpaceKeyPlan{.window = 0, .space = 2}));
+}
+
+TEST(LittleWindowRulesTest, AnotherProfilesWindowOnScreenComesToTheFront) {
+  const std::vector<SpaceWindow> windows = {OtherProfiles(2), Own(0, /*hidden=*/true)};
+  EXPECT_EQ(Plan(windows, {.index = 3}),
+            (SpaceKeyPlan{.window = 0, .space = 3, .front = Front::kWindow}));
+  // Also with the space it shows already.
+  EXPECT_EQ(Plan(windows, {.index = 2}),
+            (SpaceKeyPlan{.window = 0, .space = 2, .front = Front::kWindow}));
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysDoNothingWithNoWindowOfTheProfile) {
+  EXPECT_EQ(Plan({}, {.index = 0}), std::nullopt);
+  EXPECT_EQ(Plan({OtherProfiles(2)}, {.index = 3}), std::nullopt);
+  EXPECT_EQ(Plan({OtherProfiles(2, /*hidden=*/true)}, {.index = 0}), std::nullopt);
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysPastTheLastSpaceDoNothing) {
+  EXPECT_EQ(Plan({Own(0)}, {.index = 5}), std::nullopt);
+}
+
+TEST(LittleWindowRulesTest, SpaceKeysKeepPrivateAndNormalWindowsApart) {
+  // A private little window: its own window has the one Private space, and no other is used.
+  const SpaceWindow own_private = {.same_profile = true, .is_private = true};
+  EXPECT_EQ(Plan({{.profile = "P"}, own_private}, {.index = 1}), std::nullopt);
+  EXPECT_EQ(Plan({{.profile = "P"}}, {.index = 1}), std::nullopt);
+  // A normal one's never switch a private window.
+  EXPECT_EQ(Plan({{.is_private = true}, Own(0)}, {.index = 1}),
+            (SpaceKeyPlan{.window = 1, .space = 1}));
 }
 
 TEST(LittleWindowRulesTest, WebPagesAndFilesFromOtherAppsOpenInLittleWindows) {

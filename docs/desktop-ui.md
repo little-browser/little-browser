@@ -374,8 +374,17 @@ Shortcuts: Ctrl+1…9 and Ctrl+Option+←/→ switch spaces
 (view accelerators, since plain Ctrl+arrows belong to macOS; on Linux with Shift as well,
 `lb::SpaceNumberModifiers`, since Chromium takes Ctrl+1…9 and Alt+1…9 for tabs there and desktops
 take Ctrl+Alt+arrows for workspaces). The command bar's shortcut labels are macOS's glyphs there,
-and on Linux the window's own accelerator for each command; a two-finger sideways swipe on the
-sidebar switches space, once per gesture and without wrap-around.
+and on Linux the window's own accelerator for each command. macOS gives a key only to the window in
+front, so each window that takes the keyboard registers the space keys itself
+(`lb::RegisterSpaceKeys`, the keys in `space_keys.*`): the sidebar's header, a little window's
+controls and a Peek, whose page doesn't get them first, as a tab's doesn't. They work whenever that
+window is on screen, also while the header or the controls aren't (tabs on top, fullscreen, a narrow
+little window; `lb::CanTakeSpaceKeys`). `lb::HandleSpaceKey` switches the window's space or, from a
+little window, what `lb::PlanSpaceKey` says: the space of the window its button names, the profile's
+most recent one, which comes back behind the little window if another profile's window took its
+place; a space of another profile comes to the front in its own window. The Spaces menu does the same
+with a little window in front. A two-finger sideways swipe on the sidebar switches space, once per
+gesture and without wrap-around.
 
 ## Spaces
 
@@ -785,8 +794,8 @@ hosts the dialogs over its page (Chromium's `WebContentsModalDialogManager`, who
 it is), so print preview opens over the card; they close when the page leaves the Peek, and a tab it
 becomes hosts its own. In the Peek's page, Esc closes the find bar or the Peek before the page gets
 it (the Peek's `PreHandleKeyboardEvent`, `lb::PeekTakesKeyBeforePage`), so a page that handles Esc
-itself can't keep them open; ⌘W and other keys go to the page first, then to the Peek's
-accelerators.
+itself can't keep them open, and the keys that switch spaces don't reach the page either; ⌘W and
+other keys go to the page first, then to the Peek's accelerators.
 
 It is shown in a child widget over the whole browser window: the dimmed backdrop, the card (from
 a margin at the top down to the window's bottom edge, rounded at the top only, and a little
@@ -883,5 +892,6 @@ checks it.
 screen access. On macOS, pages render in their own compositor, which the tool doesn't capture: the
 page area is blank. `--lb-sidebar-demo=<mode>` drives states (new space, collapsed strip, tab
 group, restore after a crash, …). Modes and flags are listed in
-[chromium/lb/README.md](../chromium/lb/README.md); they don't cover keyboard shortcuts, right-click
-menus or animation, which need real input.
+[chromium/lb/README.md](../chromium/lb/README.md); they send keys to the
+page or the window's accelerators themselves, so what macOS does with a key before it reaches the
+window isn't covered, nor are right-click menus or animation, which need real input.

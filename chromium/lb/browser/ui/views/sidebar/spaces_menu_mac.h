@@ -17,8 +17,9 @@ namespace lb {
 
 // The macOS menu bar's Spaces menu, in place of Chromium's Profiles menu
 // (patches/lb/spaces-menu-mac.patch): the Spaces menu (spaces_menu_model.h) of the front window
-// with spaces, built each time it opens. It shows the spaces' keys (Ctrl+1…9) but leaves them to
-// the windows, as before, so a key never reaches a window other than the one in front.
+// with spaces, or, with a little window in front, of the one its page would open in, built each
+// time it opens. It shows the spaces' keys (Ctrl+1…9) but leaves them to the window that has the
+// keyboard (lb::RegisterSpaceKeys): in a little window they do what its items do.
 NSMenuItem* BuildSpacesMenuBarItem();
 
 // --lb-sidebar-demo=spaces-menu: the menu bar has Spaces and no Profiles; with a second space

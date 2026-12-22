@@ -11,6 +11,7 @@
 #include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/views/archive/archived_tabs_dialog.h"
+#include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/models/menu_separator_types.h"
@@ -25,15 +26,19 @@ constexpr char kSpacesSettingsPage[] = "spaces";
 
 }  // namespace
 
-SpacesMenuModel::SpacesMenuModel(BrowserWindowInterface* browser)
+SpacesMenuModel::SpacesMenuModel(BrowserWindowInterface* browser, BrowserWindowInterface* little)
     : ui::SimpleMenuModel(this), browser_(browser->GetWeakPtr()) {
   SidebarController* controller = SidebarController::FromBrowser(browser);
   if (!controller) {
     return;  // not a window with spaces (an app's, say)
   }
   controller_ = controller->GetWeakPtr();
-  entries_ = SpacesMenuEntries(controller->GetSpaces(), controller->GetActiveIndex(),
-                               controller->IsPrivate());
+  const SidebarController* shown = controller;
+  if (const SidebarController* named = little ? SpacesOfLittleWindow(little) : nullptr) {
+    little_ = little->GetWeakPtr();
+    shown = named;
+  }
+  entries_ = SpacesMenuEntries(shown->GetSpaces(), shown->GetActiveIndex(), shown->IsPrivate());
   for (size_t i = 0; i < entries_.size(); ++i) {
     const int command_id = IDC_LB_SPACES_MENU_FIRST + static_cast<int>(i);
     if (command_id > IDC_LB_SPACES_MENU_LAST) {
@@ -79,7 +84,11 @@ void SpacesMenuModel::ExecuteCommand(int command_id, int event_flags) {
     case SpacesMenuEntry::Kind::kSpace:
       if (const std::optional<size_t> index =
               SpaceIndex(controller_->GetSpaces(), entries_[i].space)) {
-        controller_->SwitchTo(*index);
+        if (little_) {
+          SwitchSpaceFromLittleWindow(little_.get(), {.index = *index});
+        } else {
+          controller_->SwitchTo(*index);
+        }
       }
       return;
     case SpacesMenuEntry::Kind::kArchivedTabs:

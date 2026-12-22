@@ -45,6 +45,7 @@ class SidebarHeaderView : public views::View, public SidebarController::Observer
   void RemovedFromWidget() override;
   void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
   bool AcceleratorPressed(const ui::Accelerator& accelerator) override;
+  bool CanHandleAccelerators() const override;
 
   // SidebarController::Observer:
   void OnSidebarModelChanged() override;

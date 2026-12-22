@@ -32,6 +32,9 @@ class View;
 
 namespace lb {
 
+class SidebarController;
+struct SpaceKey;
+
 // The little window (docs/ux.md section 8): Chromium's popup window, a page with no tabs and one
 // row above it with the address, "Copy URL" and "Open in <space>". Opened by Cmd+Option+N (the
 // command bar, then a new little window) and a link's "Open Link in Little Window". A
@@ -87,6 +90,18 @@ bool ShowLittleWindowCommandBar(BrowserWindowInterface* browser);
 // window, holding its page's address, where what is chosen opens in it. False if `little` isn't a
 // little window with a page.
 bool ShowLittleWindowAddressBar(BrowserWindowInterface* little);
+
+// The window the page of little window `browser` would open in, which "Open in <space>" names and
+// the space keys and the Spaces menu act on. Null if `browser` isn't a little window, or no window
+// with tabs of its profile is open.
+SidebarController* SpacesOfLittleWindow(BrowserWindowInterface* browser);
+
+// A space key (lb/browser/spaces/space_keys.h) pressed in little window `little`, or a space
+// picked in the Spaces menu with it in front: that window switches space behind it, and the label
+// of "Open in <space>" follows. Another profile's space comes to the front in its own window
+// (PlanSpaceKey). False if `little` isn't a little window.
+bool SwitchSpaceFromLittleWindow(BrowserWindowInterface* little, const SpaceKey& key);
+
 // Clicks `little`'s address as the mouse does; false if it has none. For the
 // --lb-sidebar-demo=little-window-menu check.
 bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little);
@@ -95,6 +110,9 @@ bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little);
 // a click on it, as the mouse does (false if there is none). For --lb-sidebar-demo=peek.
 std::u16string GetOpenInSpaceLabelForTesting(BrowserWindowInterface* browser);
 bool ClickOpenInSpaceForTesting(BrowserWindowInterface* browser);
+// Whether that button is on screen: a window too narrow for it leaves it out. For
+// --lb-sidebar-demo=space-keys.
+bool IsOpenInSpaceDrawnForTesting(BrowserWindowInterface* browser);
 // Clicks "Copy URL", as the mouse does. False if the window has none.
 bool ClickCopyUrlForTesting(BrowserWindowInterface* browser);
 

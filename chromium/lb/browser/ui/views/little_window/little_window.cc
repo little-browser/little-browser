@@ -33,6 +33,7 @@
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+#include "chrome/common/chrome_constants.h"
 #include "chrome/common/chrome_switches.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
@@ -40,11 +41,14 @@
 #include "content/public/browser/web_contents.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/little_window/little_window_rules.h"
+#include "lb/browser/spaces/space_keys.h"
+#include "lb/browser/spaces/space_store.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
 #include "lb/browser/ui/views/copy_icon.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/sidebar_toolbar.h"
+#include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -140,8 +144,8 @@ std::string SpaceNameFor(Profile* profile) {
 
 // "Copy URL" and "Open in <space>" at the end of a little window's toolbar row. The space's name
 // is read again whenever spaces change (renamed, switched) and when the window comes to the
-// front (another window with tabs may have been used since). They also hold the window's command
-// bar, which shows over it.
+// front (another window with tabs may have been used since). They also hold what the window has of
+// its own in place of a sidebar: its command bar, over it, and the keys that switch spaces.
 class LittleWindowControls : public views::View, public views::WidgetObserver {
   METADATA_HEADER(LittleWindowControls, views::View)
 
@@ -194,14 +198,22 @@ class LittleWindowControls : public views::View, public views::WidgetObserver {
   void AddedToWidget() override {
     observation_.Observe(GetWidget());
     command_bar_ = std::make_unique<CommandBar>(browser_, /*controller=*/nullptr, GetWidget());
+    RegisterSpaceKeys(GetFocusManager(), this);
     WatchAddress();
     MaybeScheduleUiSnapshot(GetWidget(), "lb-ui-snapshot-little-window");
   }
   void RemovedFromWidget() override {
     observation_.Reset();
+    if (views::FocusManager* focus = GetFocusManager()) {
+      focus->UnregisterAccelerators(this);
+    }
     command_bar_.reset();
     StopAddressClick();
   }
+  bool AcceleratorPressed(const ui::Accelerator& accelerator) override {
+    return HandleSpaceKey(browser_, accelerator);
+  }
+  bool CanHandleAccelerators() const override { return CanTakeSpaceKeys(*this); }
   ~LittleWindowControls() override { StopAddressClick(); }
 
   // views::WidgetObserver:
@@ -413,6 +425,67 @@ bool ShowLittleWindowAddressBar(BrowserWindowInterface* little) {
   return controls && controls->ShowCommandBar(tab);
 }
 
+SidebarController* SpacesOfLittleWindow(BrowserWindowInterface* browser) {
+  return WindowKindOf(browser) == WindowKind::kLittle ? TabbedWindowOf(browser->GetProfile())
+                                                      : nullptr;
+}
+
+bool SwitchSpaceFromLittleWindow(BrowserWindowInterface* little, const SpaceKey& key) {
+  if (WindowKindOf(little) != WindowKind::kLittle) {
+    return false;
+  }
+  Profile* const profile = little->GetProfile();
+  std::vector<SidebarController*> controllers;
+  std::vector<SpaceWindow> windows;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* browser) {
+    SidebarController* controller = SidebarController::FromBrowser(browser);
+    if (ui::BaseWindow* window = controller ? browser->GetWindow() : nullptr) {
+      controllers.push_back(controller);
+      windows.push_back({.same_profile = browser->GetProfile() == profile,
+                         .is_private = controller->IsPrivate(),
+                         .hidden = !window->IsVisible() && !window->IsMinimized(),
+                         .profile = controller->GetProfileBaseName(),
+                         .active = controller->GetActiveIndex()});
+    }
+    return true;
+  });
+  std::vector<std::string> space_profiles;
+  for (const Space& space :
+       ReadSpaces(*g_browser_process->local_state(), chrome::kInitialProfile)) {
+    space_profiles.push_back(space.profile);
+  }
+  const std::optional<SpaceKeyPlan> plan = PlanSpaceKey(windows, space_profiles, key);
+  if (!plan) {
+    return true;
+  }
+  SidebarController* const controller = controllers[plan->window];
+  if (plan->comes_back) {
+    controller->ShowInPlaceOf(plan->in_place_of ? controllers[*plan->in_place_of] : nullptr);
+  }
+  controller->SwitchTo(plan->space);
+  switch (plan->front) {
+    case SpaceKeyPlan::Front::kAsSwitched:
+      break;
+    case SpaceKeyPlan::Front::kLittleWindow:
+      little->GetWindow()->Activate();
+      break;
+    case SpaceKeyPlan::Front::kWindow:
+      controller->browser()->GetWindow()->Activate();
+      break;
+  }
+  // The buttons follow by themselves only when the profile's last used space changes, and this may
+  // have been it already (another window's).
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* browser) {
+    if (WindowKindOf(browser) == WindowKind::kLittle && browser->GetProfile() == profile) {
+      if (LittleWindowControls* controls = ControlsOf(browser)) {
+        controls->UpdateLabel();
+      }
+    }
+    return true;
+  });
+  return true;
+}
+
 bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little) {
   BrowserView* view = BrowserView::GetBrowserViewForBrowser(little);
   LocationBarView* bar = view ? view->GetLocationBarView() : nullptr;
@@ -428,6 +501,11 @@ bool ClickLittleWindowAddressForTesting(BrowserWindowInterface* little) {
     address->GetWidget()->OnMouseEvent(&event);
   }
   return true;
+}
+
+bool IsOpenInSpaceDrawnForTesting(BrowserWindowInterface* browser) {
+  LittleWindowControls* controls = ControlsOf(browser);
+  return controls && controls->move_button()->IsDrawn();
 }
 
 std::u16string GetOpenInSpaceLabelForTesting(BrowserWindowInterface* browser) {

@@ -10,6 +10,8 @@
 #include <string>
 #include <string_view>
 
+#include "base/containers/span.h"
+#include "lb/browser/spaces/space_keys.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -51,6 +53,40 @@ gfx::Rect LittleWindowToolbarBounds(const gfx::Rect& area,
 // The button that moves the page into a window with tabs: "Open in Work", after the space that
 // window shows. Without a space name (no window with tabs yet): "Open in a tab".
 std::u16string OpenInSpaceLabel(std::string_view space_name);
+
+// A window with spaces, as the space keys pressed in a little window see it.
+struct SpaceWindow {
+  bool same_profile = false;  // the little window's
+  bool is_private = false;
+  // Out of sight behind the window of another profile's space, which took its place. Minimized
+  // isn't hidden.
+  bool hidden = false;
+  std::string profile;  // its profile's folder, as spaces name it (Space::profile)
+  size_t active = 0;    // the space it shows, by index
+  bool operator==(const SpaceWindow&) const = default;
+};
+// What a space key pressed in a little window does: windows and spaces by index.
+struct SpaceKeyPlan {
+  size_t window = 0;  // the window that switches...
+  size_t space = 0;   // ...to this space
+  // That window is hidden and comes back first: in place of this one, or, if null, where it was.
+  bool comes_back = false;
+  std::optional<size_t> in_place_of;
+  // What is in front then: whatever the switch leaves there (the little window; for a space of a
+  // profile whose window isn't on screen, that window), the little window again, or `window`.
+  enum class Front { kAsSwitched, kLittleWindow, kWindow };
+  Front front = Front::kAsSwitched;
+  bool operator==(const SpaceKeyPlan&) const = default;
+};
+// What `key` does, with `windows` open (the most recently used first) and the spaces of the
+// profiles in `space_profiles` (Space::profile, in their order). The keys act on the window the
+// little window's button names, its profile's most recent one, hidden or not: a space of that
+// profile shows there, behind the little window; another profile's comes to the front in its own
+// window. Null if that does nothing: no window of the profile is open, there is no such space, or
+// the little window is private, whose profile has the one Private space.
+std::optional<SpaceKeyPlan> PlanSpaceKey(base::span<const SpaceWindow> windows,
+                                         base::span<const std::string> space_profiles,
+                                         const SpaceKey& key);
 
 // Whether a link another app hands the browser (a mail link, `open <url>`, a second launch with a
 // URL on its command line) opens in a little window of its own instead of a tab: web pages and

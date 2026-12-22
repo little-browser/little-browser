@@ -20,7 +20,6 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_constants.h"
 #include "lb/browser/demo/demo_report.h"
-#include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/spaces/swipe_tracker.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
@@ -33,7 +32,6 @@
 #include "ui/compositor/layer_animator.h"
 #include "ui/events/event.h"
 #include "ui/events/event_handler.h"
-#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/font.h"
 #include "ui/gfx/font_list.h"
@@ -127,17 +125,7 @@ void SidebarHeaderView::AddedToWidget() {
   controller_->SetShowCommandBarCallback(
       base::BindRepeating(&SidebarHeaderView::ShowCommandBar, weak_factory_.GetWeakPtr()));
 
-  // Spaces: Ctrl+1…9 and Ctrl+Option+←/→ on macOS, with Shift on Linux (lb::SpaceNumberModifiers).
-  views::FocusManager* focus = GetFocusManager();
-  for (int i = 0; i < 9; ++i) {
-    focus->RegisterAccelerator(
-        ui::Accelerator(static_cast<ui::KeyboardCode>(ui::VKEY_1 + i), SpaceNumberModifiers()),
-        ui::AcceleratorManager::kNormalPriority, this);
-  }
-  for (ui::KeyboardCode key : {ui::VKEY_LEFT, ui::VKEY_RIGHT}) {
-    focus->RegisterAccelerator(ui::Accelerator(key, SpaceArrowModifiers()),
-                               ui::AcceleratorManager::kNormalPriority, this);
-  }
+  RegisterSpaceKeys(GetFocusManager(), this);
 
   if (parent() && !swipe_target_) {
     swipe_handler_ = std::make_unique<SwipeHandler>(controller_->GetWeakPtr());
@@ -156,16 +144,11 @@ void SidebarHeaderView::RemovedFromWidget() {
 }
 
 bool SidebarHeaderView::AcceleratorPressed(const ui::Accelerator& accelerator) {
-  const ui::KeyboardCode key = accelerator.key_code();
-  if (key >= ui::VKEY_1 && key <= ui::VKEY_9) {
-    controller_->SwitchTo(static_cast<size_t>(key - ui::VKEY_1));
-    return true;
-  }
-  if (key == ui::VKEY_LEFT || key == ui::VKEY_RIGHT) {
-    controller_->SwitchBy(key == ui::VKEY_RIGHT ? 1 : -1);
-    return true;
-  }
-  return false;
+  return HandleSpaceKey(controller_->browser(), accelerator);
+}
+
+bool SidebarHeaderView::CanHandleAccelerators() const {
+  return CanTakeSpaceKeys(*this);
 }
 
 void SidebarHeaderView::ShowCommandBar(CommandBarMode mode) {

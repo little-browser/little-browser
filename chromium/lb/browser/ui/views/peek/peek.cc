@@ -107,8 +107,10 @@
 #include "extensions/common/mojom/view_type.mojom.h"
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/peek/peek_rules.h"
+#include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/ui/lb_ui_snapshot.h"
 #include "lb/browser/ui/views/little_window/little_window.h"
+#include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "printing/buildflags/buildflags.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
@@ -129,6 +131,7 @@
 #include "ui/base/unowned_user_data/unowned_user_data_host.h"
 #include "ui/color/color_id.h"
 #include "ui/compositor/layer.h"
+#include "ui/content_accelerators/accelerator_util.h"
 #include "ui/display/screen.h"
 #include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
@@ -332,7 +335,7 @@ END_METADATA
 // A window's notice and the tab it announces: given, or the next one the receiving window's tab
 // strip gets (the notice can show just before the link's tab is added). A little window's links
 // open their tabs in the space's window (TabsOpenIn), so its notice watches that window's strip.
-// It goes with its window.
+// It goes with its window, and once its tab is in no window: closed, or put away with its space.
 class Notice : public TabStripModelObserver {
  public:
   explicit Notice(BrowserWindowInterface* browser) : browser_(browser) {
@@ -381,7 +384,7 @@ class Notice : public TabStripModelObserver {
     tab_ = given ? given->GetHandle() : tabs::TabHandle();
     show_.Reset();
     awaiting_tab_ = !given && awaits_tab;
-    WatchTabsOf(awaiting_tab_ ? TabsOpenIn() : nullptr);
+    WatchTabsOf(given || awaiting_tab_ ? TabsOpenIn() : nullptr);
     if (widget_ && button()) {
       button()->SetText(kBackgroundTabNotice, kBackgroundTabNoticeAction);
     }
@@ -420,6 +423,11 @@ class Notice : public TabStripModelObserver {
   void OnTabStripModelChanged(TabStripModel* model,
                               const TabStripModelChange& change,
                               const TabStripSelectionChange& selection) override {
+    if (change.type() == TabStripModelChange::kRemoved && !awaiting_tab_) {
+      // Once it is where it goes: a tab moved to another window is still there to show.
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&Notice::HideWithoutTab, weak_factory_.GetWeakPtr()));
+    }
     if (!awaiting_tab_ || change.type() != TabStripModelChange::kInserted) {
       return;
     }
@@ -470,6 +478,12 @@ class Notice : public TabStripModelObserver {
                  base::BindOnce(&Notice::Expire, weak_factory_.GetWeakPtr()));
   }
   void Expire() { HideBackgroundTabNotice(browser_); }
+  void HideWithoutTab() {
+    if (browser_ && watched_ && !awaiting_tab_ &&
+        !(tab_.Get() && tab_.Get()->GetBrowserWindowInterface())) {
+      HideBackgroundTabNotice(browser_);
+    }
+  }
   void OnHovered(bool hovered) {
     hovered_ = hovered;
     if (hovered) {
@@ -1081,6 +1095,9 @@ class Peek : public content::WebContentsDelegate,
           accelerator, ui::AcceleratorManager::kNormalPriority, this);
     }
 
+    // The window's space keys: macOS gives them to the Peek, not to the window under it.
+    RegisterSpaceKeys(widget_->GetFocusManager(), this);
+
     browser_widget_observation_.Observe(browser_widget);
     page_view_observation_.Observe(page_view_.get());
     if (strip_) {
@@ -1404,16 +1421,26 @@ class Peek : public content::WebContentsDelegate,
   }
 
   // Esc closes the find bar or the Peek before the page sees it (lb::PeekTakesKeyBeforePage), so a
-  // page that handles Esc itself can't keep them open. Other keys go to the page first.
+  // page that handles Esc itself can't keep them open; so do the keys that switch spaces, as in a
+  // tab. Other keys go to the page first.
   content::KeyboardEventProcessingResult PreHandleKeyboardEvent(
       content::WebContents* source,
       const input::NativeWebKeyboardEvent& event) override {
+    const ui::Accelerator accelerator = ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
     const PeekKeyPress key = {
         .escape = event.windows_key_code == ui::VKEY_ESCAPE,
+        .space_key = SpaceKeyFor(accelerator).has_value(),
         .modified = (event.GetModifiers() & blink::WebInputEvent::kKeyModifiers) != 0,
         .key_down = event.GetType() == blink::WebInputEvent::Type::kRawKeyDown};
-    // While the Peek expands into a tab or closes it can't close again: the key goes on as usual.
-    if (closing_ || expanding_ || !PeekTakesKeyBeforePage(key)) {
+    if (!PeekTakesKeyBeforePage(key)) {
+      return content::KeyboardEventProcessingResult::NOT_HANDLED;
+    }
+    if (key.space_key) {
+      return SpaceKeyPressed(accelerator) ? content::KeyboardEventProcessingResult::HANDLED
+                                          : content::KeyboardEventProcessingResult::NOT_HANDLED;
+    }
+    // While the Peek expands into a tab or closes it can't close again: Esc goes on as usual.
+    if (closing_ || expanding_) {
       return content::KeyboardEventProcessingResult::NOT_HANDLED;
     }
     Escape();
@@ -1489,6 +1516,19 @@ class Peek : public content::WebContentsDelegate,
   void OnWidgetBoundsChanged(views::Widget* widget, const gfx::Rect& new_bounds) override {
     Relayout();
   }
+  // The window hid with the Peek open and is back: a space of another profile, in its own window,
+  // took its place. It has the keyboard then; the Peek takes it once the window is in front.
+  void OnWidgetVisibilityChanged(views::Widget* widget, bool visible) override {
+    if (visible) {
+      window_is_back_ = true;
+      KeepKeyFocusSoon();
+    }
+  }
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
+    if (active && window_is_back_) {
+      KeepKeyFocusSoon();
+    }
+  }
   void OnWidgetDestroying(views::Widget* widget) override {
     Close();
     find_.reset();  // its controller refers to the window
@@ -1558,6 +1598,11 @@ class Peek : public content::WebContentsDelegate,
       return;
     }
     widget_->Show();
+    TakeKeyFocus();
+  }
+
+  // Gives the Peek the keyboard: what in it had it, or needs it (PeekFocusWhenShownAgain).
+  void TakeKeyFocus() {
     widget_->Activate();
     if (!view_) {
       return;
@@ -1615,8 +1660,11 @@ class Peek : public content::WebContentsDelegate,
     }
   }
 
-  // ui::AcceleratorTarget (Esc, Cmd+W):
+  // ui::AcceleratorTarget (Esc, Cmd+W, the space keys):
   bool AcceleratorPressed(const ui::Accelerator& accelerator) override {
+    if (SpaceKeyFor(accelerator)) {
+      return SpaceKeyPressed(accelerator);
+    }
     if (accelerator.key_code() == ui::VKEY_ESCAPE) {
       Escape();
     } else {
@@ -1713,9 +1761,39 @@ class Peek : public content::WebContentsDelegate,
   // The Peek opened a tab or window: if the window came to the front over the Peek (a tab opened
   // behind it), the Peek keeps the keyboard; a window of its own keeps it instead.
   void KeepKeyFocus() {
-    if (!closing_ && !hidden_ && widget_ && browser_ && browser_->GetWindow()->IsActive()) {
+    if (WindowHasKeyFocus()) {
       widget_->Activate();
     }
+  }
+
+  // The same once the window has settled: it may still be coming to the front.
+  void KeepKeyFocusSoon() {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<Peek> self) {
+                         if (self && self->WindowHasKeyFocus()) {
+                           self->window_is_back_ = false;
+                           self->find_had_keyboard_ = false;
+                           self->TakeKeyFocus();
+                         }
+                       },
+                       weak_factory_.GetWeakPtr()));
+  }
+  // The window under the Peek has the keyboard, which is the Peek's.
+  bool WindowHasKeyFocus() const {
+    return !closing_ && !hidden_ && widget_ && browser_ && browser_->GetWindow()->IsActive();
+  }
+
+  // A key that switches spaces. The Peek goes if its tab leaves the window; it stays over a little
+  // window, which may have come to the front again for it (SwitchSpaceFromLittleWindow). Not while
+  // its page is on its way into a tab, which would lose the page.
+  bool SpaceKeyPressed(const ui::Accelerator& accelerator) {
+    if (closing_ || expanding_) {
+      return true;
+    }
+    const bool handled = HandleSpaceKey(browser_, accelerator);
+    KeepKeyFocusSoon();
+    return handled;
   }
 
   PeekPageState PageState() const {
@@ -1928,6 +2006,7 @@ class Peek : public content::WebContentsDelegate,
   tabs::TabHandle tab_;
   bool hidden_ = false;
   bool find_had_keyboard_ = false;  // when it was hidden
+  bool window_is_back_ = false;     // the window was hidden, shows again and isn't in front yet
   base::ScopedObservation<views::Widget, views::WidgetObserver> browser_widget_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> page_view_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> strip_observation_{this};

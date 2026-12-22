@@ -29,6 +29,7 @@
 #include "lb/browser/demo/demo_log.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/spaces/spaces_menu.h"
+#include "lb/browser/ui/views/little_window/little_window.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sidebar/spaces_menu_model.h"
 #include "ui/base/accelerators/accelerator.h"
@@ -53,6 +54,19 @@ BrowserWindowInterface* FrontBrowserWithSpaces() {
     return !found;
   });
   return found;
+}
+
+// The little window in front of all other windows on screen, if one is.
+BrowserWindowInterface* FrontLittleWindow() {
+  BrowserWindowInterface* front = nullptr;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* b) {
+    const ui::BaseWindow* window = b->GetWindow();
+    if (window && window->IsVisible() && !window->IsMinimized()) {
+      front = b;
+    }
+    return !front;
+  });
+  return front && WindowKindOf(front) == WindowKind::kLittle ? front : nullptr;
 }
 
 NSEventModifierFlags ModifiersFor(const ui::Accelerator& accelerator) {
@@ -86,7 +100,8 @@ NSEventModifierFlags ModifiersFor(const ui::Accelerator& accelerator) {
 - (void)menuNeedsUpdate:(NSMenu*)menu {
   [menu removeAllItems];
   BrowserWindowInterface* browser = lb::FrontBrowserWithSpaces();
-  _model = browser ? std::make_unique<lb::SpacesMenuModel>(browser) : nullptr;
+  _model =
+      browser ? std::make_unique<lb::SpacesMenuModel>(browser, lb::FrontLittleWindow()) : nullptr;
   if (!_model) {
     return;
   }

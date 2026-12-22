@@ -225,6 +225,11 @@ TEST(PeekRulesTest, EscComingUpOrWithModifiersLeavesThePeek) {
   EXPECT_FALSE(PeekTakesKeyBeforePage({.escape = true, .modified = true, .key_down = true}));
 }
 
+TEST(PeekRulesTest, ThePeekTakesTheKeysThatSwitchSpaces) {
+  EXPECT_TRUE(PeekTakesKeyBeforePage({.space_key = true, .modified = true, .key_down = true}));
+  EXPECT_FALSE(PeekTakesKeyBeforePage({.space_key = true, .modified = true}));  // coming up
+}
+
 TEST(PeekRulesTest, OtherKeysGoToThePage) {
   EXPECT_FALSE(PeekTakesKeyBeforePage({.key_down = true}));
   EXPECT_FALSE(PeekTakesKeyBeforePage({.modified = true, .key_down = true}));

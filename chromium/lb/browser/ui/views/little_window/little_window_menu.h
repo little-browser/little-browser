@@ -31,6 +31,12 @@ void AddLittleWindowMenuItem(NSMenu* file_menu);
 // "... FAIL ...".
 void RunLittleWindowMenuDemo(BrowserWindowInterface* browser);
 
+// --lb-sidebar-demo=space-keys: the keys that switch spaces, from a little window and with a Peek
+// open, with spaces in two profiles: which window switches, which is in front and which has the
+// keyboard. It makes a second profile, so it needs a user data directory of its own. Logs "lb demo:
+// space-keys PASS ..." or "... FAIL ...".
+void RunSpaceKeysDemo(BrowserWindowInterface* browser);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_UI_VIEWS_LITTLE_WINDOW_LITTLE_WINDOW_MENU_H_

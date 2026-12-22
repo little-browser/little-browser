@@ -108,7 +108,7 @@ std::u16string PeekReloadTooltip(const std::u16string& shortcut) {
 }
 
 bool PeekTakesKeyBeforePage(const PeekKeyPress& key) {
-  return key.escape && !key.modified && key.key_down;
+  return key.key_down && (key.space_key || (key.escape && !key.modified));
 }
 
 PeekCommandAction PeekCommandActionFor(int command_id) {

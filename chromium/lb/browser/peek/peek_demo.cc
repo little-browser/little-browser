@@ -25,6 +25,7 @@
 #include "base/time/time.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/printing/print_preview_dialog_controller.h"
 #include "chrome/browser/profiles/profile.h"
@@ -69,6 +70,9 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/little_window/little_window_rules.h"
 #include "lb/browser/peek/peek_rules.h"
+#include "lb/browser/spaces/space_keys.h"
+#include "lb/browser/spaces/space_model.h"
+#include "lb/browser/spaces/space_store.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/ui/lb_command_ids.h"
 #include "lb/browser/ui/views/command_bar/command_bar.h"
@@ -102,6 +106,7 @@ namespace lb {
 namespace {
 
 constexpr char kMode[] = "peek";
+constexpr char kDemoSpace[] = "lb-demo-peek-keys";
 constexpr char kRenamedSpace[] = "Peek demo";  // what the space is called for a while
 constexpr base::TimeDelta kPollEvery = base::Milliseconds(16);
 constexpr base::TimeDelta kStepLimit = base::Seconds(15);
@@ -313,6 +318,10 @@ class PeekDemo {
       if (!space_name_.empty() && SpaceName() == kRenamedSpace) {
         SidebarController* controller = SidebarController::FromBrowser(browser_.get());
         controller->RenameSpace(controller->GetActiveIndex(), space_name_);
+      }
+      if (HasDemoSpace()) {
+        SidebarController::FromBrowser(browser_.get())->SwitchTo(first_space_);
+        RemoveSpace(*g_browser_process->local_state(), kDemoSpace);
       }
     }
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation([&](BrowserWindowInterface* b) {
@@ -1773,9 +1782,113 @@ class PeekDemo {
     Check("little_window_new_bar_over_it",
           CommandBarWindowForTesting() == little_.get() && CommandBarTextForTesting() == u"");
     CloseCommandBarForTesting();
+    // A second space, last, for the keys that switch spaces.
+    Space space;
+    space.id = kDemoSpace;
+    space.name = "Peek demo keys";
+    space.icon = SpaceIcons()[2];
+    space.hue = FirstSpaceHue();
+    space.profile = browser_->GetProfile()->GetBaseName().AsUTF8Unsafe();
+    first_space_ = controller->GetActiveIndex();
+    AppendSpace(*g_browser_process->local_state(), space);
+    WaitFor("the second space", Is(&PeekDemo::HasDemoSpace), &PeekDemo::KeyInLittleWindow);
+  }
+  size_t SpaceCount() { return SidebarController::FromBrowser(browser_.get())->GetSpaces().size(); }
+  bool HasDemoSpace() {
+    const std::vector<Space> spaces = SidebarController::FromBrowser(browser_.get())->GetSpaces();
+    return !spaces.empty() && spaces.back().id == kDemoSpace;
+  }
+
+  // 14b. The keys that switch spaces, pressed in the little window's page, switch the window with
+  // tabs, and the button's label follows; the little window stays as it is.
+  void PressSpaceNumber(content::WebContents* contents, size_t index) {
+    const int digit = static_cast<int>(index);
+    PressKey(contents, static_cast<ui::KeyboardCode>(ui::VKEY_1 + digit),
+             ui::DomKey::FromCharacter('1' + digit),
+             static_cast<ui::DomCode>(static_cast<int>(ui::DomCode::DIGIT1) + digit),
+             SpaceNumberModifiers() & ui::EF_SHIFT_DOWN
+                 ? blink::WebInputEvent::kControlKey | blink::WebInputEvent::kShiftKey
+                 : blink::WebInputEvent::kControlKey);
+  }
+  void KeyInLittleWindow() {
+    if (SpaceCount() > 9) {
+      detail_ += " space_keys=not-checked(only the first nine spaces have a number key)";
+      OpenInSpace();
+      return;
+    }
+    // The notice of a tab that the switch puts away goes with it.
+    NoticeNewContents(little_.get(), WindowOpenDisposition::kNewBackgroundTab,
+                      /*user_gesture=*/true);
+    content::WebContents* behind =
+        chrome::AddAndReturnTabAt(browser_.get(), url_b_, -1, /*foreground=*/false);
+    tabs_ = model()->count();
+    Check("notice_before_space_key",
+          behind && BackgroundTabNoticeTabForTesting(little_.get()) == behind);
+    PressSpaceNumber(moved_.get(), SpaceCount() - 1);
+    WaitFor("the space key in the little window", Is(&PeekDemo::LabelIsDemoSpace),
+            &PeekDemo::LetNoticeGo);
+  }
+  bool LabelIsDemoSpace() {
+    return little_ && SpaceName() == "Peek demo keys" &&
+           GetOpenInSpaceLabelForTesting(little_.get()) == OpenInSpaceLabel("Peek demo keys");
+  }
+  // It goes just after the switch, long before its time is up.
+  void LetNoticeGo() { After(base::Milliseconds(300), &PeekDemo::KeyBackInLittleWindow); }
+  void KeyBackInLittleWindow() {
+    Check("space_key_in_little_window", LittleWindowWith(moved_.get()) == little_.get());
+    Check("notice_goes_with_its_tab", !BackgroundTabNoticeForTesting(little_.get()));
+    PressSpaceNumber(moved_.get(), first_space_);
+    WaitFor("the space key back in the little window", Is(&PeekDemo::LabelIsFirstSpace),
+            &PeekDemo::PeekForSpaceKey);
+  }
+  bool LabelIsFirstSpace() {
+    return little_ && InFirstSpace() &&
+           GetOpenInSpaceLabelForTesting(little_.get()) == OpenInSpaceLabel(space_name_);
+  }
+  bool InFirstSpace() {
+    return SidebarController::FromBrowser(browser_.get())->GetActiveIndex() == first_space_;
+  }
+
+  // 14c. The same keys in a Peek switch its window's space; the Peek goes with its tab.
+  void PeekForSpaceKey() {
+    Check("space_key_back_in_little_window", model()->count() == tabs_);
+    PeekB(&PeekDemo::KeyInPeek);
+  }
+  void KeyInPeek() {
+    PressSpaceNumber(peek(), SpaceCount() - 1);
+    WaitFor("the space key in a Peek", Is(&PeekDemo::PeekLeftForDemoSpace),
+            &PeekDemo::BackFromDemoSpace);
+  }
+  bool PeekLeftForDemoSpace() { return SpaceName() == "Peek demo keys" && PeekClosed(); }
+  void BackFromDemoSpace() {
+    Check("space_key_in_peek", true);
+    SidebarController::FromBrowser(browser_.get())->SwitchTo(first_space_);
+    WaitFor("the first space again", Is(&PeekDemo::InFirstSpace), &PeekDemo::PeekToExpand);
+  }
+
+  // 14d. Pressed while a Peek's page is on its way into a tab, they do nothing: the page gets
+  // there.
+  void PeekToExpand() {
+    Check("tabs_back_with_their_space", model()->count() == tabs_);
+    PeekB(&PeekDemo::KeyWhileExpanding);
+  }
+  void KeyWhileExpanding() {
+    expanding_ = peek()->GetWeakPtr();
+    ClickPeekControlForTesting(browser_.get(), PeekControl::kOpenAsTab);
+    PressSpaceNumber(expanding_.get(), SpaceCount() - 1);
+    WaitFor("the expanding Peek's page in a tab", Is(&PeekDemo::ExpandedIsActiveTab),
+            &PeekDemo::CheckExpanded);
+  }
+  bool ExpandedIsActiveTab() {
+    return expanding_ && model()->GetActiveWebContents() == expanding_.get();
+  }
+  void CheckExpanded() {
+    Check("space_key_waits_for_expanding_peek", InFirstSpace() && model()->count() == tabs_ + 1);
+    tabs_ = model()->count();
     OpenInSpace();
   }
   void OpenInSpace() {
+    RemoveSpace(*g_browser_process->local_state(), kDemoSpace);
     ClickOpenInSpaceForTesting(little_.get());
     WaitFor("the page to move into a tab", Is(&PeekDemo::MovedIsActiveTabNoLittle),
             &PeekDemo::LinkMenu);
@@ -1820,6 +1933,7 @@ class PeekDemo {
   int windows_ = 0;
   base::WeakPtr<content::WebContents> replaced_;
   base::WeakPtr<content::WebContents> moved_;
+  base::WeakPtr<content::WebContents> expanding_;
   // The Peek's page when step 11 switched tabs, to see the same Peek come back.
   base::WeakPtr<content::WebContents> before_switch_;
   base::WeakPtr<content::WebContents> opener_;
@@ -1844,6 +1958,7 @@ class PeekDemo {
   std::string fullscreen_;
   std::string opener_alive_;
   std::string space_name_;
+  size_t first_space_ = 0;  // the space the demo started in
   std::u16string clipboard_before_;
   std::u16string copied_;
   std::optional<bool> in_history_;

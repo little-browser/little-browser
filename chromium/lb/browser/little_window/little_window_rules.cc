@@ -69,6 +69,48 @@ std::u16string OpenInSpaceLabel(std::string_view space_name) {
   return u"Open in " + base::UTF8ToUTF16(space_name);
 }
 
+std::optional<SpaceKeyPlan> PlanSpaceKey(base::span<const SpaceWindow> windows,
+                                         base::span<const std::string> space_profiles,
+                                         const SpaceKey& key) {
+  // The window the button names, and, if that is hidden, the one on screen in its place: used
+  // since, so another profile's.
+  std::optional<size_t> named;
+  std::optional<size_t> in_its_place;
+  for (size_t i = 0; i < windows.size() && !named; ++i) {
+    if (windows[i].same_profile) {
+      named = i;
+    } else if (!in_its_place && !windows[i].hidden && !windows[i].is_private) {
+      in_its_place = i;
+    }
+  }
+  if (!named || windows[*named].is_private) {
+    return std::nullopt;
+  }
+  const std::optional<size_t> space =
+      SpaceForKey(key, windows[*named].active, space_profiles.size());
+  if (!space) {
+    return std::nullopt;
+  }
+  const bool hidden = windows[*named].hidden;
+  const std::string& profile = space_profiles[*space];
+  if (profile == windows[*named].profile) {
+    if (!hidden) {
+      return SpaceKeyPlan{.window = *named, .space = *space};
+    }
+    return SpaceKeyPlan{.window = *named,
+                        .space = *space,
+                        .comes_back = true,
+                        .in_place_of = in_its_place,
+                        .front = SpaceKeyPlan::Front::kLittleWindow};
+  }
+  // From the window on screen, so the other profile's comes up in its place.
+  const size_t from = hidden ? in_its_place.value_or(*named) : *named;
+  return SpaceKeyPlan{.window = from,
+                      .space = *space,
+                      .front = windows[from].profile == profile ? SpaceKeyPlan::Front::kWindow
+                                                                : SpaceKeyPlan::Front::kAsSwitched};
+}
+
 bool OpensCommandLineInLittleWindows(const CommandLineLinks& links) {
   return links.links > 0 && links.little_window_links == links.links && !links.app_launch &&
          links.can_open_window;

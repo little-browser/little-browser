@@ -505,7 +505,11 @@ groups, Teal makes cyan); the group menu changes it.
   space). A Peek opened over another tab replaces it.
 - While a Peek is open, the page commands act on it: reload, stop, back, forward, zoom, find,
   Copy URL and print (its print preview opens over the Peek); view source, DevTools, the address
-  (⌘L) and the like do nothing until it is a tab. The window's own commands (new tab, switch tab, ...) work as usual.
+  (⌘L) and the like do nothing until it is a tab. The window's own commands (new tab, switch tab,
+  ...) work as usual, and so do the keys that switch spaces: the Peek closes when its tab leaves the
+  window with its space. A space of another profile comes up in its own window; the Peek waits with
+  its tab, and is back, with the keyboard, when that window is. Over a little window the Peek stays,
+  as the window behind is the one that switches (section 8).
 - A page in a Peek has the ad blocker, the popup blocker, passwords and its dialogs (alert,
   confirm), as in a tab. It can't ask for permissions (camera, location, notifications, ...),
   sign in to a server or open another app, and it can't go fullscreen: those are refused until it
@@ -522,6 +526,11 @@ groups, Teal makes cyan); the group menu changes it.
   (“Edit the address, or search”); what you pick opens in that little window. The command bar
   shows over the little window, as it does over any window it is opened in; ⌥⌘N in a little window
   shows it there too. Esc, or a click away from the command bar, closes it.
+- The keys that switch spaces (section 5) work in a little window: the window its page would open in
+  switches behind it, and **“Open in ‹space›”** follows, so they pick where the page goes. A space
+  of another profile, where the page can't go, comes to the front in its own window. A private
+  little window's do nothing, as there is one Private space, nor do any while no window with tabs
+  of the little window's profile is open. On macOS the menu bar's Spaces menu does the same.
 - **Links from other apps** (a mail link, `open <url>` in Terminal, a script running the browser
   with a URL while it runs) open each in a little window of its own, not in a tab of the main
   window, in guest or private mode when that was asked for or a policy requires it. Browser pages

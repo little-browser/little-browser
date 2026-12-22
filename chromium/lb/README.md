@@ -123,7 +123,8 @@ lb/browser/privacy/safe_browsing_lists.*  //lb:safe_browsing_rules: which threat
 lb/test/data/import/home/           a made-up Application Support (Chrome, Arc, Edge, a bookmarks
                                     file)
 lb/browser/spaces/space_model.*     Space type, saved form, new-space defaults, which space a window opens on
-lb/browser/spaces/space_keys.*      the keys that switch spaces: macOS's, and Linux's with Shift
+lb/browser/spaces/space_keys.*      the keys that switch spaces: macOS's, and Linux's with
+                                    Shift, and the space each switches to (unit tested)
 lb/browser/spaces/archive_store.*   auto-archive: the setting and the archive in Local State, which
                                     tabs go (lb-core's rules), saved-only spaces archived
                                     (unit tested)
@@ -181,7 +182,8 @@ lb/browser/peek/peek_rules.*        what opens in Peek, what links in it do, whi
                                     buttons, when it offers a split view, how its backdrop moves and
                                     resizes the window, and where it leaves a slid-in sidebar above it
 lb/browser/peek/peek_demo.*         --lb-sidebar-demo=peek (below; also covers the little window)
-lb/browser/little_window/little_window_rules.*  a new little window's bounds, "Open in <space>"
+lb/browser/little_window/little_window_rules.*  a new little window's bounds, "Open in <space>",
+                                    what the keys that switch spaces do in one (unit tested)
 lb/browser/adblock/
   filter_lists.*                    the ad blocker's filter lists, when to update, list text → ruleset
                                     (uBlock Origin's !#if, !#include, option names and badfilter)
@@ -267,7 +269,8 @@ lb/browser/ui/
   views/little_window/little_window.*  the little window: opening one, its toolbar buttons, moving
                                        its page into a tab
   views/little_window/little_window_menu.*  the File menu's New little window (macOS);
-                                       --lb-sidebar-demo=little-window-menu (below; Linux:
+                                       --lb-sidebar-demo=little-window-menu and
+                                       =space-keys (below; Linux:
                                        _linux.cc, the ⋮ menu's item)
   lb_command_ids.h                     our command ids (Cmd+Option+N, Linux's Ctrl+Alt+N, the link
                                        menu's little window)
@@ -508,6 +511,14 @@ that a click on its address opens the command bar over it, holding the address, 
 address loads in that same little window, after Esc in it the little window is still in front with
 the keyboard (checked while the browser is the active app), and a search typed
 there opens in that little window (choosing a search engine first if the choice comes up);
+`=space-keys` (macOS; it makes a second profile, so give it a `--user-data-dir` of its own) checks
+the keys that switch spaces across two profiles: from a little window, also one too narrow for its
+buttons, the window with tabs switches behind it and its button's label follows; they work with tabs
+on top; two presses for a space whose profile isn't loaded open one window, in front, in place of the one with tabs; that
+profile's other space, and the one it shows, come to the front; a space of the little window's own
+profile, picked in the Spaces menu, which ticks the space the button names, brings the hidden window
+back behind it; and a Peek is still there, with the keyboard, when
+its window comes back;
 `=quit-warning` (Linux) checks the warning is on by default, Exit asks, Exit again while it asks
 opens no second question and doesn't quit, and Cancel closes it with the browser still running;
 `=update-prompt` (an app packaged with the updater and a feed with a newer version:
@@ -660,8 +671,10 @@ split view and "Open as tab" must move its page into the window with tabs; Cmd+c
 the space's window with the little window's notice, whose click brings that tab up, and the
 notice must go when its window closes; Cmd+Option+N's command bar must open a little window (90% of
 its parent window, centred on it, "Open in <space>" following the space's name, Copy URL), Cmd+L and
-Cmd+Option+N in it must open the command bar over it, and its button must move it into
-a tab, and a link's "Open Link in Little Window" must open one too; it then closes what it opened
+Cmd+Option+N in it must open the command bar over it, the keys that switch spaces must switch the
+window with tabs from its page (the button following, the new-tab notice of a tab put away going)
+and from a Peek's (closing it, or doing nothing while its page becomes a tab), and its button must
+move it into a tab, and a link's "Open Link in Little Window" must open one too; it then closes what it opened
 and deletes its pages (with `--lb-ui-snapshot-peek=<png>`,
 `--lb-ui-snapshot-peek-find=<png>`, `--lb-ui-snapshot-little-window=<png>` or
 `--lb-ui-snapshot-notice=<png>` it stops at the first Peek, its find bar, little window or "Opened in a new tab" notice and captures it); the

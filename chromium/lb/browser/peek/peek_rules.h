@@ -123,12 +123,14 @@ PeekFocus PeekFocusWhenShownAgain(bool dialog_over_page, bool find_open, bool fi
 // does. Keys an input method takes (Esc that cancels a composition) never get here.
 struct PeekKeyPress {
   bool escape = false;    // the Esc key
+  bool space_key = false;  // one that switches spaces (lb::SpaceKeyFor), its modifiers held
   bool modified = false;  // with Shift, Control, Option or Command
   bool key_down = false;  // going down, not coming up
 };
-// Whether the Peek takes the key before its page sees it: Esc alone, as it goes down, which closes
-// its find bar or the Peek (PeekEscapeActionFor). The page doesn't get it, so a page that handles
-// Esc itself (to close its own menu or dialog) can't keep the Peek open.
+// Whether the Peek takes the key before its page sees it, as it goes down: Esc alone, which closes
+// its find bar or the Peek (PeekEscapeActionFor), so a page that handles Esc itself (to close its
+// own menu or dialog) can't keep the Peek open; and the keys that switch spaces, which a tab's page
+// doesn't get either.
 bool PeekTakesKeyBeforePage(const PeekKeyPress& key);
 
 // How long the card takes to grow open, and to expand into a tab (docs/ux.md section 11).

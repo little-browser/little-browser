@@ -48,6 +48,7 @@ namespace lb {
 //     (a page of 960 x 680 with "Open in <space>", following the space's name, and Copy URL),
 //     whose button moves its page into a tab here; Cmd+L and Cmd+Option+N in it open the command
 //     bar over it;
+//   - the keys that switch spaces work in the little window, whose button follows, and in a Peek;
 //   - a link's context menu has "Open Link in Little Window", which opens one.
 // It then closes the tabs and windows it opened and deletes its pages.
 // With --lb-ui-snapshot-peek=<png> it stops at the first open Peek, with

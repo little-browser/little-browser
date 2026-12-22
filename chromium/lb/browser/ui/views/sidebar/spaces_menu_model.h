@@ -23,7 +23,10 @@ class SidebarController;
 // (IDC_LB_SPACES_MENU_FIRST onwards), apart from the ⋮ menu's, whose submenus share one id space.
 class SpacesMenuModel : public ui::SimpleMenuModel, public ui::SimpleMenuModel::Delegate {
  public:
-  explicit SpacesMenuModel(BrowserWindowInterface* browser);
+  // With little window `little` in front: the space ticked is the one its page would open in
+  // (SpacesOfLittleWindow), and choosing one does what its key does there.
+  explicit SpacesMenuModel(BrowserWindowInterface* browser,
+                           BrowserWindowInterface* little = nullptr);
   SpacesMenuModel(const SpacesMenuModel&) = delete;
   SpacesMenuModel& operator=(const SpacesMenuModel&) = delete;
   ~SpacesMenuModel() override;
@@ -36,6 +39,7 @@ class SpacesMenuModel : public ui::SimpleMenuModel, public ui::SimpleMenuModel::
  private:
   base::WeakPtr<BrowserWindowInterface> browser_;
   base::WeakPtr<SidebarController> controller_;
+  base::WeakPtr<BrowserWindowInterface> little_;  // null without one
   std::vector<SpacesMenuEntry> entries_;  // by command id - IDC_LB_SPACES_MENU_FIRST
 };
 

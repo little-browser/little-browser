@@ -43,11 +43,23 @@ class PrefRegistrySimple;
 class PrefService;
 class Profile;
 
+namespace ui {
+class Accelerator;
+class AcceleratorTarget;
+}  // namespace ui
+
 namespace user_prefs {
 class PrefRegistrySyncable;
 }  // namespace user_prefs
 
+namespace views {
+class FocusManager;
+class View;
+}  // namespace views
+
 namespace lb {
+
+struct SpaceKey;
 
 // A space colour as the window tint and the colour swatches show it.
 SkColor SpaceTint(int hue);
@@ -134,6 +146,10 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   size_t GetActiveIndex() const;
   void SwitchTo(size_t index);
   void SwitchBy(int step);
+  void SwitchByKey(const SpaceKey& key);
+  // Brings this window up exactly where `other`'s is, which hides if it is another profile's (it
+  // keeps its space); with null, where this one was.
+  void ShowInPlaceOf(SidebarController* other);
   // Auto-archive (docs/ux.md §6): the shown space's today tabs that are due go to the archive,
   // and so do those of the spaces no window has (a space parked in a window waits until it is
   // shown). Runs every 10 minutes and when a space is shown; not while another window shows the
@@ -377,7 +393,6 @@ class SidebarController : public TabStripModelObserver, public ProfileAttributes
   void AddTabsMovedIn();
   // Whether this window shows the space or holds its tabs parked.
   bool HasSpace(const std::string& space_id) const;
-  void ShowInPlaceOf(SidebarController* other);
   // Replaces a window's only blank tab with the space's saved tabs (new windows, startup).
   void LoadSavedTabs();
   // Opens saved tabs at the end of the strip (lazily: only the active one loads) and activates
@@ -504,6 +519,18 @@ bool HandleCommandFirst(BrowserWindowInterface* browser, int command_id);
 // For enabled commands, in windows with our sidebar: Cmd+T / Cmd+L open the command bar, Cmd+W
 // closes a pinned tab straight away.
 bool HandleCommand(BrowserWindowInterface* browser, int command_id);
+
+// The keys that switch spaces (lb/browser/spaces/space_keys.h). A window that takes the keyboard
+// registers them for itself, with RegisterSpaceKeys: a window with our sidebar, a little window and
+// a Peek, as macOS gives a key only to the window in front.
+void RegisterSpaceKeys(views::FocusManager* focus, ui::AcceleratorTarget* target);
+// Whether `view`, registered for them, takes them now (its CanHandleAccelerators): while its window
+// is on screen, also when the view isn't: with tabs on top, in fullscreen, in a narrow window.
+bool CanTakeSpaceKeys(const views::View& view);
+// `accelerator` pressed in `browser`'s window, or in its Peek: switches its space, or for a little
+// window the space of the window its page would open in (SwitchSpaceFromLittleWindow). False if it
+// isn't one of those keys, or the window is neither.
+bool HandleSpaceKey(BrowserWindowInterface* browser, const ui::Accelerator& accelerator);
 
 // Little Browser's hook into the new-tab action (kActionNewTab: buttons, menus): opens the
 // command bar.

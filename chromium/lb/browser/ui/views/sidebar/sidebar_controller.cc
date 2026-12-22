@@ -101,6 +101,7 @@
 #include "lb/browser/settings/settings_demo.h"
 #include "lb/browser/spaces/archive_rules.h"
 #include "lb/browser/spaces/archive_store.h"
+#include "lb/browser/spaces/space_keys.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/spaces/spaces_menu.h"
 #include "lb/browser/sync/extension_sync.h"
@@ -141,6 +142,8 @@
 #include "lb/browser/ui/views/sync/sync_dialog.h"
 #include "lb/browser/ui/webui/spaces_settings_handler.h"
 #include "third_party/skia/include/core/SkColor.h"
+#include "ui/base/accelerators/accelerator.h"
+#include "ui/base/accelerators/accelerator_manager.h"
 #include "ui/base/base_window.h"
 #include "ui/base/models/list_selection_model.h"
 #include "ui/base/page_transition_types.h"
@@ -148,7 +151,10 @@
 #include "ui/events/event_utils.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/focus/focus_manager.h"
+#include "ui/views/view.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 #include "url/url_constants.h"
 
 namespace lb {
@@ -708,6 +714,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
     if (mode == "ad-blocker" || mode == "peek" || mode == "space-avatar" ||
         mode.starts_with("sync") || mode == "tracking-params" || mode == "element-hiding" ||
         mode == "update-prompt" || mode == "archive" || mode == "auto-pip" ||
+        mode == "space-keys" ||
         (mode.starts_with("import") && !mode.starts_with("import-first-run"))) {
       SkipFirstRunQuestionsForDemo(browser_->GetProfile());  // before they are asked below
     }
@@ -2036,14 +2043,14 @@ void SidebarController::RestoreSpace(const std::string& space_id) {
 }
 
 void SidebarController::ShowInPlaceOf(SidebarController* other) {
-  // Bring this window up exactly where `other` is, then hide `other` (it keeps its space).
   ui::BaseWindow* window = browser_->GetWindow();
-  ui::BaseWindow* old_window = other->browser()->GetWindow();
-  window->SetBounds(old_window->GetBounds());
+  if (other) {
+    window->SetBounds(other->browser()->GetWindow()->GetBounds());
+  }
   window->Show();
   window->Activate();
-  if (other->GetProfileBaseName() != GetProfileBaseName()) {
-    old_window->Hide();
+  if (other && other->GetProfileBaseName() != GetProfileBaseName()) {
+    other->browser()->GetWindow()->Hide();
   }
 }
 
@@ -2073,6 +2080,11 @@ void SidebarController::SwitchToOtherProfile(const Space& space) {
       [](base::WeakPtr<SidebarController> self, std::string space_id, std::string profile_name,
          Profile* profile) {
         if (!self || !profile) {
+          return;
+        }
+        // Asked for twice while the profile loaded: the first opened its window.
+        if (SidebarController* owner = self->OwnerOf(space_id)) {
+          owner->ShowInPlaceOf(self.get());
           return;
         }
         PendingByProfile()[profile_name] = space_id;
@@ -2188,11 +2200,13 @@ void SidebarController::SwitchTo(size_t index) {
 }
 
 void SidebarController::SwitchBy(int step) {
-  const int n = static_cast<int>(GetSpaces().size());
-  if (n < 2) {
-    return;
+  SwitchByKey({.step = step});
+}
+
+void SidebarController::SwitchByKey(const SpaceKey& key) {
+  if (const std::optional<size_t> index = SpaceForKey(key, GetActiveIndex(), GetSpaces().size())) {
+    SwitchTo(*index);
   }
-  SwitchTo(static_cast<size_t>(((static_cast<int>(GetActiveIndex()) + step) % n + n) % n));
 }
 
 void SidebarController::UpdateSpace(size_t index, const char* key, base::Value value) {
@@ -2919,6 +2933,10 @@ void SidebarController::SeedDemoData() {
               RunSpacesMenuDemo(self->browser());
               return;
             }
+            if (demo == "space-keys") {
+              RunSpaceKeysDemo(self->browser());
+              return;
+            }
 #endif
             if (demo == "space-order") {
               RunSpaceOrderDemo(self->browser());
@@ -3528,6 +3546,38 @@ bool HandleCommand(BrowserWindowInterface* browser, int command_id) {
     default:
       return false;
   }
+}
+
+void RegisterSpaceKeys(views::FocusManager* focus, ui::AcceleratorTarget* target) {
+  for (const ui::Accelerator& key : SpaceKeyAccelerators()) {
+    focus->RegisterAccelerator(key, ui::AcceleratorManager::kNormalPriority, target);
+  }
+}
+
+bool CanTakeSpaceKeys(const views::View& view) {
+  const views::Widget* widget = view.GetWidget();
+  if (!widget || !widget->IsVisible() || !view.GetEnabledInViewsSubtree()) {
+    return false;
+  }
+#if BUILDFLAG(IS_MAC)
+  return true;
+#else
+  // As views::View does: there the focused view sees keys for a window that isn't active too.
+  return widget->GetTopLevelWidget()->IsActive();
+#endif
+}
+
+bool HandleSpaceKey(BrowserWindowInterface* browser, const ui::Accelerator& accelerator) {
+  const std::optional<SpaceKey> key = SpaceKeyFor(accelerator);
+  if (!key) {
+    return false;
+  }
+  SidebarController* controller = SidebarController::FromBrowser(browser);
+  if (!controller) {
+    return SwitchSpaceFromLittleWindow(browser, *key);
+  }
+  controller->SwitchByKey(*key);
+  return true;
 }
 
 void OnWindowWillCloseTabs(BrowserWindowInterface* browser) {
