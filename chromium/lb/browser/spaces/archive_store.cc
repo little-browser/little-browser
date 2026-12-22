@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 
+#include "base/functional/function_ref.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
@@ -290,7 +291,14 @@ SavedTab RestoredTabOf(const ArchivedTab& tab) {
   return RestoredTabsOf({tab}).front();
 }
 
-size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, base::Time now) {
+namespace {
+
+// Archives the today tabs of space `space_id`'s saved tabs that `rule` picks; returns how many.
+size_t ArchiveSavedTabsBy(
+    PrefService& local_state,
+    const std::string& space_id,
+    base::Time now,
+    base::FunctionRef<std::vector<bool>(const std::vector<TodayTabUse>&)> rule) {
   std::vector<SavedTab> tabs = ReadSpaceTabs(local_state, space_id);
   const std::vector<Space> spaces = ReadSpacesWithProfiles(local_state);
   const auto space = std::ranges::find(spaces, space_id, &Space::id);
@@ -298,7 +306,8 @@ size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, b
   std::vector<TodayTabUse> today;
   std::vector<size_t> today_at;
   for (size_t i = 0; i < tabs.size(); ++i) {
-    if (tabs[i].pinned) {
+    // A blank tab stays, and keeps no group from going: as in a window.
+    if (tabs[i].pinned || IsBlankTabUrl(tabs[i].url)) {
       continue;
     }
     if (tabs[i].last_used.is_null()) {
@@ -307,7 +316,7 @@ size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, b
     today.push_back({tabs[i].group_id, tabs[i].last_used, false});
     today_at.push_back(i);
   }
-  const std::vector<bool> go = TodayTabsToArchive(today, now, AutoArchiveInEffect(local_state));
+  const std::vector<bool> go = rule(today);
   std::vector<ArchivedTab> archived;
   std::vector<bool> remove(tabs.size(), false);
   for (size_t i = 0; i < go.size(); ++i) {
@@ -329,6 +338,19 @@ size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, b
   WriteSpaceTabs(local_state, space_id, kept);
   AddToArchive(local_state, archived, now);
   return archived.size();
+}
+
+}  // namespace
+
+size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, base::Time now) {
+  return ArchiveSavedTabsBy(
+      local_state, space_id, now, [&](const std::vector<TodayTabUse>& today) {
+        return TodayTabsToArchive(today, now, AutoArchiveInEffect(local_state));
+      });
+}
+
+size_t ArchiveSavedTabsNow(PrefService& local_state, const std::string& space_id, base::Time now) {
+  return ArchiveSavedTabsBy(local_state, space_id, now, TodayTabsToArchiveNow);
 }
 
 }  // namespace lb

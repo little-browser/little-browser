@@ -544,6 +544,7 @@ public class LbPhoneShellTest {
         // Newest first.
         final List<ArchiveStore.Entry> entries = new ArrayList<>();
         final List<String> savedSpacesArchived = new ArrayList<>();
+        final List<String> savedSpacesArchivedNow = new ArrayList<>();
         final Set<WebContents> audible = new HashSet<>();
         final Set<WebContents> asksBeforeLeaving = new HashSet<>();
         // Each space's profile, for ArchiveOfProfile; a space not here is no longer there.
@@ -729,6 +730,12 @@ public class LbPhoneShellTest {
         @Override
         public int archiveSavedTabs(String spaceId) {
             savedSpacesArchived.add(spaceId);
+            return archiveSaved.applyAsInt(spaceId);
+        }
+
+        @Override
+        public int archiveSavedTabsNow(String spaceId) {
+            savedSpacesArchivedNow.add(spaceId);
             return archiveSaved.applyAsInt(spaceId);
         }
 
@@ -1995,7 +2002,7 @@ public class LbPhoneShellTest {
         assertEquals(List.of("https://stale/"), mArchive.archivedUrls());
     }
 
-    // Archive now (the ⋯ menu): every today tab but the shown one goes, however lately used; a
+    // Archive now: every today tab but the shown one goes, however lately used; a
     // group holding the shown tab stays whole; pinned tabs stay.
     @Test
     public void archiveNowTakesEveryTodayTabButTheShownOnesGroup() {
@@ -2016,8 +2023,7 @@ public class LbPhoneShellTest {
         assertEquals(Arrays.asList("https://lone/"), mArchive.archivedUrls());
     }
 
-    // On a phone Archive now and Archived tabs are on home's page panel; they do what the menu's
-    // do.
+    // On a phone Archive now and Archived tabs are on home's page panel.
     @Test
     public void homesPanelArchivesNowAndShowsArchivedTabs() {
         useFakes();
@@ -2033,6 +2039,106 @@ public class LbPhoneShellTest {
         assertNull(w.shell.archivedTabsForTesting());
         w.shell.onPanelAction(PagePanel.Action.ARCHIVED_TABS);
         assertTrue(w.shell.archivedTabsForTesting().isShown());
+    }
+
+    // Home swiped to another space: Archive now tidies that one, whose tabs are only saved, and
+    // leaves the window's own alone; home no longer lists what went.
+    @Test
+    public void archiveNowTidiesTheSpaceOnScreen() {
+        useFakes();
+        mFakeStore.of("c").add(saved("https://c1/", false));
+        mFakeStore.of("c").add(saved("https://c2/", false));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false), w.tab("https://lone/", false)).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        home.scrollToSpace("c");
+        AllTabsViewTest.layOut(home);
+        int items = AllTabsViewTest.itemsShown(home);
+        mArchive.archiveSaved =
+                id -> {
+                    mFakeStore.of(id).remove(0);
+                    return 1;
+                };
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        assertEquals(List.of("c"), mArchive.savedSpacesArchivedNow);
+        assertEquals(List.of("https://shown/", "https://lone/"), w.urls());
+        assertTrue(mArchive.entries.isEmpty());
+        AllTabsViewTest.layOut(home);
+        assertEquals("c", AllTabsViewTest.pageShown(home));
+        assertEquals(items - 1, AllTabsViewTest.itemsShown(home));
+        // Back on its own page: the window's tabs, but the shown one.
+        home.scrollToSpace("a");
+        AllTabsViewTest.layOut(home);
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        assertEquals(List.of("c"), mArchive.savedSpacesArchivedNow);
+        assertEquals(List.of("https://shown/"), w.urls());
+        assertEquals(List.of("https://lone/"), mArchive.archivedUrls());
+    }
+
+    // The space on screen is open in another window: its tabs go there, but the one it shows.
+    @Test
+    public void archiveNowTidiesASpaceAnotherWindowShowsInThatWindow() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false), w.tab("https://mine2/", false)).start();
+        Window other = new Window("Profile 1");
+        other.restored(other.tab("https://theirs/", false), other.tab("https://theirs2/", false));
+        other.start();
+        String space = other.shell.currentSpaceId();
+        assertNotEquals(w.shell.currentSpaceId(), space);
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        home.scrollToSpace(space);
+        AllTabsViewTest.layOut(home);
+        int items = AllTabsViewTest.itemsShown(home);
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        // This window's home no longer lists what went from the other.
+        AllTabsViewTest.layOut(home);
+        assertEquals(items - 1, AllTabsViewTest.itemsShown(home));
+        assertEquals(List.of("https://theirs/"), other.urls());
+        assertEquals(List.of("https://mine/", "https://mine2/"), w.urls());
+        assertEquals(List.of("https://theirs2/"), mArchive.archivedUrls());
+        assertEquals(space, mArchive.entries.get(0).space);
+        assertTrue(mArchive.savedSpacesArchivedNow.isEmpty());
+    }
+
+    // Another window is still restoring its tabs, and may be about to show the space on screen:
+    // its saved tabs are left alone, by Archive now and by a pass, until it has.
+    @Test
+    public void aSpaceWhoseWindowIsStillRestoringIsLeftAlone() {
+        useFakes();
+        mArchive.setting = ArchiveStore.WEEK;
+        mFakeStore.of("w").add(saved("https://w1/", false));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        doReturn(false).when(other.selector).isTabStateInitialized();
+        other.restored(other.tab("https://w1/", false)).start();
+        mArchive.savedSpacesArchived.clear();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.homeForTesting().scrollToSpace("w");
+        AllTabsViewTest.layOut(w.shell.homeForTesting());
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        assertTrue(mArchive.savedSpacesArchivedNow.isEmpty());
+        w.shell.archiveUnusedTabs();
+        assertFalse(mArchive.savedSpacesArchived.contains("w"));
+        assertTrue(mArchive.savedSpacesArchived.contains("c"));
+    }
+
+    // The incognito tabs' page shows no space: its panel has no Archive now.
+    @Test
+    public void theIncognitoTabsPageHasNoArchiveNow() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false), w.tab("https://lone/", false));
+        w.switchesModels().start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        assertTrue(
+                PagePanel.tabItems(w.shell.panelState()).contains(PagePanel.Action.ARCHIVE_NOW));
+        w.shell.openIncognitoTabs();
+        assertFalse(
+                PagePanel.tabItems(w.shell.panelState()).contains(PagePanel.Action.ARCHIVE_NOW));
     }
 
     // A tab's last use is saved with it, and a tab made from a saved one keeps it until shown;
@@ -2099,7 +2205,7 @@ public class LbPhoneShellTest {
         assertTrue(w.urls().contains("https://orphan/"));
     }
 
-    // The ⋯ menu's Archived tabs opens the list over the window; a row's tap restores it.
+    // The menu's Archived tabs opens the list over the window; a row's tap restores it.
     @Test
     public void archivedTabsOpensFromTheMenuAndRestores() {
         useFakes();

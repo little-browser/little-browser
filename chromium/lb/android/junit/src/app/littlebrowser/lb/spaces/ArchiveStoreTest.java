@@ -233,6 +233,8 @@ public class ArchiveStoreTest {
         assertSame(now, ArchiveStore.toArchiveNow(groups, inUse));
         doReturn(2).when(mNatives).archiveSavedTabs("s2");
         assertEquals(2, ArchiveStore.archiveSavedTabs("s2"));
+        doReturn(3).when(mNatives).archiveSavedTabsNow("s2");
+        assertEquals(3, ArchiveStore.archiveSavedTabsNow("s2"));
         String[] ids = {"t1"};
         ArchiveStore.remove(ids);
         verify(mNatives).remove(ids);

@@ -345,8 +345,10 @@ The centre of the browser. A floating palette in the middle of the window.
     and leaves the screen open. On computers it opens over the window, from the command bar
     ("Archived tabs"), the footer's space menu and the Spaces menu; on Android from *Archived tabs*
     on home's page panel (tablets: the ⋮ menu's Spaces ▸), a full screen.
-  - Phones also get **Archive Now** on home's page panel: the space's today tabs, except the
-    shown one, go to the archive at once.
+  - Phones also get **Archive Now** on home's page panel: the today tabs of the space on screen
+    go to the archive at once, except those in use (above) and their groups. A space that isn't
+    open has none in use, so all of its today tabs go. The incognito tabs' page, where no space is
+    on screen, doesn't offer it.
   - The command bar and the phone's search screen find archived tabs too, marked "Archived";
     picking one restores it.
 - **Bookmarks** are what you keep; pinned tabs are what you use. A bookmark is a saved link, not a
@@ -632,8 +634,8 @@ dragging it down, a tap outside it or Back. Over a page, from the top:
 - the browser's own pages, a row of icons: **Incognito** (the search for a new incognito tab),
   **Bookmarks** (Chromium's bookmark manager), **History**, **Downloads**, **Settings**.
 
-On home, which shows no tab, the space's items: New tab, Archived tabs, Archive now (section 6)
-and Import bookmarks…, then the row of icons.
+On home, which shows no tab, the space's items: New tab, Archived tabs, Archive now (section 6;
+not on the incognito tabs' page) and Import bookmarks…, then the row of icons.
 No "new window" anywhere: a link's menu opens it in a tab (new, in a group, or incognito), and
 incognito is tabs, never a window.
 

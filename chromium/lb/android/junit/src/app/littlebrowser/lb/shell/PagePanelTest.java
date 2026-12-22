@@ -155,6 +155,12 @@ public class PagePanelTest {
                         Action.ARCHIVE_NOW,
                         Action.IMPORT_BOOKMARKS),
                 PagePanel.tabItems(home));
+        // The incognito tabs' page shows no space to tidy.
+        PagePanel.State incognito = new PagePanel.State();
+        incognito.incognitoHome = true;
+        assertEquals(
+                List.of(Action.NEW_TAB, Action.ARCHIVED_TABS, Action.IMPORT_BOOKMARKS),
+                PagePanel.tabItems(incognito));
         assertEquals(R.string.lb_archived_tabs, PagePanel.labelId(home, Action.ARCHIVED_TABS));
         assertEquals(R.string.lb_archive_now, PagePanel.labelId(home, Action.ARCHIVE_NOW));
         assertEquals(R.drawable.lb_archived, PagePanel.iconId(home, Action.ARCHIVED_TABS));

@@ -273,6 +273,10 @@ static int32_t JNI_ArchiveStore_ArchiveSavedTabs(JNIEnv* env, const std::string&
   return static_cast<int32_t>(ArchiveSavedTabs(LocalState(), space_id, base::Time::Now()));
 }
 
+static int32_t JNI_ArchiveStore_ArchiveSavedTabsNow(JNIEnv* env, const std::string& space_id) {
+  return static_cast<int32_t>(ArchiveSavedTabsNow(LocalState(), space_id, base::Time::Now()));
+}
+
 // A phone has no split views; a tab with no page yet (asleep) is in use only when shown.
 static bool JNI_ArchiveStore_TodayTabInUse(JNIEnv* env,
                                            const JavaRef<jobject>& java_contents,

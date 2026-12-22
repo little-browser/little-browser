@@ -272,6 +272,11 @@ public final class ArchiveStore {
         return ArchiveStoreJni.get().archiveSavedTabs(spaceId);
     }
 
+    /** Archive Now for space {@code spaceId}, which no window shows; returns how many went. */
+    public static int archiveSavedTabsNow(String spaceId) {
+        return ArchiveStoreJni.get().archiveSavedTabsNow(spaceId);
+    }
+
     /**
      * Whether auto-archive leaves a today tab alone, by the shared rule (lb::TodayTabInUse, as on
      * the desktop): {@code shown}, or its page in {@code contents} (null while it has none) plays
@@ -381,6 +386,8 @@ public final class ArchiveStore {
         void clear();
 
         int archiveSavedTabs(@JniType("std::string") String spaceId);
+
+        int archiveSavedTabsNow(@JniType("std::string") String spaceId);
 
         boolean todayTabInUse(@Nullable WebContents contents, boolean shown);
     }

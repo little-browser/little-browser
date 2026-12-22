@@ -203,7 +203,7 @@ public class LbPhoneShell {
                             NewTabSearch.isOn(mActivity),
                             home != null && home.isShown(),
                             home != null && home.isForNewTab());
-            String space = newTabSpace();
+            String space = spaceOnScreen();
             if (!space.equals(mSpaceId)) {
                 // Home is swiped to another space's page: the search is for a new tab there, as
                 // that page's ＋ starts it, once the address has let go of this space's.
@@ -1489,19 +1489,58 @@ public class LbPhoneShell {
         for (LbPhoneShell shell : sShells.values()) shown.add(shell.mSpaceId);
         int archived = 0;
         for (Space space : spaces()) {
-            if (!shown.contains(space.id)) archived += ArchiveStore.archiveSavedTabs(space.id);
+            if (shown.contains(space.id) || windowRestoring(space.id)) continue;
+            archived += ArchiveStore.archiveSavedTabs(space.id);
         }
         archiveTabs(/* now= */ false);
-        if (archived == 0) return;
-        // Their pages list them, in every window's home.
+        if (archived > 0) refreshHomes();
+    }
+
+    /** Every window's home lists the spaces' saved tabs again. */
+    private static void refreshHomes() {
         for (LbPhoneShell shell : sShells.values()) {
             if (shell.mAllTabs != null) shell.mAllTabs.refresh();
         }
     }
 
-    /** Archive now (the ⋯ menu): the space's today tabs but the shown one go at once. */
+    /**
+     * Archive now (home's page panel): the today tabs of the space on screen go at once, but for
+     * those in use and their groups. Of a space no window shows, whose tabs are only saved, none
+     * is.
+     */
     void archiveNow() {
-        if (!mRestored || mModelsGone || mSwitching || mSpaceId.isEmpty()) return;
+        String space = spaceOnScreen();
+        if (space.isEmpty()) return;
+        LbPhoneShell owner = space.equals(mSpaceId) ? this : otherShowing(space);
+        // A window that is going has saved its tabs for the last time: they go from there.
+        if (owner != null && owner.mModelsGone) owner = null;
+        if (owner != null) {
+            owner.archiveOwnTabsNow();
+        } else if (!windowRestoring(space)) {
+            ArchiveStore.archiveSavedTabsNow(space);
+        }
+        refreshHomes();
+    }
+
+    /**
+     * Whether a window of space {@code id}'s profile is still restoring its tabs: it may be about
+     * to show the space, whose saved tabs are left alone until it has.
+     */
+    private static boolean windowRestoring(String id) {
+        Space space = SpaceStore.find(id);
+        for (LbPhoneShell shell : sShells.values()) {
+            if (space != null
+                    && !shell.mRestored
+                    && !shell.mModelsGone
+                    && shell.mWindowProfile.equals(space.profile)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void archiveOwnTabsNow() {
+        if (!mRestored || mModelsGone || mSwitching) return;
         archiveTabs(/* now= */ true);
     }
 
@@ -3214,8 +3253,11 @@ public class LbPhoneShell {
         focusAddress();
     }
 
-    /** The space a new tab goes in: that of home's page in view, else the window's. */
-    private String newTabSpace() {
+    /**
+     * The space a new tab goes in and Archive now tidies: that of home's page in view, else the
+     * window's.
+     */
+    private String spaceOnScreen() {
         String inView = mAllTabs == null ? null : mAllTabs.spaceIdInView();
         return inView == null ? mSpaceId : inView;
     }
@@ -3368,7 +3410,9 @@ public class LbPhoneShell {
         PagePanel.State state = new PagePanel.State();
         Tab tab = mSelector.getCurrentTab();
         AllTabsView home = mAllTabs;
-        if (tab == null || (home != null && home.isShown()) || isShownNewTabPage()) return state;
+        boolean onHome = home != null && home.isShown();
+        state.incognitoHome = onHome && home.isIncognito();
+        if (tab == null || onHome || isShownNewTabPage()) return state;
         String url = tab.getUrl().getSpec();
         state.onPage = true;
         state.incognito = tab.isIncognito();
@@ -3455,7 +3499,7 @@ public class LbPhoneShell {
             case SEND_TO_DEVICE -> onMenuItem(mActivity, R.id.lb_menu_send_to_device);
             case ADD_TO_NEW_GROUP -> onMenuItem(mActivity, R.id.lb_menu_add_to_new_group);
             case CLOSE_TAB -> onMenuItem(mActivity, R.id.lb_menu_close_tab);
-            case NEW_TAB -> searchForNewTab(newTabSpace());
+            case NEW_TAB -> searchForNewTab(spaceOnScreen());
             case ARCHIVED_TABS -> showArchivedTabs();
             case ARCHIVE_NOW -> archiveNow();
             case IMPORT_BOOKMARKS -> mImportBookmarks.start();

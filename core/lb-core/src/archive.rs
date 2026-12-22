@@ -87,8 +87,8 @@ pub fn to_archive(tabs: &[TodayTab], now_ms: u64, setting: AutoArchive) -> Vec<b
     whole_groups(tabs, unused)
 }
 
-/// Archive Now (phones' ⋯ menu): which of a space's today tabs go at once. Every tab not in use
-/// goes, whenever it was last used; a tab in a group only with all of the group's tabs, so a
+/// Archive Now (phones, home's page panel): which of a space's today tabs go at once. Every tab not
+/// in use goes, whenever it was last used; a tab in a group only with all of the group's tabs, so a
 /// group holding the shown tab stays.
 pub fn archive_now(tabs: &[TodayTab]) -> Vec<bool> {
     whole_groups(tabs, |t| !t.in_use)

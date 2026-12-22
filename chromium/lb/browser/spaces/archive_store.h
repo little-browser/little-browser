@@ -122,6 +122,9 @@ SavedTab RestoredTabOf(const ArchivedTab& tab);
 // window shows (a shown space's tabs are archived by its window), by AutoArchiveInEffect. A saved
 // today tab with no last use yet gets `now`, and counts from then. Returns how many went.
 size_t ArchiveSavedTabs(PrefService& local_state, const std::string& space_id, base::Time now);
+// Archive Now for such a space: all its today tabs go, as none is in use. Returns how many went.
+// Neither takes a blank tab.
+size_t ArchiveSavedTabsNow(PrefService& local_state, const std::string& space_id, base::Time now);
 
 }  // namespace lb
 

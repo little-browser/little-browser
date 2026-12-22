@@ -274,6 +274,46 @@ TEST_F(ArchiveStoreTest, ASavedSpacesUnusedTodayTabsGoAndPinnedOnesStay) {
   EXPECT_EQ(ArchiveSavedTabs(prefs_, "s", now_), 0u);
 }
 
+TEST_F(ArchiveStoreTest, ArchiveNowTakesAllOfASavedSpacesTodayTabs) {
+  // Asked for by the user: however lately used, and whatever auto-archive's setting.
+  SavedTab pinned = Today("https://p.example/", now_);
+  pinned.pinned = true;
+  SavedTab active = Today("https://active.example/", now_);
+  active.active = true;
+  SavedTab grouped = Today("https://grouped.example/", base::Time());
+  grouped.group_id = "g";
+  WriteSpaceTabs(prefs_, "s", {pinned, active, grouped});
+  Space other;
+  other.id = "other";
+  AppendSpace(prefs_, other);
+  WriteSpaceTabs(prefs_, "other", {Today("https://other.example/", now_)});
+  EXPECT_EQ(ArchiveSavedTabsNow(prefs_, "s", now_), 2u);
+  const std::vector<SavedTab> left = ReadSpaceTabs(prefs_, "s");
+  ASSERT_EQ(left.size(), 1u);
+  EXPECT_EQ(left[0].url, GURL("https://p.example/"));
+  EXPECT_TRUE(left[0].active);
+  const std::vector<ArchivedTab> archive = ReadArchive(prefs_, now_);
+  ASSERT_EQ(archive.size(), 2u);
+  EXPECT_EQ(archive[0].space, "s");
+  EXPECT_EQ(archive[1].space, "s");
+  EXPECT_EQ(ReadSpaceTabs(prefs_, "other").size(), 1u);
+  EXPECT_EQ(ArchiveSavedTabsNow(prefs_, "s", now_), 0u);
+}
+
+TEST_F(ArchiveStoreTest, ASavedBlankTabStaysAndKeepsNoGroup) {
+  MarkAutoArchiveAsked(prefs_);
+  const base::Time old = now_ - base::Days(60);
+  SavedTab blank = Today("about:blank", old, "g");
+  blank.custom.sync_id = "id1";
+  for (auto* archive : {&ArchiveSavedTabs, &ArchiveSavedTabsNow}) {
+    WriteSpaceTabs(prefs_, "s", {blank, Today("https://a.example/", old, "g")});
+    EXPECT_EQ(archive(prefs_, "s", now_), 1u);
+    const std::vector<SavedTab> left = ReadSpaceTabs(prefs_, "s");
+    ASSERT_EQ(left.size(), 1u);
+    EXPECT_EQ(left[0].url, GURL("about:blank"));
+  }
+}
+
 TEST_F(ArchiveStoreTest, TheArchiveGoesToSyncItemsAndBack) {
   ArchivedTab named = Archived("a", now_ - base::Hours(1));
   named.name = u"Mine";

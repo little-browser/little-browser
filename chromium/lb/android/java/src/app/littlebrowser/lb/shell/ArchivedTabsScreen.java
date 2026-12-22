@@ -36,12 +36,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Archived tabs on a phone (docs/ux.md §6): a full screen over the window, opened from the ⋯
- * menu. The archive by day, newest first, under "Today", "Yesterday" or the date; a row for each
- * tab, or for a group's tabs archived together. Tapping a row restores it (its host does, into
- * its space) and closes the screen; its ✕ removes it; Clear archive empties the list. It lists
- * the window's profile's tabs, also those of its deleted spaces, as the desktop's does
- * (ArchiveStore.readForProfile); another profile's are that profile's own. The rows
+ * Archived tabs on Android (docs/ux.md §6): a full screen over the window, opened from home's page
+ * panel, or a tablet's ⋮ menu. The archive by day, newest first, under "Today", "Yesterday" or the
+ * date; a row for each tab, or for a group's tabs archived together. Tapping a row restores it
+ * (its host does, into its space) and closes the screen; its ✕ removes it; Clear archive empties
+ * the list. It lists the window's profile's tabs, also those of its deleted spaces, as the
+ * desktop's does (ArchiveStore.readForProfile); another profile's are that profile's own. The rows
  * are lb-core's (ArchiveStore); the list is built from them here, and again whenever the archive
  * changes while it shows (an archive pass, another window, sync).
  */

@@ -37,8 +37,9 @@ import java.util.List;
  * up, in place of the ⋯ menu. Over a page: a pill with back, forward, the domain, copy link and
  * reload; the Pin, Bookmark, Find and Share tiles; the page's items (Translate, Zoom, Desktop
  * site, Site settings); the tab's own items; the ad blocker's line; and a row of the browser's own
- * pages. On home only New tab, Archived tabs, Archive now, Import bookmarks and that row. What it lists comes from a {@link
- * State}; what an item does is the {@link Listener}'s (the shell's).
+ * pages. On home only New tab, Archived tabs, Archive now (not on the incognito tabs' page),
+ * Import bookmarks and that row. What it lists comes from a {@link State}; what an item does is
+ * the {@link Listener}'s (the shell's).
  */
 @NullMarked
 final class PagePanel implements BottomSheetContent {
@@ -86,6 +87,10 @@ final class PagePanel implements BottomSheetContent {
     static final class State {
         boolean onPage;
         boolean incognito;
+
+        /** Home shows the incognito tabs' page, so no space is on screen. */
+        boolean incognitoHome;
+
         String domain = "";
         /** Whether the page came over a secure connection: its domain has a lock before it. */
         boolean secure;
@@ -139,15 +144,15 @@ final class PagePanel implements BottomSheetContent {
     /**
      * The tab's own items, those of its hold menu: an incognito tab has Close Tab alone; on home,
      * which shows no tab, the space's items stand in their place: New tab, Archived tabs, Archive
-     * now and Import bookmarks….
+     * now (not on the incognito tabs' page, where no space is on screen to tidy) and Import
+     * bookmarks….
      */
     static List<Action> tabItems(State state) {
         if (!state.onPage) {
-            return List.of(
-                    Action.NEW_TAB,
-                    Action.ARCHIVED_TABS,
-                    Action.ARCHIVE_NOW,
-                    Action.IMPORT_BOOKMARKS);
+            List<Action> items = new ArrayList<>(List.of(Action.NEW_TAB, Action.ARCHIVED_TABS));
+            if (!state.incognitoHome) items.add(Action.ARCHIVE_NOW);
+            items.add(Action.IMPORT_BOOKMARKS);
+            return items;
         }
         if (state.incognito) return List.of(Action.CLOSE_TAB);
         List<Action> items = new ArrayList<>();
