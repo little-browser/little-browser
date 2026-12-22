@@ -103,6 +103,7 @@ class AndroidCiTest(unittest.TestCase):
         self.assertEqual(runners, [
             ('$CI_PIPELINE_SOURCE == "merge_request_event"', "lb-linux-build"),
             ('$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"', ""),
+            ("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH", "lb-linux-build"),
             ("$CI_COMMIT_BRANCH", "lb-linux-build"),
             ("$CI_COMMIT_TAG =~ " + rule, "lb-linux-release"),
             ("$CI_COMMIT_TAG", "lb-linux-build")])

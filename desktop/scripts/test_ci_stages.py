@@ -59,6 +59,15 @@ class CiStagesTest(unittest.TestCase):
             if not job.startswith(".") and job not in listed:
                 self.assertNotIn(self.stage(job), expected, job)
 
+    def test_a_newer_push_never_cancels_mains_pipeline(self):
+        # auto-tag runs only in the pipeline of the push that moves the pins: no later one tags it.
+        # The first rule that matches a push to main is the one that counts.
+        rules = re.split(r"(?m)^    - if: ", self.jobs["workflow"])[1:]
+        main = [r for r in rules if not re.search(r"(?m)^      when: never", r)
+                and re.match(r"\$CI_COMMIT_BRANCH\b", r)]
+        self.assertTrue(main[0].startswith("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"), main[0])
+        self.assertRegex(main[0], r"(?m)^      auto_cancel: \{on_new_commit: none\}(?: +#.*)?$")
+
     def test_per_build_jobs_name_the_build_first(self):
         steps = ("publish", "play", "release", "homebrew", "internal", "package")
         for job in self.jobs:
