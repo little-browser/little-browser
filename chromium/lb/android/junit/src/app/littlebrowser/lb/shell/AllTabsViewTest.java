@@ -771,8 +771,13 @@ public class AllTabsViewTest {
         // "Pinned", "Tabs", then the tab.
         RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
         AllTabsView.DragTabs drag = view.new DragTabs();
+        float rest = a.itemView.getElevation();
+        assertTrue(rest > 0);
         drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        assertTrue(a.itemView.getElevation() > rest);
         drag.clearView(page, a);
+        // Put down, it has its shadow again.
+        assertEquals(rest, a.itemView.getElevation(), 0);
         // The shell shows the tab's hold menu at its card (LbPhoneShellTest shows the menu).
         verify(mShell)
                 .showHoldMenu(
@@ -978,6 +983,173 @@ public class AllTabsViewTest {
                 assertFills(pager, space);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ dragging as home changes
+
+    /** Home over a page with tabs A (1) and B (2) as cards: "Pinned", "Tabs", A, B. */
+    private AllTabsView homeOfTwoTabs() {
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://a/", "A", false),
+                                        new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        layOut(view);
+        return view;
+    }
+
+    private static RecyclerView.ViewHolder hold(
+            RecyclerView page, AllTabsView.DragTabs drag, int position) {
+        ItemTouchHelper helper = new ItemTouchHelper(drag);
+        helper.attachToRecyclerView(page);
+        RecyclerView.ViewHolder held = page.findViewHolderForAdapterPosition(position);
+        helper.startDrag(held);
+        return held;
+    }
+
+    /** The finger lifts; the tab settles over the next frames. */
+    private static void letGo(RecyclerView page) {
+        android.view.MotionEvent up =
+                android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_UP, 0, 0, 0);
+        page.onInterceptTouchEvent(up);
+        up.recycle();
+    }
+
+    private static void settle() {
+        ShadowLooper.idleMainLooper(1000, TimeUnit.MILLISECONDS);
+    }
+
+    private void verifyMenus(int times) {
+        verify(mShell, org.mockito.Mockito.times(times)).showHoldMenu(any(), any(), any());
+    }
+
+    private void verifyDrops(int times) {
+        verify(mShell, org.mockito.Mockito.times(times))
+                .dropTab(
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        anyBoolean(),
+                        org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    // Home told to draw again while a tab is held (a title loads) leaves the tab in the hand: its
+    // menu comes when it is let go, not before.
+    @Test
+    public void aRefreshLeavesAHeldTabInTheHand() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        RecyclerView.ViewHolder a = hold(page, view.new DragTabs(), 2);
+        view.refresh();
+        layOut(view);
+        assertSame(page, a.itemView.getParent());
+        settle();
+        verifyMenus(0);
+        letGo(page);
+        settle();
+        verifyMenus(1);
+        verifyDrops(0);
+        view.dismiss();
+    }
+
+    // The same with the tab held between the headings, where the list as saved has "Tabs".
+    @Test
+    public void aRefreshLeavesATabHeldBetweenTheHeadings() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder a = hold(page, drag, 2);
+        assertTrue(drag.onMove(page, a, page.findViewHolderForAdapterPosition(1)));
+        view.refresh();
+        layOut(view);
+        settle();
+        letGo(page);
+        settle();
+        verify(mShell).dropTab(1, true, Tab.INVALID_TAB_ID);
+        verifyDrops(1);
+        view.dismiss();
+    }
+
+    // A refresh as the tab settles doesn't lose where it was let go, and home is drawn again after.
+    @Test
+    public void aRefreshAsATabSettlesKeepsItsMove() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        RecyclerView.Adapter<?> before = page.getAdapter();
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder a = hold(page, drag, 2);
+        assertTrue(drag.onMove(page, a, page.findViewHolderForAdapterPosition(3)));
+        letGo(page);
+        view.refresh();
+        layOut(view);
+        settle();
+        verify(mShell).dropTab(1, false, 2);
+        verifyDrops(1);
+        verifyMenus(0);
+        layOut(view);
+        assertTrue(before != ((RecyclerView) pager(view).getChildAt(0)).getAdapter());
+        view.dismiss();
+    }
+
+    // Home turned to something else under a held tab (a new tab's home): nothing moves, and no
+    // menu opens.
+    @Test
+    public void homeChangedUnderAHeldTabDropsNothing() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder a = hold(page, drag, 2);
+        assertTrue(drag.onMove(page, a, page.findViewHolderForAdapterPosition(1)));
+        view.show(/* forNewTab= */ true);
+        layOut(view);
+        settle();
+        verifyDrops(0);
+        verifyMenus(0);
+        view.dismiss();
+    }
+
+    // A tab caught again while it settles is still on its first move.
+    @Test
+    public void aTabCaughtAgainAsItSettlesKeepsItsMove() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
+        float rest = a.itemView.getElevation();
+        drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        assertTrue(drag.onMove(page, a, page.findViewHolderForAdapterPosition(3)));
+        layOut(view);
+        drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        drag.clearView(page, a);
+        verify(mShell).dropTab(1, false, 2);
+        verifyMenus(0);
+        assertEquals(rest, a.itemView.getElevation(), 0);
+        view.dismiss();
+    }
+
+    // Dragged away and back to its place, a tab moves nothing and shows no menu: that is for one
+    // let go without moving.
+    @Test
+    public void aTabDraggedBackToItsPlaceDoesNothing() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView.ViewHolder a = page.findViewHolderForAdapterPosition(2);
+        RecyclerView.ViewHolder b = page.findViewHolderForAdapterPosition(3);
+        drag.onSelectedChanged(a, ItemTouchHelper.ACTION_STATE_DRAG);
+        assertTrue(drag.onMove(page, a, b));
+        layOut(view);
+        assertTrue(drag.onMove(page, a, b));
+        drag.clearView(page, a);
+        verifyDrops(0);
+        verifyMenus(0);
+        // The next one held and let go has its menu.
+        drag.onSelectedChanged(b, ItemTouchHelper.ACTION_STATE_DRAG);
+        drag.clearView(page, b);
+        verifyMenus(1);
+        view.dismiss();
     }
 
     static void layOut(View view, int width, int height) {

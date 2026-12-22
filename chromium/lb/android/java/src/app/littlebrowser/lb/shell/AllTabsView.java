@@ -89,6 +89,10 @@ final class AllTabsView {
     private boolean mSheetOpen;
     // Shown for a blank new tab, in place of its page, rather than over a page.
     private boolean mForNewTab;
+    // A tab is held, or settling where it was let go: home isn't drawn again until it has, as that
+    // would take the tab out of the hand.
+    private boolean mDragging;
+    private boolean mRefreshAfterDrag;
     // Opened over a page, whose tab isn't brought into view yet: how many more looks at it
     // (revealShownTab), each a frame.
     private int mRevealsLeft;
@@ -234,7 +238,7 @@ final class AllTabsView {
         // Home stands in for Chromium's new tab page, which shows nothing even while home steps
         // aside for the search.
         mShell.setNewTabPageHidden(mForNewTab);
-        refresh();
+        draw();
         if (!wasShown) {
             scrollToSpace(mShell.currentSpaceId());
             mRevealsLeft = forNewTab ? 0 : 2;
@@ -382,6 +386,8 @@ final class AllTabsView {
     void dismiss() {
         if (!mShown) return;
         mShown = false;
+        mDragging = false;
+        mRefreshAfterDrag = false;
         mBack.remove();
         ViewGroup parent = (ViewGroup) mRoot.getParent();
         if (parent != null) {
@@ -398,9 +404,20 @@ final class AllTabsView {
         mShell.showOnBar(null);
     }
 
-    /** Draws everything again from the tab model and the saved spaces. */
+    /**
+     * Draws everything again from the tab model and the saved spaces; while a tab is dragged, once
+     * it has landed.
+     */
     void refresh() {
         if (!mShown) return;
+        if (mDragging) {
+            mRefreshAfterDrag = true;
+            return;
+        }
+        draw();
+    }
+
+    private void draw() {
         mSpaces = mShell.spaces();
         mRoot.setBackgroundColor(
                 mIncognito ? Color.rgb(32, 33, 36) : themeColor(android.R.attr.colorBackground));
@@ -605,6 +622,10 @@ final class AllTabsView {
     final class DragTabs extends ItemTouchHelper.Callback {
         private int mFrom = RecyclerView.NO_POSITION;
         private int mAt = RecyclerView.NO_POSITION;
+        // The list the tab was picked up from, which the positions above are in.
+        private RecyclerView.@Nullable Adapter<?> mList;
+        private boolean mMoved;
+        private float mRestElevation;
 
         @Override
         public int getMovementFlags(RecyclerView page, RecyclerView.ViewHolder holder) {
@@ -632,6 +653,7 @@ final class AllTabsView {
             adapter.mItems.add(to, adapter.mItems.remove(from));
             adapter.notifyItemMoved(from, to);
             mAt = to;
+            mMoved = true;
             return true;
         }
 
@@ -642,8 +664,15 @@ final class AllTabsView {
         public void onSelectedChanged(RecyclerView.@Nullable ViewHolder holder, int state) {
             super.onSelectedChanged(holder, state);
             if (state != ItemTouchHelper.ACTION_STATE_DRAG || holder == null) return;
-            mFrom = holder.getBindingAdapterPosition();
-            mAt = mFrom;
+            mDragging = true;
+            // Caught again while it settles, it is still the same drag.
+            if (mFrom == RecyclerView.NO_POSITION) {
+                mFrom = holder.getBindingAdapterPosition();
+                mAt = mFrom;
+                mMoved = false;
+                mList = holder.getBindingAdapter();
+                mRestElevation = holder.itemView.getElevation();
+            }
             // It lifts.
             holder.itemView.setScaleX(1.04f);
             holder.itemView.setScaleY(1.04f);
@@ -655,22 +684,39 @@ final class AllTabsView {
             super.clearView(page, holder);
             holder.itemView.setScaleX(1f);
             holder.itemView.setScaleY(1f);
-            holder.itemView.setElevation(0);
+            holder.itemView.setElevation(mRestElevation);
+            letGo(page, holder);
+            mDragging = false;
+            if (!mRefreshAfterDrag) return;
+            mRefreshAfterDrag = false;
+            // Not now: this may run while the page lays out, when its list can't change.
+            mPager.post(AllTabsView.this::refresh);
+        }
+
+        /**
+         * The tab has settled: it moves where it landed, or, never moved, shows its menu; back
+         * where it was picked up, it does neither.
+         */
+        private void letGo(RecyclerView page, RecyclerView.ViewHolder holder) {
             int from = mFrom;
             int at = mAt;
+            RecyclerView.Adapter<?> list = mList;
             mFrom = RecyclerView.NO_POSITION;
             mAt = RecyclerView.NO_POSITION;
-            if (!(page.getAdapter() instanceof PageAdapter adapter) || at < 0) return;
+            mList = null;
+            // Home shows something else meanwhile (the incognito tabs' page, a new tab's home).
+            if (page.getAdapter() != list) return;
+            if (!(list instanceof PageAdapter adapter) || at < 0) return;
             AllTabsPage.Item item = adapter.mItems.get(at);
             TabInfo tab = adapter.mTabs.get(item.tab);
             if (at == from) {
-                mShell.showHoldMenu(holder.itemView, tab, AllTabsView.this::refresh);
+                if (!mMoved) mShell.showHoldMenu(holder.itemView, tab, AllTabsView.this::refresh);
                 return;
             }
             AllTabsPage.Drop drop = AllTabsPage.drop(adapter.mItems, at);
             int after = drop.after < 0 ? Tab.INVALID_TAB_ID : adapter.mTabs.get(drop.after).id;
             mShell.dropTab(tab.id, drop.pinned, after);
-            refresh();
+            mRefreshAfterDrag = true;
         }
     }
 
