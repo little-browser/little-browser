@@ -145,6 +145,8 @@ namespace {
 
 constexpr char kMode[] = "spaces-menu";
 constexpr char kDemoSpace[] = "lb-demo-menu-b";
+// The menu's items below the spaces: a separator, Archived Tabs…, New Space… and Manage Spaces….
+constexpr size_t kOtherItems = 4;
 
 struct SpacesMenuRun {
   base::WeakPtr<BrowserWindowInterface> browser;
@@ -239,7 +241,7 @@ void CheckMenus() {
   SidebarController* controller = SidebarController::FromBrowser(run.browser.get());
   const size_t spaces = controller ? controller->GetSpaces().size() : 0;
   const size_t active = controller ? controller->GetActiveIndex() : 0;
-  Expect(spaces >= 2 && static_cast<size_t>(menu.numberOfItems) == spaces + 3, "items");
+  Expect(spaces >= 2 && static_cast<size_t>(menu.numberOfItems) == spaces + kOtherItems, "items");
   bool ticks = true;
   for (size_t i = 0; i < spaces && i < static_cast<size_t>(menu.numberOfItems); ++i) {
     ticks = ticks && ([menu itemAtIndex:i].state == NSControlStateValueOn) == (i == active);
@@ -265,7 +267,7 @@ void CheckMenus() {
       }
     }
     Expect(found && app_menu.GetSubmenuModelAt(*found) &&
-               app_menu.GetSubmenuModelAt(*found)->GetItemCount() == spaces + 3,
+               app_menu.GetSubmenuModelAt(*found)->GetItemCount() == spaces + kOtherItems,
            "app_menu_spaces");
     // A disabled row wouldn't open its submenu.
     Expect(found && app_menu.IsEnabledAt(*found), "app_menu_spaces_enabled");
