@@ -20,6 +20,11 @@ namespace lb {
 //     the ad blocker on its page;
 //   - Reload, from the command and from the button beside the card, acts on the Peek's page, not
 //     the page under it, and asks before a form is sent again; View Source does nothing;
+//   - Find opens over the card, unless a dialog is over the page, and searches the Peek's page, not
+//     the page under it; the find bar moves off the match it covers, follows the card, and hides
+//     and comes back with the Peek; Esc in it gives the page the keyboard, and the next Esc closes
+//     the Peek; opened while the page loads it stays, and it closes when the page is replaced,
+//     becomes a tab or goes;
 //   - Esc, the Close button, Cmd+W pressed in the page, the Close Tab command and a click on the
 //     backdrop each close it, and no tab;
 //   - a drag on the backdrop moves the window and one from its right edge resizes it, the Peek
@@ -44,8 +49,9 @@ namespace lb {
 //     whose button moves its page into a tab here;
 //   - a link's context menu has "Open Link in Little Window", which opens one.
 // It then closes the tabs and windows it opened and deletes its pages.
-// With --lb-ui-snapshot-peek=<png> it stops at the first open Peek, and with
-// --lb-ui-snapshot-little-window=<png> at the first little window, which is then captured.
+// With --lb-ui-snapshot-peek=<png> it stops at the first open Peek, with
+// --lb-ui-snapshot-peek-find=<png> at its find bar, and with --lb-ui-snapshot-little-window=<png>
+// at the first little window, which is then captured.
 void RunPeekDemo(BrowserWindowInterface* browser);
 
 }  // namespace lb

@@ -158,12 +158,35 @@ TEST(PeekRulesTest, ACmdClickedLinkAnnouncesItsBackgroundTab) {
 
 TEST(PeekRulesTest, CommandsCloseThePeekOrActOnItsPage) {
   EXPECT_EQ(PeekCommandActionFor(IDC_CLOSE_TAB), PeekCommandAction::kClosePeek);
-  EXPECT_EQ(PeekCommandActionFor(IDC_CLOSE_FIND_OR_STOP), PeekCommandAction::kClosePeek);
+  EXPECT_EQ(PeekCommandActionFor(IDC_CLOSE_FIND_OR_STOP), PeekCommandAction::kEscape);
   for (int id : {IDC_RELOAD, IDC_RELOAD_BYPASSING_CACHE, IDC_RELOAD_CLEARING_CACHE, IDC_STOP,
-                 IDC_BACK, IDC_FORWARD, IDC_ZOOM_PLUS, IDC_ZOOM_MINUS, IDC_ZOOM_NORMAL,
-                 IDC_COPY_URL, IDC_PRINT, IDC_BASIC_PRINT}) {
+                 IDC_BACK, IDC_FORWARD, IDC_ZOOM_PLUS, IDC_ZOOM_MINUS, IDC_ZOOM_NORMAL, IDC_FIND,
+                 IDC_FIND_NEXT, IDC_FIND_PREVIOUS, IDC_COPY_URL, IDC_PRINT, IDC_BASIC_PRINT}) {
     EXPECT_EQ(PeekCommandActionFor(id), PeekCommandAction::kForPeekPage) << id;
   }
+}
+
+TEST(PeekRulesTest, EscClosesTheFindBarBeforeThePeek) {
+  EXPECT_EQ(PeekEscapeActionFor(/*find_open=*/true), PeekEscapeAction::kCloseFind);
+  EXPECT_EQ(PeekEscapeActionFor(/*find_open=*/false), PeekEscapeAction::kClosePeek);
+}
+
+TEST(PeekRulesTest, FindAndPrintOpenOnlyOverAFreePage) {
+  EXPECT_TRUE(PeekPageTakesOverlay({.has_page = true}));
+  EXPECT_FALSE(PeekPageTakesOverlay({}));
+  EXPECT_FALSE(PeekPageTakesOverlay({.leaving = true, .has_page = true}));
+  EXPECT_FALSE(PeekPageTakesOverlay({.has_page = true, .crashed = true}));
+  EXPECT_FALSE(PeekPageTakesOverlay({.has_page = true, .dialog_over_page = true}));
+}
+
+TEST(PeekRulesTest, TheKeyboardComesBackWithThePeek) {
+  EXPECT_EQ(PeekFocusWhenShownAgain(false, false, false), PeekFocus::kPage);
+  EXPECT_EQ(PeekFocusWhenShownAgain(false, true, false), PeekFocus::kPage);
+  EXPECT_EQ(PeekFocusWhenShownAgain(false, true, true), PeekFocus::kFindBar);
+  // The find bar has closed since.
+  EXPECT_EQ(PeekFocusWhenShownAgain(false, false, true), PeekFocus::kPage);
+  EXPECT_EQ(PeekFocusWhenShownAgain(true, false, false), PeekFocus::kDialog);
+  EXPECT_EQ(PeekFocusWhenShownAgain(true, true, true), PeekFocus::kDialog);
 }
 
 TEST(PeekRulesTest, ReloadTooltipNamesItsShortcut) {
@@ -174,9 +197,9 @@ TEST(PeekRulesTest, ReloadTooltipNamesItsShortcut) {
 
 TEST(PeekRulesTest, PageCommandsThePeekCantRunDoNothing) {
   // They would otherwise act on the dimmed page under the Peek.
-  for (int id : {IDC_FIND, IDC_FIND_NEXT, IDC_FIND_PREVIOUS, IDC_SAVE_PAGE, IDC_VIEW_SOURCE,
-                 IDC_DEV_TOOLS, IDC_DEV_TOOLS_CONSOLE, IDC_DEV_TOOLS_INSPECT, IDC_DEV_TOOLS_TOGGLE,
-                 IDC_FOCUS_LOCATION, IDC_HOME, IDC_BOOKMARK_THIS_TAB, IDC_DUPLICATE_TAB}) {
+  for (int id : {IDC_SAVE_PAGE, IDC_VIEW_SOURCE, IDC_DEV_TOOLS, IDC_DEV_TOOLS_CONSOLE,
+                 IDC_DEV_TOOLS_INSPECT, IDC_DEV_TOOLS_TOGGLE, IDC_FOCUS_LOCATION, IDC_HOME,
+                 IDC_BOOKMARK_THIS_TAB, IDC_DUPLICATE_TAB}) {
     EXPECT_EQ(PeekCommandActionFor(id), PeekCommandAction::kIgnore) << id;
   }
 }
@@ -193,18 +216,18 @@ TEST(PeekRulesTest, WindowCommandsPassThrough) {
 const gfx::Rect kWindow(0, 0, 1100, 900);
 const gfx::Rect kPage(100, 50, 1000, 800);
 
-TEST(PeekRulesTest, EscClosesThePeekBeforeThePageSeesIt) {
-  EXPECT_TRUE(ClosesPeekBeforePage({.escape = true, .key_down = true}));
+TEST(PeekRulesTest, ThePeekTakesEscBeforeThePageSeesIt) {
+  EXPECT_TRUE(PeekTakesKeyBeforePage({.escape = true, .key_down = true}));
 }
 
 TEST(PeekRulesTest, EscComingUpOrWithModifiersLeavesThePeek) {
-  EXPECT_FALSE(ClosesPeekBeforePage({.escape = true}));
-  EXPECT_FALSE(ClosesPeekBeforePage({.escape = true, .modified = true, .key_down = true}));
+  EXPECT_FALSE(PeekTakesKeyBeforePage({.escape = true}));
+  EXPECT_FALSE(PeekTakesKeyBeforePage({.escape = true, .modified = true, .key_down = true}));
 }
 
 TEST(PeekRulesTest, OtherKeysGoToThePage) {
-  EXPECT_FALSE(ClosesPeekBeforePage({.key_down = true}));
-  EXPECT_FALSE(ClosesPeekBeforePage({.modified = true, .key_down = true}));
+  EXPECT_FALSE(PeekTakesKeyBeforePage({.key_down = true}));
+  EXPECT_FALSE(PeekTakesKeyBeforePage({.modified = true, .key_down = true}));
 }
 
 TEST(PeekRulesTest, CardIsAsTallAsTheWindowAndALittleNarrowerThanThePage) {

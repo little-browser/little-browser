@@ -1,0 +1,49 @@
+# Little Browser: a find bar for a page that isn't a tab. A Peek (chromium/lb/browser/ui/views/peek)
+# searches its page with Chromium's find bar, in the Peek's own window. Chromium's controller makes
+# the browser window's find bar and follows its tabs, one per window; a second constructor takes the
+# find bar, the page it searches and where to register the controller.
+--- a/chrome/browser/ui/find_bar/find_bar_controller.h
++++ b/chrome/browser/ui/find_bar/find_bar_controller.h
+@@ -49,6 +49,15 @@
+       BrowserWindowInterface& browser,
+       chrome::BrowserCommandController* browser_command_controller);
+ 
++  // Little Browser: the controller of a find bar over a page that isn't one of
++  // `browser`'s tabs (a Peek's, lb/browser/ui/views/peek/peek.cc). It is
++  // registered in `host`, not in `browser`, whose own controller serves its
++  // tabs, and searches only `contents`, with `find_bar`.
++  FindBarController(BrowserWindowInterface& browser,
++                    ui::UnownedUserDataHost& host,
++                    std::unique_ptr<FindBar> find_bar,
++                    content::WebContents* contents);
++
+   FindBarController(const FindBarController&) = delete;
+   FindBarController& operator=(const FindBarController&) = delete;
+ 
+--- a/chrome/browser/ui/find_bar/find_bar_controller.cc
++++ b/chrome/browser/ui/find_bar/find_bar_controller.cc
+@@ -42,6 +42,24 @@
+     : browser_(browser),
+       browser_command_controller_(browser_command_controller),
+       scoped_unowned_user_data_(browser.GetUnownedUserDataHost(), *this) {}
++
++FindBarController::FindBarController(BrowserWindowInterface& browser,
++                                     ui::UnownedUserDataHost& host,
++                                     std::unique_ptr<FindBar> find_bar,
++                                     content::WebContents* contents)
++    : browser_(browser),
++      find_bar_(std::move(find_bar)),
++      scoped_unowned_user_data_(host, *this) {
++  // As GetOrCreateFindBar() sets up the one it makes.
++  find_bar_->SetFindBarController(this);
++  find_bar_platform_helper_ = FindBarPlatformHelper::Create(this);
++  ChangeWebContents(contents);
++  // Made while the page loads: the find bar opens for the page to come, whose
++  // DidStartNavigation() this missed.
++  if (contents && contents->HasUncommittedNavigationInPrimaryMainFrame()) {
++    close_find_bar_on_navigation_commit_ = false;
++  }
++}
+ 
+ // static
+ FindBarController* FindBarController::From(BrowserWindowInterface* browser) {

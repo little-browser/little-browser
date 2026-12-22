@@ -751,26 +751,38 @@ The Peek's page is its own `WebContents`. Chromium creates most of a tab's helpe
 only when a page joins a tab strip, so `PreviewTab::Adopt` attaches, before its first navigation,
 those it needs in the Peek and that must have seen that navigation once it is a tab: page content
 settings, the session id, zoom, infobars, the autofill client and then the password manager
-(which needs it), the subresource filter (the ad blocker), the favicon driver, page-load metrics
-and the extensions' tab helpers, in `TabFeatures::Init`'s order, as Chromium's prerendering does
-for pages it later turns into tabs. `TabFeatures` reuses them. Chromium's popup blocker blocks only
-in tabs, so the Peek has its own (`lb::PeekBlocksPopup`, the same dispositions): the page's new
-windows don't load until it has decided (`ShouldResumeRequestsForCreatedWindow`), and a blocked
-one is recorded on the page for the popup icon once it is a tab. The Peek is the page's
+(which needs it), the subresource filter (the ad blocker), the favicon driver, page-load metrics,
+the extensions' tab helpers, printing, the page's dialogs and find in page, as Chromium's
+prerendering does for pages it later turns into tabs. `TabFeatures` reuses them. Chromium's popup
+blocker blocks only in tabs, so the Peek has its own (`lb::PeekBlocksPopup`, the same dispositions):
+the page's new windows don't load until it has decided (`ShouldResumeRequestsForCreatedWindow`), and
+a blocked one is recorded on the page for the popup icon once it is a tab. The Peek is the page's
 delegate: dialogs go to the app-modal dialog manager; fullscreen, permission prompts, HTTP sign-in
-and external-protocol prompts are refused (they need a tab's dialog managers and a browser to
-anchor to); links stay in it, replace it on the user's Shift+click (`ActionForLinkInPeek`), or go
-to the window past the Peek's popup blocker, and one that opens a tab in front first turns the Peek's
-page into a tab (`PromotesPeekBeforeOpening`), so `window.opener` survives. While a Peek is open,
+and external-protocol prompts are refused (they need a tab's dialog managers and a browser to anchor
+to); links stay in it, replace it on the user's Shift+click (`ActionForLinkInPeek`), or go to the
+window past the Peek's popup blocker, and one that opens a tab in front first turns the Peek's page
+into a tab (`PromotesPeekBeforeOpening`), so `window.opener` survives. While a Peek is open,
 `lb::HandleCommandFirst` (`patches/lb/command-hooks.patch`, before Chromium's command table) sends
-each browser command through `PeekCommandActionFor`: Esc/⌘W close the Peek (after the page's
-beforeunload), reload, back, zoom, Copy URL and print act on the Peek's page, other page commands do
-nothing, and the window's commands pass. A reload that would send a form again asks first, in
-Chromium's dialog (`ShowRepostFormWarningDialog`). The Peek hosts the dialogs over its page (Chromium's
-`WebContentsModalDialogManager`, whose delegate and host it is), so print preview opens over the
-card; they close when the page leaves the Peek, and a tab it becomes hosts its own. In the Peek's page, Esc closes the Peek before the page
-gets it (the Peek's `PreHandleKeyboardEvent`, `lb::ClosesPeekBeforePage`), so a page that handles
-Esc itself can't keep it open; ⌘W and other keys go to the page first, then to the Peek's
+each browser command through `PeekCommandActionFor`: ⌘W closes the Peek (after the page's
+beforeunload), Esc its find bar if open and else the Peek (`PeekEscapeActionFor`), reload, back,
+zoom, find, Copy URL and print act on the Peek's page, other page commands do nothing, and the
+window's commands pass. A reload that would send a form again asks first, in Chromium's dialog
+(`ShowRepostFormWarningDialog`). Find and print don't open while a dialog is over the page
+(`PeekPageTakesOverlay`). Find is Chromium's own find bar (`FindBarHost`, `FindBarController`) over
+the card: the window's serves its tabs and lies under the Peek, so `PeekFind` is a `FindBarOwner`
+with a second one, a child of the Peek's widget, made on the first ⌘F and registered in a host of
+its own (`patches/lb/peek-find.patch` gives the controller a constructor for that, and
+`patches/lb/find-bar-position.patch` has it move off a match by where the card is). It follows the
+card, hides and comes back with the Peek, keyboard included unless a dialog is over the page
+(`PeekFocusWhenShownAgain`), and closes when the page leaves the Peek. It is opened from the page's
+view, so Esc in it always gives the page the keyboard, and the next Esc is the Peek's, even while
+the bar still slides away. macOS shares one find text between all find bars, so a find bar left open
+on the page under the Peek takes the text typed in the Peek's, as between two windows. The Peek
+hosts the dialogs over its page (Chromium's `WebContentsModalDialogManager`, whose delegate and host
+it is), so print preview opens over the card; they close when the page leaves the Peek, and a tab it
+becomes hosts its own. In the Peek's page, Esc closes the find bar or the Peek before the page gets
+it (the Peek's `PreHandleKeyboardEvent`, `lb::PeekTakesKeyBeforePage`), so a page that handles Esc
+itself can't keep them open; ⌘W and other keys go to the page first, then to the Peek's
 accelerators.
 
 It is shown in a child widget over the whole browser window: the dimmed backdrop, the card (from

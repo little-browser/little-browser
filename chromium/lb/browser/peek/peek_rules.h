@@ -92,11 +92,32 @@ bool CanOpenPeekInSplitView(WindowKind window, bool page_in_split_view);
 // must not reach the dimmed page under the Peek.
 enum class PeekCommandAction {
   kPass,         // not about the page (new tab, switch tab, settings, ...): as usual
-  kClosePeek,    // Cmd+W, Esc: the Peek goes, the tab stays
-  kForPeekPage,  // reload, stop, back, forward, zoom, copy URL, print: on the Peek's page
-  kIgnore,       // find, view source, DevTools, the address, ...: nothing, until it is a tab
+  kClosePeek,    // Cmd+W: the Peek goes, the tab stays
+  kEscape,       // Esc: its find bar goes if it is open, else the Peek (PeekEscapeActionFor)
+  kForPeekPage,  // reload, stop, back, forward, zoom, find, copy URL, print: on the Peek's page
+  kIgnore,       // view source, DevTools, the address, ...: nothing, until it is a tab
 };
 PeekCommandAction PeekCommandActionFor(int command_id);
+
+// What Esc does in a Peek, wherever its keyboard focus is: its find bar, when open, goes first,
+// and the next Esc closes the Peek.
+enum class PeekEscapeAction { kCloseFind, kClosePeek };
+PeekEscapeAction PeekEscapeActionFor(bool find_open);
+
+// The Peek's page, for what opens over it: the find bar and print preview.
+struct PeekPageState {
+  bool leaving = false;           // the Peek is closing, or its page becoming a tab
+  bool has_page = false;          // it has a page
+  bool crashed = false;           // whose renderer is gone
+  bool dialog_over_page = false;  // and which has a dialog over it (print preview, a question)
+};
+// Whether they may open. As for a tab, not while a dialog is over the page.
+bool PeekPageTakesOverlay(const PeekPageState& state);
+
+// What gets the keyboard when a Peek hidden behind another tab shows again: the dialog over its
+// page, which takes no keys itself then; its find bar, if that had the keyboard; else the page.
+enum class PeekFocus { kDialog, kFindBar, kPage };
+PeekFocus PeekFocusWhenShownAgain(bool dialog_over_page, bool find_open, bool find_had_keyboard);
 
 // A key pressed while the Peek's page has the keyboard, as the window sees it before the page
 // does. Keys an input method takes (Esc that cancels a composition) never get here.
@@ -105,10 +126,10 @@ struct PeekKeyPress {
   bool modified = false;  // with Shift, Control, Option or Command
   bool key_down = false;  // going down, not coming up
 };
-// Whether the key closes the Peek before its page sees it: Esc alone, as it goes down. The page
-// doesn't get it, so a page that handles Esc itself (to close its own menu or dialog) can't keep
-// the Peek open.
-bool ClosesPeekBeforePage(const PeekKeyPress& key);
+// Whether the Peek takes the key before its page sees it: Esc alone, as it goes down, which closes
+// its find bar or the Peek (PeekEscapeActionFor). The page doesn't get it, so a page that handles
+// Esc itself (to close its own menu or dialog) can't keep the Peek open.
+bool PeekTakesKeyBeforePage(const PeekKeyPress& key);
 
 // How long the card takes to grow open, and to expand into a tab (docs/ux.md section 11).
 inline constexpr base::TimeDelta kPeekOpenDuration = base::Milliseconds(200);

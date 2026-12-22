@@ -486,6 +486,9 @@ groups, Teal makes cyan); the group menu changes it.
   backdrop also close it; Esc closes it even on a page that uses Esc itself (to close its own
   menu, say), as the page never gets it. A page that asks before it is left ("Leave site?") asks
   first.
+- **Find** (⌘F, ⌘G, ⇧⌘G) searches the Peek's page, in Chromium's find bar at the card's top right.
+  Esc closes the find bar first, wherever the keyboard is, and the next Esc the Peek. The find bar
+  closes when the Peek shows another page or its page becomes a tab.
 - The window stays usable while a Peek is open: dragging the backdrop moves the window, and
   dragging it within 5 pt of the window's edge resizes the window from that edge (from both edges
   within 16 pt of a corner), with the resize pointer showing there. A click on the backdrop, near
@@ -500,8 +503,8 @@ groups, Teal makes cyan); the group menu changes it.
   Peek belongs to the tab it opened over: showing another tab hides it, coming back to that tab
   shows it again as it was, and it closes with that tab (closed, or moved to another window or
   space). A Peek opened over another tab replaces it.
-- While a Peek is open, the page commands act on it: reload, stop, back, forward, zoom, Copy
-  URL and print (its print preview opens over the Peek); find, view source, DevTools, the address
+- While a Peek is open, the page commands act on it: reload, stop, back, forward, zoom, find,
+  Copy URL and print (its print preview opens over the Peek); view source, DevTools, the address
   (⌘L) and the like do nothing until it is a tab. The window's own commands (new tab, switch tab, ...) work as usual.
 - A page in a Peek has the ad blocker, the popup blocker, passwords and its dialogs (alert,
   confirm), as in a tab. It can't ask for permissions (camera, location, notifications, ...),

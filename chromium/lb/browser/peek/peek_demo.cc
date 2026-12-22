@@ -33,6 +33,8 @@
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/find_bar/find_bar.h"
+#include "chrome/browser/ui/find_bar/find_bar_controller.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
@@ -40,6 +42,8 @@
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "components/content_settings/browser/page_specific_content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
+#include "components/find_in_page/find_tab_helper.h"
+#include "components/find_in_page/find_types.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -102,7 +106,8 @@ constexpr base::TimeDelta kStepLimit = base::Seconds(15);
 
 // The page the links are clicked on: the left half is a link to b.html, the right half a
 // target=_blank link to c.html. b.html is all a link to c.html, and takes Esc for itself, as a
-// page with its own menus does. Both record when they loaded.
+// page with its own menus does; it has "needle" twice, to find, and "covered" where the find bar
+// opens. Both record when they loaded.
 // d.html asks before it is left ("Leave site?").
 constexpr char kPageA[] =
     "<!doctype html><title>Peek demo</title><script>window.lbLoaded = String(Math.random());"
@@ -112,7 +117,8 @@ constexpr char kPageA[] =
 constexpr char kPageB[] =
     "<!doctype html><title>Peek B</title><script>window.lbLoaded = String(Math.random());"
     "addEventListener('keydown', (e) => { if (e.key == 'Escape') e.preventDefault(); }, true);"
-    "</script><a href='c.html' style='position:fixed;inset:0'>c</a>";
+    "</script><p>needle, needle<b style='position:fixed;top:0;right:150px'>covered</b><a "
+    "href='c.html' style='position:fixed;inset:0'>c</a>";
 constexpr char kPageC[] = "<!doctype html><title>Peek C</title><p>c";
 // e.html handles clicks itself, as Gmail does: its top half is a row whose script passes the
 // user's click, modifiers and all, on to a link to b.html (a mail's link), and its bottom half a
@@ -658,9 +664,33 @@ class PeekDemo {
   }
   void AskAgain() {
     Check("form_not_sent_again_unasked", stamp_after_ == stamp_before_);
-    AskToResend(&PeekDemo::AcceptResend);
+    AskToResend(&PeekDemo::HideQuestion);
   }
+  // Shown again with the question up, the Peek leaves the keyboard to it: the page takes no keys.
+  void HideQuestion() {
+    before_switch_ = peek()->GetWeakPtr();
+    const int here = model()->GetIndexOfWebContents(page_.get());
+    model()->ActivateTabAt(here > 0 ? here - 1 : here + 1);
+    WaitFor("a tab switch to hide the question", Is(&PeekDemo::PeekHidden),
+            &PeekDemo::ShowQuestionAgain);
+  }
+  void ShowQuestionAgain() {
+    ShowPageA();
+    WaitFor("the question to show again", Is(&PeekDemo::QuestionShownAgain),
+            &PeekDemo::QuestionSettles);
+  }
+  // Which window has the keyboard is settled a moment later.
+  void QuestionSettles() { After(base::Milliseconds(300), &PeekDemo::AcceptResend); }
+  bool QuestionShownAgain() { return PeekShownAgain() && ResendQuestionUp(); }
   void AcceptResend() {
+    const bool question_active = ResendQuestion()->GetWidget()->IsActive();
+    if (question_active || browser_->GetWindow()->IsActive() ||
+        GetPeekWindowIsActiveForTesting(browser_.get())) {
+      Check("question_keeps_the_keyboard",
+            question_active && !PeekPageHasKeyboardForTesting(browser_.get()));
+    } else {
+      detail_ += " question_keeps_the_keyboard=not-checked(the window isn't active)";
+    }
     ResendQuestion()->AcceptDialog();
     After(base::Milliseconds(500), &PeekDemo::AfterAccept);
   }
@@ -701,6 +731,9 @@ class PeekDemo {
           !printing::PrintPreviewDialogController::GetInstance()->GetPrintPreviewForContents(
               page_.get()) &&
               PeekShowsB());
+    // As in a tab, nothing to find under a dialog.
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    Check("no_find_under_a_dialog", FindClosed());
     // Cancel, as the preview's own button does.
     printing::PrintPreviewDialogController::GetInstance()
         ->GetPrintPreviewForContents(peek())
@@ -716,7 +749,99 @@ class PeekDemo {
   }
   void AfterPrint() {
     Check("print_preview_cancels", true);
-    WaitFor("the Peek to settle", Is(&PeekDemo::PeekSettledB), &PeekDemo::PressEsc);
+    WaitFor("the Peek to settle", Is(&PeekDemo::PeekSettledB), &PeekDemo::FindInPeek);
+  }
+
+  // 2b. Find searches the Peek's page, in a find bar over its card, not the page under it; Find
+  // Next and Previous go through its matches. Esc closes the find bar and leaves the Peek.
+  bool FindOpen() { return GetPeekFindForTesting(browser_.get()).open; }
+  bool FindClosed() { return !FindOpen(); }
+  // At the card's top right. Its window is a little bigger than the bar, for the bar's shadow.
+  bool FindOverCard() {
+    const gfx::Rect find = GetPeekFindForTesting(browser_.get()).bounds;
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    return FindOpen() && !find.IsEmpty() && card.Contains(find.CenterPoint()) &&
+           find.y() >= card.y() && find.CenterPoint().x() > card.CenterPoint().x();
+  }
+  // Opens the find bar, then `next`: for what must cope with one open.
+  void OpenFind(Step next) {
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    WaitFor("the find bar", Is(&PeekDemo::FindOpen), next);
+  }
+  void FindInPeek() {
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    WaitFor("the find bar over the card", Is(&PeekDemo::FindOverCard), &PeekDemo::FindNeedle);
+  }
+  void FindNeedle() {
+    Check("find_opens_over_card", PeekShowsB());
+    Check("find_leaves_page_under_alone",
+          !find_in_page::FindTabHelper::FromWebContents(page_.get())->find_ui_active());
+    Check("find_takes_text", SetPeekFindTextForTesting(browser_.get(), u"needle"));
+    WaitFor("the matches in the Peek's page", Is(&PeekDemo::TwoMatches), &PeekDemo::FindNext);
+  }
+  std::u16string Matches() { return GetPeekFindForTesting(browser_.get()).matches; }
+  bool TwoMatches() { return Matches() == u"0/2" || Matches() == u"1/2"; }
+  bool OnFirstMatch() { return Matches() == u"1/2"; }
+  bool OnSecondMatch() { return Matches() == u"2/2"; }
+  void FindNext() {
+    Check("find_counts_matches", true);
+    if (OnFirstMatch()) {
+      return FindSecond();
+    }
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND_NEXT);
+    WaitFor("the first match", Is(&PeekDemo::OnFirstMatch), &PeekDemo::FindSecond);
+  }
+  void FindSecond() {
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND_NEXT);
+    WaitFor("the second match", Is(&PeekDemo::OnSecondMatch), &PeekDemo::FindBack);
+  }
+  void FindBack() {
+    if (base::CommandLine::ForCurrentProcess()->HasSwitch("lb-ui-snapshot-peek-find")) {
+      return;  // keep it open for the snapshot, which quits
+    }
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND_PREVIOUS);
+    WaitFor("the first match again", Is(&PeekDemo::OnFirstMatch), &PeekDemo::EscInFind);
+  }
+  void EscInFind() {
+    Check("find_next_and_previous", true);
+    PressKey(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
+    WaitFor("Esc to close the find bar", Is(&PeekDemo::FindClosed), &PeekDemo::CheckEscInFind);
+  }
+  void CheckEscInFind() {
+    Check("esc_closes_find_first", PeekShowsB() && IsPeekShownForTesting(browser_.get()));
+    OpenFind(&PeekDemo::FindUnderBar);
+  }
+  // The find bar moves off the match it covers, and is named for the page.
+  void FindUnderBar() {
+    Check("find_named_for_page",
+          GetPeekFindForTesting(browser_.get()).name.find(u"Peek B") != std::u16string::npos);
+    SetPeekFindTextForTesting(browser_.get(), u"covered");
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND_NEXT);
+    WaitFor("the find bar to move off its match", Is(&PeekDemo::FindClearOfMatch),
+            &PeekDemo::FindAgain);
+  }
+  bool FindClearOfMatch() {
+    const PeekFindShown find = GetPeekFindForTesting(browser_.get());
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    return find.matches == u"1/1" && find.bounds.x() >= card.x() &&
+           find.bounds.right() < card.right() - 150;
+  }
+  // Cmd+F again in the find bar, with nothing found: Esc there still gives the page the keyboard.
+  void FindAgain() {
+    Check("find_moves_off_match", true);
+    SetPeekFindTextForTesting(browser_.get(), u"nowhere");
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    Check("find_has_keyboard", GetPeekFindForTesting(browser_.get()).has_keyboard);
+    PressEscInPeekForTesting(browser_.get());
+    WaitFor("Esc in the find bar to close it", Is(&PeekDemo::FindOffScreen),
+            &PeekDemo::CheckKeyboardBack);
+  }
+  bool FindOffScreen() { return !GetPeekFindForTesting(browser_.get()).on_screen; }
+  void CheckKeyboardBack() {
+    Check("esc_gives_page_the_keyboard",
+          PeekPageHasKeyboardForTesting(browser_.get()) && PeekShowsB());
+    PressEsc();
   }
 
   // 3. Esc closes it, though its page takes Esc for itself.
@@ -727,15 +852,42 @@ class PeekDemo {
   void CheckEsc() {
     Check("esc_closes",
           model()->count() == tabs_ && model()->GetActiveWebContents() == page_.get());
-    PeekB(&PeekDemo::SendClickInPeek);
+    PeekB(&PeekDemo::FindBeforeTwoEscs);
+  }
+  // Two quick Escs close the find bar and the Peek: the second doesn't wait for the bar to slide
+  // away.
+  void FindBeforeTwoEscs() { OpenFind(&PeekDemo::PressTwoEscs); }
+  void PressTwoEscs() {
+    PressEscInPeekForTesting(browser_.get());
+    PressEscInPeekForTesting(browser_.get());
+    WaitFor("two Escs to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForReplace);
+  }
+  void PeekForReplace() {
+    Check("two_escs_close_peek", model()->count() == tabs_);
+    PeekB(&PeekDemo::FindWhileLoading);
   }
 
-  // 4. Shift+click inside the Peek replaces its page; the Close button closes it.
+  // 4. Shift+click inside the Peek replaces its page (the find bar closes with the old one, and
+  // opens for the new one); the Close button closes it. A find bar opened while a page loads is
+  // for that page: it stays.
+  void FindWhileLoading() {
+    chrome::ExecuteCommand(browser_.get(), IDC_RELOAD);
+    chrome::ExecuteCommand(browser_.get(), IDC_FIND);
+    After(base::Milliseconds(500), &PeekDemo::FindWhileLoadingLoaded);
+  }
+  void FindWhileLoadingLoaded() {
+    WaitFor("the page searched while loading", Is(&PeekDemo::PeekLoaded),
+            &PeekDemo::CheckFindStayed);
+  }
+  void CheckFindStayed() {
+    Check("find_opened_while_loading_stays", FindOpen());
+    SendClickInPeek();
+  }
   void SendClickInPeek() {
     replaced_ = peek()->GetWeakPtr();
     next_click_ = base::TimeTicks();
     WaitFor("the Peek's page to be replaced", Is(&PeekDemo::ClickedPeekShowsC),
-            &PeekDemo::ClickClose);
+            &PeekDemo::FindAfterReplace);
   }
   // Clicks until the page takes it: a page that has just appeared may miss the first one.
   bool ClickedPeekShowsC() {
@@ -747,6 +899,10 @@ class PeekDemo {
       next_click_ = base::TimeTicks::Now() + base::Milliseconds(500);
     }
     return false;
+  }
+  void FindAfterReplace() {
+    Check("find_closes_with_its_page", FindClosed());
+    OpenFind(&PeekDemo::ClickClose);
   }
   void ClickClose() {
     Check("shift_click_in_peek_replaces", peek() != replaced_.get() && model()->count() == tabs_);
@@ -779,8 +935,10 @@ class PeekDemo {
   void PeekForBackdrop() {
     Check("close_tab_command_closes_peek_only",
           model()->count() == tabs_ && model()->GetActiveWebContents() == page_.get());
-    PeekB(&PeekDemo::ClickBackdrop);
+    PeekB(&PeekDemo::FindBeforeBackdrop);
   }
+  // The Peek also goes with its find bar open.
+  void FindBeforeBackdrop() { OpenFind(&PeekDemo::ClickBackdrop); }
   void ClickBackdrop() {
     ClickPeekBackdropForTesting(browser_.get());
     WaitFor("the backdrop to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForWindowDrag);
@@ -791,8 +949,10 @@ class PeekDemo {
   // leaves it out, and the Peek covers the window again once it slides out.
   void PeekForWindowDrag() {
     Check("backdrop_closes", model()->count() == tabs_);
-    PeekB(&PeekDemo::DragWindow);
+    PeekB(&PeekDemo::FindBeforeDrag);
   }
+  // Its find bar follows it.
+  void FindBeforeDrag() { OpenFind(&PeekDemo::DragWindow); }
   gfx::Rect WindowBounds() { return browser_->GetWindow()->GetBounds(); }
   void DragWindow() {
     window_start_ = window_before_ = WindowBounds();
@@ -813,6 +973,7 @@ class PeekDemo {
   }
   void CheckMoved() {
     Check("backdrop_drag_moves_window", PeekCoversWindow());
+    Check("find_follows_moved_window", FindOverCard());
     window_before_ = WindowBounds();
     const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
     // At the window's right edge, below the buttons beside the card.
@@ -833,7 +994,8 @@ class PeekDemo {
     const gfx::Rect page = GetPeekPageBoundsForTesting(browser_.get());
     const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
     return WindowNarrower() && PeekCoversWindow() && card.x() > page.x() &&
-           card.right() < page.right();
+           card.right() < page.right() && FindOverCard() &&
+           GetPeekFindForTesting(browser_.get()).bounds.right() <= card.right() + 1;
   }
   void WaitForResize() {
     WaitFor("the Peek to follow the resized window", Is(&PeekDemo::PeekFollowedResize),
@@ -891,7 +1053,32 @@ class PeekDemo {
     VerticalTabStripRegionView* strip = Strip();
     return strip && strip->width() == kHiddenSidebarEdgeWidth && !strip->lb_over_page();
   }
-  void PeekOverHiddenSidebar() { PeekB(&PeekDemo::SlideSidebarIn); }
+  void PeekOverHiddenSidebar() { PeekB(&PeekDemo::FindBeforeSidebar); }
+  // The sidebar shown under the Peek (Cmd+S) moves the card, and the find bar with it.
+  void FindBeforeSidebar() { OpenFind(&PeekDemo::ShowSidebarUnderPeek); }
+  void ShowSidebarUnderPeek() {
+    card_before_ = GetPeekCardBoundsForTesting(browser_.get());
+    find_gap_ = FindGap();
+    tabs::VerticalTabStripStateController::From(browser_.get())->RequestCollapse(false);
+    WaitFor("the sidebar to move the card", Is(&PeekDemo::CardMovedBySidebar),
+            &PeekDemo::FindBesideSidebar);
+  }
+  bool CardMovedBySidebar() {
+    const gfx::Rect card = GetPeekCardBoundsForTesting(browser_.get());
+    const bool settled = card == card_last_;
+    card_last_ = card;
+    return settled && card.right() != card_before_.right();
+  }
+  void FindBesideSidebar() {
+    Check("find_follows_card_beside_sidebar", FindOverCard() && FindGap() == find_gap_);
+    tabs::VerticalTabStripStateController::From(browser_.get())->RequestCollapse(true);
+    WaitFor("the sidebar to hide again", Is(&PeekDemo::SidebarHidden), &PeekDemo::SlideSidebarIn);
+  }
+  // How far the find bar is from the card's right edge.
+  int FindGap() {
+    return GetPeekCardBoundsForTesting(browser_.get()).right() -
+           GetPeekFindForTesting(browser_.get()).bounds.right();
+  }
   void SlideSidebarIn() {
     Check("peek_over_hidden_sidebar_covers_window", PeekCoversWindow());
     // Chromium slides a hidden sidebar in only in the active window. If macOS kept another app
@@ -1060,7 +1247,13 @@ class PeekDemo {
   }
   void ReadStampInPeek() {
     Read(peek(), u"window.lbLoaded", &stamp_before_);
-    WaitFor("the page's load stamp", Is(&PeekDemo::HaveStampBefore), &PeekDemo::OpenAsTab);
+    WaitFor("the page's load stamp", Is(&PeekDemo::HaveStampBefore), &PeekDemo::FindBeforeTab);
+  }
+  // Its find bar is the Peek's, and closes before the page becomes a tab.
+  void FindBeforeTab() { OpenFind(&PeekDemo::FindNothingBeforeTab); }
+  void FindNothingBeforeTab() {
+    SetPeekFindTextForTesting(browser_.get(), u"nowhere");
+    OpenAsTab();
   }
   bool HaveStampBefore() { return !stamp_before_.empty(); }
   void OpenAsTab() {
@@ -1092,8 +1285,76 @@ class PeekDemo {
     Check("open_as_tab",
           model()->count() == tabs_ + 1 && model()->GetIndexOfWebContents(moved_.get()) ==
                                                model()->GetIndexOfWebContents(page_.get()) + 1);
+    Check("find_closed_in_tab",
+          !find_in_page::FindTabHelper::FromWebContents(moved_.get())->find_ui_active());
+    // The tab's find bar gives the keyboard back to the page, though it was searched in the Peek.
+    moved_->Focus();  // the demo's window may be behind another app's
+    FindBarController* find = FindBarController::From(browser_.get());
+    find->Show(/*find_next=*/false, /*forward_direction=*/true);
+    find->SetText(u"nowhere");
+    find->EndFindSession(find_in_page::SelectionAction::kKeep, find_in_page::ResultAction::kKeep);
+    Check("tab_find_gives_page_the_keyboard", !find->find_bar()->HasFocus());
     Check("not_reloaded", stamp_before_ != "-" && stamp_before_ == stamp_after_);
     Check("in_history", in_history_.value_or(false));
+    find->Show(/*find_next=*/false, /*forward_direction=*/true);
+    find->SetText(u"covered");
+    find->Show(/*find_next=*/true, /*forward_direction=*/true);
+    WaitFor("the tab's find bar to move off its match", Is(&PeekDemo::TabFindClearOfMatch),
+            &PeekDemo::NarrowTab);
+  }
+  // In a tab too the find bar moves off the match it covers, though the sidebar is beside the page;
+  // but where that would put it over the sidebar it stays.
+  gfx::Rect TabFindBounds() {
+    return FindBarController::From(browser_.get())
+        ->find_bar()
+        ->GetHostWidget()
+        ->GetWindowBoundsInScreen();
+  }
+  bool TabFindClearOfMatch() {
+    const gfx::Rect page = moved_->GetViewBounds();
+    return TabFindBounds().x() >= page.x() && TabFindBounds().right() < page.right() - 150;
+  }
+  void NarrowTab() {
+    Check("tab_find_moves_off_match", true);
+    window_start_ = WindowBounds();
+    gfx::Rect narrow = window_start_;
+    narrow.set_width(narrow.width() - moved_->GetViewBounds().width() + 520);
+    browser_->GetWindow()->SetBounds(narrow);
+    WaitFor("the narrow page", Is(&PeekDemo::TabNarrow), &PeekDemo::ReadNarrowTab);
+  }
+  bool TabNarrow() { return moved_->GetViewBounds().width() <= 520; }
+  // The page knows its new width too: it says where the match is.
+  void ReadNarrowTab() {
+    Read(moved_.get(), u"String(document.querySelector('b').getBoundingClientRect().right)",
+         &match_right_);
+    WaitFor("the narrow page's match", Is(&PeekDemo::HaveMatchRight), &PeekDemo::MatchInNarrowTab);
+  }
+  bool HaveMatchRight() { return !match_right_.empty(); }
+  void MatchInNarrowTab() {
+    if (match_right_ == "370") {  // 520 - 150: laid out
+      return FindInNarrowTab();
+    }
+    if (++narrow_reads_ < 20) {
+      return After(base::Milliseconds(100), &PeekDemo::ReadNarrowTab);
+    }
+    // macOS lays out no page in a window nobody can see (a locked screen): say so.
+    detail_ += " tab_find_stays_off_sidebar=not-checked(the window can't be seen)";
+    AfterNarrowTab();
+  }
+  void FindInNarrowTab() {
+    FindBarController::From(browser_.get())->Show(/*find_next=*/true, /*forward_direction=*/true);
+    After(base::Milliseconds(300), &PeekDemo::AfterTabFind);
+  }
+  void AfterTabFind() {
+    LOG(INFO) << "lb demo: peek the tab's find bar at " << TabFindBounds().ToString() << ", page "
+              << moved_->GetViewBounds().ToString();
+    Check("tab_find_stays_off_sidebar", TabFindBounds().x() >= moved_->GetViewBounds().x() - 10);
+    AfterNarrowTab();
+  }
+  void AfterNarrowTab() {
+    FindBarController::From(browser_.get())
+        ->EndFindSession(find_in_page::SelectionAction::kKeep, find_in_page::ResultAction::kKeep);
+    browser_->GetWindow()->SetBounds(window_start_);
     tabs_ = model()->count();
     ShowPageA();
     ShiftClick(page_.get(), 0.75f, 0.5f);
@@ -1116,15 +1377,19 @@ class PeekDemo {
                                     moved->IsSplit() && page->IsSplit() &&
                                     moved->GetSplit() == page->GetSplit());
     tabs_ = model()->count();
-    PeekB(&PeekDemo::SwitchTab);
+    PeekB(&PeekDemo::FindBeforeSwitch);
   }
 
   // 11. Beside a split view no second split is offered; showing another tab hides the Peek, and
-  // showing its tab again brings the same Peek back.
+  // showing its tab again brings the same Peek back, its find bar with it.
+  void FindBeforeSwitch() { OpenFind(&PeekDemo::SwitchTab); }
   void SwitchTab() {
     Check("no_split_when_split",
           !IsPeekControlShownForTesting(browser_.get(), PeekControl::kOpenInSplitView));
     before_switch_ = peek()->GetWeakPtr();
+    // The window is in front of the Peek's by then, as when a tab in the slid-in sidebar is
+    // clicked.
+    browser_->GetWindow()->Activate();
     model()->ActivateTabAt(model()->GetIndexOfWebContents(moved_.get()));
     WaitFor("a tab switch to hide Peek", Is(&PeekDemo::PeekHidden), &PeekDemo::SwitchBack);
   }
@@ -1133,6 +1398,7 @@ class PeekDemo {
     Check("tab_switch_hides", before_switch_ && peek() == before_switch_.get() &&
                                   model()->count() == tabs_ &&
                                   !ClosePeek(browser_.get()));  // Cmd+W isn't the hidden Peek's
+    Check("tab_switch_hides_find", FindOffScreen());
     model()->ActivateTabAt(model()->GetIndexOfWebContents(page_.get()));
     WaitFor("its tab to show Peek again", Is(&PeekDemo::PeekShownAgain),
             &PeekDemo::CloseShownAgain);
@@ -1143,6 +1409,13 @@ class PeekDemo {
   }
   void CloseShownAgain() {
     Check("tab_back_shows", PeekShowsB() && model()->count() == tabs_);
+    Check("tab_back_shows_find", FindOverCard() && !FindOffScreen());
+    // It takes the keyboard back only in the window in front (see SlideSidebarIn).
+    if (GetPeekWindowIsActiveForTesting(browser_.get())) {
+      Check("find_keeps_the_keyboard", GetPeekFindForTesting(browser_.get()).has_keyboard);
+    } else {
+      detail_ += " find_keeps_the_keyboard=not-checked(the window isn't active)";
+    }
     ClosePeek(browser_.get());
     WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForLeave);
   }
@@ -1260,10 +1533,27 @@ class PeekDemo {
                                 TabCloseTypes::CLOSE_NONE);
     clicks_ = 0;
     WaitFor("another tab from the little window", Is(&PeekDemo::LittleCmdClickedTab),
+            &PeekDemo::PeekInClosingLittle);
+  }
+  void PeekInClosingLittle() {
+    Check("little_window_notice_again", BackgroundTabNoticeForTesting(little_.get()).has_value());
+    // A Peek with its find bar open goes with the window too.
+    next_click_ = base::TimeTicks();
+    WaitFor("a Peek in the closing little window", Is(&PeekDemo::ClickedLittlePeekSettled),
+            &PeekDemo::FindInClosingLittle);
+  }
+  void FindInClosingLittle() {
+    chrome::ExecuteCommand(little_.get(), IDC_FIND);
+    WaitFor("the find bar in the little window", Is(&PeekDemo::LittleFindOpen),
             &PeekDemo::CloseLittleWithNotice);
   }
+  bool LittleFindOpen() { return little_ && GetPeekFindForTesting(little_.get()).open; }
   void CloseLittleWithNotice() {
-    Check("little_window_notice_again", BackgroundTabNoticeForTesting(little_.get()).has_value());
+    Check("little_window_find", true);
+    // Shown again if the Peek took longer than its time.
+    if (!BackgroundTabNoticeForTesting(little_.get())) {
+      ShowNotice(little_.get(), u"Peek demo", u"Peek demo", base::DoNothing());
+    }
     little_->GetWindow()->Close();
     After(base::Seconds(1), &PeekDemo::CheckNoticeGone);
   }
@@ -1418,6 +1708,11 @@ class PeekDemo {
   GURL url_a_, url_b_, url_c_, url_d_, url_e_;
   int tabs_ = 0;
   gfx::Rect smallest_card_;
+  std::string match_right_;
+  int narrow_reads_ = 0;
+  int find_gap_ = 0;
+  gfx::Rect card_before_;
+  gfx::Rect card_last_;
   // The window before a drag on the backdrop, and the drag.
   gfx::Rect window_start_;
   gfx::Rect window_before_;

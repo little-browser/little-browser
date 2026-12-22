@@ -34,13 +34,14 @@ namespace lb {
 // (less a margin, with the page's site above the card) and a little narrower than the page, which
 // grows from the click point while the window dims. Round buttons beside it: "Close", "Open as
 // tab" (the page becomes a tab and isn't reloaded), "Open in split view" (the same, paired with the
-// page under it) and "Reload"; Esc, Cmd+W or a click on the backdrop also close it, after the
-// page's own "Leave site?" if it asks. One per window: another Shift+click replaces it. It belongs
-// to the tab it opened over: showing another tab hides it, showing that tab again brings it back as
-// it was, and it closes with that tab. The page in it has the helpers a tab's page has from its
-// first load (the ad blocker, the popup blocker, passwords, ...), but it can't ask for permissions
-// or go fullscreen until it is a tab. The window stays the user's: a drag on the backdrop moves it,
-// or resizes it from the edge the drag starts at, and a hidden sidebar slides in above the Peek.
+// page under it) and "Reload"; Esc (after its find bar, if open), Cmd+W or a click on the backdrop
+// also close it, after the page's own "Leave site?" if it asks. One per window: another Shift+click
+// replaces it. It belongs to the tab it opened over: showing another tab hides it, showing that tab
+// again brings it back as it was, and it closes with that tab. The page in it has the helpers a
+// tab's page has from its first load (the ad blocker, the popup blocker, passwords, ...), but it
+// can't ask for permissions or go fullscreen until it is a tab. The window stays the user's: a drag
+// on the backdrop moves it, or resizes it from the edge the drag starts at, and a hidden sidebar
+// slides in above the Peek.
 
 // Hooks in Chromium's BrowserWebContentsDelegate (patches/lb/peek-hooks.patch).
 //
@@ -97,12 +98,12 @@ size_t BackgroundTabNoticeCountForTesting();
 // the Peek takes the pointer's moves over it (lb::SlidesSidebarInUnderPeek).
 bool IsPeekOpen(const views::Widget* browser_widget);
 
-// Closes the window's Peek, as Esc does, if it shows one. True if one was showing.
+// Closes the window's Peek, as its Close button does, if it shows one. True if one was showing.
 bool ClosePeek(BrowserWindowInterface* browser);
 
-// A browser command (keyboard, menu) while the window shows a Peek: closes the Peek, runs on the
-// Peek's page, or does nothing, instead of acting on the page under it (PeekCommandActionFor).
-// False if the window has no Peek or the command is the window's.
+// A browser command (keyboard, menu) while the window shows a Peek: closes the Peek (or, for Stop,
+// its find bar first), runs on the Peek's page, or does nothing, instead of acting on the page
+// under it (PeekCommandActionFor). False if the window has no Peek or the command is the window's.
 bool HandlePeekCommand(BrowserWindowInterface* browser, int command_id);
 
 // For --lb-sidebar-demo=peek.
@@ -129,6 +130,29 @@ bool IsPeekAnimatingForTesting(BrowserWindowInterface* browser);
 bool IsPeekControlShownForTesting(BrowserWindowInterface* browser, PeekControl control);
 // Whether the Peek has the keyboard (its window is the key window).
 bool IsPeekActiveForTesting(BrowserWindowInterface* browser);
+// The Peek's find bar (Cmd+F): whether it is open, whether it is on screen (hidden with its Peek),
+// whether it has the keyboard, its text, its match count ("1/3"), its name for screen readers and
+// where it is, in screen coordinates.
+struct PeekFindShown {
+  bool open = false;
+  bool on_screen = false;
+  bool has_keyboard = false;
+  std::u16string text;
+  std::u16string matches;
+  std::u16string name;
+  gfx::Rect bounds;
+};
+PeekFindShown GetPeekFindForTesting(BrowserWindowInterface* browser);
+// Searches for `text` in the Peek's open find bar, without changing the find text macOS shares
+// between apps. False if it isn't open.
+bool SetPeekFindTextForTesting(BrowserWindowInterface* browser, const std::u16string& text);
+// Whether the Peek's window is the active one: only then does the keyboard move with the Peek.
+bool GetPeekWindowIsActiveForTesting(BrowserWindowInterface* browser);
+// Whether the Peek's page has the keyboard, in its window.
+bool PeekPageHasKeyboardForTesting(BrowserWindowInterface* browser);
+// Esc, pressed while the page leaves the key alone or the find bar has the keyboard. False if
+// nothing took it.
+bool PressEscInPeekForTesting(BrowserWindowInterface* browser);
 // The site label shown above the card: its text, its tooltip and whether it has an icon.
 struct PeekSiteShown {
   std::u16string text;

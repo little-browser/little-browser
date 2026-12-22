@@ -14,6 +14,7 @@
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "base/i18n/rtl.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -49,6 +50,9 @@
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+#include "chrome/browser/ui/find_bar/find_bar.h"
+#include "chrome/browser/ui/find_bar/find_bar_controller.h"
+#include "chrome/browser/ui/find_bar/find_bar_state.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tab_modal_confirm_dialog.h"
@@ -57,6 +61,8 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/browser/ui/views/find_bar_host.h"
+#include "chrome/browser/ui/views/find_bar_owner.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/common/pref_names.h"
@@ -64,6 +70,8 @@
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
+#include "components/find_in_page/find_tab_helper.h"
+#include "components/find_in_page/find_types.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/infobars/content/content_infobar_manager.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -75,6 +83,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/security_state/core/security_state.h"
 #include "components/split_tabs/split_tab_visual_data.h"
+#include "components/strings/grit/components_strings.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/vector_icons/vector_icons.h"
 #include "components/web_modal/web_contents_modal_dialog_host.h"
@@ -111,10 +120,13 @@
 #include "ui/base/accelerators/accelerator_manager.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
+#include "ui/base/mojom/ui_base_types.mojom-shared.h"
 #include "ui/base/ui_base_features.h"
+#include "ui/base/unowned_user_data/unowned_user_data_host.h"
 #include "ui/color/color_id.h"
 #include "ui/compositor/layer.h"
 #include "ui/display/screen.h"
@@ -134,6 +146,7 @@
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/geometry/transform_util.h"
+#include "ui/gfx/scrollbar_size.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
@@ -150,6 +163,7 @@
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
 #include "ui/views/widget/widget_observer.h"
 
 // A page shown in a Peek before it becomes a tab. Chromium attaches the observers every page has
@@ -157,10 +171,9 @@
 // when it joins a tab strip, which a page in a Peek hasn't. So this attaches, before the page's
 // first navigation, those a page needs while it is in a Peek and that must have seen that
 // navigation once it is a tab, as Chromium's prerendering does for the pages it later turns into
-// tabs, in TabFeatures::Init's order: the session id, zoom, infobars and the autofill client come
-// first, because the password manager's client observes the autofill client's managers (it
-// dereferences the client) and the page's zoom commands need the zoom controller. TabFeatures
-// reuses any that exist.
+// tabs, and what the Peek's own commands use: zoom, printing, the page's dialogs and find in page.
+// The autofill client comes before the password manager's client, which observes the autofill
+// client's managers (it dereferences the client). TabFeatures reuses any that exist.
 
 class PreviewTab {
  public:
@@ -192,6 +205,7 @@ class PreviewTab {
 #endif
     // Dialogs over the page (print preview); the Peek hosts them while it shows the page.
     web_modal::WebContentsModalDialogManager::CreateForWebContents(contents);
+    FindBarState::ConfigureWebContents(contents);  // find in page
   }
 };
 
@@ -882,6 +896,118 @@ class PeekView : public views::View {
 BEGIN_METADATA(PeekView)
 END_METADATA
 
+// The Peek's find bar: Chromium's own, over the Peek's page. The window's find bar serves its tabs
+// and lies under the Peek, so the Peek has one of its own, a child of the Peek's widget. Made the
+// first time the user searches; it follows the page the Peek shows.
+class PeekFind : public FindBarOwner {
+ public:
+  // `host` is this find bar's own (the browser's holds the window's find bar), and outlives it.
+  // `page_bounds` gives the Peek's page in `widget`'s coordinates.
+  PeekFind(ui::UnownedUserDataHost& host,
+           BrowserWindowInterface& browser,
+           views::Widget* widget,
+           views::View* page_view,
+           base::RepeatingCallback<gfx::Rect()> page_bounds,
+           content::WebContents* contents)
+      : FindBarOwner(host),
+        widget_(widget),
+        page_view_(page_view),
+        page_bounds_(std::move(page_bounds)),
+        off_the_record_(browser.GetProfile()->IsOffTheRecord()) {
+    // Not in the initializers: making the find bar asks this owner about itself.
+    auto bar = std::make_unique<FindBarHost>(this);
+    host_ = bar.get();
+    controller_ = std::make_unique<FindBarController>(browser, host, std::move(bar), contents);
+  }
+  PeekFind(const PeekFind&) = delete;
+  PeekFind& operator=(const PeekFind&) = delete;
+  ~PeekFind() override {
+    LeavePage();
+    host_ = nullptr;
+  }
+
+  FindBarController* controller() { return controller_.get(); }
+  FindBar* bar() { return controller_->find_bar(); }
+  // Not while it slides away: the next Esc is the Peek's already.
+  bool open() {
+    return controller_->web_contents() &&
+           find_in_page::FindTabHelper::FromWebContents(controller_->web_contents())
+               ->find_ui_active();
+  }
+
+  // Whether it has the keyboard, or gets it back when its window, which another is in front of, is
+  // in front again.
+  bool HasKeyboard() {
+    if (bar()->HasFocus()) {
+      return true;
+    }
+    views::FocusManager* focus = widget_->GetFocusManager();
+    views::View* stored = focus ? focus->GetStoredFocusView() : nullptr;
+    return stored && host_->GetHostWidget()->GetRootView()->Contains(stored);
+  }
+
+  // Find, Find Next and Find Previous.
+  void Show(bool find_next, bool forward) {
+    // The keyboard goes by way of the page, so that the bar remembers the page as what to give it
+    // back to: not itself, when pressed again there, nor nothing, when the window had it.
+    page_view_->RequestFocus();
+    bar()->UpdateFindBarForChangedWebContents();  // its name has the page's title, now loaded
+    controller_->Show(find_next, forward);
+  }
+
+  // The page leaves the Peek, or goes: the search ends, its match staying selected, and the find
+  // bar closes for good.
+  void LeavePage() {
+    if (!controller_->web_contents()) {
+      return;
+    }
+    // Off the find bar before it hides, so that it gives up Esc, and to the page's place, where
+    // the next page shows.
+    if (bar()->HasFocus()) {
+      page_view_->RequestFocus();
+    }
+    find_in_page::FindTabHelper::FromWebContents(controller_->web_contents())
+        ->StopFinding(find_in_page::SelectionAction::kKeep);
+    host_->ForgetExternalFocus();  // else it goes with the page, and points here
+    controller_->ChangeWebContents(nullptr);
+  }
+
+  // Closes the find bar, as its own Close button does; the page gets the keyboard back.
+  void End() {
+    controller_->EndFindSession(find_in_page::SelectionAction::kKeep,
+                                find_in_page::ResultAction::kKeep);
+  }
+
+  // FindBarOwner:
+  views::Widget* GetOwnerWidget() override { return widget_; }
+  // Within the page, beside its scrollbar, as over a tab's page.
+  gfx::Rect GetFindBarBoundingBox() override {
+    gfx::Rect page = page_bounds_.Run();
+    page.Inset(base::i18n::IsRTL() ? gfx::Insets::TLBR(0, gfx::scrollbar_size(), 0, 0)
+                                   : gfx::Insets::TLBR(0, 0, 0, gfx::scrollbar_size()));
+    return page;
+  }
+  gfx::Rect GetFindBarClippingBox() override { return page_bounds_.Run(); }
+  bool IsOffTheRecord() const override { return off_the_record_; }
+  views::Widget* GetWidgetForAnchoring() override { return widget_; }
+  std::u16string GetFindBarAccessibleWindowTitle() override {
+    return l10n_util::GetStringFUTF16(IDS_FIND_IN_PAGE_ACCESSIBLE_TITLE,
+                                      controller_ && controller_->web_contents()
+                                          ? controller_->web_contents()->GetTitle()
+                                          : std::u16string());
+  }
+  void OnFindBarVisibilityChanged(gfx::Rect visible_bounds) override {}
+  void CloseOverlappingBubbles() override {}
+
+ private:
+  const raw_ptr<views::Widget> widget_;
+  const raw_ptr<views::View> page_view_;
+  base::RepeatingCallback<gfx::Rect()> page_bounds_;
+  const bool off_the_record_;
+  std::unique_ptr<FindBarController> controller_;
+  raw_ptr<FindBarHost> host_ = nullptr;  // the controller's find bar
+};
+
 // One window's Peek. Owned by Peeks(); deletes itself (soon) when it closes.
 class Peek : public content::WebContentsDelegate,
              public content::WebContentsObserver,
@@ -901,7 +1027,8 @@ class Peek : public content::WebContentsDelegate,
     for (web_modal::ModalDialogHostObserver& observer : dialog_host_observers_) {
       observer.OnHostDestroying();
     }
-    // The widget (and its WebView) goes before the page it shows.
+    // The widget (and its WebView) goes before the page it shows, and its find bar before both.
+    find_.reset();
     widget_.reset();
     if (contents_) {
       contents_->SetDelegate(nullptr);
@@ -916,6 +1043,8 @@ class Peek : public content::WebContentsDelegate,
   bool animating() const { return animation_.is_animating(); }
   // Showing, not hidden while the window shows another tab than its own (PeekTabActionFor).
   bool shown() const { return !hidden_ && !closing_; }
+  // Its find bar; null until the user searches.
+  PeekFind* find() { return find_.get(); }
 
   // Opens the Peek with `contents`, growing from the mouse pointer.
   void Open(std::unique_ptr<content::WebContents> contents) {
@@ -994,6 +1123,7 @@ class Peek : public content::WebContentsDelegate,
     web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get())->SetDelegate(this);
     Observe(contents_.get());
     view_->web_view()->SetWebContents(contents_.get());
+    find_.reset();  // off the page before; the next search makes one for this page
     UpdateSite();
   }
 
@@ -1033,7 +1163,7 @@ class Peek : public content::WebContentsDelegate,
     }
     closing_ = true;
     animation_.Stop();
-    DeleteContentsSoon();
+    DeleteContentsSoon();  // off the find bar too, which goes with this: its key may have closed it
     browser_widget_observation_.Reset();
     page_view_observation_.Reset();
     strip_observation_.Reset();
@@ -1053,6 +1183,18 @@ class Peek : public content::WebContentsDelegate,
       std::unique_ptr<Peek> self = std::move(it->second);
       Peeks().erase(it);
       base::SingleThreadTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(self));
+    }
+  }
+
+  // Esc: closes the find bar if it is open, else the Peek (PeekEscapeActionFor).
+  void Escape() {
+    switch (PeekEscapeActionFor(find_ && find_->open())) {
+      case PeekEscapeAction::kCloseFind:
+        find_->End();
+        return;
+      case PeekEscapeAction::kClosePeek:
+        RequestClose();
+        return;
     }
   }
 
@@ -1083,6 +1225,9 @@ class Peek : public content::WebContentsDelegate,
         return false;
       case PeekCommandAction::kClosePeek:
         RequestClose();
+        return true;
+      case PeekCommandAction::kEscape:
+        Escape();
         return true;
       case PeekCommandAction::kIgnore:
         return true;
@@ -1245,8 +1390,8 @@ class Peek : public content::WebContentsDelegate,
     return false;
   }
 
-  // Esc closes the Peek before the page sees it (lb::ClosesPeekBeforePage), so a page that
-  // handles Esc itself can't keep it open. Other keys go to the page first.
+  // Esc closes the find bar or the Peek before the page sees it (lb::PeekTakesKeyBeforePage), so a
+  // page that handles Esc itself can't keep them open. Other keys go to the page first.
   content::KeyboardEventProcessingResult PreHandleKeyboardEvent(
       content::WebContents* source,
       const input::NativeWebKeyboardEvent& event) override {
@@ -1255,10 +1400,10 @@ class Peek : public content::WebContentsDelegate,
         .modified = (event.GetModifiers() & blink::WebInputEvent::kKeyModifiers) != 0,
         .key_down = event.GetType() == blink::WebInputEvent::Type::kRawKeyDown};
     // While the Peek expands into a tab or closes it can't close again: the key goes on as usual.
-    if (closing_ || expanding_ || !ClosesPeekBeforePage(key)) {
+    if (closing_ || expanding_ || !PeekTakesKeyBeforePage(key)) {
       return content::KeyboardEventProcessingResult::NOT_HANDLED;
     }
-    RequestClose();
+    Escape();
     return content::KeyboardEventProcessingResult::HANDLED;
   }
   bool HandleKeyboardEvent(content::WebContents* source,
@@ -1333,6 +1478,7 @@ class Peek : public content::WebContentsDelegate,
   }
   void OnWidgetDestroying(views::Widget* widget) override {
     Close();
+    find_.reset();  // its controller refers to the window
     browser_widget_ = nullptr;
   }
 
@@ -1376,6 +1522,7 @@ class Peek : public content::WebContentsDelegate,
     if (animation_.is_animating()) {
       animation_.End();  // opening: it comes back open
     }
+    find_had_keyboard_ = find_ && find_->HasKeyboard();
     if (widget_) {
       widget_->Hide();
     }
@@ -1396,8 +1543,34 @@ class Peek : public content::WebContentsDelegate,
     }
     widget_->Show();
     widget_->Activate();
-    if (view_) {
-      view_->web_view()->RequestFocus();
+    if (!view_) {
+      return;
+    }
+    switch (PeekFocusWhenShownAgain(PageState().dialog_over_page, find_ && find_->open(),
+                                    find_had_keyboard_)) {
+      case PeekFocus::kDialog:
+        web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get())
+            ->FocusTopmostDialog();
+        ActivateDialog();
+        break;
+      case PeekFocus::kFindBar:
+        find_->bar()->SetFocusAndSelection();
+        break;
+      case PeekFocus::kPage:
+        view_->web_view()->RequestFocus();
+        break;
+    }
+  }
+
+  // Makes the dialog over the page the window that gets the keys: FocusTopmostDialog() only picks
+  // the view in it that does. Only the topmost of a page's dialogs is visible. One not visible yet
+  // takes the keys itself as it shows.
+  void ActivateDialog() {
+    for (views::Widget* child : views::Widget::GetAllChildWidgets(widget_->GetNativeView())) {
+      if (child != widget_.get() && child->IsVisible() && child->widget_delegate() &&
+          child->widget_delegate()->GetModalType() == ui::mojom::ModalType::kChild) {
+        child->Activate();
+      }
     }
   }
 
@@ -1419,12 +1592,20 @@ class Peek : public content::WebContentsDelegate,
     }
     if (expanding_ && !closing_) {  // Close() stops the animation too
       MoveIntoTab(split_);
+      return;
+    }
+    if (find_) {
+      find_->bar()->MoveWindowIfNecessary();  // opened while the card grew
     }
   }
 
   // ui::AcceleratorTarget (Esc, Cmd+W):
   bool AcceleratorPressed(const ui::Accelerator& accelerator) override {
-    RequestClose();
+    if (accelerator.key_code() == ui::VKEY_ESCAPE) {
+      Escape();
+    } else {
+      RequestClose();
+    }
     return true;
   }
   bool CanHandleAccelerators() const override { return !closing_; }
@@ -1472,6 +1653,9 @@ class Peek : public content::WebContentsDelegate,
     if (!contents_) {
       return nullptr;
     }
+    if (find_) {
+      find_->LeavePage();
+    }
     if (view_) {
       view_->web_view()->SetWebContents(nullptr);
     }
@@ -1518,6 +1702,30 @@ class Peek : public content::WebContentsDelegate,
     }
   }
 
+  PeekPageState PageState() const {
+    const auto* dialogs =
+        contents_ ? web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get())
+                  : nullptr;
+    return {.leaving = closing_ || expanding_,
+            .has_page = !!contents_,
+            .crashed = contents_ && contents_->IsCrashed(),
+            .dialog_over_page = dialogs && dialogs->IsDialogActive()};
+  }
+
+  // Find, Find Next and Find Previous, in the Peek's page.
+  void Find(bool find_next, bool forward) {
+    if (!PeekPageTakesOverlay(PageState())) {
+      return;
+    }
+    if (!find_) {
+      find_ = std::make_unique<PeekFind>(
+          find_host_, *browser_, widget_.get(), view_->web_view(),
+          base::BindRepeating(&Peek::PageInWidget, base::Unretained(this)), contents_.get());
+    }
+    find_->Show(find_next, forward);
+    MaybeScheduleUiSnapshot(find_->bar()->GetHostWidget(), "lb-ui-snapshot-peek-find");
+  }
+
   void RunOnPage(int command_id) {
     if (!contents_) {
       return;
@@ -1553,18 +1761,24 @@ class Peek : public content::WebContentsDelegate,
       case IDC_ZOOM_NORMAL:
         zoom::PageZoom::Zoom(contents_.get(), content::PAGE_ZOOM_RESET);
         return;
+      case IDC_FIND:
+        Find(/*find_next=*/false, /*forward=*/true);
+        return;
+      case IDC_FIND_NEXT:
+        Find(/*find_next=*/true, /*forward=*/true);
+        return;
+      case IDC_FIND_PREVIOUS:
+        Find(/*find_next=*/true, /*forward=*/false);
+        return;
       case IDC_COPY_URL:
         chrome::CopyURL(browser_, contents_.get());
         return;
 #if BUILDFLAG(ENABLE_PRINTING)
       case IDC_PRINT:
       case IDC_BASIC_PRINT: {
-        // As for a tab: not while a dialog is over the page, or when printing is off by policy.
+        // As for a tab, not when printing is off by policy.
         PrefService* prefs = browser_->GetProfile()->GetPrefs();
-        const auto* dialogs =
-            web_modal::WebContentsModalDialogManager::FromWebContents(contents_.get());
-        if (!prefs->GetBoolean(prefs::kPrintingEnabled) || contents_->IsCrashed() ||
-            (dialogs && dialogs->IsDialogActive())) {
+        if (!prefs->GetBoolean(prefs::kPrintingEnabled) || !PeekPageTakesOverlay(PageState())) {
           return;
         }
         if (command_id == IDC_BASIC_PRINT) {
@@ -1598,12 +1812,18 @@ class Peek : public content::WebContentsDelegate,
     for (web_modal::ModalDialogHostObserver& observer : dialog_host_observers_) {
       observer.OnPositionRequiresUpdate();
     }
+    if (find_) {
+      find_->bar()->MoveWindowIfNecessary();
+    }
   }
 
   // "Open as tab" and "Open in split view": the card grows to fill the page area, or its right
   // half, then the page becomes a tab. With reduced motion the card is there at once and only the
   // backdrop fades.
   void Expand(bool split) {
+    if (find_) {
+      find_->LeavePage();  // the tab has the window's own
+    }
     expanding_ = true;
     split_ = split;
     target_ = to_ = ExpandedBounds();
@@ -1669,6 +1889,9 @@ class Peek : public content::WebContentsDelegate,
   raw_ptr<views::Widget> browser_widget_ = nullptr;
   // The sidebar's strip, which the Peek leaves above it while it is slid in over the page.
   raw_ptr<VerticalTabStripRegionView> strip_ = nullptr;
+  // The find bar's own host, and the find bar, which goes before the widget it is over.
+  ui::UnownedUserDataHost find_host_;
+  std::unique_ptr<PeekFind> find_;
   views::UnhandledKeyboardEventHandler unhandled_keyboard_event_handler_;
   gfx::SlideAnimation animation_{this};
   // In the widget's coordinates: the page area; where the card is drawn from and to; the card's
@@ -1688,6 +1911,7 @@ class Peek : public content::WebContentsDelegate,
   // The tab it opened over, and whether it is hidden while the window shows another.
   tabs::TabHandle tab_;
   bool hidden_ = false;
+  bool find_had_keyboard_ = false;  // when it was hidden
   base::ScopedObservation<views::Widget, views::WidgetObserver> browser_widget_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> page_view_observation_{this};
   base::ScopedObservation<views::View, views::ViewObserver> strip_observation_{this};
@@ -2012,6 +2236,48 @@ bool IsPeekControlShownForTesting(BrowserWindowInterface* browser, PeekControl c
 bool IsPeekActiveForTesting(BrowserWindowInterface* browser) {
   Peek* peek = PeekFor(browser);
   return peek && peek->widget() && peek->widget()->IsActive();
+}
+
+PeekFindShown GetPeekFindForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  PeekFind* find = peek ? peek->find() : nullptr;
+  if (!find) {
+    return PeekFindShown();
+  }
+  views::Widget* widget = find->bar()->GetHostWidget();
+  return {find->open(),
+          widget->IsVisible(),
+          find->bar()->HasFocus(),
+          std::u16string(find->bar()->GetFindText()),
+          std::u16string(find->bar()->GetFindBarTesting()->GetMatchCountText()),
+          std::u16string(widget->GetRootView()->GetViewAccessibility().GetCachedName()),
+          widget->GetWindowBoundsInScreen()};
+}
+
+bool GetPeekWindowIsActiveForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return peek && peek->widget() && peek->widget()->IsActive();
+}
+
+bool PeekPageHasKeyboardForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return peek && peek->view() && peek->view()->web_view()->HasFocus();
+}
+
+bool PressEscInPeekForTesting(BrowserWindowInterface* browser) {
+  Peek* peek = PeekFor(browser);
+  return peek && peek->widget() &&
+         peek->widget()->GetFocusManager()->ProcessAccelerator(
+             ui::Accelerator(ui::VKEY_ESCAPE, ui::EF_NONE));
+}
+
+bool SetPeekFindTextForTesting(BrowserWindowInterface* browser, const std::u16string& text) {
+  Peek* peek = PeekFor(browser);
+  if (!peek || !peek->find() || !peek->find()->open()) {
+    return false;
+  }
+  peek->find()->controller()->SetText(text);
+  return true;
 }
 
 PeekSiteShown GetPeekSiteForTesting(BrowserWindowInterface* browser) {

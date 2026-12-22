@@ -170,9 +170,9 @@ lb/browser/search/search_engine_choice.*  the first-run search engine choice on 
                                     for the desktop's dialog and Android's screen: the engines
                                     offered, whether one was chosen, setting it (unit tested)
 lb/browser/peek/peek_rules.*        what opens in Peek, what links in it do, which commands act on it,
-                                    the card's size, growth, site label and buttons, when it offers a
-                                    split view, how its backdrop moves and resizes the window, and
-                                    where it leaves a slid-in sidebar above it
+                                    what Esc closes, the card's size, growth, site label and
+                                    buttons, when it offers a split view, how its backdrop moves and
+                                    resizes the window, and where it leaves a slid-in sidebar above it
 lb/browser/peek/peek_demo.*         --lb-sidebar-demo=peek (below; also covers the little window)
 lb/browser/little_window/little_window_rules.*  a new little window's bounds, "Open in <space>"
 lb/browser/adblock/
@@ -286,7 +286,8 @@ in each frame and its browser side). On the desktop also by
 `pinned-tab-sleep.patch`, `tab-click-hook.patch`, `command-hooks.patch`, `session-spaces.patch`,
 `restore-selected-first.patch`, `tab-names.patch`, `tab-names-ui.patch`, `hidden-sidebar-ui.patch`,
 `load-progress-ui.patch` (the load progress line), `tab-metrics-detached-guard.patch`, `contents-card.patch`, `ad-blocking-page-info-ui.patch` (the
-ad blocker's site-info row), `pinned-groups.patch` (pinned groups), `peek-hooks.patch` (Peek),
+ad blocker's site-info row), `pinned-groups.patch` (pinned groups), `peek-hooks.patch`, `peek-find.patch` and
+`find-bar-position.patch` (Peek and its find bar),
 `little-window-toolbar.patch`, `little-window-shortcut.patch`, `little-window-link-menu.patch`,
 `little-window-menu.patch`, `little-window-other-apps.patch` and `little-window-other-apps-mac.patch`
 (the little window) and `space-avatar.patch` (the space's emoji as the
@@ -624,13 +625,19 @@ Cmd+click on a target=_blank link must open it in a tab behind with the "Opened 
 notice, which must stay past its time while the pointer is on it; Shift+click must open a link in Peek with no new tab, growing to a card as tall as the window and a
 little narrower than the page, with its site shown above it and the ad blocker on its page; Reload
 must act on the Peek's page, from the command and from the button beside the card, and ask before a
-form is sent again (Cancel leaves the page, Continue reloads it), View Source do nothing and Print
-open its print preview over the Peek; Esc (though the page takes Esc for itself), the Close button, Cmd+W pressed in
-the page, the Close Tab command and a click on the backdrop must each close it and no tab; a
-drag on the backdrop must move the window and one from its right edge resize it, the Peek
-following, a click in the edge band must close it, and a hidden sidebar slid in (a stand-in pointer
-on its band, through the strip's own checks) must show above the Peek, which covers the window
-again once it slides out;
+form is sent again (Cancel leaves the page, Continue reloads it; hidden and shown again with the
+Peek, the question keeps the keyboard), View Source do nothing and Print open its print preview over
+the Peek, with no find bar over it; Find must open over the card, count and step through the matches
+in the Peek's page, move off a match it covers, be named for the page and leave the page under it
+alone, Esc then closing the find bar and not the Peek and giving the page the keyboard, and two
+quick Escs both; a find bar opened while the page loads must stay, one must follow the moved and
+resized window, hide and come back with its Peek, and close when the page is replaced, becomes a tab (whose own find bar must give the page the keyboard, and
+move off the match it covers but not over the sidebar) or goes with its Peek or window; Esc (though
+the page takes Esc for itself), the Close button, Cmd+W pressed in the page, the Close Tab command
+and a click on the backdrop must each close it and no tab; a drag on the backdrop must move the
+window and one from its right edge resize it, the Peek following, a click in the edge band must
+close it, and a hidden sidebar slid in (a stand-in pointer on its band, through the strip's own
+checks) must show above the Peek, which covers the window again once it slides out;
 Shift+click inside the Peek must replace its page; its page must not open a window without a
 click, its alert() must show and its requestFullscreen() be refused; Cmd+click in it must open a
 tab behind it with the notice, the Peek keeping the keyboard, and so must Cmd+click on a
@@ -638,16 +645,16 @@ target=_blank link in it, the notice then announcing the new tab above the Peek,
 page as a tab (window.opener alive); "Open as tab" must make its page a tab next to the first one
 without reloading it, and record it in history; a Shift+clicked `target=_blank` link must open in
 Peek too and "Open in split view" must pair its page with the first one, after which no second
-split is offered; showing another tab must close the Peek; a page asking "Leave site?" must ask
-and close on "Leave"; a Peek in a little window must offer no split view and "Open as tab" must
-move its page into the window with tabs; Cmd+click in a little window must open a tab behind in
+split is offered; showing another tab must hide the Peek, and showing its tab again bring it back; a
+page asking "Leave site?" must ask and close on "Leave"; a Peek in a little window must offer no
+split view and "Open as tab" must move its page into the window with tabs; Cmd+click in a little window must open a tab behind in
 the space's window with the little window's notice, whose click brings that tab up, and the
 notice must go when its window closes; Cmd+Option+N's command bar must open a little window (90% of
 its parent window, centred on it, "Open in <space>" following the space's name, Copy URL) whose button moves it into
 a tab, and a link's "Open Link in Little Window" must open one too; it then closes what it opened
 and deletes its pages (with `--lb-ui-snapshot-peek=<png>`,
-`--lb-ui-snapshot-little-window=<png>` or `--lb-ui-snapshot-notice=<png>` it stops at the first
-Peek, little window or "Opened in a new tab" notice and captures it); the
+`--lb-ui-snapshot-peek-find=<png>`, `--lb-ui-snapshot-little-window=<png>` or
+`--lb-ui-snapshot-notice=<png>` it stops at the first Peek, its find bar, little window or "Opened in a new tab" notice and captures it); the
 extension is uBlock Origin Lite unless
 `--lb-demo-extension=<id>`, and each logs
 `lb demo: <mode> PASS` or `FAIL` once, without `--vmodule`;

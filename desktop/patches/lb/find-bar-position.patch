@@ -1,0 +1,105 @@
+# Little Browser: the find bar over a page that isn't at the window's left edge or stays its own: a
+# tab's beside the sidebar, and a Peek's card (chromium/lb/browser/ui/views/peek). It compares the
+# match with its own place in x too, not only in y, so it moves off a match it covers, and stays
+# beside the sidebar and within the card. A page can leave it for another window's find bar without
+# taking its focus tracker, which points at this bar's views.
+--- a/chrome/browser/ui/views/find_bar_host.h
++++ b/chrome/browser/ui/views/find_bar_host.h
+@@ -75,6 +75,11 @@
+   // Get the host widget.
+   views::Widget* GetHostWidget() override;
+ 
++  // Little Browser: forgets what had the focus before the find bar. For a page
++  // that leaves this find bar for another window's (a Peek's page becoming a
++  // tab): the tracker would go with the page and outlive this find bar's views.
++  void ForgetExternalFocus();
++
+   // FindBar implementation:
+   FindBarController* GetFindBarController() const override;
+   void SetFindBarController(FindBarController* find_bar_controller) override;
+--- a/chrome/browser/ui/views/find_bar_host.cc
++++ b/chrome/browser/ui/views/find_bar_host.cc
+@@ -90,7 +90,8 @@
+   view_location.set_width(
+       std::min(view_location.width(), clipping_box.width()));
+   if (base::i18n::IsRTL()) {
+-    int boundary = clipping_box.width() - view_location.width();
++    // Little Browser: the box may start past the owner's edge (a Peek's card).
++    int boundary = clipping_box.right() - view_location.width();
+     view_location.set_x(std::min(view_location.x(), boundary));
+   } else {
+     view_location.set_x(std::max(view_location.x(), clipping_box.x()));
+@@ -113,7 +114,7 @@
+                     (2 * kMinFindWndDistanceFromSelection));
+ 
+       // If we moved it to be clipped on the right, we won't move it at all.
+-      if (new_pos.x() + new_pos.width() > clipping_box.width()) {
++      if (new_pos.right() > clipping_box.right()) {
+         new_pos = view_location;  // Reset.
+       }
+     } else {
+@@ -121,7 +122,7 @@
+                     kMinFindWndDistanceFromSelection);
+ 
+       // If we moved it off-screen to the left, we won't move it at all.
+-      if (new_pos.x() < 0) {
++      if (new_pos.x() < clipping_box.x()) {
+         new_pos = view_location;  // Reset.
+       }
+     }
+@@ -549,9 +550,13 @@
+ // private:
+ 
+ void FindBarHost::GetWidgetPositionNative(gfx::Rect* avoid_overlapping_rect) {
+-  gfx::Rect frame_rect = host_->GetTopLevelWidget()->GetWindowBoundsInScreen();
++  // Little Browser: in x too, since the page lies beside the sidebar, or in a
++  // Peek's card, and in the owner's widget, which the find bar is placed in.
++  gfx::Rect frame_rect =
++      find_bar_owner_->GetOwnerWidget()->GetWindowBoundsInScreen();
+   gfx::Rect webcontents_rect = web_contents()->GetViewBounds();
+-  avoid_overlapping_rect->Offset(0, webcontents_rect.y() - frame_rect.y());
++  avoid_overlapping_rect->Offset(webcontents_rect.OffsetFromOrigin() -
++                                 frame_rect.OffsetFromOrigin());
+ }
+ 
+ void FindBarHost::MoveWindowIfNecessaryWithRect(
+@@ -602,6 +607,14 @@
+   }
+ }
+ 
++void FindBarHost::ForgetExternalFocus() {
++  focus_tracker_.reset();
++  if (web_contents()) {
++    FindBarHostHelper::CreateOrGetFromWebContents(web_contents())
++        ->TakeExternalFocusTracker();
++  }
++}
++
+ void FindBarHost::SetFindBarIsFocusedOnCurrentTab(bool focus) {
+   if (web_contents()) {
+     find_in_page::FindTabHelper::FromWebContents(web_contents())
+--- a/chrome/browser/ui/views/frame/find_bar_owner_views.cc
++++ b/chrome/browser/ui/views/frame/find_bar_owner_views.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/find_bar/find_bar_controller.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/multi_contents_view.h"
+ #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -31,7 +32,13 @@
+ }
+ 
+ gfx::Rect FindBarOwnerViews::GetFindBarClippingBox() {
+-  return browser_view_->bounds();
++  // Little Browser: beside the sidebar, not over it.
++  gfx::Rect box = browser_view_->bounds();
++  if (const views::View* page = browser_view_->multi_contents_view()) {
++    const gfx::Rect bounds = page->ConvertRectToWidget(page->GetLocalBounds());
++    box.SetHorizontalBounds(bounds.x(), bounds.right());
++  }
++  return box;
+ }
+ 
+ bool FindBarOwnerViews::IsOffTheRecord() const {

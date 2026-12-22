@@ -88,19 +88,35 @@ bool CanOpenPeekInSplitView(WindowKind window, bool page_in_split_view) {
   return window == WindowKind::kNormal && !page_in_split_view;
 }
 
+PeekEscapeAction PeekEscapeActionFor(bool find_open) {
+  return find_open ? PeekEscapeAction::kCloseFind : PeekEscapeAction::kClosePeek;
+}
+
+bool PeekPageTakesOverlay(const PeekPageState& state) {
+  return state.has_page && !state.leaving && !state.crashed && !state.dialog_over_page;
+}
+
+PeekFocus PeekFocusWhenShownAgain(bool dialog_over_page, bool find_open, bool find_had_keyboard) {
+  if (dialog_over_page) {
+    return PeekFocus::kDialog;
+  }
+  return find_open && find_had_keyboard ? PeekFocus::kFindBar : PeekFocus::kPage;
+}
+
 std::u16string PeekReloadTooltip(const std::u16string& shortcut) {
   return shortcut.empty() ? u"Reload" : u"Reload (" + shortcut + u")";
 }
 
-bool ClosesPeekBeforePage(const PeekKeyPress& key) {
+bool PeekTakesKeyBeforePage(const PeekKeyPress& key) {
   return key.escape && !key.modified && key.key_down;
 }
 
 PeekCommandAction PeekCommandActionFor(int command_id) {
   switch (command_id) {
     case IDC_CLOSE_TAB:
-    case IDC_CLOSE_FIND_OR_STOP:
       return PeekCommandAction::kClosePeek;
+    case IDC_CLOSE_FIND_OR_STOP:
+      return PeekCommandAction::kEscape;
     case IDC_RELOAD:
     case IDC_RELOAD_BYPASSING_CACHE:
     case IDC_RELOAD_CLEARING_CACHE:
@@ -110,14 +126,14 @@ PeekCommandAction PeekCommandActionFor(int command_id) {
     case IDC_ZOOM_PLUS:
     case IDC_ZOOM_MINUS:
     case IDC_ZOOM_NORMAL:
+    case IDC_FIND:
+    case IDC_FIND_NEXT:
+    case IDC_FIND_PREVIOUS:
     case IDC_COPY_URL:
     case IDC_PRINT:
     case IDC_BASIC_PRINT:
       return PeekCommandAction::kForPeekPage;
     case IDC_HOME:
-    case IDC_FIND:
-    case IDC_FIND_NEXT:
-    case IDC_FIND_PREVIOUS:
     case IDC_SAVE_PAGE:
     case IDC_EMAIL_PAGE_LOCATION:
     case IDC_VIEW_SOURCE:
