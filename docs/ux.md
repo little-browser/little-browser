@@ -653,12 +653,13 @@ shown even when their section is empty, so a tab can be held and dragged into ei
 (pinned tabs start as rows, the others as cards; the choice is the same in every space). A row
 or card has the site's icon (its initial until the favicon is known), its title and ✕, which
 closes it as its menu's Close does, home staying up even when that tab was the one shown (but
-closing the last incognito tab shows the regular tabs, with home gone); a card has the top of its
-page above them and, for a web page, its site without "www." under them. A sleeping pinned tab is faded and its ✕ is a −
-(remove). Another space's tabs are saved, not open: no ✕ there. A space with no tabs (blank new
-tabs aren't kept, and a new tab's own home doesn't list that tab) shows, under its two empty
-headings, its icon, "No tabs in ‹space›" and **＋ New tab** (in the accent), which does what ＋
-does.
+closing the last incognito tab shows the regular tabs, with home gone). A row's ✕ is at its end; a
+card has the top of its page above the icon and title, with ✕ on a small disc in the card's top
+right corner (left in a right-to-left language), and, for a web page, its site without "www." under
+them. A sleeping pinned tab is faded and its ✕ is a − (remove). Another space's tabs are saved, not
+open: no ✕ there. A space with no tabs (blank new tabs aren't kept, and a new tab's own home doesn't
+list that tab) shows, under its two empty headings, its icon, "No tabs in ‹space›" and **＋ New tab**
+(in the accent), which does what ＋ does.
 **Hold a tab** and it lifts: drag it to reorder, the others making room as it goes; into the other
 section, it pins or unpins (it takes that section's shape, row or card, on the way), and held near
 the list's top or bottom it scrolls the list. Let go without moving for its menu: pin / unpin,

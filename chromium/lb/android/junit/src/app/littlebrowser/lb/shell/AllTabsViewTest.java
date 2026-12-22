@@ -125,6 +125,69 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // A card's ✕ is in its top end corner, over the preview and not faded with a sleeping tab's;
+    // the caption under the preview has the icon and the title alone.
+    @Test
+    public void aCardsCloseIsInItsTopCorner() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 2);
+        assertCloseInTopCorner(card, "✕");
+        view.dismiss();
+    }
+
+    @Test
+    public void aSleepingPinnedCardsRemoveIsInItsTopCorner() {
+        TabInfo asleep = new TabInfo(7, "https://p.example/", "P", true);
+        asleep.asleep = true;
+        doReturn(new ArrayList<>(Arrays.asList(asleep))).when(mShell).snapshot();
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        // The Pinned section's switch: cards.
+        ((ViewGroup) bind(pageAdapter(view, 0), 0)).getChildAt(1).performClick();
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 1);
+        assertCloseInTopCorner(card, "−");
+        View preview = ((ViewGroup) card.getChildAt(0)).getChildAt(0);
+        assertEquals(AllTabsView.FADED, preview.getAlpha(), 0);
+        view.dismiss();
+    }
+
+    private void assertCloseInTopCorner(ViewGroup card, String label) {
+        ViewGroup top = (ViewGroup) card.getChildAt(0);
+        TextView close = (TextView) card.findViewWithTag("close");
+        assertEquals(label, close.getText().toString());
+        assertEquals(top, close.getParent());
+        assertEquals(1f, close.getAlpha(), 0);
+        assertEquals(1f, top.getAlpha(), 0);
+        android.widget.FrameLayout.LayoutParams place =
+                (android.widget.FrameLayout.LayoutParams) close.getLayoutParams();
+        assertEquals(android.view.Gravity.TOP | android.view.Gravity.END, place.gravity);
+        // Drawn above the preview, and laid out against the card's top right.
+        assertEquals(top.getChildCount() - 1, top.indexOfChild(close));
+        card.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        assertEquals(400, close.getRight());
+        assertEquals(0, close.getTop());
+        // Its press shows, as round as the disc under it: one background, whose changes redraw it.
+        assertNull(close.getForeground());
+        android.graphics.drawable.RippleDrawable ripple =
+                (android.graphics.drawable.RippleDrawable) close.getBackground();
+        assertSame(close, ripple.getCallback());
+        ripple.setBounds(0, 0, 40, 40);
+        SpaceButton.DiscDrawable disc = (SpaceButton.DiscDrawable) ripple.getDrawable(0);
+        assertEquals(new android.graphics.Rect(7, 7, 33, 33), disc.disc());
+        // The whole button is for the sign, which stays centred at any font size.
+        assertEquals(0, close.getPaddingLeft());
+        assertEquals(0, close.getPaddingTop());
+        assertEquals(0, close.getPaddingRight());
+        assertEquals(0, close.getPaddingBottom());
+        assertNull(card.getChildAt(1).findViewWithTag("close"));
+    }
+
     // A row's and a card's surface and title take home's colours for the theme, so a title reads
     // on its surface in dark mode too.
     @Test

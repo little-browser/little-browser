@@ -11,7 +11,7 @@ import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -859,13 +859,14 @@ final class AllTabsView {
             title.setPadding(dp(10), 0, dp(4), 0);
             title.setAlpha(faded ? FADED : 1f);
             view.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
-            addClose(view, tab, 36);
+            TextView close = closeButton(context, tab);
+            if (close != null) view.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         }
 
         /**
          * A tab as a card: a rounded tile (HomeColors) with its preview (the shown space's; others'
-         * tabs aren't loaded, and show the site's initial), then the site's icon, the title and
-         * ✕, and the site under them.
+         * tabs aren't loaded, and show the site's initial) with ✕ in its top end corner, then the
+         * site's icon and the title, and the site under them.
          */
         private void bindCard(LinearLayout view, TabInfo tab) {
             Context context = view.getContext();
@@ -899,11 +900,23 @@ final class AllTabsView {
                         });
             }
             frame.setAlpha(faded ? FADED : 1f);
-            view.addView(frame, new LinearLayout.LayoutParams(match(), height));
+            // ✕ is beside the preview, not in it: a sleeping tab's preview is faded, its − isn't.
+            FrameLayout top = new FrameLayout(context);
+            top.addView(frame, new FrameLayout.LayoutParams(match(), match()));
+            TextView close = closeButton(context, tab);
+            if (close != null) {
+                // On a disc of the card's colour, to read on any page.
+                close.setTextColor(ink(0xff));
+                close.setBackground(closeDisc());
+                top.addView(
+                        close,
+                        new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
+            }
+            view.addView(top, new LinearLayout.LayoutParams(match(), height));
             LinearLayout caption = new LinearLayout(context);
             caption.setOrientation(LinearLayout.HORIZONTAL);
             caption.setGravity(Gravity.CENTER_VERTICAL);
-            caption.setPadding(dp(8), dp(4), 0, 0);
+            caption.setPadding(dp(8), dp(8), dp(8), dp(2));
             caption.setAlpha(faded ? FADED : 1f);
             caption.addView(siteIcon(context, tab), new LinearLayout.LayoutParams(dp(20), dp(20)));
             TextView title = text(context, titleOf(tab), 13);
@@ -914,7 +927,6 @@ final class AllTabsView {
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             title.setPadding(dp(6), 0, 0, 0);
             caption.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
-            addClose(caption, tab, 32);
             view.addView(caption);
             String site = TabInfo.siteOf(tab.url);
             TextView host = text(context, site, 12);
@@ -926,26 +938,26 @@ final class AllTabsView {
         }
 
         /**
-         * ✕ at the end of {@code row}, {@code sizeDp} square: closes the tab as its menu's Close
-         * does (a pinned tab goes to sleep); a sleeping pinned tab's is − and removes it. Only
-         * tabs that are open have it: another space's are saved, not open.
+         * A row's or card's ✕: closes the tab as its menu's Close does (a pinned tab goes to
+         * sleep); a sleeping pinned tab's is − and removes it. Null for a tab that isn't open:
+         * another space's are saved.
          */
-        private void addClose(LinearLayout row, TabInfo tab, int sizeDp) {
-            if (tab.id < 0 || !(mShownSpace || mIncognito)) return;
+        private @Nullable TextView closeButton(Context context, TabInfo tab) {
+            if (tab.id < 0 || !(mShownSpace || mIncognito)) return null;
             boolean asleep = Home.fades(tab.pinned, tab.asleep);
-            TextView close = text(row.getContext(), asleep ? "−" : "✕", 14);
+            TextView close = text(context, asleep ? "−" : "✕", 14);
             close.setGravity(Gravity.CENTER);
             close.setTextColor(ink(0x99));
             close.setContentDescription(
-                    row.getContext().getString(asleep ? R.string.lb_remove : R.string.lb_close));
+                    context.getString(asleep ? R.string.lb_remove : R.string.lb_close));
             close.setTag("close");
-            close.setBackground(ripple(row.getContext()));
+            close.setBackground(ripple(context));
             close.setOnClickListener(
                     v -> {
                         mShell.closeFromHome(tab.id, mIncognito);
                         refresh();
                     });
-            row.addView(close, new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+            return close;
         }
 
         /** The site's icon for {@code tab}: its initial on a tile, then its favicon once loaded. */
@@ -1031,6 +1043,19 @@ final class AllTabsView {
         surface.setCornerRadius(radius);
         surface.setColor(colors().surface);
         return surface;
+    }
+
+    /**
+     * What a card's ✕ sits on: a disc of the card's own colour, a little see-through, smaller than
+     * the button. A press shows on the disc alone, which masks its ripple.
+     */
+    private RippleDrawable closeDisc() {
+        SpaceButton.DiscDrawable disc =
+                new SpaceButton.DiscDrawable(SpaceButton.withAlpha(colors().surface, 0xe6));
+        int inset = dp(7);
+        disc.setInsets(new int[] {inset, inset, inset, inset});
+        return new RippleDrawable(
+                android.content.res.ColorStateList.valueOf(ink(0x33)), disc, /* mask= */ null);
     }
 
     /** The text's own colour at {@code alpha}: dark ink, or light in dark mode and incognito. */
