@@ -1301,6 +1301,24 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // Only what does something is a button to a screen reader and the keyboard: a tab is, a
+    // heading isn't, also in a view that was a tab's.
+    @Test
+    public void headingsAreNotButtons() {
+        AllTabsView view = homeOfTwoTabs();
+        RecyclerView.Adapter<RecyclerView.ViewHolder> rows = pageAdapter(view, 0);
+        RecyclerView.ViewHolder holder = rows.createViewHolder(new RecyclerView(mActivity), 0);
+        for (int heading = 0; heading < 2; heading++) {
+            rows.bindViewHolder(holder, heading);
+            assertFalse(holder.itemView.isClickable());
+            assertFalse(holder.itemView.isLongClickable());
+            assertFalse(holder.itemView.isFocusable());
+            rows.bindViewHolder(holder, 2);
+            assertTrue(holder.itemView.isClickable());
+        }
+        view.dismiss();
+    }
+
     // ------------------------------------------------------------------ previews
 
     // A preview covers its card's, whichever way the window was turned when it was captured: its

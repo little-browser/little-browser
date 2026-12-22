@@ -832,6 +832,9 @@ final class AllTabsView {
             view.removeAllViews();
             view.setOnClickListener(null);
             view.setOnLongClickListener(null);
+            // Taking a listener away leaves the view a button to a screen reader and the keyboard.
+            view.setClickable(false);
+            view.setLongClickable(false);
             view.setBackground(null);
             view.setMinimumHeight(0);
             view.setAlpha(1f);
