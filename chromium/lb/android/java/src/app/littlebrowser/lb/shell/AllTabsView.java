@@ -89,6 +89,8 @@ final class AllTabsView {
     private boolean mSheetOpen;
     // Shown for a blank new tab, in place of its page, rather than over a page.
     private boolean mForNewTab;
+    // The space whose page is in view, or that a swipe or scroll is on its way to.
+    private String mPageId = "";
     // A tab is held, or settling where it was let go: home isn't drawn again until it has, as that
     // would take the tab out of the hand.
     private boolean mDragging;
@@ -122,10 +124,29 @@ final class AllTabsView {
         int pad = dp(8);
 
         mPager = new RecyclerView(context);
+        // The keyboard's Tab goes to the page in view: the pager's own focus is its first page.
+        mPager.setFocusable(false);
         mPagerLayout = new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false);
         mPager.setLayoutManager(mPagerLayout);
         mPager.setAdapter(mPages);
-        new PagerSnapHelper().attachToRecyclerView(mPager);
+        PagerSnapHelper snap =
+                new PagerSnapHelper() {
+                    @Override
+                    public int findTargetSnapPosition(
+                            RecyclerView.LayoutManager layout, int velocityX, int velocityY) {
+                        int page = super.findTargetSnapPosition(layout, velocityX, velocityY);
+                        headFor(page);
+                        return page;
+                    }
+
+                    @Override
+                    public @Nullable View findSnapView(RecyclerView.LayoutManager layout) {
+                        View page = super.findSnapView(layout);
+                        if (page != null) headFor(layout.getPosition(page));
+                        return page;
+                    }
+                };
+        snap.attachToRecyclerView(mPager);
         mPager.addOnScrollListener(
                 new RecyclerView.OnScrollListener() {
                     @Override
@@ -133,6 +154,26 @@ final class AllTabsView {
                         // ＋ takes the colour of the space in view.
                         if (state == RecyclerView.SCROLL_STATE_IDLE) colourButtons();
                     }
+
+                    @Override
+                    public void onScrolled(RecyclerView view, int dx, int dy) {
+                        // The page a finger is nearest to; let go, it settles on its target.
+                        if (dx != 0
+                                && view.getScrollState() != RecyclerView.SCROLL_STATE_SETTLING) {
+                            snap.findSnapView(mPagerLayout);
+                        }
+                    }
+                });
+        // Turned or resized in mid-swipe: what is left of the swipe was worked out for the old
+        // width, and would end on another space's page.
+        mPager.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (r - l == or - ol
+                            || mPager.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
+                        return;
+                    }
+                    String page = mPageId;
+                    mPager.post(() -> scrollToSpace(page));
                 });
         column.addView(mPager, new LinearLayout.LayoutParams(match(), 0, 1));
 
@@ -208,8 +249,11 @@ final class AllTabsView {
      */
     void show(boolean forNewTab, boolean incognito) {
         boolean wasForNewTab = mForNewTab;
+        boolean wasIncognito = mIncognito;
         mForNewTab = forNewTab;
         mIncognito = !forNewTab && incognito;
+        // From the incognito tabs' page, home goes to the shown space's.
+        if (wasIncognito && !mIncognito) mPageId = "";
         updateVisibility();
         boolean wasShown = mShown;
         if (!wasShown) {
@@ -418,21 +462,53 @@ final class AllTabsView {
     }
 
     private void draw() {
+        int pageWas = indexOfSpace(mPageId);
         mSpaces = mShell.spaces();
         mRoot.setBackgroundColor(
                 mIncognito ? Color.rgb(32, 33, 36) : themeColor(android.R.attr.colorBackground));
-        // The same adapter, told its pages changed, keeps the page in view and each page's scroll;
+        // The same adapter, told its pages changed, keeps the place in view and each page's scroll;
         // ＋ takes its space's colour once the pager has laid them out.
         mPages.notifyDataSetChanged();
         colourButtons();
         mPager.post(this::colourButtons);
+        // The spaces were reordered, or one went: the page in view is at another place now, or
+        // gone, and the shown space's takes over.
+        if (indexOfSpace(mPageId) < 0) mPageId = mShell.currentSpaceId();
+        if (indexOfSpace(mPageId) != pageWas) scrollToSpace(mPageId);
     }
 
     void scrollToSpace(String id) {
-        for (int i = 0; i < mSpaces.size(); i++) {
-            if (mSpaces.get(i).id.equals(id)) mPagerLayout.scrollToPosition(i);
+        int page = indexOfSpace(id);
+        if (page >= 0 && !mIncognito) {
+            // Stopped first: a swipe still settling would go on from the new page.
+            mPager.stopScroll();
+            mPager.scrollToPosition(page);
+            mPageId = id;
         }
         mPager.post(this::colourButtons);
+    }
+
+    /** Where space {@code id}'s page is among the pages; -1 if it has none. */
+    private int indexOfSpace(String id) {
+        for (int i = 0; i < mSpaces.size(); i++) {
+            if (mSpaces.get(i).id.equals(id)) return i;
+        }
+        return -1;
+    }
+
+    /** A swipe is at, or on its way to, the page at {@code position}. */
+    private void headFor(int position) {
+        if (!mIncognito && position >= 0 && position < mSpaces.size()) {
+            mPageId = mSpaces.get(position).id;
+        }
+    }
+
+    /**
+     * The space of the page in view, or that home is on its way to; null while home isn't shown,
+     * and for the incognito tabs' page.
+     */
+    @Nullable String spaceIdInView() {
+        return mShown && !mIncognito && indexOfSpace(mPageId) >= 0 ? mPageId : null;
     }
 
     /** The space whose page is in view: the shown one until the pager has laid out; null in incognito. */

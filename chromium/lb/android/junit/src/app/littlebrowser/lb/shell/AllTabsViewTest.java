@@ -985,6 +985,146 @@ public class AllTabsViewTest {
         }
     }
 
+    // Turned in the middle of a swipe that is nearer the next space, home ends on that space,
+    // filling the window, and ＋ and the bar are its.
+    @Test
+    public void turningInMidSwipeEndsOnTheSpaceSwipedTo() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        RecyclerView pager = pager(view);
+        resizeTo(view, 1080);
+        assertFills(pager, 0);
+        // A finger drags 700 of the 1080 px, and stays down.
+        touch(pager, android.view.MotionEvent.ACTION_DOWN, 1000);
+        for (int x = 900; x >= 200; x -= 100) {
+            touch(pager, android.view.MotionEvent.ACTION_MOVE, x);
+        }
+        assertEquals(RecyclerView.SCROLL_STATE_DRAGGING, pager.getScrollState());
+        int dragged = pager.computeHorizontalScrollOffset();
+        assertTrue("dragged " + dragged, dragged > 1080 / 2 && dragged < 1080);
+        resizeTo(view, 2400);
+        // Held still for a while before it lifts, so it isn't a fling.
+        for (int i = 0; i < 50; i++) touch(pager, android.view.MotionEvent.ACTION_MOVE, 200);
+        touch(pager, android.view.MotionEvent.ACTION_UP, 200);
+        settle();
+        assertFills(pager, 1);
+        assertEquals(RecyclerView.SCROLL_STATE_IDLE, pager.getScrollState());
+        assertEquals("b", view.spaceIdInView());
+        org.mockito.ArgumentCaptor<Space> shown = org.mockito.ArgumentCaptor.forClass(Space.class);
+        verify(mShell, org.mockito.Mockito.atLeastOnce()).showOnBar(shown.capture());
+        assertEquals("b", shown.getValue().id);
+        view.dismiss();
+    }
+
+    private static void touch(View view, int action, int x) {
+        ShadowLooper.idleMainLooper(8, TimeUnit.MILLISECONDS);
+        long now = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent event =
+                android.view.MotionEvent.obtain(now, now, action, x, 200, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** Gives home another width in the window's own layout, as turning the phone does. */
+    private static void resizeTo(AllTabsView view, int width) {
+        View root = view.viewForTesting();
+        root.getLayoutParams().width = width;
+        root.requestLayout();
+        ShadowLooper.idleMainLooper(17, TimeUnit.MILLISECONDS);
+        assertEquals(width, root.getWidth());
+    }
+
+    private void spacesAre(String... ids) {
+        List<Space> spaces = new ArrayList<>();
+        for (String id : ids) {
+            spaces.add(new Space(id, id, "🏠", 220, "Default"));
+            doReturn(new ArrayList<TabInfo>()).when(mShell).savedTabsOf(id);
+        }
+        doReturn(spaces).when(mShell).spaces();
+    }
+
+    /** The space whose page the pager shows. */
+    static String pageShown(AllTabsView view) {
+        RecyclerView pager = pager(view);
+        LinearLayoutManager pages = (LinearLayoutManager) pager.getLayoutManager();
+        return (String)
+                pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition()).getTag();
+    }
+
+    // The spaces reordered, or one before it deleted, home stays on the space in view; that one
+    // deleted, it goes to the window's own.
+    @Test
+    public void homeStaysOnItsSpaceWhenTheSpacesChange() {
+        spacesAre("a", "b", "c");
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        view.scrollToSpace("b");
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        spacesAre("b", "c", "a");
+        view.refresh();
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        spacesAre("c", "a", "b");
+        view.refresh();
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        spacesAre("a", "b");
+        view.refresh();
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        // Scrolled to and not laid out yet, as when the shown space is deleted.
+        spacesAre("a", "b", "c");
+        view.refresh();
+        view.scrollToSpace("b");
+        spacesAre("b", "c");
+        view.refresh();
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        doReturn("c").when(mShell).currentSpaceId();
+        spacesAre("a", "c");
+        view.refresh();
+        layOut(view);
+        assertEquals("c", pageShown(view));
+        assertEquals("c", view.spaceIdInView());
+        view.dismiss();
+        assertNull(view.spaceIdInView());
+    }
+
+    // From the incognito tabs' page, home goes to the window's space, not to the first one.
+    @Test
+    public void homeFromTheIncognitoPageShowsTheWindowsSpace() {
+        doReturn("b").when(mShell).currentSpaceId();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        layOut(view);
+        assertNull(view.spaceIdInView());
+        view.show(/* forNewTab= */ false, /* incognito= */ false);
+        layOut(view);
+        assertEquals("b", pageShown(view));
+        assertEquals("b", view.spaceIdInView());
+        view.dismiss();
+    }
+
+    // The keyboard's Tab, and Shift+Tab, into home stays on the space in view.
+    @Test
+    public void tabbingIntoHomeStaysOnTheSpaceInView() {
+        spacesAre("a", "b", "c");
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        view.scrollToSpace("b");
+        layOut(view);
+        RecyclerView pager = pager(view);
+        for (int direction : new int[] {View.FOCUS_FORWARD, View.FOCUS_BACKWARD}) {
+            ArrayList<View> found = new ArrayList<>();
+            pager.addFocusables(found, direction);
+            if (found.contains(pager)) pager.requestFocus(direction);
+            layOut(view);
+            assertEquals("b", pageShown(view));
+        }
+        view.dismiss();
+    }
+
     // ------------------------------------------------------------------ dragging as home changes
 
     /** Home over a page with tabs A (1) and B (2) as cards: "Pinned", "Tabs", A, B. */

@@ -1373,11 +1373,13 @@ public class LbPhoneShell {
         }
         selectModelUnderHome(/* incognito= */ false);
         switchTo(id);
+        // The space picked may be the shown one already, with home swiped to another's page.
+        homeBackToOwnSpace();
     }
 
     /**
-     * Another window took a space picked here: this window's home, swiped to that space's page,
-     * goes back to its own space's for when this window is shown again.
+     * Home, swiped to another space's page, goes back to this window's own: that one is picked, or
+     * another window took the space picked here (for when this window is shown again).
      */
     private void homeBackToOwnSpace() {
         AllTabsView home = mAllTabs;

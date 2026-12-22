@@ -3150,6 +3150,33 @@ public class LbPhoneShellTest {
         assertFalse(home.isIncognito());
     }
 
+    // The window's own space picked in the sheet, not the first one: home shows its page, from the
+    // incognito tabs' page and swiped to another space's alike.
+    @Test
+    public void theShownSpacePickedBringsHomeToItsPage() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).switchesModels(w.tab("https://secret/", false));
+        w.start();
+        w.shell.switchTo("c");
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        AllTabsViewTest.layOut(home);
+        home.scrollToSpace("a");
+        AllTabsViewTest.layOut(home);
+        assertEquals("a", AllTabsViewTest.pageShown(home));
+        w.shell.showSpace("c");
+        AllTabsViewTest.layOut(home);
+        assertEquals("c", AllTabsViewTest.pageShown(home));
+
+        w.shell.openIncognitoTabs();
+        AllTabsViewTest.layOut(home);
+        w.shell.showSpace("c");
+        assertSame(home, w.shell.homeForTesting());
+        AllTabsViewTest.layOut(home);
+        assertEquals("c", AllTabsViewTest.pageShown(home));
+    }
+
     /** Every text shown in {@code view} and its children. */
     private static List<String> textsIn(@Nullable View view) {
         List<String> texts = new ArrayList<>();
