@@ -482,6 +482,9 @@ class PeekDemo {
   void CheckRelayedShiftClick() {
     Check("relayed_shift_click_opens_in_peek",
           model()->count() == tabs_ && WindowCount() == windows_);
+    if (base::CommandLine::ForCurrentProcess()->HasSwitch("lb-ui-snapshot-peek")) {
+      return;  // keep it open for the snapshot, which quits
+    }
     ClickPeekControlForTesting(browser_.get(), PeekControl::kClose);
     WaitFor("Peek to close", Is(&PeekDemo::PeekClosed), &PeekDemo::ShiftClickRow);
   }
@@ -553,9 +556,6 @@ class PeekDemo {
     const PeekSiteShown site = GetPeekSiteForTesting(browser_.get());
     Check("site_shown", site.text == PeekSiteLabelFor(url_b_, security_state::NONE).text &&
                             site.tooltip == url_formatter::FormatUrl(url_b_) && !site.icon);
-    if (base::CommandLine::ForCurrentProcess()->HasSwitch("lb-ui-snapshot-peek")) {
-      return;  // keep it open for the snapshot, which quits
-    }
     WaitFor("the Peek's page", Is(&PeekDemo::PeekLoaded), &PeekDemo::ReadStamps);
   }
 
