@@ -37,6 +37,16 @@ public class NewTabSearchTest {
         assertFalse(NewTabSearch.takeForLoad(activity));
     }
 
+    // The tab searched over keeps no typing once the pick shows in its own tab; still shown (the
+    // pick opened nothing), its typing is Chromium's to end.
+    @Test
+    public void theTabSearchedOverIsLeftBehindByThePicksTab() {
+        Object searched = new Object();
+        assertTrue(NewTabSearch.leftBehind(searched, new Object()));
+        assertTrue(NewTabSearch.leftBehind(searched, null));
+        assertFalse(NewTabSearch.leftBehind(searched, searched));
+    }
+
     // Cancel (the address losing focus without a pick) leaves no search on.
     @Test
     public void endingLeavesNoSearch() {

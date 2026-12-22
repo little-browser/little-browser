@@ -1,25 +1,35 @@
 # Little Browser (Android): a search for a new tab (docs/ux.md §10: the address's ＋ and home's ＋)
 # opens what it picks in a new tab, made only then, so Cancel leaves no tab behind. The phone
 # shell starts and ends it (app.littlebrowser.lb.search.NewTabSearch); the omnibox already
-# depends on our Java (search-tabs-deps.patch).
+# depends on our Java (search-tabs-deps.patch). Chromium keeps what is being typed with its tab, to
+# go on when that tab shows again: the tab searched over is left with nothing typed.
 
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
-@@ -1158,6 +1158,13 @@
+@@ -1158,6 +1158,22 @@
              // side is initialized
              assert mNativeInitialized : "Loading URL before native side initialized";
  
 +            // Little Browser: a search for a new tab (the address's or home's ＋) opens its pick
 +            // in a new tab, made only now (app.littlebrowser.lb.search.NewTabSearch).
++            FuseboxSessionState lbSearched = null;
 +            if (app.littlebrowser.lb.search.NewTabSearch.takeForLoad(mContext)
 +                    && !omniboxLoadUrlParams.openInNewWindow) {
++                lbSearched = FuseboxSessionState.from(mLocationBarDataProvider);
 +                omniboxLoadUrlParams = lbInNewTab(omniboxLoadUrlParams);
 +            }
 +
              if (mNavigator.loadUrl(omniboxLoadUrlParams)) {
++                // Little Browser: the search is over for the tab it was typed over too, which would
++                // open it again once shown.
++                if (lbSearched != null
++                        && app.littlebrowser.lb.search.NewTabSearch.leftBehind(
++                                lbSearched, FuseboxSessionState.from(mLocationBarDataProvider))) {
++                    lbSearched.deactivate();
++                }
                  // Without the following postDelayedTask, focusCurrentTab runs on the critical path
                  // of navigation. The following code postpones running focusCurrentTab and
-@@ -1170,6 +1177,20 @@
+@@ -1170,6 +1186,20 @@
          }
      }
  

@@ -52,4 +52,13 @@ public final class NewTabSearch {
         Activity activity = context == null ? null : ContextUtils.activityFromContext(context);
         return activity != null && sOn.remove(activity);
     }
+
+    /**
+     * Whether {@code searched}, what Chromium keeps of the typing in the tab the search was over,
+     * is left behind once the pick loads: another tab is shown, with {@code shown} of its own.
+     * While the same tab is shown, Chromium ends its typing itself.
+     */
+    public static boolean leftBehind(Object searched, @Nullable Object shown) {
+        return searched != shown;
+    }
 }
