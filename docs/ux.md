@@ -79,6 +79,9 @@ Sidebar zones, top to bottom:
 | Today tabs | Under the **Tabs** heading: unpinned tabs, in the tab strip's order | |
 | Footer | Space switcher (each space's icon, the current one highlighted; right-click for its menu, section 5), **＋** in the bottom-right corner | ＋ opens a menu: New space, then, set apart, the tab actions: New tab, New split view (only while a page is open), New tab group |
 
+- **Tabs are a list only** in the sidebar, on desktop and on wide tablets: no cards with page
+  previews. The sidebar's width would show few at a time, and the page is on screen beside the
+  list. Cards are for mobile: a phone's home page, which covers the page (section 10).
 - **The tabs scroll as a whole**: the headings, pinned tabs, the divider and today's tabs move up and down
   together between the space header and the footer, which stay put, however many pinned tabs
   there are. Dragging a tab near the top or bottom of that area scrolls it, and showing a tab
@@ -1203,4 +1206,5 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
 - **iOS** (iPhone and iPad): the whole app. On iPhone, holding a link shows the system link
   preview (UIContextMenu via `WKUIDelegate`) with our actions (Open in New Tab, also a tap on the
   preview; Open in Background; Copy Link; Share); iPad uses the desktop sidebar layout at
-  ~700 pt and wider; there is no little window on iOS.
+  ~700 pt and wider, its tabs a list only as there (section 2), and iPhone's home has the cards
+  (section 10); there is no little window on iOS.
