@@ -902,6 +902,11 @@ class PeekDemo {
   }
   void FindAfterReplace() {
     Check("find_closes_with_its_page", FindClosed());
+    if (GetPeekWindowIsActiveForTesting(browser_.get())) {
+      Check("page_gets_keyboard_after_replace", PeekPageHasKeyboardForTesting(browser_.get()));
+    } else {
+      detail_ += " page_gets_keyboard_after_replace=not-checked(the window isn't active)";
+    }
     OpenFind(&PeekDemo::ClickClose);
   }
   void ClickClose() {

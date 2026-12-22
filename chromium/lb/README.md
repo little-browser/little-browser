@@ -631,7 +631,8 @@ the Peek, with no find bar over it; Find must open over the card, count and step
 in the Peek's page, move off a match it covers, be named for the page and leave the page under it
 alone, Esc then closing the find bar and not the Peek and giving the page the keyboard, and two
 quick Escs both; a find bar opened while the page loads must stay, one must follow the moved and
-resized window, hide and come back with its Peek, and close when the page is replaced, becomes a tab (whose own find bar must give the page the keyboard, and
+resized window, hide and come back with its Peek, and close when the page is replaced (which gives
+the new page the keyboard), becomes a tab (whose own find bar must give the page the keyboard, and
 move off the match it covers but not over the sidebar) or goes with its Peek or window; Esc (though
 the page takes Esc for itself), the Close button, Cmd+W pressed in the page, the Close Tab command
 and a click on the backdrop must each close it and no tab; a drag on the backdrop must move the

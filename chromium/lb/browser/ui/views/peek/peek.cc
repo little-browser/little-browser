@@ -1116,6 +1116,9 @@ class Peek : public content::WebContentsDelegate,
   // Shows `contents` in the open Peek; the page shown before goes. Attaches its helpers before
   // anything loads in it.
   void SetContents(std::unique_ptr<content::WebContents> contents) {
+    // The keyboard passes from the page before, or its find bar, to this one: taking that page away
+    // would leave it nowhere.
+    const bool has_keyboard = view_->web_view()->HasFocus() || (find_ && find_->bar()->HasFocus());
     DeleteContentsSoon();
     contents_ = std::move(contents);
     PreviewTab::Adopt(contents_.get());
@@ -1124,6 +1127,9 @@ class Peek : public content::WebContentsDelegate,
     Observe(contents_.get());
     view_->web_view()->SetWebContents(contents_.get());
     find_.reset();  // off the page before; the next search makes one for this page
+    if (has_keyboard) {
+      view_->web_view()->RequestFocus();
+    }
     UpdateSite();
   }
 
