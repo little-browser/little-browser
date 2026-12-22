@@ -30,6 +30,7 @@ import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabCreationState;
 import org.chromium.chrome.browser.tab.TabLaunchType;
+import org.chromium.chrome.browser.tab.TabObscuringHandler;
 import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.chrome.browser.tab.TabSelectionType;
 import org.chromium.chrome.browser.tab_ui.TabContentManager;
@@ -167,6 +168,7 @@ public class LbPhoneShell {
     private final ModalDialogManager mDialogs;
     private final @Nullable View mSpaceButton;
     private final Supplier<@Nullable TabContentManager> mPreviews;
+    private final @Nullable TabObscuringHandler mObscuring;
     // The profile this window shows (Profiles.WINDOW_EXTRA), and so the spaces it shows.
     private final String mWindowProfile;
     // The all-tabs view's previews, in memory only (docs/ux.md §10).
@@ -593,6 +595,7 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews,
+            @Nullable TabObscuringHandler obscuring,
             boolean recreated) {
         mActivity = activity;
         mRecreated = recreated;
@@ -601,6 +604,7 @@ public class LbPhoneShell {
         mDialogs = dialogs;
         mSpaceButton = spaceButton;
         mPreviews = previews;
+        mObscuring = obscuring;
         mWindowProfile = Profiles.windowProfile(activity.getIntent());
         mImportBookmarks = new ImportBookmarks(activity, () -> regularModel().getProfile());
     }
@@ -609,8 +613,9 @@ public class LbPhoneShell {
      * The shell of {@code activity}, made once its tab model and views exist. On tablets too:
      * spaces work the same there, and Chromium's vertical tabs show them in the sidebar layout
      * (SidebarSpaces; docs/ux.md §10, Tablets). Not in an incognito window, which has no space
-     * (phone-shell.patch). {@code previews} captures the cards' page previews; {@code recreated}:
-     * Android made the window again from its saved state.
+     * (phone-shell.patch). {@code previews} captures the cards' page previews; {@code obscuring}
+     * is told while home covers the page; {@code recreated}: Android made the window again from
+     * its saved state.
      */
     public static @Nullable LbPhoneShell create(
             Activity activity,
@@ -619,10 +624,18 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews,
+            @Nullable TabObscuringHandler obscuring,
             boolean recreated) {
         LbPhoneShell shell =
                 new LbPhoneShell(
-                        activity, selector, sheets, dialogs, spaceButton, previews, recreated);
+                        activity,
+                        selector,
+                        sheets,
+                        dialogs,
+                        spaceButton,
+                        previews,
+                        obscuring,
+                        recreated);
         sShells.put(activity, shell);
         Sync.setPinnedTabsShell(PINNED_TABS_SHELL);
         Sync.setProfilesShell(PROFILES_SHELL);
@@ -642,7 +655,7 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews) {
-        return create(activity, selector, sheets, dialogs, spaceButton, previews, false);
+        return create(activity, selector, sheets, dialogs, spaceButton, previews, null, false);
     }
 
     private void start() {
@@ -846,6 +859,15 @@ public class LbPhoneShell {
     public static boolean coversShownTab(@Nullable Activity activity) {
         LbPhoneShell shell = activity == null ? null : sShells.get(activity);
         return shell != null && shell.hasHome();
+    }
+
+    /**
+     * Whether home covers the page in {@code activity} just now, which then takes neither the
+     * keyboard nor a screen reader, whatever tab it is (home-covers-page.patch).
+     */
+    public static boolean homeCoversPage(@Nullable Activity activity) {
+        LbPhoneShell shell = activity == null ? null : sShells.get(activity);
+        return shell != null && shell.mAllTabs != null && shell.mAllTabs.coversPage();
     }
 
     /** The bar's space button (Chromium's home button) was tapped: the spaces sheet opens. */
@@ -3045,6 +3067,23 @@ public class LbPhoneShell {
     /** Whether home is up: a new one may show as the last goes (leaving the incognito tabs). */
     boolean hasHome() {
         return mAllTabs != null;
+    }
+
+    /** Told while home covers the page (AllTabsView.coverPage). */
+    @Nullable TabObscuringHandler obscuring() {
+        return mObscuring;
+    }
+
+    /**
+     * Gives the shown page the keyboard, as home leaves with it; Chromium's frame around the page
+     * where the page isn't in the window yet, and Chromium then gives it to the page.
+     */
+    void focusPage() {
+        Tab tab = mSelector.getCurrentTab();
+        View page = tab == null ? null : tab.getView();
+        if (page != null && page.isAttachedToWindow() && page.requestFocus()) return;
+        View frame = mActivity.findViewById(chromiumId("compositor_view_holder"));
+        if (frame != null) frame.requestFocus();
     }
 
     @Nullable AllTabsView homeForTesting() {

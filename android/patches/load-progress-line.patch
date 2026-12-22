@@ -165,8 +165,8 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scen
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -1405,6 +1405,17 @@
-                             mTabContentManagerSupplier,
+@@ -1406,6 +1406,17 @@
+                             mTabObscuringHandlerSupplier.get(),
                              lbRecreated);
          }
 +        // Little Browser: the load progress line (LoadProgressLine), in a window with the shell, in

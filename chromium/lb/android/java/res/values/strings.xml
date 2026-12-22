@@ -43,13 +43,24 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_new_tab_in">New tab in %1$s</string>
     <string name="lb_incognito_empty">Nothing you open here is saved.</string>
     <string name="lb_no_tabs_in">No tabs in %1$s</string>
-    <string name="lb_remove">Remove</string>
     <string name="lb_pinned">Pinned</string>
     <string name="lb_tabs_section">Tabs</string>
     <string name="lb_sidebar_swipe_notice">Swipe from the left edge to show the sidebar</string>
     <string name="lb_show_as_rows">Show as rows</string>
     <string name="lb_show_as_cards">Show as cards</string>
     <string name="lb_unnamed_group">Group</string>
+    <!-- What screen readers say on home: a tab's ✕ and −, its hold menu, and a group's header. -->
+    <string name="lb_close_named">Close %1$s</string>
+    <string name="lb_remove_named">Remove %1$s</string>
+    <string name="lb_tab_menu">Open the tab\'s menu</string>
+    <plurals name="lb_group_expanded">
+        <item quantity="one">%1$s, group of %2$d tab, expanded</item>
+        <item quantity="other">%1$s, group of %2$d tabs, expanded</item>
+    </plurals>
+    <plurals name="lb_group_collapsed">
+        <item quantity="one">%1$s, group of %2$d tab, collapsed</item>
+        <item quantity="other">%1$s, group of %2$d tabs, collapsed</item>
+    </plurals>
     <string name="lb_pin">Pin</string>
     <string name="lb_unpin">Unpin</string>
     <string name="lb_rename_tab">Rename Tab…</string>

@@ -86,7 +86,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
          if (mVerticalTabsPreferenceListener != null) {
              ContextUtils.getAppSharedPreferences()
                      .unregisterOnSharedPreferenceChangeListener(mVerticalTabsPreferenceListener);
-@@ -1327,6 +1337,29 @@
+@@ -1327,6 +1337,30 @@
          super.onFinishNativeInitialization();
          assert mLayoutManager != null;
  
@@ -110,6 +110,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
 +                            mModalDialogManagerSupplier.get(),
 +                            mActivity.findViewById(R.id.home_button),
 +                            mTabContentManagerSupplier,
++                            mTabObscuringHandlerSupplier.get(),
 +                            lbRecreated);
 +        }
 +

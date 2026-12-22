@@ -5,8 +5,8 @@
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -1386,6 +1386,23 @@
-                             mTabContentManagerSupplier,
+@@ -1387,6 +1387,23 @@
+                             mTabObscuringHandlerSupplier.get(),
                              lbRecreated);
          }
 +        // Little Browser: on a phone, a tap on the bottom edge brings the hidden bar back.

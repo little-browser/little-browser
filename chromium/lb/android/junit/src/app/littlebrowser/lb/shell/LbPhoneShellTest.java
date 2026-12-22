@@ -52,6 +52,7 @@ import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
+import org.chromium.chrome.browser.tab.TabObscuringHandler;
 import org.chromium.chrome.browser.tab.TabLaunchType;
 import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.chrome.browser.tab.TabSelectionType;
@@ -1407,7 +1408,7 @@ public class LbPhoneShellTest {
         Window startRecreated() {
             shell =
                     LbPhoneShell.create(
-                            activity, selector, mSheets, mDialogs, null, () -> null, true);
+                            activity, selector, mSheets, mDialogs, null, () -> null, null, true);
             mWindows.add(this);
             return this;
         }
@@ -2798,6 +2799,67 @@ public class LbPhoneShellTest {
         w.add(w.tab("https://a3/", false));
         w.select(1);
         assertFalse(home.isShown());
+    }
+
+    // Home covers the page, for Chromium (home-covers-page.patch) and its screen readers, until it
+    // goes; the tab under it closing changes nothing of that.
+    @Test
+    public void homeCoversThePageUntilItGoes() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        Tab a2 = w.tab("https://a2/", false);
+        w.restored(a1, a2);
+        TabObscuringHandler obscuring = new TabObscuringHandler();
+        w.shell =
+                LbPhoneShell.create(
+                        w.activity,
+                        w.selector,
+                        mSheets,
+                        mDialogs,
+                        null,
+                        () -> null,
+                        obscuring,
+                        false);
+        mWindows.add(w);
+        doAnswer(
+                        i -> {
+                            w.close(((TabClosureParams) i.getArgument(0)).tabs);
+                            w.select(0);
+                            return null;
+                        })
+                .when(w.remover)
+                .closeTabs(any(TabClosureParams.class), anyBoolean());
+        assertFalse(LbPhoneShell.homeCoversPage(null));
+        assertFalse(LbPhoneShell.homeCoversPage(w.activity));
+        LbPhoneShell.showAllTabs(w.activity);
+        assertTrue(LbPhoneShell.homeCoversPage(w.activity));
+        assertTrue(obscuring.isTabContentObscured());
+        w.shell.closeFromHome(a1.getId(), /* incognito= */ false);
+        assertTrue(LbPhoneShell.homeCoversPage(w.activity));
+        assertTrue(obscuring.isTabContentObscured());
+        w.shell.homeForTesting().dismiss();
+        assertFalse(LbPhoneShell.homeCoversPage(w.activity));
+        assertFalse(obscuring.isTabContentObscured());
+    }
+
+    // The page home leaves has the keyboard, once it is in the window.
+    @Test
+    public void theShownPageGetsTheKeyboard() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1).start();
+        w.shell.focusPage();
+        View page = new View(w.activity);
+        page.setFocusableInTouchMode(true);
+        doReturn(page).when(a1).getView();
+        w.shell.focusPage();
+        assertFalse(page.isFocused());
+        ((android.view.ViewGroup) w.activity.findViewById(android.R.id.content))
+                .addView(page, new android.widget.FrameLayout.LayoutParams(400, 400));
+        w.shell.focusPage();
+        assertTrue(page.isFocused());
     }
 
     // A close Chromium makes later, once its question is answered (a group's last tab), and the

@@ -42,6 +42,7 @@ auto-pip-leave-app.patch            # leaving the app takes it into picture-in-p
 #
 # The phone shell (chromium/lb/android, app.littlebrowser.lb.shell; docs/ux.md §10):
 phone-shell.patch                   # the shell's hooks: all tabs for the tab switcher, the space button, pinned close
+home-covers-page.patch              # the page stays out of reach of the keyboard and screen readers under home
 shell-menu.patch                    # the shell's menu: the phone's with Pin and the shown tab's items; the tablet's, the desktop's
 bar-at-bottom.patch                 # the bar is at the bottom by default and stays there while typing
 profile-prefs-own.patch             # a profile created after startup loads its own prefs and has its own database provider (native half of profile-windows.patch)

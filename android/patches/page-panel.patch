@@ -18,8 +18,8 @@
          }
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -1386,6 +1386,12 @@
-                             mTabContentManagerSupplier,
+@@ -1387,6 +1387,12 @@
+                             mTabObscuringHandlerSupplier.get(),
                              lbRecreated);
          }
 +        // Little Browser: the phone's page panel carries out Chromium's menu items, as its menu
