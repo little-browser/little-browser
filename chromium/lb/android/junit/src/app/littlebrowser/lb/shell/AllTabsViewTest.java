@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -1434,6 +1435,24 @@ public class AllTabsViewTest {
         assertFalse(obscuring.isTabContentObscured());
     }
 
+    // The search's scrim, or a page's dialog, covers the page as home comes and goes: Chromium's
+    // handler then says nothing, so home tells the page's frame itself.
+    @Test
+    public void homeTellsThePagesFrameWhateverElseCoversThePage() {
+        TabObscuringHandler obscuring = new TabObscuringHandler();
+        doReturn(obscuring).when(mShell).obscuring();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        List<Boolean> told = new ArrayList<>();
+        doAnswer(i -> told.add(view.coversPage())).when(mShell).homeCoverChanged();
+        obscuring.obscure(TabObscuringHandler.Target.TAB_CONTENT);
+        view.show(/* forNewTab= */ false);
+        view.setTyping(true);
+        view.setTyping(false);
+        view.refresh();
+        view.dismiss();
+        assertEquals(Arrays.asList(true, false, true, false), told);
+    }
+
     // Closing tabs with the keyboard: its place on the page stays, on the next tab's ✕, though
     // home drew every row again.
     @Test
@@ -1456,12 +1475,12 @@ public class AllTabsViewTest {
         assertEquals("close", focused.getTag());
         assertEquals("Close B", focused.getContentDescription());
 
-        // Every tab gone: home itself has it.
+        // Every tab gone: home itself has it, not ＋ New tab, which has their place.
         doReturn(new ArrayList<TabInfo>()).when(mShell).snapshot();
         focused.performClick();
         drawFrames();
         assertFalse(address.isFocused());
-        assertTrue(view.viewForTesting().hasFocus());
+        assertTrue(view.viewForTesting().isFocused());
         view.dismiss();
     }
 
@@ -1516,17 +1535,64 @@ public class AllTabsViewTest {
         content.addView(screen, new FrameLayout.LayoutParams(-1, -1));
         view.setSheetOpen(false);
         drawFrames();
-        assertTrue(inSheet.isFocused());
-        // The sheet goes with the keyboard, and nothing else has taken it.
-        content.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        assertTrue(screen.isFocused());
         close(inSheet);
-        content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         drawFrames();
         assertFalse(view.viewForTesting().hasFocus());
         content.removeView(screen);
         drawFrames();
         assertTrue(view.viewForTesting().hasFocus());
         view.dismiss();
+    }
+
+    // With a keyboard: a screen over home has it, not the bar it hides, and home has it again once
+    // the screen goes, though Android gave it to the bar.
+    @Test
+    public void aScreenOverHomeHasTheKeyboardAndHomeAfterIt() {
+        setTouchMode(false);
+        android.widget.EditText address = address();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        FrameLayout screen = new FrameLayout(mActivity);
+        View done = new View(mActivity);
+        done.setFocusable(true);
+        screen.addView(done, new FrameLayout.LayoutParams(100, 100));
+        content.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+        drawFrames();
+        assertTrue(screen.isFocused());
+        assertEquals(done, screen.focusSearch(View.FOCUS_FORWARD));
+        content.removeView(screen);
+        assertTrue(address.isFocused());
+        drawFrames();
+        assertTrue(view.viewForTesting().isFocused());
+        view.dismiss();
+    }
+
+    // A tab picked in the search shows as the search ends, before home, which was about to, has the
+    // keyboard: the page has it. Left for the search or under a sheet, home gives it to nothing.
+    @Test
+    public void aTabPickedInTheSearchHasTheKeyboard() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        view.setTyping(true);
+        address().requestFocus();
+        view.setTyping(false);
+        assertFalse(view.viewForTesting().hasFocus());
+        view.dismiss();
+        verify(mShell).focusPage();
+
+        view.show(/* forNewTab= */ false);
+        view.setTyping(true);
+        address().requestFocus();
+        view.dismiss();
+        view.setTyping(false);
+        view.show(/* forNewTab= */ false);
+        view.setSheetOpen(true);
+        address().requestFocus();
+        view.dismiss();
+        verify(mShell).focusPage();
     }
 
     // The page's frame gives up the keyboard as home covers it: home has it by then, or the address
@@ -1582,6 +1648,237 @@ public class AllTabsViewTest {
         assertFalse(drag.isLongPressDragEnabled());
         drag.mButtons.onInterceptTouchEvent(page, down(MotionEvent.BUTTON_PRIMARY));
         assertTrue(drag.isLongPressDragEnabled());
+        // A stylus's button opens the menu too.
+        drag.mButtons.onInterceptTouchEvent(page, down(MotionEvent.BUTTON_STYLUS_PRIMARY));
+        assertFalse(drag.isLongPressDragEnabled());
+    }
+
+    // The button pressed only once the pointer is down.
+    @Test
+    public void aMenuOpenedByAButtonPressedLaterLiftsNothing() {
+        doReturn(true).when(mShell).showHoldMenu(any(), any(), any());
+        AllTabsView view = homeOfTwoTabs();
+        AllTabsView.DragTabs drag = view.new DragTabs();
+        RecyclerView page = new RecyclerView(mActivity);
+        drag.mButtons.onInterceptTouchEvent(page, down(MotionEvent.BUTTON_PRIMARY));
+        assertTrue(bind(pageAdapter(view, 0), 2).performContextClick());
+        assertFalse(drag.isLongPressDragEnabled());
+        drag.mButtons.onInterceptTouchEvent(page, down(MotionEvent.BUTTON_PRIMARY));
+        assertTrue(drag.isLongPressDragEnabled());
+        view.dismiss();
+    }
+
+    /** Home at the incognito tabs' page, of two tabs. */
+    private AllTabsView incognitoHome() {
+        org.chromium.chrome.browser.tab.Tab tab =
+                mock(org.chromium.chrome.browser.tab.Tab.class);
+        org.chromium.url.GURL url = mock(org.chromium.url.GURL.class);
+        doReturn("https://i.example/").when(url).getSpec();
+        doReturn(url).when(tab).getUrl();
+        doReturn("I").when(tab).getTitle();
+        doReturn(2).when(mIncognito).getCount();
+        doReturn(tab).when(mIncognito).getTabAt(org.mockito.ArgumentMatchers.anyInt());
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        layOut(view);
+        drawFrames();
+        return view;
+    }
+
+    // The rows / cards switch keeps the keyboard as it is used. On the incognito tabs' page "Close
+    // all" is beside it, which another Enter would press.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void theRowsOrCardsSwitchKeepsTheKeyboard() {
+        setTouchMode(false);
+        AllTabsView view = incognitoHome();
+        View look = view.viewForTesting().findViewWithTag("look");
+        assertTrue(look.requestFocus());
+        String was = String.valueOf(look.getContentDescription());
+        look.performClick();
+        drawFrames();
+        View focused = view.viewForTesting().findFocus();
+        assertEquals("look", focused.getTag());
+        assertNotEquals(was, String.valueOf(focused.getContentDescription()));
+        view.dismiss();
+    }
+
+    // The last tab of its section closed, and a heading is in its place: the next tab has the
+    // keyboard, not the heading's button.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aHeadingInAClosedTabsPlaceTakesNoKeyboard() {
+        setTouchMode(false);
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        AllTabsView view = homeOfTwoTabs();
+        doReturn(
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        new TabInfo(1, "https://a/", "A", true),
+                                        new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        view.refresh();
+        drawFrames();
+        // "Pinned", A, "Tabs", B.
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        View close = page.findViewHolderForAdapterPosition(1).itemView.findViewWithTag("close");
+        assertTrue(close.requestFocus());
+        doReturn(new int[] {-1, -1, 0, 0}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doReturn(new ArrayList<>(Arrays.asList(new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        view.refresh();
+        drawFrames();
+        View focused = view.viewForTesting().findFocus();
+        assertEquals("close", focused.getTag());
+        assertEquals("Close B", focused.getContentDescription());
+        view.dismiss();
+    }
+
+    /** Turns a screen reader on; its focus is a view's isAccessibilityFocused. */
+    private void turnScreenReaderOn() {
+        android.view.accessibility.AccessibilityManager reader =
+                (android.view.accessibility.AccessibilityManager)
+                        mActivity.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
+        org.robolectric.Shadows.shadowOf(reader).setEnabled(true);
+        org.robolectric.Shadows.shadowOf(reader).setTouchExplorationEnabled(true);
+        // Robolectric's window starts out hidden, and Android lets none of those hold its focus.
+        org.robolectric.util.ReflectionHelpers.setField(
+                mActivity.getWindow().getDecorView().getParent(), "mAppVisible", true);
+    }
+
+    private static boolean read(View view) {
+        return view.performAccessibilityAction(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+    }
+
+    /** The view tagged {@code tag} in the page's row {@code position}, as laid out now. */
+    private static View inRow(AllTabsView view, int position, String tag) {
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        return page.findViewHolderForAdapterPosition(position).itemView.findViewWithTag(tag);
+    }
+
+    // Home drawn again (a preview captured, a tab closed) keeps the screen reader where it was: on
+    // the same button of the same tab, or of the one in its place, and on a heading.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void theScreenReaderKeepsItsPlaceAsHomeIsDrawnAgain() {
+        turnScreenReaderOn();
+        AllTabsView view = homeOfTwoTabs();
+        drawFrames();
+        assertTrue(read(inRow(view, 2, "close")));
+        // Twice before a frame, as when a preview comes right after a change.
+        view.refresh();
+        view.refresh();
+        drawFrames();
+        View close = inRow(view, 2, "close");
+        assertEquals("Close A", close.getContentDescription());
+        assertTrue(close.isAccessibilityFocused());
+        // The keyboard's place isn't the reader's.
+        assertTrue(view.viewForTesting().isFocused());
+
+        doReturn(new ArrayList<>(Arrays.asList(new TabInfo(2, "https://b/", "B", false))))
+                .when(mShell)
+                .snapshot();
+        view.refresh();
+        drawFrames();
+        close = inRow(view, 2, "close");
+        assertEquals("Close B", close.getContentDescription());
+        assertTrue(close.isAccessibilityFocused());
+
+        assertTrue(read(inRow(view, 1, "label")));
+        view.refresh();
+        drawFrames();
+        View heading = inRow(view, 1, "label");
+        assertTrue(heading.isAccessibilityFocused());
+        view.dismiss();
+    }
+
+    // The incognito tabs have a ✕ but no menu: the arrows reach it all the same.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void theArrowsReachAnIncognitoTabsClose() {
+        setTouchMode(false);
+        AllTabsView view = incognitoHome();
+        View close = view.viewForTesting().findViewWithTag("close");
+        View tab = pager(view).findContainingItemView(close);
+        tab = ((RecyclerView) tab).findContainingItemView(close);
+        assertTrue(tab.requestFocus());
+        int left = android.view.KeyEvent.KEYCODE_DPAD_LEFT;
+        int right = android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+        assertTrue(tab.dispatchKeyEvent(key(right, 0, false, false)));
+        assertTrue(close.isFocused());
+        int f10 = android.view.KeyEvent.KEYCODE_F10;
+        assertFalse(tab.dispatchKeyEvent(key(f10, 0, true, false)));
+        assertTrue(tab.dispatchKeyEvent(key(left, 0, false, false)));
+        assertTrue(tab.isFocused());
+        assertFalse(tab.dispatchKeyEvent(key(f10, 0, true, false)));
+        verifyMenus(0);
+        view.dismiss();
+    }
+
+    // A tab with the keyboard scrolled out of view: home has it, not the address before home.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aTabScrolledAwayLeavesTheKeyboardToHome() {
+        setTouchMode(false);
+        android.widget.EditText address = address();
+        manyTabs(/* shown= */ 0);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        assertTrue(page.findViewHolderForAdapterPosition(2).itemView.requestFocus());
+        for (int i = 0; i < 10; i++) page.scrollBy(0, 400);
+        assertNull(page.findViewHolderForAdapterPosition(2));
+        assertFalse(address.isFocused());
+        assertTrue(view.viewForTesting().isFocused());
+        view.dismiss();
+    }
+
+    // A space swiped away with the keyboard on it leaves it to home. A list never has it itself,
+    // which it would lose to the bar as touch ends.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aSpaceSwipedAwayLeavesTheKeyboardToHome() {
+        android.widget.EditText address = address();
+        AllTabsView view = homeOfTwoTabs();
+        drawFrames();
+        RecyclerView pager = pager(view);
+        assertTrue(pager.getChildAt(0).requestFocus());
+        pager.scrollBy(pager.getWidth(), 0);
+        assertFalse(address.isFocused());
+        assertTrue(view.viewForTesting().isFocused());
+        assertFalse(pager.getChildAt(0).isFocusable());
+        assertFalse(pager.getChildAt(0).isFocusableInTouchMode());
+        view.dismiss();
+    }
+
+    // Pinned from far down a long list, the tab is out of view: home scrolls to it, and it has the
+    // keyboard.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aTabThatMovesOutOfViewIsScrolledToWithTheKeyboard() {
+        setTouchMode(false);
+        manyTabs(/* shown= */ 38);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        drawFrames();
+        RecyclerView page = (RecyclerView) pager(view).getChildAt(0);
+        assertTrue(page.findViewHolderForAdapterPosition(40).itemView.requestFocus());
+        assertNull(page.findViewHolderForAdapterPosition(2));
+        List<TabInfo> tabs = new ArrayList<>(mShell.snapshot());
+        tabs.add(0, tabs.remove(38));
+        doReturn(tabs).when(mShell).snapshot();
+        view.refresh();
+        drawFrames();
+        View focused = view.viewForTesting().findFocus();
+        View row = page.findContainingItemView(focused);
+        assertNotNull(row);
+        assertEquals(2, page.getChildAdapterPosition(row));
+        view.dismiss();
     }
 
     private static MotionEvent down(int button) {

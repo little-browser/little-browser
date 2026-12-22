@@ -1,22 +1,56 @@
 # Little Browser (Android): home (the all-tabs view, AllTabsView) covers the page. Chromium is told
-# so (TabObscuringHandler), which keeps the keyboard and screen readers off the page, but showing
-# another tab lets the keyboard into it again: here it stays out until home goes, so closing tabs
-# on home leaves the keyboard there, and the page's frame isn't read as a "Web View" either.
+# so (TabObscuringHandler), which keeps screen readers off the page, but it tells of the first cover
+# and the last alone, not of home under or over another (the search's scrim, a page's dialog), and
+# showing another tab lets the keyboard into the page again. So home tells the page's frame itself,
+# which keeps the keyboard out until home goes: closing tabs on home leaves the keyboard there.
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/CompositorViewHolder.java
-@@ -2446,6 +2446,14 @@
+@@ -148,6 +148,7 @@ public class CompositorViewHolder extends FrameLayout
+                 AccessibilityUtil.Observer,
+                 TabObscuringHandler.Observer,
+                 SideUiObserver,
++                app.littlebrowser.lb.shell.LbPhoneShell.PageHolder,
+                 ViewGroup.OnHierarchyChangeListener {
+     private static final long SYSTEM_UI_VIEWPORT_UPDATE_DELAY_MS = 500;
+     private static final long BACKGROUND_REMOVAL_TIMEOUT_MS = 2500;
+@@ -2392,7 +2393,25 @@ public class CompositorViewHolder extends FrameLayout
+         }
      }
  
++    // Little Browser: whether something covers the page: home, the search's scrim, a page's dialog.
++    private boolean mLbObscured;
++
++    /** Little Browser: home came over the page or went; what else covers the page still does. */
++    @Override
++    public void onHomeCoverChanged() {
++        boolean lbHasPage = mView != null && mView.getParent() == this;
++        updateFocusability(
++                !mLbObscured && !lbHasPage && mCanBeFocusable,
++                /* blockDescendants= */ mLbObscured);
++    }
++
      private void updateFocusability(boolean focusable, boolean blockDescendants) {
 +        // Little Browser: home covers the page, whichever tab it is now, and has the keyboard.
 +        if (app.littlebrowser.lb.shell.LbPhoneShell.homeCoversPage(mActivity)) {
 +            setFocusable(false);
 +            setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
 +            return;
 +        }
-+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
          // Prevent nothing is focusable when the view is obscured.
          boolean shouldBeFocusable = focusable || blockDescendants;
          setFocusable(shouldBeFocusable);
+@@ -2409,7 +2428,13 @@ public class CompositorViewHolder extends FrameLayout
+ 
+     @Override
+     public void updateObscured(boolean obscureTabContent, boolean obscureToolbar) {
++        mLbObscured = obscureTabContent;
+         updateFocusability(!obscureTabContent, /* blockDescendants= */ true);
++        // Little Browser: covered, the page couldn't take the keyboard its frame was given for it
++        // (LbPhoneShell.focusPage): a tab picked in the search shows while the scrim still fades.
++        if (!obscureTabContent && isFocused() && mView != null && mView.getParent() == this) {
++            mView.requestFocus();
++        }
+     }
+ 
+     // KeyListener and VirtualView management.

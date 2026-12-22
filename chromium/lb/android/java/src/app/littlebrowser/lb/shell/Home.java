@@ -4,6 +4,8 @@
 
 package app.littlebrowser.lb.shell;
 
+import android.view.KeyEvent;
+
 import org.chromium.build.annotations.NullMarked;
 
 /**
@@ -149,6 +151,38 @@ final class Home {
     /** Whether Back is home's: not the search's, nor an open bottom sheet's. */
     static boolean takesBack(boolean typing, boolean sheetOpen) {
         return visible(typing) && !sheetOpen;
+    }
+
+    /**
+     * Whether home, shown, takes the keyboard that nothing on it has: while it covers the page,
+     * but not from an open bottom sheet or one of our full-window screens over it ({@code
+     * screenOver}: Archived tabs, a first-run question).
+     */
+    static boolean takesKeyboard(boolean typing, boolean sheetOpen, boolean screenOver) {
+        return visible(typing) && !sheetOpen && !screenOver;
+    }
+
+    /** Whether {@code event} of {@code key}, on a tab, opens its menu: Shift+F10, or Enter held. */
+    static boolean opensMenu(int key, KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        return switch (key) {
+            case KeyEvent.KEYCODE_F10 -> event.isShiftPressed() && event.getRepeatCount() == 0;
+            case KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_DPAD_CENTER -> event.isLongPress();
+            default -> false;
+        };
+    }
+
+    /**
+     * Whether {@code event} of {@code key} is the arrow to a row's {@code end}, or its start. With
+     * Alt, Ctrl or another modifier it is a shortcut (Alt+Left, back), not ours.
+     */
+    static boolean isArrowTo(boolean end, boolean rightToLeft, int key, KeyEvent event) {
+        int arrow = end == rightToLeft ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        return key == arrow
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.hasNoModifiers();
     }
 
     /** What Back does on home: see {@link #back}. */

@@ -101,13 +101,20 @@ final class AllTabsView {
     // would take the tab out of the hand.
     private boolean mDragging;
     private boolean mRefreshAfterDrag;
+    // The touch that is down opens a tab's menu by its button, also one pressed since (DragTabs).
+    private boolean mMenuClicked;
     // Opened over a page, whose tab isn't brought into view yet: how many more looks at it
     // (revealShownTab), each a frame.
     private int mRevealsLeft;
     // Chromium's word for "the page is covered", held while home covers it (coverPage).
     private TabObscuringHandler.@Nullable Token mCover;
-    // Gives the keyboard its place back once home, drawn again, is laid out (keepKeyboardPlace).
-    private @Nullable Runnable mKeyboardBack;
+    // Where the keyboard and the screen reader were, theirs again once home, drawn again, is laid
+    // out (keepPlaces), and whether a tab out of view has been scrolled to for that.
+    private @Nullable Place mKeyboardPlace;
+    private @Nullable Place mReaderPlace;
+    private boolean mPlacesScrolledTo;
+    // The one of our screens that is over home (followScreens).
+    private @Nullable View mScreenOver;
     private final View.OnLayoutChangeListener mDock =
             (v, l, t, r, b, ol, ot, or, ob) -> dock();
     // Chromium slides its bottom bar (after the keyboard goes, say) by translation, which lays
@@ -115,7 +122,8 @@ final class AllTabsView {
     private final android.view.ViewTreeObserver.OnPreDrawListener mDockBeforeDrawing =
             () -> {
                 dock();
-                giveKeyboardBack();
+                followScreens();
+                givePlacesBack();
                 // A frame that would show the list before it scrolls to the shown tab isn't drawn.
                 return !revealShownTab();
             };
@@ -166,6 +174,7 @@ final class AllTabsView {
         mPagerLayout = new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false);
         mPager.setLayoutManager(mPagerLayout);
         mPager.setAdapter(mPages);
+        keepKeyboardFromRowsThatGo(mPager);
         PagerSnapHelper snap =
                 new PagerSnapHelper() {
                     @Override
@@ -425,6 +434,9 @@ final class AllTabsView {
             mCover = null;
             obscuring.unobscure(cover);
         }
+        // The handler says nothing while something else covers the page too: the search's scrim,
+        // fading as home comes back, or a page's dialog.
+        mShell.homeCoverChanged();
     }
 
     /**
@@ -433,72 +445,166 @@ final class AllTabsView {
      * or a screen (Archived tabs, a first-run question).
      */
     private void takeFocus() {
-        if (coversPage() && !mSheetOpen && !mRoot.hasFocus() && !underScreen()) {
-            mRoot.requestFocus();
-        }
+        if (mShown && !mRoot.hasFocus() && takesKeyboard()) mRoot.requestFocus();
     }
 
-    /** Whether one of our full-window screens is over home: added to the window's content last. */
-    private boolean underScreen() {
+    private boolean takesKeyboard() {
+        return Home.takesKeyboard(mTyping, mSheetOpen, screenOver() != null);
+    }
+
+    /**
+     * A row of {@code list}, or a space's page of the pager, that scrolls away with the keyboard
+     * leaves it to home: Android would give it to the address.
+     */
+    private void keepKeyboardFromRowsThatGo(RecyclerView list) {
+        list.addOnChildAttachStateChangeListener(
+                new RecyclerView.OnChildAttachStateChangeListener() {
+                    @Override
+                    public void onChildViewAttachedToWindow(View row) {}
+
+                    // Told just before the row is taken away.
+                    @Override
+                    public void onChildViewDetachedFromWindow(View row) {
+                        if (row.hasFocus()) mRoot.requestFocus();
+                    }
+                });
+    }
+
+    /** The one of our full-window screens over home: added to the window's content last. */
+    private @Nullable ViewGroup screenOver() {
         ViewGroup content = mActivity.findViewById(android.R.id.content);
         View home = mRoot;
         while (home.getParent() instanceof View parent && parent != content) home = parent;
         for (int i = content.indexOfChild(home) + 1; i < content.getChildCount(); i++) {
             View child = content.getChildAt(i);
             ViewGroup.LayoutParams size = child.getLayoutParams();
-            if (child.getVisibility() == View.VISIBLE
+            if (child instanceof ViewGroup screen
+                    && child.getVisibility() == View.VISIBLE
                     && size.width == ViewGroup.LayoutParams.MATCH_PARENT
                     && size.height == ViewGroup.LayoutParams.MATCH_PARENT) {
-                return true;
+                return screen;
             }
         }
-        return false;
+        return null;
     }
 
     /**
-     * Drawing home again takes away the row or button the keyboard is on, and Android would give
-     * the keyboard to the address: home holds it meanwhile, then the same tab has it back, wherever
-     * it is now (pinned, say), or, that tab closed, what took its place.
+     * One of our screens over home has the keyboard, not what it hides; gone, home has it again,
+     * whatever Android gave it to.
      */
-    private void keepKeyboardPlace() {
-        View focused = mRoot.findFocus();
-        for (int i = 0; focused != null && i < mPager.getChildCount(); i++) {
-            RecyclerView page = (RecyclerView) mPager.getChildAt(i);
-            View row = page.findContainingItemView(focused);
-            if (row == null) continue;
-            int place = page.getChildAdapterPosition(row);
-            int tab = page.getAdapter() instanceof PageAdapter rows ? rows.tabIdAt(place) : -1;
-            Object button = focused == row ? null : focused.getTag();
-            Object space = page.getTag();
-            mRoot.requestFocus();
-            mKeyboardBack = () -> focusRow(space, tab, place, button);
-            return;
+    private void followScreens() {
+        ViewGroup screen = screenOver();
+        if (screen == mScreenOver) return;
+        mScreenOver = screen;
+        if (screen == null) {
+            takeFocus();
+        } else if (!screen.hasFocus()) {
+            // The screen itself: opened by a tap, its buttons take none. Tab goes on to them.
+            screen.setFocusableInTouchMode(true);
+            screen.setDefaultFocusHighlightEnabled(false);
+            screen.requestFocus();
         }
     }
 
-    private void giveKeyboardBack() {
-        // Nothing has the keyboard once one of our screens over home has gone.
-        if (mRoot.getRootView().findFocus() == null) takeFocus();
-        if (mKeyboardBack == null || mRoot.isLayoutRequested()) return;
-        Runnable back = mKeyboardBack;
-        mKeyboardBack = null;
-        // Only if it hasn't gone elsewhere meanwhile.
-        if (mRoot.isFocused()) back.run();
+    /**
+     * A place on home: the tab {@code tab} (-1: none) or, that gone, the item {@code at}, on the
+     * page of {@code space}; its button tagged {@code button}, or (null) the item itself.
+     */
+    private record Place(Object space, int tab, int at, @Nullable Object button) {}
+
+    private @Nullable Place placeOf(@Nullable View view) {
+        for (int i = 0; view != null && i < mPager.getChildCount(); i++) {
+            RecyclerView page = (RecyclerView) mPager.getChildAt(i);
+            View row = page.findContainingItemView(view);
+            if (row == null || page.getTag() == null) continue;
+            int at = page.getChildAdapterPosition(row);
+            // On its way out already: the place kept before stands.
+            if (at < 0) return null;
+            int tab = page.getAdapter() instanceof PageAdapter rows ? rows.tabIdAt(at) : -1;
+            return new Place(page.getTag(), tab, at, view == row ? null : view.getTag());
+        }
+        return null;
     }
 
-    private void focusRow(@Nullable Object space, int tab, int place, @Nullable Object button) {
+    /** What the screen reader is on within {@code view}. */
+    private static @Nullable View readerFocus(View view) {
+        if (view.isAccessibilityFocused()) return view;
+        if (!(view instanceof ViewGroup group)) return null;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View found = readerFocus(group.getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * Drawing home again takes away the row or button the keyboard or the screen reader is on, and
+     * Android would give the keyboard to the address: home holds it meanwhile, then the same tab
+     * has it back, wherever it is now (pinned, say), or, that tab closed, the one in its place.
+     */
+    private void keepPlaces() {
+        Place reader = placeOf(readerFocus(mPager));
+        if (reader != null) mReaderPlace = reader;
+        Place keyboard = placeOf(mPager.findFocus());
+        if (keyboard == null) return;
+        mKeyboardPlace = keyboard;
+        mRoot.requestFocus();
+    }
+
+    private void givePlacesBack() {
+        if (mRoot.isLayoutRequested()) return;
+        Place keyboard = mKeyboardPlace;
+        Place reader = mReaderPlace;
+        boolean scroll = !mPlacesScrolledTo;
+        mKeyboardPlace = null;
+        mReaderPlace = null;
+        mPlacesScrolledTo = false;
+        // Only if it hasn't gone elsewhere meanwhile.
+        if (keyboard != null && mRoot.isFocused() && !give(keyboard, false, scroll)) {
+            mKeyboardPlace = keyboard;
+        }
+        if (reader != null && !give(reader, true, scroll)) mReaderPlace = reader;
+        mPlacesScrolledTo = mKeyboardPlace != null || mReaderPlace != null;
+    }
+
+    /**
+     * Gives the keyboard, or the screen reader ({@code toReader}), its {@code place} back; with no
+     * tab left there home keeps the keyboard, which never goes to another button. False: the tab
+     * is out of view, and is now scrolled to (if {@code scroll}), to be given it once laid out.
+     */
+    private boolean give(Place place, boolean toReader, boolean scroll) {
         for (int i = 0; i < mPager.getChildCount(); i++) {
             RecyclerView page = (RecyclerView) mPager.getChildAt(i);
-            if (space == null || !space.equals(page.getTag())) continue;
+            if (!place.space().equals(page.getTag())) continue;
             if (!(page.getAdapter() instanceof PageAdapter rows)) continue;
-            int at = rows.placeOf(tab);
-            if (at < 0) at = Math.min(place, rows.getItemCount() - 1);
+            int at = rows.placeOf(place.tab());
+            if (at < 0) {
+                at =
+                        place.tab() >= 0
+                                ? AllTabsPage.nearestTab(rows.mItems, place.at())
+                                : Math.min(place.at(), rows.getItemCount() - 1);
+            }
+            if (at < 0) return true;
             RecyclerView.ViewHolder row = page.findViewHolderForAdapterPosition(at);
-            if (row == null) return;
-            View target = button == null ? null : row.itemView.findViewWithTag(button);
-            if (target == null || !target.requestFocus()) row.itemView.requestFocus();
-            return;
+            if (row == null) {
+                if (scroll) page.scrollToPosition(at);
+                return !scroll;
+            }
+            View button =
+                    place.button() == null ? null : row.itemView.findViewWithTag(place.button());
+            if (button != null && giveTo(button, toReader)) return true;
+            if (row.itemView.isFocusable()) giveTo(row.itemView, toReader);
+            return true;
         }
+        return true;
+    }
+
+    private static boolean giveTo(View view, boolean toReader) {
+        return toReader
+                ? view.performAccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                        null)
+                : view.requestFocus();
     }
 
     /** A bottom sheet is open over home: Back is the sheet's (Home.takesBack). */
@@ -574,11 +680,15 @@ final class AllTabsView {
         mShown = false;
         mDragging = false;
         mRefreshAfterDrag = false;
-        mKeyboardBack = null;
+        mKeyboardPlace = null;
+        mReaderPlace = null;
+        mPlacesScrolledTo = false;
+        mScreenOver = null;
         mBack.remove();
         coverPage();
-        // Before home goes: Android would give the address the keyboard home had.
-        if (mRoot.hasFocus()) mShell.focusPage();
+        // Before home goes: Android would give the address the keyboard home had. Also when home
+        // was only about to have it: a tab picked in the search shows as the search ends.
+        if (mRoot.hasFocus() || takesKeyboard()) mShell.focusPage();
         ViewGroup parent = (ViewGroup) mRoot.getParent();
         if (parent != null) {
             parent.removeOnLayoutChangeListener(mDock);
@@ -608,7 +718,7 @@ final class AllTabsView {
     }
 
     private void draw() {
-        keepKeyboardPlace();
+        keepPlaces();
         int pageWas = indexOfSpace(mPageId);
         mSpaces = mShell.spaces();
         mRoot.setBackgroundColor(
@@ -735,9 +845,13 @@ final class AllTabsView {
             RecyclerView page = new RecyclerView(parent.getContext());
             // The last tabs scroll up clear of ＋, which floats over the bottom.
             page.setClipToPadding(false);
+            // Touched, home has the keyboard, not the list: Android takes it from a list as touch
+            // ends, and gives it to the bar.
+            page.setFocusable(false);
             page.setPadding(dp(6), dp(6), dp(6), dp(FAB_ROOM_DP));
             // As wide as the window, also once that changes (rotated, split) with home open.
             page.setLayoutParams(new RecyclerView.LayoutParams(match(), match()));
+            keepKeyboardFromRowsThatGo(page);
             return new RecyclerView.ViewHolder(page) {};
         }
 
@@ -851,14 +965,16 @@ final class AllTabsView {
         private RecyclerView.@Nullable Adapter<?> mList;
         private boolean mMoved;
         private float mRestElevation;
-        private boolean mRightButton;
-        // A mouse's right button, held, has opened the menu already (offerMenu): it lifts nothing.
+        // A mouse's right button or a stylus's, held, opens the menu (offerMenu): it lifts nothing.
         final RecyclerView.OnItemTouchListener mButtons =
                 new RecyclerView.SimpleOnItemTouchListener() {
                     @Override
                     public boolean onInterceptTouchEvent(RecyclerView page, MotionEvent event) {
                         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                            mRightButton = event.isButtonPressed(MotionEvent.BUTTON_SECONDARY);
+                            mMenuClicked =
+                                    event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)
+                                            || event.isButtonPressed(
+                                                    MotionEvent.BUTTON_STYLUS_PRIMARY);
                         }
                         return false;
                     }
@@ -866,7 +982,7 @@ final class AllTabsView {
 
         @Override
         public boolean isLongPressDragEnabled() {
-            return !mRightButton;
+            return !mMenuClicked;
         }
 
         @Override
@@ -1036,6 +1152,7 @@ final class AllTabsView {
                                         ? R.string.lb_pinned : R.string.lb_tabs_section), 11);
                         styleSectionHeading(label);
                     }
+                    label.setTag("label");
                     view.addView(label, new LinearLayout.LayoutParams(0, wrap(), 1));
                     if (mIncognito) {
                         Button closeAll =
@@ -1058,6 +1175,7 @@ final class AllTabsView {
                     change.setImageTintList(
                             android.content.res.ColorStateList.valueOf(ink(0x99)));
                     change.setOnClickListener(v -> switchLook(item.pinnedLabel));
+                    change.setTag("look");
                     view.addView(change, new LinearLayout.LayoutParams(dp(40), dp(32)));
                 }
                 case NEW_TAB -> {
@@ -1350,26 +1468,33 @@ final class AllTabsView {
                     });
             // Holding a tab of the shown space lifts it to drag, or, let go, shows its menu
             // (DragTabs).
-            if (!mShownSpace) return;
-            offerMenu(view, tab);
-            // The keyboard on ✕, where closing a tab leaves it: keys don't reach the tab then. The
-            // arrows go between the two, one inside the other, only here (offerMenu).
+            if (mShownSpace) offerMenu(view, tab);
+            // The arrows go between a tab and its ✕, one inside the other, only here.
             View close = view.findViewWithTag("close");
             if (close == null) return;
+            view.setOnKeyListener(
+                    (v, key, event) -> {
+                        if (goesTo(/* end= */ true, v, key, event)) return close.requestFocus();
+                        if (!mShownSpace || !Home.opensMenu(key, event)) return false;
+                        // Enter let go later isn't a click.
+                        v.setPressed(false);
+                        return showMenu(v, tab);
+                    });
+            // The keyboard on ✕, where closing a tab leaves it: keys don't reach the tab then.
             close.setOnKeyListener(
                     (v, key, event) -> {
-                        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                        if (key == arrow(view, /* toEnd= */ false)) return view.requestFocus();
-                        return key == KeyEvent.KEYCODE_F10
-                                && opensMenu(key, event)
+                        if (goesTo(/* end= */ false, view, key, event)) return view.requestFocus();
+                        return mShownSpace
+                                && key == KeyEvent.KEYCODE_F10
+                                && Home.opensMenu(key, event)
                                 && showMenu(view, tab);
                     });
         }
 
-        /** The arrow key to the end of {@code view}, where its ✕ is, or to its start. */
-        private int arrow(View view, boolean toEnd) {
+        /** Whether {@code event} is the arrow to {@code view}'s end, where its ✕ is, or start. */
+        private boolean goesTo(boolean end, View view, int key, KeyEvent event) {
             boolean rightToLeft = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            return toEnd == rightToLeft ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+            return Home.isArrowTo(end, rightToLeft, key, event);
         }
 
         /** The id of the tab at {@code place}; -1 where there is none, or none that is open. */
@@ -1388,8 +1513,8 @@ final class AllTabsView {
 
         /**
          * The tab's menu for whoever can't hold the tab: a screen reader's long click, a mouse's
-         * right click, and on a keyboard Shift+F10 or Enter held. Not a long click listener, which
-         * a finger's hold, the drag's, would set off too.
+         * right click; a keyboard has Shift+F10 or Enter held (bindTab). Not a long click listener,
+         * which a finger's hold, the drag's, would set off too.
          */
         private void offerMenu(View view, TabInfo tab) {
             ViewCompat.replaceAccessibilityAction(
@@ -1397,17 +1522,9 @@ final class AllTabsView {
                     AccessibilityActionCompat.ACTION_LONG_CLICK,
                     view.getContext().getString(R.string.lb_tab_menu),
                     (v, arguments) -> showMenu(view, tab));
-            view.setOnContextClickListener(v -> showMenu(v, tab));
-            view.setOnKeyListener(
-                    (v, key, event) -> {
-                        if (event.getAction() == KeyEvent.ACTION_DOWN
-                                && key == arrow(v, /* toEnd= */ true)) {
-                            View close = v.findViewWithTag("close");
-                            return close != null && close.requestFocus();
-                        }
-                        if (!opensMenu(key, event)) return false;
-                        // Enter let go later isn't a click.
-                        v.setPressed(false);
+            view.setOnContextClickListener(
+                    v -> {
+                        mMenuClicked = true;
                         return showMenu(v, tab);
                     });
         }
@@ -1415,18 +1532,6 @@ final class AllTabsView {
         private boolean showMenu(View view, TabInfo tab) {
             return mShell.showHoldMenu(view, tab, AllTabsView.this::refresh);
         }
-    }
-
-    /** Whether {@code event} of {@code key}, on a tab, opens its menu: Shift+F10, or Enter held. */
-    static boolean opensMenu(int key, KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-        return switch (key) {
-            case KeyEvent.KEYCODE_F10 -> event.isShiftPressed() && event.getRepeatCount() == 0;
-            case KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER,
-                    KeyEvent.KEYCODE_DPAD_CENTER -> event.isLongPress();
-            default -> false;
-        };
     }
 
     /**

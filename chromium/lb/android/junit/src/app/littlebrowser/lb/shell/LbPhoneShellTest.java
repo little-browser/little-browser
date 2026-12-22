@@ -2968,6 +2968,43 @@ public class LbPhoneShellTest {
         assertTrue(page.isFocused());
     }
 
+    /** Chromium's frame around the page. */
+    private static final class Frame extends android.widget.FrameLayout
+            implements LbPhoneShell.PageHolder {
+        int mTold;
+
+        Frame(Activity activity) {
+            super(activity);
+            setId(
+                    activity.getResources()
+                            .getIdentifier(
+                                    "compositor_view_holder", "id", activity.getPackageName()));
+            ((android.view.ViewGroup) activity.findViewById(android.R.id.content))
+                    .addView(this, new android.widget.FrameLayout.LayoutParams(400, 400));
+        }
+
+        @Override
+        public void onHomeCoverChanged() {
+            mTold++;
+        }
+    }
+
+    // The page's frame is told as home covers the page and as it goes; where the page takes no
+    // keyboard the frame has it, though it takes none otherwise.
+    @Test
+    public void thePagesFrameHearsOfHomeAndHasTheKeyboardWhereThePageTakesNone() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        w.shell.homeCoverChanged();
+        Frame frame = new Frame(w.activity);
+        w.shell.homeCoverChanged();
+        assertEquals(1, frame.mTold);
+        frame.setFocusable(false);
+        w.shell.focusPage();
+        assertTrue(frame.isFocused());
+    }
+
     // A close Chromium makes later, once its question is answered (a group's last tab), and the
     // hold menu's Close keep home too: what counts is that the shown tab closed.
     @Test

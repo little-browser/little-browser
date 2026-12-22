@@ -3108,6 +3108,21 @@ public class LbPhoneShell {
         return mAllTabs != null;
     }
 
+    /** Chromium's frame around the page, told by home itself (home-covers-page.patch). */
+    public interface PageHolder {
+        /** Home came over the page or went ({@link #homeCoversPage}). */
+        void onHomeCoverChanged();
+    }
+
+    private @Nullable View pageHolder() {
+        return mActivity.findViewById(chromiumId("compositor_view_holder"));
+    }
+
+    /** Home came over the page or went. */
+    void homeCoverChanged() {
+        if (pageHolder() instanceof PageHolder holder) holder.onHomeCoverChanged();
+    }
+
     /** Told while home covers the page (AllTabsView.coverPage). */
     @Nullable TabObscuringHandler obscuring() {
         return mObscuring;
@@ -3121,8 +3136,11 @@ public class LbPhoneShell {
         Tab tab = mSelector.getCurrentTab();
         View page = tab == null ? null : tab.getView();
         if (page != null && page.isAttachedToWindow() && page.requestFocus()) return;
-        View frame = mActivity.findViewById(chromiumId("compositor_view_holder"));
-        if (frame != null) frame.requestFocus();
+        View frame = pageHolder();
+        if (frame == null) return;
+        // Around a page it takes none, but nor does this page: the address would get it.
+        frame.setFocusableInTouchMode(true);
+        frame.requestFocus();
     }
 
     @Nullable AllTabsView homeForTesting() {

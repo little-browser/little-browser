@@ -117,6 +117,20 @@ public final class AllTabsPage {
         }
     }
 
+    /**
+     * The tab for the keyboard or the screen reader once the tab at {@code at} has gone: the first
+     * from there on, else the last before; -1 with no tab left.
+     */
+    static int nearestTab(List<Item> items, int at) {
+        for (int i = at; i < items.size(); i++) {
+            if (items.get(i).isTab()) return i;
+        }
+        for (int i = Math.min(at, items.size()) - 1; i >= 0; i--) {
+            if (items.get(i).isTab()) return i;
+        }
+        return -1;
+    }
+
     /** Where a tab dragged on a page lands: its section, and the tab it goes after. */
     public static final class Drop {
         public final boolean pinned;

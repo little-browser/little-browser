@@ -673,11 +673,11 @@ the list's top or bottom it scrolls the list. Let go without moving for its menu
 rename, for a pinned tab Pinned Link ▸, move to space, the group items (section 6.1), close.
 **With a keyboard or a screen reader**: home has the keyboard while it is up, and gives it to the
 page as it goes; the page under it is out of reach of both, and closing tabs never moves to the
-address. A tab moved or changed (pinned, say) keeps the keyboard; closed, what takes its place has
-it. The arrows and Tab go through the tabs. A tab's menu opens with Shift+F10 or Enter held, a
-mouse's right click, or the screen reader's long press. A screen reader says which tab a ✕ or − is
-for ("Close ‹tab›", "Remove ‹tab›") and a group's name, how many tabs it has and whether it is
-expanded or collapsed.
+address. A tab moved or changed (pinned, say) keeps the keyboard and the screen reader; closed, the
+next tab has them, or the last one before it. The arrows and Tab go through the tabs. A tab's menu
+opens with Shift+F10 or Enter held, a mouse's right click, or the screen reader's long press. A
+screen reader says which tab a ✕ or − is for ("Close ‹tab›", "Remove ‹tab›") and a group's name, how
+many tabs it has and whether it is expanded or collapsed.
 ＋ floats over the tabs at the bottom end, a rounded square in the space's colour (incognito's purple on its page), and opens the search for a new tab in the space shown, as
 the bar's ＋ does — only tab actions here; new spaces come from the spaces sheet; **Done** beside it
 while no bar is laid out to dock to, as home then takes the whole screen.

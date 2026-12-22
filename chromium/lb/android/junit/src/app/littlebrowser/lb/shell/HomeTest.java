@@ -9,6 +9,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.view.KeyEvent;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -24,6 +26,66 @@ public class HomeTest {
         // Chromium's tablet layout (and its vertical tabs) starts at 600 dp.
         assertFalse(Home.isPhone(600));
         assertFalse(Home.isPhone(800));
+    }
+
+    // Home takes the keyboard nothing has while it covers the page; the search, a sheet and our
+    // screens over home keep it.
+    @Test
+    public void homeTakesTheKeyboardOnlyWithNothingOverIt() {
+        assertTrue(Home.takesKeyboard(false, false, false));
+        assertFalse(Home.takesKeyboard(/* typing= */ true, false, false));
+        assertFalse(Home.takesKeyboard(false, /* sheetOpen= */ true, false));
+        assertFalse(Home.takesKeyboard(false, false, /* screenOver= */ true));
+    }
+
+    private static KeyEvent key(int action, int code, int repeat, int modifiers, int flags) {
+        return new KeyEvent(0, 0, action, code, repeat, modifiers, 0, 0, flags);
+    }
+
+    private static boolean opensMenu(int action, int code, int repeat, int modifiers, int flags) {
+        return Home.opensMenu(code, key(action, code, repeat, modifiers, flags));
+    }
+
+    @Test
+    public void shiftF10OrEnterHeldOpensATabsMenu() {
+        int down = KeyEvent.ACTION_DOWN;
+        int held = KeyEvent.FLAG_LONG_PRESS;
+        assertTrue(opensMenu(down, KeyEvent.KEYCODE_F10, 0, KeyEvent.META_SHIFT_ON, 0));
+        assertFalse(opensMenu(down, KeyEvent.KEYCODE_F10, 1, KeyEvent.META_SHIFT_ON, 0));
+        assertFalse(opensMenu(down, KeyEvent.KEYCODE_F10, 0, 0, 0));
+        for (int enter :
+                new int[] {
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_DPAD_CENTER
+                }) {
+            assertTrue(opensMenu(down, enter, 1, 0, held));
+            assertFalse(opensMenu(down, enter, 0, 0, 0));
+            assertFalse(opensMenu(KeyEvent.ACTION_UP, enter, 0, 0, held));
+        }
+        assertFalse(opensMenu(down, KeyEvent.KEYCODE_SPACE, 1, 0, held));
+    }
+
+    private static boolean arrow(boolean end, boolean rightToLeft, int code, int modifiers) {
+        return Home.isArrowTo(
+                end, rightToLeft, code, key(KeyEvent.ACTION_DOWN, code, 0, modifiers, 0));
+    }
+
+    // ✕ is at a row's end: the right, or right to left the left. Alt+arrow is back and forward.
+    @Test
+    public void theArrowsGoToARowsEndAndStart() {
+        int left = KeyEvent.KEYCODE_DPAD_LEFT;
+        int right = KeyEvent.KEYCODE_DPAD_RIGHT;
+        assertTrue(arrow(/* end= */ true, false, right, 0));
+        assertFalse(arrow(true, false, left, 0));
+        assertTrue(arrow(false, false, left, 0));
+        assertFalse(arrow(false, false, right, 0));
+        assertTrue(arrow(true, /* rightToLeft= */ true, left, 0));
+        assertFalse(arrow(true, true, right, 0));
+        assertTrue(arrow(false, true, right, 0));
+        assertFalse(arrow(true, false, right, KeyEvent.META_ALT_ON));
+        assertFalse(arrow(false, false, left, KeyEvent.META_CTRL_ON));
+        assertFalse(Home.isArrowTo(true, false, right, key(KeyEvent.ACTION_UP, right, 0, 0, 0)));
     }
 
     @Test

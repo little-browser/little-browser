@@ -69,6 +69,23 @@ public class AllTabsPageTest {
         assertEquals(false, items.get(1).pinnedLabel);
     }
 
+    // A tab gone from between the headings: the next tab has its place, or the last one before.
+    @Test
+    public void theNearestTabIsTheNextOneElseTheLastBefore() {
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        List<AllTabsPage.Item> items =
+                AllTabsPage.items(
+                        new ArrayList<>(List.of(tab(true, "", false), tab(false, "", false))));
+        assertEquals("LABEL@-1", items.get(0).toString());
+        assertEquals("LABEL@-1", items.get(2).toString());
+        assertEquals(1, AllTabsPage.nearestTab(items, 0));
+        assertEquals(1, AllTabsPage.nearestTab(items, 1));
+        assertEquals(3, AllTabsPage.nearestTab(items, 2));
+        assertEquals(3, AllTabsPage.nearestTab(items, 9));
+        assertEquals(1, AllTabsPage.nearestTab(items.subList(0, 3), 2));
+        assertEquals(-1, AllTabsPage.nearestTab(AllTabsPage.items(new ArrayList<>()), 2));
+    }
+
     // With no pinned tabs, "Pinned" still shows, empty, so a tab can be dragged up into it; with
     // no today tabs, "Tabs" shows, empty, under the pinned tabs.
     @Test
