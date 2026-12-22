@@ -59,15 +59,24 @@ android_library("java") {
   ]
 }
 
-# The Peek following its tab, for Chromium's link-preview sheet
+# The Peek following its tab and its Reload, for Chromium's link-preview sheet
 # (android/patches/peek-follows-tab-deps.patch): a target of its own, since it needs Chromium's
 # tabs, which depend on :java (through site settings).
 android_library("peek_java") {
-  sources = [ "java/src/app/littlebrowser/lb/tabs/PeekTabFollower.java" ]
+  sources = [
+    "java/src/app/littlebrowser/lb/tabs/PeekReload.java",
+    "java/src/app/littlebrowser/lb/tabs/PeekTabFollower.java",
+  ]
+  resources_package = "app.littlebrowser.lb.tabs"
   deps = [
     ":java",
+    "//base:base_java",
     "//build/android:build_java",
     "//chrome/browser/tab:java",
+    "//chrome/browser/ui/android/strings:ui_strings_grd",
+    "//components/browser_ui/strings/android:browser_ui_strings_grd",
+    "//components/strings:components_strings_grd",
+    "//content/public/android:content_java",
     "//ui/android:ui_java",
   ]
 }
@@ -290,6 +299,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/tabs/LoadProgressTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PinnedGroupsTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabNamesTest.java",
+    "junit/src/app/littlebrowser/lb/tabs/PeekReloadTest.java",
     "junit/src/app/littlebrowser/lb/tabs/PeekTabFollowerTest.java",
     "junit/src/app/littlebrowser/lb/tabs/TabRulesTest.java",
     "junit/src/app/littlebrowser/lb/toolbar/AddressHintTest.java",

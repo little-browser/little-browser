@@ -88,6 +88,10 @@ bool CanOpenPeekInSplitView(WindowKind window, bool page_in_split_view) {
   return window == WindowKind::kNormal && !page_in_split_view;
 }
 
+std::u16string PeekReloadTooltip(const std::u16string& shortcut) {
+  return shortcut.empty() ? u"Reload" : u"Reload (" + shortcut + u")";
+}
+
 bool ClosesPeekBeforePage(const PeekKeyPress& key) {
   return key.escape && !key.modified && key.key_down;
 }

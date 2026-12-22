@@ -321,8 +321,8 @@ specified but not built. How Android gets each macOS feature, and how far each i
   this).
 - UI: a floating card over the current page, as tall as the window and a little narrower than the
   page, over the dimmed window, with the page's site above it and round buttons beside it:
-  "close", "open as tab", "open in split view" (Esc / ⌘W / click outside also close it). Scrolling
-  and interaction work inside it.
+  "close", "open as tab", "open in split view", "reload" (Esc / ⌘W / click outside also close it).
+  Scrolling and interaction work inside it.
 - Implementation: a separate `WebContents` with the helpers a tab's page needs from its first load
   (ad blocking, passwords, ...) and a popup blocker of its own (Chromium's blocks only in tabs),
   hosted in a child widget over the whole window; on

@@ -118,6 +118,10 @@ inline constexpr base::TimeDelta kPeekExpandDuration = base::Milliseconds(240);
 inline constexpr int kPeekControlSize = 32;
 inline constexpr int kPeekControlSpacing = 8;
 
+// The Reload button's tooltip: what it does, and the shortcut that does the same (`shortcut` as
+// the platform writes it, "⌘R"; empty for none).
+std::u16string PeekReloadTooltip(const std::u16string& shortcut);
+
 // The site label above the card: the page's host, so a page can't pass for the one under it.
 inline constexpr int kPeekLabelHeight = 20;
 

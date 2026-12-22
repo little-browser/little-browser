@@ -1,0 +1,36 @@
+# Little Browser (Android): the link-preview sheet's header gets a Reload button, hidden until a
+# link's Peek shows it (the Java half is peek-reload.patch). The payments sheets share the header.
+
+diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/sheet_tab_toolbar.xml b/chrome/browser/ui/android/toolbar/java/res/layout/sheet_tab_toolbar.xml
+--- a/chrome/browser/ui/android/toolbar/java/res/layout/sheet_tab_toolbar.xml
++++ b/chrome/browser/ui/android/toolbar/java/res/layout/sheet_tab_toolbar.xml
+@@ -79,11 +79,28 @@ found in the LICENSE file.
+             android:visibility="gone"
+             app:tint="@macro/default_icon_color" />
+ 
++        <!-- Little Browser: Reload, shown in a link's Peek (PeekReload). -->
++        <ImageView
++            android:id="@+id/lb_peek_reload"
++            android:layout_width="48dp"
++            android:layout_height="48dp"
++            android:paddingTop="12dp"
++            android:paddingBottom="12dp"
++            android:paddingStart="12dp"
++            android:paddingEnd="12dp"
++            android:layout_toStartOf="@id/open_in_new_tab"
++            android:layout_centerVertical="true"
++            android:layout_marginBottom="2dp"
++            android:src="@drawable/ic_refresh_24dp"
++            android:contentDescription="@string/accessibility_btn_refresh"
++            android:visibility="gone"
++            app:tint="@macro/default_icon_color" />
++
+         <RelativeLayout
+             android:id="@+id/page_info"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:layout_toStartOf="@id/open_in_new_tab"
++            android:layout_toStartOf="@id/lb_peek_reload"
+             android:layout_toEndOf="@id/favicon"
+             android:layout_centerVertical="true">
+ 

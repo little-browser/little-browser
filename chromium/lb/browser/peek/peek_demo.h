@@ -18,7 +18,8 @@ namespace lb {
 //   - Shift+click on a link opens it in Peek, growing from a smaller card to one as tall as the
 //     window and a little narrower than the page, with no new tab, its site shown above it and
 //     the ad blocker on its page;
-//   - Reload acts on the Peek's page, not the page under it; View Source does nothing;
+//   - Reload, from the command and from the button beside the card, acts on the Peek's page, not
+//     the page under it, and asks before a form is sent again; View Source does nothing;
 //   - Esc, the Close button, Cmd+W pressed in the page, the Close Tab command and a click on the
 //     backdrop each close it, and no tab;
 //   - a drag on the backdrop moves the window and one from its right edge resizes it, the Peek

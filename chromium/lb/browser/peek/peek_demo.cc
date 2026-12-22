@@ -47,12 +47,14 @@
 #include "components/javascript_dialogs/app_modal_dialog_queue.h"
 #include "components/javascript_dialogs/app_modal_dialog_view.h"
 #include "components/keyed_service/core/service_access_type.h"
+#include "components/strings/grit/components_strings.h"
 #include "components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/url_formatter/url_formatter.h"
 #include "components/web_modal/web_contents_modal_dialog_manager.h"
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host.h"
@@ -76,6 +78,7 @@
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/hit_test.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/display/screen.h"
 #include "ui/events/base_event_utils.h"
@@ -84,6 +87,9 @@
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/animation/animation.h"
 #include "ui/gfx/geometry/vector2d.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
+#include "ui/views/window/dialog_delegate.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -592,6 +598,83 @@ class PeekDemo {
   }
   void CheckViewSource() {
     Check("page_commands_ignored", model()->count() == tabs_ && PeekShowsB());
+    // The Reload button beside the card does what Cmd+R did.
+    stamp_before_ = stamp_after_;
+    Check("reload_button_shown",
+          IsPeekControlShownForTesting(browser_.get(), PeekControl::kReload));
+    ClickPeekControlForTesting(browser_.get(), PeekControl::kReload);
+    After(base::Milliseconds(500), &PeekDemo::AfterReloadButton);
+  }
+  void AfterReloadButton() {
+    WaitFor("the Reload button to reload", Is(&PeekDemo::PeekLoaded),
+            &PeekDemo::ReadStampAfterButton);
+  }
+  void ReadStampAfterButton() {
+    Read(peek(), u"window.lbLoaded", &stamp_after_);
+    WaitFor("the page's load stamp after the button", Is(&PeekDemo::HaveStampAfter),
+            &PeekDemo::ReloadFormAnswer);
+  }
+  // A page a form's answer made asks before the form is sent again, over the Peek, as in a tab:
+  // Cancel leaves the page, Continue reloads it.
+  void ReloadFormAnswer() {
+    Check("reload_button_reloads", PeekShowsB() && stamp_before_ != "-" && stamp_after_ != "-" &&
+                                       stamp_after_ != stamp_before_);
+    stamp_before_ = stamp_after_;
+    AskToResend(&PeekDemo::DeclineResend);
+  }
+  void AskToResend(Step next) {
+    peek()->GetController().GetLastCommittedEntry()->SetHasPostData(true);
+    ClickPeekControlForTesting(browser_.get(), PeekControl::kReload);
+    WaitFor("the question before a form is sent again", Is(&PeekDemo::ResendQuestionUp), next);
+  }
+  // The question among the dialogs over the Peek, or null.
+  views::DialogDelegate* ResendQuestion() {
+    if (!peek()) {
+      return nullptr;
+    }
+    views::Widget* window = views::Widget::GetTopLevelWidgetForNativeView(peek()->GetNativeView());
+    if (!window) {
+      return nullptr;
+    }
+    for (views::Widget* child : views::Widget::GetAllChildWidgets(window->GetNativeView())) {
+      if (child->IsVisible() && !child->IsClosed() && child->widget_delegate() &&
+          child->widget_delegate()->GetWindowTitle() ==
+              l10n_util::GetStringUTF16(IDS_HTTP_POST_WARNING_TITLE)) {
+        return child->widget_delegate()->AsDialogDelegate();
+      }
+    }
+    return nullptr;
+  }
+  bool ResendQuestionUp() { return ResendQuestion() != nullptr; }
+  void DeclineResend() {
+    ResendQuestion()->CancelDialog();
+    WaitFor("the question to close", Is(&PeekDemo::NoPeekDialog), &PeekDemo::AfterDecline);
+  }
+  void AfterDecline() { After(base::Milliseconds(500), &PeekDemo::ReadStampAfterDecline); }
+  void ReadStampAfterDecline() {
+    Read(peek(), u"window.lbLoaded", &stamp_after_);
+    WaitFor("the page's load stamp after Cancel", Is(&PeekDemo::HaveStampAfter),
+            &PeekDemo::AskAgain);
+  }
+  void AskAgain() {
+    Check("form_not_sent_again_unasked", stamp_after_ == stamp_before_);
+    AskToResend(&PeekDemo::AcceptResend);
+  }
+  void AcceptResend() {
+    ResendQuestion()->AcceptDialog();
+    After(base::Milliseconds(500), &PeekDemo::AfterAccept);
+  }
+  void AfterAccept() {
+    WaitFor("the page to load again", Is(&PeekDemo::PeekLoaded), &PeekDemo::ReadStampAfterAccept);
+  }
+  void ReadStampAfterAccept() {
+    Read(peek(), u"window.lbLoaded", &stamp_after_);
+    WaitFor("the page's load stamp after Continue", Is(&PeekDemo::HaveStampAfter),
+            &PeekDemo::OpenPrintPreview);
+  }
+  void OpenPrintPreview() {
+    Check("form_sent_again_when_asked",
+          PeekShowsB() && NoPeekDialog() && stamp_after_ != "-" && stamp_after_ != stamp_before_);
     // Print prints the Peek's page: its print preview opens over the Peek, not over the page
     // under it.
     chrome::ExecuteCommand(browser_.get(), IDC_PRINT);

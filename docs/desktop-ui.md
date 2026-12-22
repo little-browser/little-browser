@@ -765,7 +765,8 @@ page into a tab (`PromotesPeekBeforeOpening`), so `window.opener` survives. Whil
 `lb::HandleCommandFirst` (`patches/lb/command-hooks.patch`, before Chromium's command table) sends
 each browser command through `PeekCommandActionFor`: Esc/⌘W close the Peek (after the page's
 beforeunload), reload, back, zoom, Copy URL and print act on the Peek's page, other page commands do
-nothing, and the window's commands pass. The Peek hosts the dialogs over its page (Chromium's
+nothing, and the window's commands pass. A reload that would send a form again asks first, in
+Chromium's dialog (`ShowRepostFormWarningDialog`). The Peek hosts the dialogs over its page (Chromium's
 `WebContentsModalDialogManager`, whose delegate and host it is), so print preview opens over the
 card; they close when the page leaves the Peek, and a tab it becomes hosts its own. In the Peek's page, Esc closes the Peek before the page
 gets it (the Peek's `PreHandleKeyboardEvent`, `lb::ClosesPeekBeforePage`), so a page that handles

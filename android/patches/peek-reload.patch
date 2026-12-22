@@ -1,0 +1,93 @@
+# Little Browser (Android): a link's Peek shows Reload in its header (docs/ux.md §7), beside open in
+# new tab, and a reload that would send a form again asks first, as in a tab; Chromium's
+# link-preview sheet has no such question, so the reload would never happen. The payments and
+# About this site sheets keep the button hidden.
+
+diff --git a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabCoordinator.java
+@@ -10,6 +10,7 @@ import android.content.Context;
+ import android.graphics.drawable.Drawable;
+ import android.view.View;
+ 
++import app.littlebrowser.lb.tabs.PeekReload;
+ import app.littlebrowser.lb.tabs.PeekTabFollower;
+ 
+ import org.chromium.base.Callback;
+@@ -134,7 +135,8 @@ public class EphemeralTabCoordinator implements View.OnLayoutChangeListener {
+                 new EphemeralTabMediator(
+                         mBottomSheetController,
+                         new FaviconLoader(mContext),
+-                        (int) topControlsHeight);
++                        (int) topControlsHeight,
++                        mWindow);
+         mFollower =
+                 new PeekTabFollower(
+                         new PeekTabFollower.Peek() {
+@@ -368,6 +370,13 @@ public class EphemeralTabCoordinator implements View.OnLayoutChangeListener {
+                             (toolbarView) -> mMediator.onToolbarCreated(toolbarView),
+                             shouldHaveContextMenu ? mContextMenuPopulatorFactory : null);
+             mMediator.init(mWebContents, mContentView, mSheetContent, profile);
++            // Little Browser: a link's Peek has Reload; the sheets other features open don't.
++            if (shouldHaveContextMenu) {
++                PeekReload.show(
++                        assumeNonNull(mSheetContent.getToolbarView())
++                                .findViewById(R.id.lb_peek_reload),
++                        mWebContents);
++            }
+             mLayoutView.addOnLayoutChangeListener(this);
+         }
+ 
+diff --git a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabMediator.java b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabMediator.java
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabMediator.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabMediator.java
+@@ -12,6 +12,8 @@ import android.view.ViewGroup;
+ 
+ import androidx.annotation.DrawableRes;
+ 
++import app.littlebrowser.lb.tabs.PeekReload;
++
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.ObserverList;
+ import org.chromium.base.ObserverList.RewindableIterator;
+@@ -31,6 +33,7 @@ import org.chromium.content_public.browser.NavigationHandle;
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.content_public.browser.WebContentsObserver;
+ import org.chromium.content_public.common.ResourceRequestBody;
++import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.widget.Toast;
+ import org.chromium.url.GURL;
+ import org.chromium.url.Origin;
+@@ -45,6 +48,8 @@ public class EphemeralTabMediator {
+     private final EphemeralTabCoordinator.FaviconLoader mFaviconLoader;
+     private final ObserverList<EphemeralTabObserver> mObservers;
+     private final int mTopControlsHeightDp;
++    // Little Browser: the activity's window; the page's own is the sheet's, which has no dialogs.
++    private final WindowAndroid mWindow;
+ 
+     private @Nullable WebContents mWebContents;
+     private @Nullable EphemeralTabSheetContent mSheetContent;
+@@ -56,7 +61,9 @@ public class EphemeralTabMediator {
+     public EphemeralTabMediator(
+             BottomSheetController bottomSheetController,
+             EphemeralTabCoordinator.FaviconLoader faviconLoader,
+-            int topControlsHeightDp) {
++            int topControlsHeightDp,
++            WindowAndroid window) {
++        mWindow = window;
+         mBottomSheetController = bottomSheetController;
+         mFaviconLoader = faviconLoader;
+         mTopControlsHeightDp = topControlsHeightDp;
+@@ -335,6 +342,12 @@ public class EphemeralTabMediator {
+                         }
+                     }
+ 
++                    // Little Browser: a reload of a form's answer asks first.
++                    @Override
++                    public void showRepostFormWarningDialog() {
++                        if (mWebContents != null) PeekReload.askToResend(mWebContents, mWindow);
++                    }
++
+                     @Override
+                     public int getTopControlsHeight() {
+                         return mTopControlsHeightDp;

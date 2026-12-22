@@ -166,6 +166,12 @@ TEST(PeekRulesTest, CommandsCloseThePeekOrActOnItsPage) {
   }
 }
 
+TEST(PeekRulesTest, ReloadTooltipNamesItsShortcut) {
+  EXPECT_EQ(PeekReloadTooltip(u"\u2318R"), u"Reload (\u2318R)");
+  EXPECT_EQ(PeekReloadTooltip(u"Ctrl+R"), u"Reload (Ctrl+R)");
+  EXPECT_EQ(PeekReloadTooltip(u""), u"Reload");
+}
+
 TEST(PeekRulesTest, PageCommandsThePeekCantRunDoNothing) {
   // They would otherwise act on the dimmed page under the Peek.
   for (int id : {IDC_FIND, IDC_FIND_NEXT, IDC_FIND_PREVIOUS, IDC_SAVE_PAGE, IDC_VIEW_SOURCE,
@@ -254,7 +260,7 @@ TEST(PeekRulesTest, TheNewTabNoticeMovesLeftOfAnOpenPeeksButtons) {
   const gfx::Rect card = PeekCardBounds(page, page);
   // The Peek's buttons, from Close down.
   gfx::Rect buttons = PeekControlBounds(page, card, 0);
-  buttons.Union(PeekControlBounds(page, card, 2));
+  buttons.Union(PeekControlBounds(page, card, 3));
   const gfx::Rect notice = BackgroundTabNoticeBounds(page, gfx::Size(180, 34), buttons);
   EXPECT_FALSE(notice.Intersects(buttons));
   EXPECT_EQ(notice.right(), buttons.x() - 16);

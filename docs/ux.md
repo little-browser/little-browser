@@ -479,9 +479,10 @@ groups, Teal makes cyan); the group menu changes it.
   address bar would warn about leads with its warning icon and "Not secure" or "Dangerous".
 - Round buttons in a column to the right of the card, from its top: **Close**, **Open as tab** (the
   card expands into the page area and becomes a today tab next to the page it came from — the page
-  is *not* reloaded — and the visit goes into history) and **Open in split view** (the card moves
+  is *not* reloaded — and the visit goes into history), **Open in split view** (the card moves
   into the right half and the page becomes a tab in a split view with the one under it; not offered
-  when that one is already in a split view, or in a little window). Esc, ⌘W or a left click on the
+  when that one is already in a split view, or in a little window) and **Reload** (as ⌘R, which its
+  tooltip names; as in a tab, it asks before a form is sent again). Esc, ⌘W or a left click on the
   backdrop also close it; Esc closes it even on a page that uses Esc itself (to close its own
   menu, say), as the page never gets it. A page that asks before it is left ("Leave site?") asks
   first.
@@ -667,8 +668,8 @@ brings back the other's unloaded, each loading when it is shown; back history is
 switch.
 
 **Peek** — holding a link and picking **Preview page** opens our **Peek sheet**: a scrollable
-bottom sheet, its header naming the site; its open-in-tab button opens it as a tab (no reload),
-and dragging it down or Back closes it.
+bottom sheet, its header naming the site; its Reload button loads the page again, its open-in-tab
+button opens it as a tab (no reload), and dragging it down or Back closes it.
 
 **Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back
 to its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename

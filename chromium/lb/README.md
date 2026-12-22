@@ -623,7 +623,9 @@ Settings page and the Ads page must use our wording (with
 Cmd+click on a target=_blank link must open it in a tab behind with the "Opened in a new tab"
 notice, which must stay past its time while the pointer is on it; Shift+click must open a link in Peek with no new tab, growing to a card as tall as the window and a
 little narrower than the page, with its site shown above it and the ad blocker on its page; Reload
-must act on the Peek's page, View Source do nothing and Print open its print preview over the Peek; Esc (though the page takes Esc for itself), the Close button, Cmd+W pressed in
+must act on the Peek's page, from the command and from the button beside the card, and ask before a
+form is sent again (Cancel leaves the page, Continue reloads it), View Source do nothing and Print
+open its print preview over the Peek; Esc (though the page takes Esc for itself), the Close button, Cmd+W pressed in
 the page, the Close Tab command and a click on the backdrop must each close it and no tab; a
 drag on the backdrop must move the window and one from its right edge resize it, the Peek
 following, a click in the edge band must close it, and a hidden sidebar slid in (a stand-in pointer

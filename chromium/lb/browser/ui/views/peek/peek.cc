@@ -39,6 +39,7 @@
 #include "chrome/browser/printing/print_view_manager_common.h"
 #include "chrome/browser/printing/printing_init.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/repost_form_warning_controller.h"
 #include "chrome/browser/sessions/session_tab_helper_factory.h"
 #include "chrome/browser/ssl/chrome_security_state_util.h"
 #include "chrome/browser/subresource_filter/chrome_content_subresource_filter_web_contents_helper_factory.h"
@@ -50,6 +51,7 @@
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tab_modal_confirm_dialog.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -228,7 +230,7 @@ const gfx::CubicBezier& Ease() {
 
 // The buttons beside the card, from the top.
 constexpr PeekControl kControls[] = {PeekControl::kClose, PeekControl::kOpenAsTab,
-                                     PeekControl::kOpenInSplitView};
+                                     PeekControl::kOpenInSplitView, PeekControl::kReload};
 
 class Peek;
 
@@ -562,10 +564,12 @@ const gfx::VectorIcon& Icon(PeekControl control) {
       return rounded ? kOpenInFullIcon : kOpenInFullOldIcon;
     case PeekControl::kOpenInSplitView:
       return rounded ? kSplitSceneIcon : kSplitSceneOldIcon;
+    case PeekControl::kReload:
+      return rounded ? vector_icons::kRefreshIcon : vector_icons::kReloadChromeRefreshOldIcon;
   }
 }
 
-const char16_t* Label(PeekControl control) {
+std::u16string Label(PeekControl control) {
   switch (control) {
     case PeekControl::kClose:
       return kClose;
@@ -573,6 +577,9 @@ const char16_t* Label(PeekControl control) {
       return kOpenAsTab;
     case PeekControl::kOpenInSplitView:
       return kOpenInSplitView;
+    case PeekControl::kReload:
+      return PeekReloadTooltip(
+          ui::Accelerator(ui::VKEY_R, ui::EF_PLATFORM_ACCELERATOR).GetShortcutText());
   }
 }
 
@@ -1063,6 +1070,9 @@ class Peek : public content::WebContentsDelegate,
       case PeekControl::kClose:
         RequestClose();
         return;
+      case PeekControl::kReload:
+        RunOnPage(IDC_RELOAD);
+        return;
     }
   }
 
@@ -1209,6 +1219,11 @@ class Peek : public content::WebContentsDelegate,
   bool ShouldResumeRequestsForCreatedWindow() override { return false; }
 
   void CloseContents(content::WebContents* source) override { Close(); }
+
+  // A reload that would send a form again asks first, over the Peek, as over a tab.
+  void ShowRepostFormWarningDialog(content::WebContents* source) override {
+    TabModalConfirmDialog::Create(std::make_unique<RepostFormWarningController>(source), source);
+  }
 
   void BeforeUnloadFired(content::WebContents* source,
                          bool proceed,
