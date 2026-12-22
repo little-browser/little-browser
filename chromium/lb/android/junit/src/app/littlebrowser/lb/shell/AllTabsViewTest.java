@@ -155,6 +155,27 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // In a right-to-left language rows and cards are mirrored, with the wide side of the padding on
+    // the right.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ar-ldrtl")
+    public void rowsAndCardsAreMirroredRightToLeft() {
+        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        // As Chromium's manifest says; the tests' own doesn't.
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 0), 2);
+        View title = card.findViewWithTag("title");
+        View host = card.getChildAt(card.getChildCount() - 1);
+        for (View padded : new View[] {title, host}) {
+            padded.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            assertTrue(padded.getPaddingRight() > padded.getPaddingLeft());
+        }
+        view.dismiss();
+    }
+
     private void assertCloseInTopCorner(ViewGroup card, String label) {
         ViewGroup top = (ViewGroup) card.getChildAt(0);
         TextView close = (TextView) card.findViewWithTag("close");

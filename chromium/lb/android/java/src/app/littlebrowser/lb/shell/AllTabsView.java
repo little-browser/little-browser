@@ -727,7 +727,7 @@ final class AllTabsView {
                     // The heading, and at its end the section's rows / cards switch.
                     view.setOrientation(LinearLayout.HORIZONTAL);
                     view.setGravity(Gravity.CENTER_VERTICAL);
-                    view.setPadding(pad / 2, pad, 0, pad / 4);
+                    view.setPaddingRelative(pad / 2, pad, 0, pad / 4);
                     TextView label;
                     if (mIncognito) {
                         label = text(context, context.getString(R.string.lb_incognito_tabs), 16);
@@ -773,7 +773,7 @@ final class AllTabsView {
                                 text(context, context.getString(R.string.lb_incognito_tabs), 16);
                         heading.setTypeface(null, Typeface.BOLD);
                         heading.setTextColor(ink(0xff));
-                        heading.setPadding(pad / 2, pad / 2, 0, 0);
+                        heading.setPaddingRelative(pad / 2, pad / 2, 0, 0);
                         heading.setTag("emptyHeading");
                         LinearLayout.LayoutParams start =
                                 new LinearLayout.LayoutParams(
@@ -885,7 +885,7 @@ final class AllTabsView {
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setMinimumHeight(dp(46));
-            view.setPadding(dp(indented ? 28 : 12), 0, dp(4), 0);
+            view.setPaddingRelative(dp(indented ? 28 : 12), 0, dp(4), 0);
             view.setBackground(surface(dp(12)));
             view.setElevation(dp(1));
             margins(view, dp(4), dp(3));
@@ -898,7 +898,7 @@ final class AllTabsView {
             title.setTag("title");
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setPadding(dp(10), 0, dp(4), 0);
+            title.setPaddingRelative(dp(10), 0, dp(4), 0);
             title.setAlpha(faded ? FADED : 1f);
             view.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
             TextView close = closeButton(context, tab);
@@ -967,7 +967,7 @@ final class AllTabsView {
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            title.setPadding(dp(6), 0, 0, 0);
+            title.setPaddingRelative(dp(6), 0, 0, 0);
             caption.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
             view.addView(caption);
             String site = TabInfo.siteOf(tab.url);
@@ -975,7 +975,7 @@ final class AllTabsView {
             host.setSingleLine(true);
             host.setEllipsize(TextUtils.TruncateAt.END);
             host.setTextColor(ink(0x99));
-            host.setPadding(dp(34), 0, dp(8), dp(8));
+            host.setPaddingRelative(dp(34), 0, dp(8), dp(8));
             view.addView(host);
         }
 
