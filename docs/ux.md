@@ -592,14 +592,16 @@ is the address ("Search or address"), and a ⌃ takes ＋'s place at the end, so
 second from the end on every screen. There is no menu button: the
 page panel holds the menu.
 - Tap the domain (or ⌃), or **drag the bar up** → the **page panel** (below).
-- Tap **＋** → search for a **new tab** in the space ("New tab in ‹space›"): the tab is made only
-  once something is picked, so Cancel leaves none behind. On home, tapping the address does the
-  same. Over a page the search is the page panel's domain, which opens it on the page's address to
-  edit, and its pick opens in the shown tab. The input sits right above the keyboard, and results
-  grow upward with the best match nearest the thumb. Tabs come first, nearest the input: with
-  nothing typed the recent tabs (this space's, then the other spaces' of the window's profile),
-  with text the tabs it finds by name, page title or address; then Chromium's suggestions
-  (history, bookmarks, the search). For a new tab, "this space" is the space it is for.
+- Tap **＋** → search for a **new tab** in the space ("New tab in ‹space›"), or, over an incognito
+  page, for a new incognito tab ("New incognito tab"): the tab is made only once something is
+  picked, so Cancel leaves none behind. On home, tapping the address searches for one too. Over a
+  page the page panel's domain opens the search on the page's address, to edit, and its pick opens
+  in the shown tab. The input sits right above the keyboard, and results grow upward with the best
+  match nearest the thumb. Tabs come first, nearest the input: with nothing typed the recent tabs
+  (this space's, then the other spaces' of the window's profile), with text the tabs it finds by
+  name, page title or address; then Chromium's suggestions (history, bookmarks, the search). For a
+  new tab, "this space" is the space it is for. A search for an incognito tab lists no tabs, only
+  Chromium's suggestions.
 - **Swipe the bar sideways** → previous / next tab in the space, pinned first, then the others.
 - Tap the tab count → **home**, over the page.
 - Tap the space button → **spaces sheet** (as tall as its rows, a grab handle on top, as the page
@@ -643,7 +645,7 @@ incognito is tabs, never a window.
 place of Chromium's new tab page (no search box, no shortcuts), and doesn't list that new tab
 itself. Over a page (the tab count) home marks no tab as the shown one and
 the address is blank, saying "Search or address", with none of the page's security icon or
-warning: tapping it does what ＋ does. Typing in the address searches as above, with the keyboard up, the address saying where a new tab
+warning: tapping it searches for a new tab. Typing in the address searches as above, with the keyboard up, the address saying where a new tab
 opens ("New tab in ‹space›", "New incognito tab") and **Cancel** at its end (it leaves the search,
 as Back does): home steps aside while the search is up, and comes back when it is left that way;
 what the search opens shows another tab, which takes home away. A sheet (the spaces sheet, a
@@ -679,13 +681,14 @@ opens with Shift+F10 or Enter held, a mouse's right click, or the screen reader'
 screen reader says which tab a ✕ or − is for ("Close ‹tab›", "Remove ‹tab›") and a group's name, how
 many tabs it has and whether it is expanded or collapsed.
 ＋ floats over the tabs at the bottom end, a rounded square in the space's colour (incognito's purple on its page), and opens the search for a new tab in the space shown, as
-the bar's ＋ does — only tab actions here; new spaces come from the spaces sheet; **Done** beside it
+the bar's ＋ does over a page; on the incognito tabs' page it opens a new incognito tab at once.
+Only tab actions here; new spaces come from the spaces sheet; **Done** beside it
 while no bar is laid out to dock to, as home then takes the whole screen.
 **Incognito tabs** are reached from the spaces sheet: a page of their own (dark tint, its title
 with "Close all" and its own rows / cards switch, ＋ for a new incognito tab; with none, its title over 🕶, "Nothing
 you open here is saved." and **＋ New incognito tab**). While it shows, the bar is the incognito tabs': the tab
 count counts them, the space button shows 🕶, and the address is blank, typing in it searching for
-a new incognito tab; Back over it shows the incognito tab shown last, or the space's tabs when none
+a new incognito tab (with none open, one is made first, to type in); Back over it shows the incognito tab shown last, or the space's tabs when none
 is open. While incognito tabs are open, a notification offers to close them all from the
 notification shade (the first incognito tab asks for notification permission if the app hasn't it,
 and the notification shows once it is allowed).

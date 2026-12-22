@@ -322,8 +322,8 @@ final class AllTabsView {
             listenToBack();
         }
         // Over a page, the regular tabs' or the incognito tabs', the address is blank: tapping it
-        // does what that page's ＋ does. Told once home is shown: the shell lays the bar's buttons
-        // out for it then.
+        // searches for a new tab of that page's kind. Told once home is shown: the shell lays the
+        // bar's buttons out for it then.
         mShell.setAddressBlank(!mForNewTab);
         // Home stands in for Chromium's new tab page, which shows nothing even while home steps
         // aside for the search.
@@ -1220,10 +1220,7 @@ final class AllTabsView {
                     Button add = new Button(context, null, android.R.attr.borderlessButtonStyle);
                     add.setText(
                             "＋  "
-                                    + context.getString(
-                                            mIncognito
-                                                    ? R.string.lb_new_incognito_tab
-                                                    : R.string.lb_new_tab));
+                                    + context.getString(Home.newTabName(mIncognito)));
                     add.setAllCaps(false);
                     add.setTypeface(null, Typeface.BOLD);
                     add.setTextColor(Color.WHITE);

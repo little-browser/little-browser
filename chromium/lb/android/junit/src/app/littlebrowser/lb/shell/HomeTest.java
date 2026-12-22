@@ -47,6 +47,12 @@ public class HomeTest {
     }
 
     @Test
+    public void aNewTabsButtonSaysWhichKindItMakes() {
+        assertEquals(R.string.lb_new_tab, Home.newTabName(/* incognito= */ false));
+        assertEquals(R.string.lb_new_incognito_tab, Home.newTabName(/* incognito= */ true));
+    }
+
+    @Test
     public void shiftF10OrEnterHeldOpensATabsMenu() {
         int down = KeyEvent.ACTION_DOWN;
         int held = KeyEvent.FLAG_LONG_PRESS;

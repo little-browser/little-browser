@@ -1407,7 +1407,13 @@ public class LbPhoneShellTest {
         }
 
         Window start() {
-            shell = LbPhoneShell.create(activity, selector, mSheets, mDialogs, null, () -> null);
+            return start(/* spaceButton= */ null);
+        }
+
+        Window start(@Nullable View spaceButton) {
+            shell =
+                    LbPhoneShell.create(
+                            activity, selector, mSheets, mDialogs, spaceButton, () -> null);
             mWindows.add(this);
             return this;
         }
@@ -2267,6 +2273,11 @@ public class LbPhoneShellTest {
         assertEquals("Title https://recipes.example/", rows.get(0).title);
         assertEquals("Archived · recipes.example", rows.get(0).subtitle);
         assertEquals("Title https://recipes.orphan/", rows.get(1).title);
+        // An incognito search lists no tabs, open or archived.
+        doReturn(true).when(w.selector).isIncognitoSelected();
+        assertTrue(w.shell.searchRows("recipes").isEmpty());
+        assertTrue(w.shell.searchRows("").isEmpty());
+        doReturn(false).when(w.selector).isIncognitoSelected();
         rows.get(0).open.run();
         assertTrue(w.urls().contains("https://recipes.example/"));
         assertEquals(
@@ -2975,10 +2986,7 @@ public class LbPhoneShellTest {
 
         Frame(Activity activity) {
             super(activity);
-            setId(
-                    activity.getResources()
-                            .getIdentifier(
-                                    "compositor_view_holder", "id", activity.getPackageName()));
+            setId(chromiumId(activity, "compositor_view_holder"));
             ((android.view.ViewGroup) activity.findViewById(android.R.id.content))
                     .addView(this, new android.widget.FrameLayout.LayoutParams(400, 400));
         }
@@ -3066,10 +3074,7 @@ public class LbPhoneShellTest {
         bar.addView(spaceButton);
         bar.addView(address);
         address.setText("a1");
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         assertTrue(LbPhoneShell.showAllTabs(w.activity));
         AllTabsView home = w.shell.homeForTesting();
         assertEquals("", address.getText().toString());
@@ -3098,10 +3103,7 @@ public class LbPhoneShellTest {
         bar.addView(spaceButton);
         bar.addView(address);
         address.setText("a");
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         assertTrue(LbPhoneShell.showAllTabs(w.activity));
         AllTabsView home = w.shell.homeForTesting();
         assertEquals("", address.getText().toString());
@@ -3125,10 +3127,7 @@ public class LbPhoneShellTest {
         bar.addView(spaceButton);
         bar.addView(address);
         address.setText("a1");
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         w.shell.openIncognitoTabs();
         AllTabsView home = w.shell.homeForTesting();
         assertTrue(home.isIncognito());
@@ -3158,11 +3157,8 @@ public class LbPhoneShellTest {
         bar.addView(status);
         bar.addView(address);
         address.setText("a1");
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        w.start(spaceButton);
         w.shell.setAddressStatusForTesting(status);
-        mWindows.add(w);
         w.shell.openIncognitoTabs();
         AllTabsView home = w.shell.homeForTesting();
         assertTrue(home.isIncognito());
@@ -3186,10 +3182,7 @@ public class LbPhoneShellTest {
         bar.addView(spaceButton);
         bar.addView(address);
         address.setHint("Search Google or type URL");
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         w.shell.openIncognitoTabs();
         AllTabsView home = w.shell.homeForTesting();
         String homeHint = w.activity.getString(R.string.lb_home_address_hint);
@@ -3223,11 +3216,8 @@ public class LbPhoneShellTest {
         bar.addView(status);
         bar.addView(address);
         status.setVisibility(View.GONE);
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
+        w.start(spaceButton);
         w.shell.setAddressStatusForTesting(status);
-        mWindows.add(w);
         w.shell.openIncognitoTabs();
         AllTabsView home = w.shell.homeForTesting();
         assertEquals(View.GONE, status.getVisibility());
@@ -3300,10 +3290,7 @@ public class LbPhoneShellTest {
         android.widget.EditText address = new android.widget.EditText(w.activity);
         bar.addView(spaceButton);
         bar.addView(address);
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         w.shell.openIncognitoTabs();
         AllTabsView home = w.shell.homeForTesting();
         assertTrue(w.selector.isIncognitoSelected());
@@ -3397,10 +3384,7 @@ public class LbPhoneShellTest {
         android.widget.EditText address = new android.widget.EditText(w.activity);
         bar.addView(spaceButton);
         bar.addView(address);
-        w.shell =
-                LbPhoneShell.create(
-                        w.activity, w.selector, mSheets, mDialogs, spaceButton, () -> null);
-        mWindows.add(w);
+        w.start(spaceButton);
         LbPhoneShell.SidebarToolbar toolbar = mock(LbPhoneShell.SidebarToolbar.class);
         w.shell.setSidebarToolbar(toolbar);
         assertEquals("a", w.shell.currentSpaceId());
@@ -3505,6 +3489,71 @@ public class LbPhoneShellTest {
         assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
         assertSame(home, w.shell.homeForTesting());
         assertNotNull(home.viewForTesting());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+    }
+
+    /**
+     * Chromium's toolbar, as far as the shell adds its bar's buttons to it: the space button, the
+     * location bar with the address, and the row of buttons, in that order.
+     */
+    private static android.view.ViewGroup toolbar(Activity activity) {
+        android.widget.FrameLayout bar = new android.widget.FrameLayout(activity);
+        bar.addView(new android.widget.ImageButton(activity));
+        androidx.constraintlayout.widget.ConstraintLayout location =
+                new androidx.constraintlayout.widget.ConstraintLayout(activity);
+        location.setId(chromiumId(activity, "location_bar"));
+        android.widget.EditText address = new android.widget.EditText(activity);
+        address.setId(chromiumId(activity, "url_bar"));
+        location.addView(address);
+        bar.addView(location, new android.widget.FrameLayout.LayoutParams(200, 80));
+        android.widget.LinearLayout buttons = new android.widget.LinearLayout(activity);
+        buttons.setId(chromiumId(activity, "toolbar_buttons"));
+        View tabCount = new View(activity);
+        tabCount.setId(chromiumId(activity, "tab_switcher_button"));
+        buttons.addView(tabCount, new android.widget.LinearLayout.LayoutParams(40, 80));
+        bar.addView(buttons, new android.widget.FrameLayout.LayoutParams(200, 80));
+        android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+        content.addView(bar, new android.widget.FrameLayout.LayoutParams(400, 80));
+        return bar;
+    }
+
+    private static android.widget.ImageView plusIn(android.view.ViewGroup toolbar) {
+        return (android.widget.ImageView)
+                ((android.view.ViewGroup) toolbar.getChildAt(2)).getChildAt(1);
+    }
+
+    private static int chromiumId(Activity activity, String name) {
+        return activity.getResources().getIdentifier(name, "id", activity.getPackageName());
+    }
+
+    // The bar's ＋ is for a new tab of the page's kind, and says which: over an incognito page an
+    // incognito one, its search leaving the incognito tabs shown; over any other, the space's.
+    @Test
+    public void theBarsPlusStaysInIncognito() {
+        useFakes();
+        Window w = new Window("Default");
+        android.view.ViewGroup bar = toolbar(w.activity);
+        w.restored(w.tab("https://a1/", false))
+                .switchesModels(w.tab("https://secret/", false))
+                .start(bar.getChildAt(0));
+        LbPhoneShell.SidebarToolbar chromiums = mock(LbPhoneShell.SidebarToolbar.class);
+        w.shell.setSidebarToolbar(chromiums);
+        View plus = plusIn(bar);
+        assertEquals(View.VISIBLE, plus.getVisibility());
+        assertEquals("New tab", String.valueOf(plus.getContentDescription()));
+        plus.performClick();
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        verify(chromiums).focusAddress();
+        assertFalse(w.selector.isIncognitoSelected());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+
+        w.selector.selectModel(true);
+        assertEquals(View.VISIBLE, plus.getVisibility());
+        assertEquals("New incognito tab", String.valueOf(plus.getContentDescription()));
+        plus.performClick();
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        verify(chromiums, org.mockito.Mockito.times(2)).focusAddress();
+        assertTrue(w.selector.isIncognitoSelected());
         app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
     }
 

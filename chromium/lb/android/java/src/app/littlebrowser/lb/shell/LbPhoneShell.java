@@ -2113,8 +2113,9 @@ public class LbPhoneShell {
     }
 
     /**
-     * ＋'s New tab on a tablet: the address up empty for a new tab among the tabs
-     * shown, made only once its search picks something (docs/ux.md §10, Tablets).
+     * The address up empty for a new tab among the tabs shown, the space's or the incognito ones,
+     * made only once its search picks something (docs/ux.md §10): the phone bar's ＋ and the page
+     * panel's Incognito, and a tablet's ＋ and menu.
      */
     void openNewTabToType() {
         startNewTabSearch(mSelector.isIncognitoSelected());
@@ -3244,10 +3245,10 @@ public class LbPhoneShell {
     }
 
     /**
-     * ＋ (the address's, home's): the search for a new tab in space {@code spaceId}, the tab made
-     * only once the search picks something (NewTabSearch), so Cancel leaves none. Shown a new
-     * tab already, the search is that tab's. A space another window shows, or another profile's,
-     * has it in that window, which comes up.
+     * The search for a new tab in space {@code spaceId} (home's ＋ and its address on that space's
+     * page, the page panel's New tab), the tab made only once the search picks something
+     * (NewTabSearch), so Cancel leaves none. Shown a new tab already, the search is that tab's. A
+     * space another window shows, or another profile's, has it in that window, which comes up.
      */
     void searchForNewTab(String spaceId) {
         if (!spaceId.equals(mSpaceId)) {
@@ -3617,7 +3618,7 @@ public class LbPhoneShell {
     private boolean mAddressStatusHidden;
     private int mAddressStatusVisibility = View.VISIBLE;
 
-    /** Tests have no Chromium ids: they give the status view their bar has. */
+    /** For a test's bar, whose status view has no Chromium id. */
     void setAddressStatusForTesting(View status) {
         mAddressStatus = status;
     }
@@ -3657,6 +3658,10 @@ public class LbPhoneShell {
         if (mBarPlus == null) makeBarButtons();
         boolean overPage = Home.barOverPage(true, typing, homeShown, newTabPage);
         setShown(mBarPlus, overPage);
+        if (mBarPlus != null) {
+            mBarPlus.setContentDescription(
+                    mActivity.getString(Home.newTabName(mSelector.isIncognitoSelected())));
+        }
         setShown(mAddressChevron, overPage);
         setShown(mCancel, Home.cancelShows(true, typing));
         setShown(mPanelButton, Home.panelButtonShows(true, typing, homeShown, newTabPage));
@@ -3734,9 +3739,8 @@ public class LbPhoneShell {
             boolean incognito,
             String spaceName) {
         if (!typing || !newTabSearch) return null;
-        if (incognito) return context.getString(R.string.lb_new_incognito_tab);
-        return spaceName.isEmpty()
-                ? context.getString(R.string.lb_new_tab)
+        return incognito || spaceName.isEmpty()
+                ? context.getString(Home.newTabName(incognito))
                 : context.getString(R.string.lb_new_tab_in, spaceName);
     }
 
@@ -3763,7 +3767,7 @@ public class LbPhoneShell {
         int height =
                 countParams != null ? countParams.height : ViewGroup.LayoutParams.MATCH_PARENT;
         android.widget.ImageView plus =
-                barButton(R.drawable.lb_add, R.string.lb_new_tab, v -> searchForNewTab(mSpaceId));
+                barButton(R.drawable.lb_add, R.string.lb_new_tab, v -> openNewTabToType());
         android.widget.ImageView up =
                 barButton(R.drawable.lb_chevron_up, R.string.lb_page_panel, v -> openPagePanel());
         placeAfterTabCount(
@@ -3957,9 +3961,9 @@ public class LbPhoneShell {
     }
 
     /**
-     * Home over a page leaves the address blank (tapping it does what ＋ does); it shows the page's
-     * again when home goes, unless something has set it since or another page is shown then (a new
-     * incognito tab opened from home's incognito page has its own, blank address).
+     * Home over a page leaves the address blank (tapping it searches for a new tab); it shows the
+     * page's again when home goes, unless something has set it since or another page is shown then
+     * (a new incognito tab opened from home's incognito page has its own, blank address).
      */
     void setAddressBlank(boolean blank) {
         android.widget.EditText address = address();
@@ -4097,10 +4101,7 @@ public class LbPhoneShell {
     private boolean isAddress(@Nullable View view) {
         if (!(view instanceof android.widget.EditText)) return false;
         // Chromium's address field, looked up by name: a tablet's bar has no space button.
-        int urlBar =
-                mActivity
-                        .getResources()
-                        .getIdentifier("url_bar", "id", mActivity.getPackageName());
+        int urlBar = chromiumId("url_bar");
         if (urlBar != 0 && view.getId() == urlBar) return true;
         View bar = mSpaceButton;
         for (View v = view; v != null; v = v.getParent() instanceof View p ? p : null) {

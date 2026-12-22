@@ -42,10 +42,15 @@ final class Home {
     /**
      * Whether typing in the address searches for a new tab, made only once something is picked:
      * after ＋ ({@code searchOn}), or from home over a page, the regular tabs' or the incognito
-     * tabs', whose address is blank and does what its ＋ does.
+     * tabs', whose address is blank.
      */
     static boolean typingIsForNewTab(boolean searchOn, boolean homeShown, boolean homeForNewTab) {
         return searchOn || (homeShown && !homeForNewTab);
+    }
+
+    /** What a button for a new tab is called: among the incognito tabs, a new incognito one. */
+    static int newTabName(boolean incognito) {
+        return incognito ? R.string.lb_new_incognito_tab : R.string.lb_new_tab;
     }
 
     /**
