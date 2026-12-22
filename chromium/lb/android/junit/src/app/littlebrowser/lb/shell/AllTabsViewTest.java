@@ -941,6 +941,59 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // The window turned or resized with home open: the space's page, whichever it is, fills it,
+    // with no part of the next one beside it.
+    @Test
+    public void aSpacesPageFillsTheWindowWhenItsSizeChanges() {
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        assertPagesFillAnySize(view);
+        view.dismiss();
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ar-ldrtl")
+    public void aSpacesPageFillsTheWindowWhenItsSizeChangesRightToLeft() {
+        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        // As Chromium's manifest says; the tests' own doesn't.
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        view.viewForTesting().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        assertEquals(View.LAYOUT_DIRECTION_RTL, pager(view).getLayoutDirection());
+        assertPagesFillAnySize(view);
+        view.dismiss();
+    }
+
+    private static void assertPagesFillAnySize(AllTabsView view) {
+        View root = view.viewForTesting();
+        RecyclerView pager = pager(view);
+        String[] spaces = {"a", "b"};
+        for (int space = 0; space < spaces.length; space++) {
+            view.scrollToSpace(spaces[space]);
+            for (int[] size : new int[][] {{1080, 2000}, {2142, 860}, {1080, 2000}}) {
+                layOut(root, size[0], size[1]);
+                assertEquals(size[0], pager.getWidth());
+                assertFills(pager, space);
+            }
+        }
+    }
+
+    static void layOut(View view, int width, int height) {
+        view.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, width, height);
+    }
+
+    private static void assertFills(RecyclerView pager, int position) {
+        View page = pager.getLayoutManager().findViewByPosition(position);
+        assertNotNull("page " + position + " isn't laid out", page);
+        assertEquals(0, page.getLeft());
+        assertEquals(pager.getWidth(), page.getRight());
+    }
+
     private static final String PHONE = "w411dp-h891dp";
 
     /** Lays out and draws the window, as the frames after opening home do. */
@@ -1121,12 +1174,8 @@ public class AllTabsViewTest {
     }
 
     /** Lays the view out at a phone's size, then runs what it posted. */
-    private static void layOut(AllTabsView view) {
-        FrameLayout root = view.viewForTesting();
-        root.measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1080, 1920);
+    static void layOut(AllTabsView view) {
+        layOut(view.viewForTesting(), 1080, 1920);
         ShadowLooper.idleMainLooper(0, TimeUnit.MILLISECONDS);
     }
 }

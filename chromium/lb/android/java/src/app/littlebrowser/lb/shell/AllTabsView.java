@@ -496,8 +496,8 @@ final class AllTabsView {
             // The last tabs scroll up clear of ＋, which floats over the bottom.
             page.setClipToPadding(false);
             page.setPadding(dp(6), dp(6), dp(6), dp(FAB_ROOM_DP));
-            page.setLayoutParams(
-                    new RecyclerView.LayoutParams(parent.getWidth(), ViewGroup.LayoutParams.MATCH_PARENT));
+            // As wide as the window, also once that changes (rotated, split) with home open.
+            page.setLayoutParams(new RecyclerView.LayoutParams(match(), match()));
             return new RecyclerView.ViewHolder(page) {};
         }
 
