@@ -1,0 +1,34 @@
+# Little Browser: a page can leave its find bar for another window's (a Peek's page becoming a tab,
+# chromium/lb/browser/ui/views/peek) without taking the bar's focus tracker, which points at this
+# bar's views (UI half of peek-find.patch).
+--- a/chrome/browser/ui/views/find_bar_host.h
++++ b/chrome/browser/ui/views/find_bar_host.h
+@@ -75,6 +75,11 @@
+   // Get the host widget.
+   views::Widget* GetHostWidget() override;
+ 
++  // Little Browser: forgets what had the focus before the find bar. For a page
++  // that leaves this find bar for another window's (a Peek's page becoming a
++  // tab): the tracker would go with the page and outlive this find bar's views.
++  void ForgetExternalFocus();
++
+   // FindBar implementation:
+   FindBarController* GetFindBarController() const override;
+   void SetFindBarController(FindBarController* find_bar_controller) override;
+--- a/chrome/browser/ui/views/find_bar_host.cc
++++ b/chrome/browser/ui/views/find_bar_host.cc
+@@ -599,6 +599,14 @@
+   } else {
+     focus_tracker_ =
+         std::make_unique<views::ExternalFocusTracker>(view_, focus_manager_);
++  }
++}
++
++void FindBarHost::ForgetExternalFocus() {
++  focus_tracker_.reset();
++  if (web_contents()) {
++    FindBarHostHelper::CreateOrGetFromWebContents(web_contents())
++        ->TakeExternalFocusTracker();
+   }
+ }
+ 

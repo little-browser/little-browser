@@ -151,6 +151,8 @@ lb/browser/tabs/sidebar_width.*     a hidden sidebar's widths: only the edge ban
                                     tabs as a list slid in, the sections' heading heights, when a
                                     split view's tabs share a row, when a pinned split view is one
                                     outlined tile (unit tested)
+lb/browser/tabs/find_bar_place.*    where the find bar may be: off the sidebar and in the Peek's card,
+                                    unless the page is narrower than the bar (unit tested)
 lb/browser/tabs/split_focus.*       a split view's page focused: whether its tab becomes the window's
                                     active tab, not when it is another window's (unit tested)
 lb/browser/tabs/tab_mirror.*        windows sharing a space: what one window changed in its tabs, the
@@ -289,8 +291,8 @@ in each frame and its browser side). On the desktop also by
 `pinned-tab-sleep.patch`, `tab-click-hook.patch`, `command-hooks.patch`, `session-spaces.patch`,
 `restore-selected-first.patch`, `tab-names.patch`, `tab-names-ui.patch`, `hidden-sidebar-ui.patch`,
 `load-progress-ui.patch` (the load progress line), `tab-metrics-detached-guard.patch`, `contents-card.patch`, `ad-blocking-page-info-ui.patch` (the
-ad blocker's site-info row), `pinned-groups.patch` (pinned groups), `peek-hooks.patch`, `peek-find.patch` and
-`find-bar-position.patch` (Peek and its find bar),
+ad blocker's site-info row), `pinned-groups.patch` (pinned groups), `peek-hooks.patch`, `peek-find.patch`,
+`peek-find-ui.patch` and `find-bar-position.patch` (Peek and its find bar),
 `little-window-toolbar.patch`, `little-window-shortcut.patch`, `little-window-link-menu.patch`,
 `little-window-menu.patch`, `little-window-other-apps.patch` and `little-window-other-apps-mac.patch`
 (the little window) and `space-avatar.patch` (the space's emoji as the

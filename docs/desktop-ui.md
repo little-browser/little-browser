@@ -336,7 +336,9 @@ page's minimum width, insets the card on top too (`lb::ContentsCardBounds`) and 
 strip the window buttons' size. A click on the address (`lb::AddressClick`, a pre-target handler on
 the location bar that takes only clicks on the field) opens the command bar in edit-address mode.
 The find bar opens at the page's top right, not under the address (`ToolbarView::GetFindBarBoundingBox`
-is empty in the sidebar, so `BrowserView::GetFindBarBoundingBox` uses the page's bounds). With the
+is empty in the sidebar, so `BrowserView::GetFindBarBoundingBox` uses the page's bounds), and stays
+off the sidebar unless the page is narrower than the bar, which then keeps its width
+(`lb::FindBarBox`). With the
 sidebar hidden and not slid in, the window's buttons are hidden
 (`lb::UpdateSidebarWindowButtons`, `lb::WindowButtonsShown`; in fullscreen they are macOS's, in
 the title bar it reveals at the top of the screen, and always show), and a slid-in sidebar stays out while
@@ -771,7 +773,8 @@ window's commands pass. A reload that would send a form again asks first, in Chr
 (`PeekPageTakesOverlay`). Find is Chromium's own find bar (`FindBarHost`, `FindBarController`) over
 the card: the window's serves its tabs and lies under the Peek, so `PeekFind` is a `FindBarOwner`
 with a second one, a child of the Peek's widget, made on the first ⌘F and registered in a host of
-its own (`patches/lb/peek-find.patch` gives the controller a constructor for that, and
+its own (`patches/lb/peek-find.patch` gives the controller a constructor for that,
+`patches/lb/peek-find-ui.patch` lets a page leave it for a tab's, and
 `patches/lb/find-bar-position.patch` has it move off a match by where the card is). It follows the
 card, hides and comes back with the Peek, keyboard included unless a dialog is over the page
 (`PeekFocusWhenShownAgain`), and closes when the page leaves the Peek. It is opened from the page's

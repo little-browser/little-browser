@@ -1,25 +1,29 @@
-# Little Browser: the find bar over a page that isn't at the window's left edge or stays its own: a
-# tab's beside the sidebar, and a Peek's card (chromium/lb/browser/ui/views/peek). It compares the
-# match with its own place in x too, not only in y, so it moves off a match it covers, and stays
-# beside the sidebar and within the card. A page can leave it for another window's find bar without
-# taking its focus tracker, which points at this bar's views.
---- a/chrome/browser/ui/views/find_bar_host.h
-+++ b/chrome/browser/ui/views/find_bar_host.h
-@@ -75,6 +75,11 @@
-   // Get the host widget.
-   views::Widget* GetHostWidget() override;
- 
-+  // Little Browser: forgets what had the focus before the find bar. For a page
-+  // that leaves this find bar for another window's (a Peek's page becoming a
-+  // tab): the tracker would go with the page and outlive this find bar's views.
-+  void ForgetExternalFocus();
-+
-   // FindBar implementation:
-   FindBarController* GetFindBarController() const override;
-   void SetFindBarController(FindBarController* find_bar_controller) override;
+# Little Browser: the find bar over a page that isn't at the window's left edge: a tab's beside the
+# sidebar, and a Peek's card (chromium/lb/browser/ui/views/peek). It compares the match with its own
+# place in x too, not only in y, so it moves off a match it covers, and stays beside the sidebar and
+# within the card. Over a page narrower than the bar it keeps its width instead of being cut off
+# (lb::FindBarBox, in //lb:model).
+--- a/chrome/browser/ui/views/BUILD.gn
++++ b/chrome/browser/ui/views/BUILD.gn
+@@ -1543,6 +1543,7 @@
+     "//components/strings:components_strings",
+     "//components/vector_icons",
+     "//content/public/browser",
++    "//lb:model",  # Little Browser: the find bar's place (lb/browser/tabs/find_bar_place.h)
+     "//skia",
+     "//ui/accessibility:ax_base",
+     "//ui/base",
 --- a/chrome/browser/ui/views/find_bar_host.cc
 +++ b/chrome/browser/ui/views/find_bar_host.cc
-@@ -90,7 +90,8 @@
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_user_data.h"
++#include "lb/browser/tabs/find_bar_place.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/compositor/layer.h"
+@@ -90,7 +91,8 @@
    view_location.set_width(
        std::min(view_location.width(), clipping_box.width()));
    if (base::i18n::IsRTL()) {
@@ -29,7 +33,7 @@
      view_location.set_x(std::min(view_location.x(), boundary));
    } else {
      view_location.set_x(std::max(view_location.x(), clipping_box.x()));
-@@ -113,7 +114,7 @@
+@@ -113,7 +115,7 @@
                      (2 * kMinFindWndDistanceFromSelection));
  
        // If we moved it to be clipped on the right, we won't move it at all.
@@ -38,7 +42,7 @@
          new_pos = view_location;  // Reset.
        }
      } else {
-@@ -121,7 +122,7 @@
+@@ -121,7 +123,7 @@
                      kMinFindWndDistanceFromSelection);
  
        // If we moved it off-screen to the left, we won't move it at all.
@@ -47,7 +51,7 @@
          new_pos = view_location;  // Reset.
        }
      }
-@@ -549,9 +550,13 @@
+@@ -549,9 +551,13 @@
  // private:
  
  void FindBarHost::GetWidgetPositionNative(gfx::Rect* avoid_overlapping_rect) {
@@ -63,21 +67,19 @@
  }
  
  void FindBarHost::MoveWindowIfNecessaryWithRect(
-@@ -602,6 +607,14 @@
+@@ -689,7 +695,11 @@
+     GetWidgetPositionNative(&avoid_overlapping_rect);
    }
- }
  
-+void FindBarHost::ForgetExternalFocus() {
-+  focus_tracker_.reset();
-+  if (web_contents()) {
-+    FindBarHostHelper::CreateOrGetFromWebContents(web_contents())
-+        ->TakeExternalFocusTracker();
-+  }
-+}
-+
- void FindBarHost::SetFindBarIsFocusedOnCurrentTab(bool focus) {
-   if (web_contents()) {
-     find_in_page::FindTabHelper::FromWebContents(web_contents())
+-  gfx::Rect clipping_box = find_bar_owner_->GetFindBarClippingBox();
++  // Little Browser: a page narrower than the bar doesn't cut it off.
++  gfx::Rect clipping_box = lb::FindBarBox(
++      find_bar_owner_->GetFindBarClippingBox(), prefsize.width(),
++      find_bar_owner_->GetOwnerWidget()->GetRootView()->width(),
++      base::i18n::IsRTL());
+ 
+   return GetLocationForFindBarView(view_location, clipping_box,
+                                    avoid_overlapping_rect);
 --- a/chrome/browser/ui/views/frame/find_bar_owner_views.cc
 +++ b/chrome/browser/ui/views/frame/find_bar_owner_views.cc
 @@ -10,6 +10,7 @@

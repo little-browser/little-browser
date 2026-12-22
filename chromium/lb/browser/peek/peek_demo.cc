@@ -290,6 +290,10 @@ class PeekDemo {
                           ? tabs::VerticalTabStripStateController::From(browser_.get())
                           : nullptr) {
       state->RequestCollapse(sidebar_was_hidden_);
+      if (sidebar_width_) {
+        Strip()->OnResize(std::exchange(sidebar_width_, 0) - state->GetUncollapsedWidth(),
+                          /*done_resizing=*/true);
+      }
     }
     sidebar_changed_ = false;
   }
@@ -1321,6 +1325,7 @@ class PeekDemo {
   }
   void NarrowTab() {
     Check("tab_find_moves_off_match", true);
+    find_width_ = TabFindBounds().width();
     window_start_ = WindowBounds();
     gfx::Rect narrow = window_start_;
     narrow.set_width(narrow.width() - moved_->GetViewBounds().width() + 520);
@@ -1344,7 +1349,7 @@ class PeekDemo {
     }
     // macOS lays out no page in a window nobody can see (a locked screen): say so.
     detail_ += " tab_find_stays_off_sidebar=not-checked(the window can't be seen)";
-    AfterNarrowTab();
+    NarrowerTab();
   }
   void FindInNarrowTab() {
     FindBarController::From(browser_.get())->Show(/*find_next=*/true, /*forward_direction=*/true);
@@ -1354,6 +1359,31 @@ class PeekDemo {
     LOG(INFO) << "lb demo: peek the tab's find bar at " << TabFindBounds().ToString() << ", page "
               << moved_->GetViewBounds().ToString();
     Check("tab_find_stays_off_sidebar", TabFindBounds().x() >= moved_->GetViewBounds().x() - 10);
+    NarrowerTab();
+  }
+  // A page narrower than the find bar doesn't cut it off: a sidebar at its widest.
+  void NarrowerTab() {
+    auto* state = tabs::VerticalTabStripStateController::From(browser_.get());
+    sidebar_was_hidden_ = state->IsCollapsed();
+    sidebar_width_ = state->GetUncollapsedWidth();
+    sidebar_changed_ = true;
+    state->RequestCollapse(false);
+    // As a drag on its edge does.
+    Strip()->OnResize(600 - sidebar_width_, /*done_resizing=*/true);
+    WaitFor("a page narrower than the find bar", Is(&PeekDemo::TabNarrowerThanFind),
+            &PeekDemo::FindInNarrowerTab);
+  }
+  bool TabNarrowerThanFind() { return moved_->GetViewBounds().width() < find_width_ - 50; }
+  void FindInNarrowerTab() {
+    FindBarController::From(browser_.get())->Show(/*find_next=*/true, /*forward_direction=*/true);
+    After(base::Milliseconds(300), &PeekDemo::CheckFindInNarrowerTab);
+  }
+  void CheckFindInNarrowerTab() {
+    LOG(INFO) << "lb demo: peek the tab's find bar at " << TabFindBounds().ToString() << ", page "
+              << moved_->GetViewBounds().ToString();
+    Check("tab_find_keeps_its_width",
+          TabFindBounds().width() == find_width_ && TabFindBounds().x() >= WindowBounds().x());
+    RestoreSidebar();
     AfterNarrowTab();
   }
   void AfterNarrowTab() {
@@ -1716,6 +1746,7 @@ class PeekDemo {
   std::string match_right_;
   int narrow_reads_ = 0;
   int find_gap_ = 0;
+  int find_width_ = 0;
   gfx::Rect card_before_;
   gfx::Rect card_last_;
   // The window before a drag on the backdrop, and the drag.
@@ -1723,6 +1754,7 @@ class PeekDemo {
   gfx::Rect window_before_;
   gfx::Vector2d drag_;
   bool sidebar_was_hidden_ = false;
+  int sidebar_width_ = 0;  // to put back, if not 0
   bool sidebar_changed_ = false;
   std::string stamp_a_, stamp_a_after_, stamp_before_, stamp_after_;
   std::string fullscreen_;
