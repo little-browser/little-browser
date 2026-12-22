@@ -1155,7 +1155,7 @@ final class AllTabsView {
                             model.setIndex(index, TabSelectionType.FROM_USER);
                         } else {
                             mShell.selector().selectModel(false);
-                            mShell.showTab(mSpaceId, index);
+                            mShell.showTab(mSpaceId, index, tab.url);
                         }
                         mShell.homeActionDone();
                         if (leftNewTab != Tab.INVALID_TAB_ID) mShell.closeNewTabPage(leftNewTab);

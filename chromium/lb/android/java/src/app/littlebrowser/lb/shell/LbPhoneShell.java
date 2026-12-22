@@ -1465,10 +1465,16 @@ public class LbPhoneShell {
         if (ArchiveStore.shouldAsk()) return;
         Set<String> shown = new HashSet<>();
         for (LbPhoneShell shell : sShells.values()) shown.add(shell.mSpaceId);
+        int archived = 0;
         for (Space space : spaces()) {
-            if (!shown.contains(space.id)) ArchiveStore.archiveSavedTabs(space.id);
+            if (!shown.contains(space.id)) archived += ArchiveStore.archiveSavedTabs(space.id);
         }
         archiveTabs(/* now= */ false);
+        if (archived == 0) return;
+        // Their pages list them, in every window's home.
+        for (LbPhoneShell shell : sShells.values()) {
+            if (shell.mAllTabs != null) shell.mAllTabs.refresh();
+        }
     }
 
     /** Archive now (the ⋯ menu): the space's today tabs but the shown one go at once. */
@@ -4022,11 +4028,12 @@ public class LbPhoneShell {
     }
 
     /**
-     * Shows tab {@code index} of the space {@code spaceId}, switching to it first, in the window
-     * that shows it. The tab is found by its address: the switch may put it elsewhere (a pinned
-     * tab moved in goes among the pinned tabs).
+     * Shows the tab listed at {@code index} of the space {@code spaceId} with address {@code url},
+     * switching to it first, in the window that shows it. The tab is found by its address: the
+     * space's tabs may have changed since they were listed, and the switch may put it elsewhere (a
+     * pinned tab moved in goes among the pinned tabs).
      */
-    void showTab(String spaceId, int index) {
+    void showTab(String spaceId, int index, String url) {
         Space space = SpaceStore.find(spaceId);
         if (space == null) return;
         LbPhoneShell owner = otherShowing(spaceId);
@@ -4039,16 +4046,18 @@ public class LbPhoneShell {
             }
         }
         if (owner != null) {
-            owner.showTab(spaceId, index);
+            owner.showTab(spaceId, index, url);
             bringToFront(owner);
             return;
         }
-        List<TabInfo> tabs = spaceId.equals(mSpaceId) ? snapshot() : savedTabsOf(spaceId);
-        if (index < 0 || index >= tabs.size()) return;
-        String url = tabs.get(index).url;
+        boolean open = spaceId.equals(mSpaceId);
+        if (!open && SpaceTabs.indexOfTab(savedTabsOf(spaceId), index, url) < 0) return;
         switchTo(spaceId);
         if (!spaceId.equals(mSpaceId)) return;
-        int found = SpaceTabs.indexOfTab(snapshot(), index, url);
+        List<TabInfo> tabs = snapshot();
+        int found = SpaceTabs.indexOfTab(tabs, index, url);
+        // An open tab may have gone on to another page since it was listed.
+        if (found < 0 && open && index >= 0 && index < tabs.size()) found = index;
         if (found >= 0) regularModel().setIndex(found, TabSelectionType.FROM_USER);
     }
 
@@ -4168,7 +4177,7 @@ public class LbPhoneShell {
                             where,
                             () -> {
                                 mSelector.selectModel(/* incognito= */ false);
-                                showTab(entry.spaceId, entry.index);
+                                showTab(entry.spaceId, entry.index, entry.url);
                             }));
         }
         // The archived tabs this window lists, as Archived tabs does: its profile's, also those of

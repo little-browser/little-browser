@@ -722,10 +722,13 @@ public class LbPhoneShellTest {
             ArchiveStore.onChanged();
         }
 
+        // How many of a space's saved tabs go; none unless a test says.
+        java.util.function.ToIntFunction<String> archiveSaved = id -> 0;
+
         @Override
         public int archiveSavedTabs(String spaceId) {
             savedSpacesArchived.add(spaceId);
-            return 0;
+            return archiveSaved.applyAsInt(spaceId);
         }
 
         // lb::TodayTabInUse: shown, playing audio, or a page that may ask before it is left.
@@ -3412,7 +3415,7 @@ public class LbPhoneShellTest {
         mFakeStore.of("x").add(saved("https://x2/", false));
         Window personal = new Window("Default").start();
         Window work = new Window("Profile 1").start();
-        personal.shell.showTab("x", 1);
+        personal.shell.showTab("x", 1, "https://x2/");
         assertEquals("x", work.shell.currentSpaceId());
         assertEquals("https://x2/", work.shown().getUrl().getSpec());
         assertEquals(List.of(work.activity.getTaskId()), mMoves);
@@ -4735,9 +4738,54 @@ public class LbPhoneShellTest {
         mFakeStore.of("c").add(saved("https://t/", false));
         mFakeStore.of("c").add(saved("https://p/", true));
         Window w = new Window("Default").start();
-        w.shell.showTab("c", 1);
+        w.shell.showTab("c", 1, "https://p/");
         assertEquals("c", w.shell.currentSpaceId());
         assertEquals("https://p/", w.shown().getUrl().getSpec());
+    }
+
+    // A tab listed before one above it went (auto-archived, or closed in another window) is still
+    // the one shown when picked; one that went itself shows nothing else in its place.
+    @Test
+    public void showTabFindsTheTabListedBeforeOthersWent() {
+        useFakes();
+        mFakeStore.of("c").add(saved("https://t1/", false));
+        mFakeStore.of("c").add(saved("https://t2/", false));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        w.shell.showTab("c", 0, "https://t0/");
+        assertEquals("a", w.shell.currentSpaceId());
+        w.shell.showTab("c", 1, "https://t1/");
+        assertEquals("c", w.shell.currentSpaceId());
+        assertEquals("https://t1/", w.shown().getUrl().getSpec());
+        // An open tab that went on to another page since is still that tab.
+        w.shell.showTab("c", 1, "https://before/");
+        assertEquals("https://t2/", w.shown().getUrl().getSpec());
+    }
+
+    // Auto-archive takes saved tabs of a space home lists: its page no longer shows them.
+    @Test
+    public void homeDropsTheSavedTabsAutoArchiveTook() {
+        useFakes();
+        mArchive.setting = ArchiveStore.WEEK;
+        mFakeStore.of("c").add(saved("https://stale/", false));
+        mFakeStore.of("c").add(saved("https://kept/", false));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        home.scrollToSpace("c");
+        AllTabsViewTest.layOut(home);
+        int items = AllTabsViewTest.itemsShown(home);
+        mArchive.archiveSaved =
+                id -> {
+                    if (!id.equals("c")) return 0;
+                    mFakeStore.of("c").remove(0);
+                    return 1;
+                };
+        w.shell.archiveUnusedTabs();
+        AllTabsViewTest.layOut(home);
+        assertEquals("c", AllTabsViewTest.pageShown(home));
+        assertEquals(items - 1, AllTabsViewTest.itemsShown(home));
     }
 
     // Search lists the other spaces' tabs in the spaces' order.

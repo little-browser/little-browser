@@ -1051,6 +1051,15 @@ public class AllTabsViewTest {
                 pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition()).getTag();
     }
 
+    /** How many items (headings and tabs) the page shown lists. */
+    static int itemsShown(AllTabsView view) {
+        LinearLayoutManager pages = (LinearLayoutManager) pager(view).getLayoutManager();
+        RecyclerView page =
+                (RecyclerView)
+                        pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition());
+        return page.getAdapter().getItemCount();
+    }
+
     // The spaces reordered, or one before it deleted, home stays on the space in view; that one
     // deleted, it goes to the window's own.
     @Test
@@ -1401,7 +1410,7 @@ public class AllTabsViewTest {
         View card = bind(pageAdapter(view, 0), 2);
         card.performClick();
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(mShell);
-        order.verify(mShell).showTab("a", 0);
+        order.verify(mShell).showTab("a", 0, "https://a/");
         order.verify(mShell).homeActionDone();
         order.verify(mShell).closeNewTabPage(7);
         view.dismiss();
@@ -1413,7 +1422,7 @@ public class AllTabsViewTest {
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
         bind(pageAdapter(view, 0), 2).performClick();
-        verify(mShell).showTab("a", 0);
+        verify(mShell).showTab("a", 0, "https://a/");
         verify(mShell).homeActionDone();
         verify(mShell, never()).closeNewTabPage(org.mockito.ArgumentMatchers.anyInt());
         view.dismiss();
