@@ -489,6 +489,15 @@ public class LbPhoneShell {
                 }
 
                 @Override
+                public void onDidChangeThemeColor(Tab tab, int color) {
+                    // Chromium colours the bar for it, perhaps after telling this.
+                    mActivity
+                            .getWindow()
+                            .getDecorView()
+                            .post(LbPhoneShell.this::tintBarButtons);
+                }
+
+                @Override
                 public void onLoadStarted(Tab tab, boolean toDifferentDocument) {
                     updateSidebarToolbar();
                     updateLoadProgress(/* shownTabChanged= */ false);
@@ -3679,18 +3688,28 @@ public class LbPhoneShell {
         }
         setShown(mAddressChevron, overPage);
         setShown(mCancel, Home.cancelShows(true, typing));
+        if (mCancel != null) {
+            mCancel.setTextColor(Accent.of(mActivity, mSelector.isIncognitoSelected()));
+        }
         setShown(mPanelButton, Home.panelButtonShows(true, typing, homeShown, newTabPage));
         setShown(mMenuButton, false);
         hideAddressStatus(!Home.addressStatusShows(typing, homeShown));
         android.widget.EditText address = address();
         if (address != null) updateAddressHint(address, typing, homeShown);
-        if (address != null) {
-            // The bar's own icon colour, which incognito's dark bar changes: the address's text's.
-            android.content.res.ColorStateList ink =
-                    android.content.res.ColorStateList.valueOf(address.getCurrentTextColor());
-            for (View button : new View[] {mBarPlus, mAddressChevron, mPanelButton}) {
-                if (button instanceof android.widget.ImageView image) image.setImageTintList(ink);
-            }
+        tintBarButtons();
+    }
+
+    /**
+     * Gives the bar's buttons its own icon colour, which incognito's dark bar and a page's theme
+     * colour change: the address's text's.
+     */
+    private void tintBarButtons() {
+        android.widget.EditText address = address();
+        if (address == null) return;
+        android.content.res.ColorStateList ink =
+                android.content.res.ColorStateList.valueOf(address.getCurrentTextColor());
+        for (View button : new View[] {mBarPlus, mAddressChevron, mPanelButton}) {
+            if (button instanceof android.widget.ImageView image) image.setImageTintList(ink);
         }
     }
 
@@ -3829,7 +3848,6 @@ public class LbPhoneShell {
         cancel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
         cancel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         cancel.setGravity(android.view.Gravity.CENTER);
-        cancel.setTextColor(Accent.of(mActivity, mSelector.isIncognitoSelected()));
         int pad = Math.round(12 * mActivity.getResources().getDisplayMetrics().density);
         cancel.setPadding(pad, 0, pad, 0);
         cancel.setOnClickListener(v -> cancelTyping());

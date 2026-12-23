@@ -3564,6 +3564,43 @@ public class LbPhoneShellTest {
         app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
     }
 
+    // Cancel is readable on incognito's dark bar and on the regular one, whichever came first.
+    @Test
+    public void cancelTakesTheColourOfTheTabsShown() {
+        useFakes();
+        Window w = new Window("Default");
+        android.view.ViewGroup bar = toolbar(w.activity);
+        w.restored(w.tab("https://a1/", false))
+                .switchesModels(w.tab("https://secret/", false))
+                .start(bar.getChildAt(0));
+        android.widget.TextView cancel = (android.widget.TextView) w.shell.cancelForTesting();
+        int regular = Accent.of(w.activity, /* incognito= */ false);
+        int incognito = Accent.of(w.activity, /* incognito= */ true);
+        assertTrue(regular != incognito);
+        assertEquals(regular, cancel.getCurrentTextColor());
+        w.selector.selectModel(true);
+        assertEquals(incognito, cancel.getCurrentTextColor());
+        w.selector.selectModel(false);
+        assertEquals(regular, cancel.getCurrentTextColor());
+    }
+
+    // A page's theme colour comes after its address: ＋ follows the address's text then, which
+    // Chromium may colour only after telling the shell.
+    @Test
+    public void theBarsButtonsFollowAPagesThemeColour() {
+        useFakes();
+        Window w = new Window("Default");
+        android.view.ViewGroup bar = toolbar(w.activity);
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1).start(bar.getChildAt(0));
+        ArgumentCaptor<TabObserver> watching = ArgumentCaptor.forClass(TabObserver.class);
+        verify(a1, org.mockito.Mockito.atLeastOnce()).addObserver(watching.capture());
+        for (TabObserver o : watching.getAllValues()) o.onDidChangeThemeColor(a1, 0xFF112233);
+        addressIn(bar).setTextColor(0xFFFEFEFE);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        assertEquals(0xFFFEFEFE, plusIn(bar).getImageTintList().getDefaultColor());
+    }
+
     // What was typed in a search for a new tab is back in the window made again (a theme change):
     // it stays, and is for a new tab still. A search just begun starts blank.
     @Test
