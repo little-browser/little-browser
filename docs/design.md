@@ -862,9 +862,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   carry on, and the keys and what replaced them stay as each device knew them. The key files the
   route lost go back up, the oldest first, sealed to the group's devices as they are now, so one
   that was an epoch behind still gets the current key. A device let in that never read the group
-  doesn't make it again, since it couldn't name the others; it waits for one that can. A device that
-  hasn't reached the group for more than a year (the store deletes a group no device used for a
-  year) stops syncing, keeps its data, and Settings → Sync asks for sync to be set up again.
+  doesn't make it again, since it couldn't name the others; it waits for one that can. Nor does one
+  that is turning sync off (§8.7): it is out of the group. A device that hasn't reached the group
+  for more than a year (the store deletes a group no device used for a year) stops syncing, keeps
+  its data, and Settings → Sync asks for sync to be set up again.
 
 ### 8.5 Encryption
 - **Sync key.** The first device makes a random 256-bit sync key. It never leaves the group's
@@ -1007,9 +1008,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   device marks itself as left, takes its token off the sync store and forgets the group (its keys
   and state; a later Turn on sync starts or joins a group afresh), and the next remaining device to
   sync starts a new epoch, since the leaving device still knows the key. On the group's last device
-  it also deletes the group from the sync store. Before it forgets the group it reads the route once
-  more: if another device's new epoch came just before what says that it left, it says so again
-  under the new key.
+  it also deletes the group from the sync store. That it is leaving is saved with its state, so one
+  whose browser quits meanwhile goes on with it at the next start. Before it forgets the group it
+  reads the route once more: if another device's new epoch came just before what says that it left,
+  it says so again under the new key.
 - **Removing.** Any device in the group can remove another (a lost, stolen or sold one). The device
   that does starts a new epoch: a new sync key sealed to the remaining devices, but not to the
   recovery phrase, which ends (*Recovery phrase* below), and a new snapshot under the new key; files

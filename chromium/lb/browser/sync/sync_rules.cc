@@ -62,8 +62,11 @@ bool SyncStopped(SyncState state) {
   return state == SyncState::kRemoved || state == SyncState::kGroupGone;
 }
 
-SyncState LoadedSyncState(bool group_gone) {
-  return group_gone ? SyncState::kGroupGone : SyncState::kOn;
+LoadedStep LoadedStepFor(bool group_gone, bool turning_off) {
+  if (group_gone) {
+    return turning_off ? LoadedStep::kForget : LoadedStep::kStop;
+  }
+  return turning_off ? LoadedStep::kTurnOff : LoadedStep::kSync;
 }
 
 std::optional<SyncState> StateAfterStopping(SyncState stopped, bool turning_off) {

@@ -1119,10 +1119,10 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   lost or stolen, erase it with Find My or Find My Device. If you have a recovery phrase, it stops
   working: make a new one afterwards."; the phrase's card then says there is none, on every
   device. *Turn off sync on this device* keeps everything here, and on the group's last device also
-  deletes the group's files from our servers. When the servers can't be reached, it says so; changes
-  wait on the device. When the group's data has run out of room on the servers, it says that instead
-  ("Your synced data has run out of room on Little Browser's servers…"), and changes wait the same
-  way.
+  deletes the group's files from our servers; when the browser quits before that is done, it goes on
+  at the next start. When the servers can't be reached, it says so; changes wait on the device. When
+  the group's data has run out of room on the servers, it says that instead ("Your synced data has
+  run out of room on Little Browser's servers…"), and changes wait the same way.
 - **What syncs**: a switch per kind on this device, each on until turned off: *Bookmarks*,
   *Spaces and pinned tabs* (spaces, their pinned tabs and pinned groups), *Open tabs and groups*
   (today tabs, today groups and the archive), *Settings*, *Addresses*, *History (the last 30

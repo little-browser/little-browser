@@ -99,9 +99,19 @@ class RequestProgress {
 // is a load error.
 bool LoadableSyncState(std::string_view state);
 
-// The state sync starts in once its saved group loaded: stopped at once when the group was found
-// gone (it stays so across restarts), else on.
-SyncState LoadedSyncState(bool group_gone);
+// What sync does once its saved group loaded.
+enum class LoadedStep {
+  // It is on, and checks.
+  kSync,
+  // The browser quit while sync was being turned off: it is on, and its first check goes on with
+  // that.
+  kTurnOff,
+  // The group was found gone: it stays stopped across restarts.
+  kStop,
+  // The group was found gone while sync was being turned off: nothing is left to do but forget it.
+  kForget,
+};
+LoadedStep LoadedStepFor(bool group_gone, bool turning_off);
 
 // The state a check that stops sync (`stopped`: removed, or its group gone) leaves: none when sync
 // was being turned off meanwhile, as the group is forgotten anyway.

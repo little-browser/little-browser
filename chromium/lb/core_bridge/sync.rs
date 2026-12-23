@@ -612,7 +612,10 @@ mod ffi {
         /// none). The next check starts a new epoch without it, and without the group's recovery
         /// phrase, which ends.
         fn remove_device(self: &mut SyncSession, id: &str, now_ms: u64) -> String;
+        /// Turning sync off here: the next check says so on the store.
         fn leave(self: &mut SyncSession, now_ms: u64);
+        /// Whether sync is being turned off here, as the saved state says too (Engine::leave).
+        fn is_leaving(self: &SyncSession) -> bool;
 
         /// What takes a device's token off the store: another's (a hash from `remove_device`),
         /// or this device's own when `token_hash` is "" (turning sync off). The last token going
@@ -1724,6 +1727,10 @@ impl SyncSession {
         if let Some(d) = &mut self.driver {
             d.engine_mut().leave(now_ms);
         }
+    }
+
+    fn is_leaving(&self) -> bool {
+        self.driver.as_ref().is_some_and(|d| d.engine().is_leaving())
     }
 
     fn remove_token_request(&self, token_hash: &str) -> SyncRequest {

@@ -104,8 +104,8 @@ TEST(SyncRulesTest, TurningOnARemovedDeviceForgetsItsOldGroupFirst) {
 }
 
 TEST(SyncRulesTest, AGroupFoundGoneStaysStoppedAfterARestart) {
-  EXPECT_EQ(LoadedSyncState(true), SyncState::kGroupGone);
-  EXPECT_EQ(LoadedSyncState(false), SyncState::kOn);
+  EXPECT_EQ(LoadedStepFor(/*group_gone=*/true, /*turning_off=*/false), LoadedStep::kStop);
+  EXPECT_EQ(LoadedStepFor(/*group_gone=*/false, /*turning_off=*/false), LoadedStep::kSync);
 }
 
 TEST(SyncRulesTest, StoppingWhileTurningOffForgetsTheGroup) {
@@ -113,6 +113,11 @@ TEST(SyncRulesTest, StoppingWhileTurningOffForgetsTheGroup) {
     EXPECT_EQ(StateAfterStopping(stopped, /*turning_off=*/true), std::nullopt);
     EXPECT_EQ(StateAfterStopping(stopped, /*turning_off=*/false), stopped);
   }
+}
+
+TEST(SyncRulesTest, TurningOffGoesOnAfterARestart) {
+  EXPECT_EQ(LoadedStepFor(/*group_gone=*/false, /*turning_off=*/true), LoadedStep::kTurnOff);
+  EXPECT_EQ(LoadedStepFor(/*group_gone=*/true, /*turning_off=*/true), LoadedStep::kForget);
 }
 
 TEST(SyncRulesTest, ProfilesTakingTheGroupsCopyApplyItBeforeSendingUp) {

@@ -289,17 +289,19 @@ class SyncWorker {
   bool HasRead() { return session_ && (*session_)->has_read(); }
 
   // What the loaded session says: whether this device has read the group, whether its group was
-  // found gone, and whether it took the group's records in place of its own (CheckEnd::replaced)
-  // and stopped before that was noted.
+  // found gone, whether it took the group's records in place of its own (CheckEnd::replaced)
+  // and stopped before that was noted, and whether it stopped while sync was being turned off.
   struct Loaded {
     bool has_read = false;
     bool gone = false;
     bool replaced = false;
+    bool leaving = false;
   };
 
   Loaded LoadedState() {
     return {HasRead(), session_ && (*session_)->group_gone(),
-            session_ && (*session_)->replaced_after_away()};
+            session_ && (*session_)->replaced_after_away(),
+            session_ && (*session_)->is_leaving()};
   }
 
   void Leave() {
@@ -1052,10 +1054,18 @@ class SyncService::Impl {
   }
 
   void OnLoadedOn(SyncWorker::Loaded loaded) {
-    const SyncState state = LoadedSyncState(loaded.gone);
-    if (state != SyncState::kOn) {
-      SetState(state);
-      return;
+    switch (LoadedStepFor(loaded.gone, loaded.leaving)) {
+      case LoadedStep::kForget:
+        Forget();
+        return;
+      case LoadedStep::kStop:
+        SetState(SyncState::kGroupGone);
+        return;
+      case LoadedStep::kTurnOff:
+        checks_.TurnOff();
+        break;
+      case LoadedStep::kSync:
+        break;
     }
     owner_->has_read_ = loaded.has_read;
     if (loaded.replaced) {

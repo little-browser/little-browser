@@ -812,6 +812,11 @@ impl Driver {
                     self.gone = true;
                     Step::GroupGone
                 }
+                // It turned sync off as the group's last device, and stopped before it forgot it.
+                Code::NoGroup if self.engine.is_leaving() => {
+                    self.gone = true;
+                    Step::GroupGone
+                }
                 Code::NoGroup => {
                     // The store lost the group: make it again and start over with a snapshot.
                     self.exists = false;
@@ -1277,6 +1282,22 @@ mod tests {
         check(&c, &mut store, &mut fresh, T0 + 6);
         assert_eq!(value(&fresh, "x"), Some(json!(1)));
         assert_eq!(value(&fresh, "y"), Some(json!(2)));
+    }
+
+    #[test]
+    fn a_device_that_leaves_doesnt_make_its_group_again() {
+        // Turning sync off deleted the group, and the browser stopped before it forgot it.
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let (mut a, _b) = pair(&c, &mut store);
+        a.engine_mut().leave(T0 + 1);
+        check(&c, &mut store, &mut a, T0 + 1);
+        store.groups.clear();
+        store.created.clear();
+        for now in [T0 + 2, T0 + 3] {
+            assert_eq!(check(&c, &mut store, &mut a, now), Step::GroupGone);
+        }
+        assert!(store.groups.is_empty() && store.created.is_empty());
     }
 
     #[test]

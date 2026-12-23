@@ -1087,6 +1087,17 @@ TEST(CoreBridgeTest, SyncSessionKnowsWhetherWordsAreStillTheGroupsPhrase) {
   rust::Box<core::SyncSession> off =
       core::sync_join_typed("1234 5678", "https://sync.example/", "l", "L", "linux", kNow);
   EXPECT_FALSE(off->is_the_groups_phrase(third));
+  EXPECT_FALSE(off->is_leaving());
+}
+
+TEST(CoreBridgeTest, SyncSessionStillLeavesOnceLoadedAgain) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
+  EXPECT_FALSE(session->is_leaving());
+  EXPECT_FALSE(core::sync_load(session->save(), session->secrets())->is_leaving());
+  session->leave(kNow);
+  EXPECT_TRUE(session->is_leaving());
+  EXPECT_TRUE(core::sync_load(session->save(), session->secrets())->is_leaving());
 }
 
 TEST(CoreBridgeTest, SyncJoinFailsWhenTheSlotIsGone) {
