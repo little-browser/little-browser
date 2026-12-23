@@ -297,6 +297,7 @@ specified but not built. How Android gets each macOS feature, and how far each i
 | Auto-PiP for any playing video | ✅ tab, space, covered window | ✅ tab, space; leaving the app shrinks the whole app | ⏳ |
 | Streaming-site compatibility | ✅ | ✅ | ✅ |
 | Update check and prompt | ✅ | 🟡 via the app store | 🟡 via the App Store |
+| Device unlock before a recovery phrase or adding a device, and the browser lock (§7.14) | ✅ macOS; ❌ Linux has no system prompt for it | ✅ from Android 11 | ⏳ |
 | Sync (§8) | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ✅ shows a group's 8 digits to add a device; types a group's 8 digits to join | ⏳ types a group's 8 digits to join, with a CPace of its own, since CryptoKit has none (§8.6) |
 
 ### 7.1 Spaces and profiles
@@ -395,7 +396,8 @@ specified but not built. How Android gets each macOS feature, and how far each i
 
 ### 7.7 Incognito
 - Desktop/Android: Chromium off-the-record profile + the stricter defaults in section 5.
-- iOS: `WKWebsiteDataStore.nonPersistent()`; app switcher snapshot blurred; optional Face ID lock.
+- iOS: `WKWebsiteDataStore.nonPersistent()`; app switcher snapshot blurred; the browser lock (§7.14)
+  covers its tabs too.
 
 ### 7.8 Form autofill
 - Desktop: Chromium address autofill, **off by default** (`chromium/lb/browser/prefs/pref_defaults.*`),
@@ -529,6 +531,78 @@ A copy installed with Homebrew (§13) updates itself the same way: its cask says
 Linux updates come from our apt and dnf repos or from Flathub, so there the prompt points to the
 package manager or Flatpak instead of updating itself; no Linux package updates itself. Android and iOS
 leave updates to the app stores.
+
+### 7.14 Device unlock and the browser lock
+Not built yet. The behaviour is in [ux.md](ux.md) ("Device unlock"): the system's unlock before
+making a recovery phrase and before letting a device into the sync group, a notice on the other
+devices of either (§8.7), and an optional lock on the whole browser.
+
+**What it protects against.** Someone who holds the device while it is unlocked and uses the
+browser as it is: a snatched phone, a borrowed Mac. It doesn't encrypt anything, and it doesn't
+stop someone who can unlock the device, or who runs programs as its user: they can read the
+profile's files, or change the setting where it is stored. Full-disk encryption and the system's own
+lock are what protect the data at rest. Settings doesn't promise more than that.
+
+**No PIN of our own.** The system's prompt already falls back to the phone's PIN, pattern or
+password, or the Mac's password. One of ours would have to be stored, limited in tries and reset
+when forgotten, which without an account means wiping the browser, to guard only against someone who
+knows the device's own.
+
+**The unlock** is Chromium's `device_reauth::DeviceAuthenticator`, from
+`ChromeDeviceAuthenticatorFactory`, asked with a validity of zero, so an earlier unlock never
+answers for a later one.
+- macOS: Local Authentication. With Touch ID or an Apple Watch its prompt takes those or the Mac's
+  password; without, Chromium asks for the password through Authorization Services.
+- Android: `BiometricPrompt` with the screen lock as its fallback, whose title is "Verify it's you".
+  It needs a `FragmentActivity`, which every activity that shows the lock screen has to be. Chromium
+  keeps its own incognito lock off below Android 11, for a possible fault in the prompt there, and
+  so do we (`IncognitoReauthManager.isIncognitoReauthFeatureAvailable`).
+- Linux: Chromium has no authenticator there, so there is no unlock and no lock.
+- iOS: Local Authentication, with the passcode as its fallback.
+- `lb::DeviceUnlock` (`//lb:browser`) wraps it: whether this device can ask, and asking. A success,
+  or a device that can't ask, gives an `UnlockProof`, which nothing else can make.
+  `SyncService::MakeRecoveryPhrase`, what gives a finished phrase's words, and
+  `ApproveAddingDevice` take one, so no page can skip it by mistake.
+
+**When the browser is locked** is one rule for every platform, in lb-core (`browser_lock.rs`), over
+a small state: the setting, whether the device can ask, whether it was unlocked since it started,
+and how long it has been away. The same module has the choices each platform offers, their default,
+and that a change to the setting needs an unlock. The shells only say when "away" began:
+- Android: when the last of the app's activities stops (`ApplicationStatus`).
+- macOS: the last input in any app (`ui::CalculateIdleTime`), put off while a video keeps the
+  display awake. The start of the time is kept when the screen locks or the Mac sleeps, since the
+  password typed to come back is input too.
+- Time away is counted on a clock that runs on through sleep and that nobody can set
+  (`CLOCK_BOOTTIME`, `mach_continuous_time`), never the wall clock.
+
+The setting is Local State's `lb.browser_lock` (minutes away, and whether it is on), with
+`lb.browser_lock_asked` for its first-run question (`setting_question`). Neither syncs: a device may
+have no screen lock, and a stolen one mustn't turn off the others' lock.
+
+**The lock screen** covers, and never closes, what is there, so tabs, forms and playing sound stay
+as they are; covered pages count as hidden, as those of a covered window do.
+- macOS: a view over the whole of every browser window (little windows, installed sites and DevTools
+  windows too), which takes the keyboard. Bubbles, dialogs and Peeks are windows of their own above
+  it, so each window's child windows are hidden with it and shown again after. Window titles are
+  "Little Browser" meanwhile, commands go through one list of what stays allowed, menus that name
+  pages are empty, and AppleScript gets no windows, tabs or bookmarks. The cover is up as soon as
+  the time is, not when the window comes to the front, so a window in sight beside another app, or
+  in Mission Control, doesn't show its page first.
+- Android: a full-screen view over each activity of the app as it starts, put up before its first
+  frame, from one `ActivityStateListener`, so a new kind of screen is covered without being listed.
+  Only the window of a video popped out (`PictureInPictureActivity`) stays as it is. Back leaves
+  the app. Recents' picture is off while the setting is on
+  (`Activity.setRecentsScreenshotEnabled`, Android 13; `FLAG_SECURE` before, which also stops
+  screenshots).
+- Links and shares that come while locked wait in the shell, before any tab is made for them.
+
+**Tests.** lb-core: every choice, each side of its time, starting, a device that can't ask; and in
+the sync engine, for each way a phrase or a device comes and goes, which devices have a notice due.
+Shared layer: `DeviceUnlock` over Chromium's `MockDeviceAuthenticator`, and that no words come and
+no device is let in without a proof. macOS: which commands stay allowed, as a plain function in
+`//lb:model`, and a demo mode with a stand-in for the system's prompt (`--lb-sidebar-demo=lock`)
+that looks for any window, menu or title still naming a page. Android: Robolectric for the listener,
+the cover and the links that wait. The system's prompts themselves are checked by hand on both.
 
 ---
 
@@ -1114,6 +1188,39 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   put on the store off again. Making a new phrase, or removing it, starts a new epoch and takes the
   old token off the store, so the old phrase opens nothing newer; removing it sets the group's
   recovery fields to null (`core/lb-core/src/sync/recovery.rs`).
+  *Not built yet:* **who made it, and telling the other devices.** Making a phrase takes the
+  device's unlock (§7.14), so a stolen device isn't enough on its own. A version changed to skip
+  that, or a device with no screen lock, still makes one, and can then leave the group with its
+  phrase still good; so the other devices tell their user (ux.md, "Device unlock").
+  - Each device keeps, with its state, the public key of the last phrase its user knows of: one made
+    here, one there when it joined, restored or first ran a version that keeps this, or one
+    answered in the notice. The notice is due while the group's phrase (`Engine::has_recovery`) has
+    another key. So it doesn't come for a phrase that doesn't count here, which opens nothing newer.
+  - Where and when come from the stamp on the record's `public_key` (§8.3), which only the phrase's
+    maker writes, and the name from that device's record, also once it left. It is what the maker
+    says of itself: a changed version could name another device. So the notice removes the phrase
+    first, which ends that way in whoever made it, and only then points to the devices.
+  - The answer never syncs, as the device that made the phrase could write it too.
+  - *Remove the phrase* names the key it is about, and does nothing if the group has another by
+    then. It is `remove_recovery`: a new epoch, which goes neither to the phrase nor to a device
+    that left.
+
+  *Not built yet:* **telling the other devices of a new one.** Letting a device in takes the unlock
+  too, at the yes that sends the welcome (§8.6); without it, a stolen device could let another in
+  instead of making a phrase, and that one would stay after the stolen one's removal. The other
+  devices tell their user of it for the same reason as of a phrase, and by the same rules:
+  - Each device keeps, with its state, the devices its user knows of, each by its id and the public
+    key it had first (*Whose key is whose*): itself, those it let in, those in the group when it had
+    first read it whole or first ran a version that keeps this, and those answered in the notice. A
+    device that left is taken off, so one that comes back is new. The notice is due for every other
+    device in the list, made-up ones included, as they too can be given the key.
+  - Who let it in is its record's `let_in_by`, and when is that field's stamp. A device restored
+    from the phrase writes `recovery` there itself, which is no device's id, so nobody takes it for
+    one it let in. Without the field (the group's first device, or one let in by an older version)
+    the notice says neither. Both are what a device says, as with a phrase: a hint to the user, by
+    which the notice decides nothing.
+  - Its removal is `remove`, as from the list, so it ends the phrase and takes its token off the
+    store.
 - **Losing devices.** Losing some devices loses nothing: each device holds the full data and the
   keys. Losing every device without a phrase loses the synced data; that's the price of us
   holding nothing readable, and the UI says so plainly.
@@ -1282,6 +1389,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters, Safe Browsing (standard, on the desktop's local database) and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, auto-PiP for any playing video, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores run on AWS |
 | Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine, ads and auto-PiP settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
+| Device unlock, the notices of a new recovery phrase or device, and the browser lock (§7.14, §8.7) | Specified, not built on any platform |
 | iOS | Not started |
 
 The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS.
