@@ -3684,6 +3684,21 @@ public class LbPhoneShellTest {
         }
     }
 
+    // With a keyboard in use Android moves the focus on by itself, and tells of it as coming from
+    // no view: the search is over all the same, and the page's address is the page's.
+    @Test
+    public void aSearchEndsWhenTheFocusMovesOnByItself() {
+        useFakes();
+        Window w = new Window("Default");
+        android.view.ViewGroup bar = toolbar(w.activity);
+        w.restored(w.tab("https://a1/", false)).start(bar.getChildAt(0));
+        app.littlebrowser.lb.search.NewTabSearch.start(w.activity);
+        moveFocus(w.activity, null, addressIn(bar));
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        moveFocus(w.activity, null, bar.getChildAt(0));
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+    }
+
     // With incognito tabs open the panel's Incognito searches from the one shown, making none.
     @Test
     public void thePanelsIncognitoSearchesFromAnIncognitoTab() {

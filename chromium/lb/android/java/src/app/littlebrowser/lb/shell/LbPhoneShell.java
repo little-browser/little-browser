@@ -193,10 +193,15 @@ public class LbPhoneShell {
     // A search for a new tab (NewTabSearch) starts blank, and ends with the typing.
     private final ViewTreeObserver.OnGlobalFocusChangeListener mTypingListener =
             this::onFocusMoved;
+    // The address has the focus. Android tells of a focus that moves on by itself (a keyboard in
+    // use, not touch) as coming from no view.
+    private boolean mTyping;
 
     private void onFocusMoved(View oldFocus, View newFocus) {
         AllTabsView home = mAllTabs;
         boolean typing = isAddress(newFocus);
+        boolean wasTyping = mTyping || isAddress(oldFocus);
+        mTyping = typing;
         if (typing && !isAddress(oldFocus)) {
             // Begun before the window was made again (a theme change): what was typed is back too.
             boolean resumed = NewTabSearch.takeResumed(mActivity);
@@ -226,7 +231,7 @@ public class LbPhoneShell {
                 NewTabSearch.start(mActivity);
                 if (!resumed) ((android.widget.EditText) newFocus).setText("");
             }
-        } else if (!typing && isAddress(oldFocus)) {
+        } else if (!typing && wasTyping) {
             NewTabSearch.end(mActivity);
         }
         updateBarButtons(typing);
