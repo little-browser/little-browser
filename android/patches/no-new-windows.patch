@@ -1,10 +1,10 @@
 # Little Browser (Android): no "new window" anywhere a user picks one (docs/ux.md §10). A link's
 # menu opens it in a tab (new, in a group, or incognito), never in a new, other or incognito
-# window; the ⋯ menu has no New window, New incognito window, Move to other window or window
-# list; Ctrl+N and Ctrl+Shift+N open a tab; bookmarks, Recent tabs and the tablet tab strip offer
-# no new window either; and incognito is always tabs, never a window of its own. Tabs move between spaces (Move
-# to Space), and a profile's window opens from its spaces (profile-windows.patch), so windows
-# stay one per profile.
+# window; the ⋯ menu has no New window, New incognito window, Move to other window or window list;
+# Ctrl+N and Ctrl+Shift+N open a tab; bookmarks, Recent tabs and the tablet tab strip offer no new
+# window either; Shift+Enter in the address opens a new tab; and incognito is always tabs, never a
+# window of its own. Tabs move between spaces (Move to Space), and a profile's window opens from
+# its spaces (profile-windows.patch), so windows stay one per profile.
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java b/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/KeyboardShortcuts.java
@@ -185,3 +185,17 @@ diff --git a/chrome/browser/incognito/android/java/src/org/chromium/chrome/brows
          if (!ChromeFeatureList.sAndroidOpenIncognitoAsWindow.isEnabled()) {
              return false;
          }
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/OmniboxLoadUrlParams.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/OmniboxLoadUrlParams.java
+@@ -164,8 +164,9 @@ public class OmniboxLoadUrlParams {
+                     url,
+                     transitionType,
+                     inputStartTimestamp,
+-                    openInNewTab,
+-                    openInNewWindow,
++                    // Little Browser: a new tab, never a new window (Shift+Enter).
++                    openInNewTab || openInNewWindow,
++                    /* openInNewWindow= */ false,
+                     openInBackground,
+                     postData,
+                     extraHeaders,
