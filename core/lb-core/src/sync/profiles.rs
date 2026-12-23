@@ -54,14 +54,15 @@ pub fn confirmed(profile: &Record, device: &str) -> bool {
 
 /// What names one of `profiles` (deleted ones) and so is frozen: the profiles themselves, what
 /// has one of them in its `profile` field, and what has in its `space` field a space of theirs.
-/// `fields` are a record's or a node's.
+/// `fields` are a record's or a node's. Never what says who has the group's keys
+/// ([`Kind::keeps_keys`]).
 pub fn frozen(
     set: &RecordSet,
     profiles: &BTreeSet<String>,
     id: &str,
     fields: impl Fn(&str) -> Option<Value>,
 ) -> bool {
-    if profiles.is_empty() {
+    if profiles.is_empty() || set.get(id).is_some_and(|r| r.kind.keeps_keys()) {
         return false;
     }
     let names = |field: &str, ids: &dyn Fn(&str) -> bool| {

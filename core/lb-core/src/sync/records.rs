@@ -14,12 +14,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::clock::Stamp;
+use super::engine::{epoch_of, RECOVERY_RECORD};
 use super::tree::PARENT;
 
 /// How long a delete is remembered before every device drops it ([`RecordSet::prune`]).
 pub const TOMBSTONE_MILLIS: u64 = 365 * 24 * 60 * 60 * 1000;
 /// The field a re-creation writes (`true`, stamped when the record came back): a record is
-/// deleted only while its delete's stamp is later than this field's.
+/// deleted only while its delete's stamp is later than this field's. Not a device's: one that comes
+/// back to the group has another id, and a removed one could write this into its own record.
 pub const REVIVED: &str = "revived";
 /// How long history visits are kept in sync.
 pub const HISTORY_MILLIS: u64 = 30 * 24 * 60 * 60 * 1000;
@@ -126,6 +128,20 @@ impl Kind {
         )
     }
 
+    /// The kinds that say who has the group's keys: its devices, epochs and recovery phrase. No
+    /// record of one is ever dropped, and none belongs to a profile or folder, whatever its fields
+    /// say: a device could write that into its own record, and be gone from every device's list
+    /// with its keys.
+    pub fn keeps_keys(&self) -> bool {
+        matches!(self, Kind::Device | Kind::Epoch | Kind::Recovery)
+    }
+
+    /// The kind of the one record with `id`, for an id that says it.
+    fn of_id(id: &str) -> Option<Kind> {
+        let epoch = epoch_of(id).map(|_| Kind::Epoch);
+        epoch.or_else(|| (id == RECOVERY_RECORD).then_some(Kind::Recovery))
+    }
+
     /// The kind with this name; [`Kind::Other`] for a kind this version doesn't know.
     pub fn from_name(name: &str) -> Kind {
         Kind::ALL
@@ -178,14 +194,14 @@ impl Record {
         self.delete_stamp().is_some()
     }
 
-    /// The stamp of the delete in force: `None` for a record never deleted, and for one
-    /// re-created after its delete ([`RecordSet::revive`]).
+    /// The stamp of the delete in force: `None` for a record never deleted, for one re-created
+    /// after its delete ([`RecordSet::revive`]), and for an epoch's, which no device deletes.
     pub fn delete_stamp(&self) -> Option<&Stamp> {
-        let deleted = self.deleted.as_ref()?;
-        match self.fields.get(REVIVED) {
-            Some(revived) if revived.stamp > *deleted => None,
-            _ => Some(deleted),
-        }
+        let deleted = self.deleted.as_ref();
+        let deleted = deleted.filter(|_| self.kind != Kind::Epoch)?;
+        let revived = self.fields.get(REVIVED);
+        let revived = revived.filter(|r| self.kind != Kind::Device && r.stamp > *deleted);
+        revived.is_none().then_some(deleted)
     }
 
     pub fn value(&self, name: &str) -> Option<&Value> {
@@ -224,10 +240,13 @@ impl Record {
 
     /// Merges another copy of the same record into this one. Returns whether this one changed.
     /// Two records with one id but different kinds (only a broken device makes them) merge into
-    /// the kind that sorts last, so every device agrees.
+    /// the kind that sorts last, so every device agrees. But one whose id says its kind has that
+    /// one, and any other stays a device's if it was ever one ([`Kind::keeps_keys`]).
     pub fn merge(&mut self, other: &Record) -> bool {
         let mut changed = false;
-        if other.kind > self.kind {
+        let first = Kind::of_id(&self.id).unwrap_or(Kind::Device);
+        let rank = |kind: &Kind| (*kind == first, kind.clone());
+        if rank(&other.kind) > rank(&self.kind) {
             self.kind = other.kind.clone();
             changed = true;
         }
@@ -352,9 +371,9 @@ impl RecordSet {
     /// history visits and archived tabs older than 30 days, as those records are), with what a
     /// folder's delete hid (records added to it before the delete was seen, which have no
     /// tombstone of their own and would otherwise come back at the top level); and history
-    /// visits and archived tabs older than 30 days (made, or last written, before then). Tombstones of kinds
-    /// kept by key keep no fields (a deleted visit keeps no link). Returns how many records it
-    /// dropped.
+    /// visits and archived tabs older than 30 days (made, or last written, before then). Nothing
+    /// that says who has the group's keys ([`Kind::keeps_keys`]). Tombstones of kinds kept by key
+    /// keep no fields (a deleted visit keeps no link). Returns how many records it dropped.
     pub fn prune(&mut self, now_millis: u64) -> usize {
         let before = self.records.len();
         let older_than = |age: u64, stamp: &Stamp| stamp.millis.saturating_add(age) < now_millis;
@@ -364,7 +383,7 @@ impl RecordSet {
             .values()
             // A deleted profile goes only once every device confirmed it (`profiles::droppable`),
             // with what names it: its delete waits for no clock.
-            .filter(|r| r.kind != Kind::Profile)
+            .filter(|r| r.kind != Kind::Profile && !r.kind.keeps_keys())
             .filter_map(|r| {
                 let deleted = r.delete_stamp()?;
                 let age = if short_lived(&r.kind) {
@@ -377,7 +396,8 @@ impl RecordSet {
             .collect();
         // Live records below a folder that goes, put there before its delete (as `tree` hides).
         let mut hidden: Vec<String> = Vec::new();
-        for r in self.records.values().filter(|r| !r.is_deleted()) {
+        let live = self.records.values().filter(|r| !r.is_deleted());
+        for r in live.filter(|r| !r.kind.keeps_keys()) {
             let mut newest_move: Option<&Stamp> = None;
             let mut at = r;
             let mut seen = std::collections::BTreeSet::new();
@@ -661,6 +681,34 @@ mod tests {
         let b = Record::new("x", Kind::SentTab);
         assert_eq!(merged(&[&a, &b]).get("x").unwrap().kind, Kind::SentTab);
         assert_eq!(merged(&[&b, &a]).get("x").unwrap().kind, Kind::SentTab);
+    }
+
+    // A device can write anything into its own record: that it came back, or another kind.
+    #[test]
+    fn a_removed_devices_record_stays_deleted_and_a_devices() {
+        let mut set = RecordSet::new();
+        set.delete("d", Kind::Device, st(5, "a"));
+        set.set("d", Kind::Device, REVIVED, json!(true), st(9, "d"));
+        assert!(set.get("d").unwrap().is_deleted());
+        let kinds = [
+            Kind::Bookmark,
+            Kind::Device,
+            Kind::TabGroup,
+            Kind::Other("zz".into()),
+        ];
+        let records = kinds.map(|kind| Record::new("d", kind));
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]] {
+            let set = merged(&order.map(|i| &records[i]));
+            assert_eq!(set.get("d").unwrap().kind, Kind::Device, "{order:?}");
+        }
+        // What the group knows of its phrase and its epochs has one record each, by its id, which
+        // never turns into a device's.
+        for (id, kind) in [("recovery", Kind::Recovery), ("epoch-3", Kind::Epoch)] {
+            let (own, device) = (Record::new(id, kind.clone()), Record::new(id, Kind::Device));
+            for both in [[&own, &device], [&device, &own]] {
+                assert_eq!(merged(&both).get(id).unwrap().kind, kind);
+            }
+        }
     }
 
     #[test]

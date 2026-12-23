@@ -174,6 +174,11 @@ pub fn epoch_record_id(epoch: u32) -> String {
     format!("epoch-{epoch}")
 }
 
+/// The epoch that `id` is the id of the record of ([`epoch_record_id`]).
+pub(super) fn epoch_of(id: &str) -> Option<u32> {
+    id.strip_prefix("epoch-")?.parse().ok()
+}
+
 fn member_field(device: &str) -> String {
     format!("member:{device}")
 }

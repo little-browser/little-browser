@@ -678,7 +678,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   record with only that field. Deleting a folder deletes what is inside it, except records created
   in it or moved into it with a stamp later than the delete: those go to the nearest folder that
   still exists, so nothing newly saved disappears. A tab group that ended does the same for a tab
-  put into it elsewhere.
+  put into it elsewhere. The records that say who has the group's keys (its devices, epochs and
+  recovery phrase) differ: a device's delete is final, an epoch's record is never
+  deleted, and such a record stays what it is, in no profile or folder, whatever a device writes
+  into it.
 - **Clocks.** A device's own stamps never run more than a day ahead of its wall clock, whatever
   stamps it merges and even after its wall clock is set back (`sync/clock.rs`), but for an edit to a
   field already stamped later than that, below. A device whose own newest read marker is further
@@ -830,17 +833,18 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   tokens; a group that isn't whole on the route yet, as one just made again, replaces nothing. How
   long a device has been away goes by the latest time it read the group, so a wall clock set back
   for a while doesn't make it look away, nor a group look gone.
-- **Tombstones** are kept for a year, then dropped. Every device drops what sync no longer keeps by
-  the same rule after each merge, not only the one writing a snapshot, so every device's records are
-  the same. A device away for longer takes the group's records (Devices away), so no delete it
-  missed is undone. A deleted profile's records, its own tombstone included, go only once every
-  device has confirmed its delete (§8.3), however long that takes, with the mirror bases of what it
-  named. Dropping a folder's delete also drops what it hid (records added to the folder before the
-  delete was seen, which have no tombstone of their own). Deletes of kinds kept by key, outside any
-  tree (a history visit, an address, an archived tab), keep no fields, and history visits, archived
-  tabs and their deletes go after 30 days, by when the visit was or the tab was archived; dropping
-  one writes no delete. How old something is goes by the store's time (the `Date` header of its
-  answers) when that is earlier than the device's own clock.
+- **Tombstones** are kept for a year, then dropped, but for a removed device's: that one stays, and
+  so do the records of epochs and of the recovery phrase (§8.7). Every device drops what sync no
+  longer keeps by the same rule after each merge, not only the one writing a snapshot, so every
+  device's records are the same. A device away for longer takes the group's records (Devices away),
+  so no delete it missed is undone. A deleted profile's records, its own tombstone included, go only
+  once every device has confirmed its delete (§8.3), however long that takes, with the mirror bases
+  of what it named. Dropping a folder's delete also drops what it hid (records added to the folder
+  before the delete was seen, which have no tombstone of their own). Deletes of kinds kept by key,
+  outside any tree (a history visit, an address, an archived tab), keep no fields, and history
+  visits, archived tabs and their deletes go after 30 days, by when the visit was or the tab was
+  archived; dropping one writes no delete. How old something is goes by the store's time (the `Date`
+  header of its answers) when that is earlier than the device's own clock.
 - File names are random, and whether a file is a change file, a snapshot or a read marker is
   inside its encryption. The route sees how many files there are, their padded sizes and when
   they change, nothing else. An epoch's key file starts with its own mark byte, so a device tells
