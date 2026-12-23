@@ -1292,6 +1292,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    next free revision. Only the pins of platforms whose builds are released count (`RELEASED_PINS`
    in `desktop/scripts/release-bot.sh`): a bump of Linux's pin alone, or a change to the file's
    comments, tags nothing, and the bump's merge request says which it is.
+   Only the pipeline of the merge itself tags, so a newer push to `main` never cancels it.
    Releases of our own changes on the same Chromium version are tagged by hand with the next
    revision (`-2`, `-3`, …). A revision is 1 to 10 without leading zeros, as Android's version
    code has one digit for it (step 4): CI's release jobs run on tags of that form only, the

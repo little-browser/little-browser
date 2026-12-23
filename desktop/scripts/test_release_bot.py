@@ -51,6 +51,12 @@ class TagTest(unittest.TestCase):
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "user.email", "t@example.invalid")
         git(self.repo, "remote", "add", "origin", os.path.join(self.tmp, "origin.git"))
+        self.remote_is("origin.git")
+
+    def remote_is(self, name):
+        """The repository in the temporary folder that stands in for the bot's remote."""
+        git(self.repo, "config", "--replace-all", f"url.{os.path.join(self.tmp, name)}.insteadOf",
+            "https://lb-bot:dry-run@host.invalid/lb/lb.git")
 
     def commit(self, files, remove=()):
         for rel in remove:
@@ -68,7 +74,7 @@ class TagTest(unittest.TestCase):
 
     def tag(self, before):
         # No bot token, even where the job running the tests has one: the remote is then the
-        # dry-run URL that tag_with_remote_tags points at origin.
+        # dry-run URL that remote_is points at origin.
         env = dict(os.environ, LB_DRY_RUN="1", CI_SERVER_HOST="host.invalid", LB_BOT_TOKEN="",
                    CI_PROJECT_PATH="lb/lb", CI_DEFAULT_BRANCH="main", CI_COMMIT_BEFORE_SHA=before)
         return subprocess.run(["bash", "desktop/scripts/release-bot.sh", "tag"], cwd=self.repo,
@@ -106,23 +112,42 @@ class TagTest(unittest.TestCase):
         self.assertIn("refs/tags/v1.2.3.4-1", result.stdout, result.stderr)
 
     def tag_with_remote_tags(self, *tags):
-        """tag(), with origin holding <tags> and standing in for the bot's remote."""
+        """tag(), with origin holding <tags>."""
         before = self.commit({"chromium/VERSIONS": PINS})
         self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.4-1.2")})
         for t in tags:
             git(self.repo, "tag", t)
             git(self.repo, "push", "-q", "origin", f"refs/tags/{t}")
-        os.environ.update(GIT_CONFIG_COUNT="1",
-                          GIT_CONFIG_KEY_0=f"url.{os.path.join(self.tmp, 'origin.git')}.insteadOf",
-                          GIT_CONFIG_VALUE_0="https://lb-bot:dry-run@host.invalid/lb/lb.git")
-        self.addCleanup(lambda: [os.environ.pop(k) for k in
-                                 ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")])
         return self.tag(before)
 
     def test_the_next_free_revision(self):
         result = self.tag_with_remote_tags("v1.2.3.4-1", "v1.2.3.4-9", "v1.2.3.5-10")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("dry run: git push <remote> refs/tags/v1.2.3.4-10", result.stdout)
+
+    def test_a_tag_left_by_a_failed_push_is_made_again(self):
+        # A dry run leaves its tag in the checkout, as a push that fails does. The job's next run in
+        # that checkout, here for a newer commit, tags the same revision.
+        first = self.tag_with_remote_tags("v1.2.3.4-1")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = git(self.repo, "rev-parse", "HEAD")
+        head = self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.4-1.3")})
+        result = self.tag(before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dry run: git push <remote> refs/tags/v1.2.3.4-2", result.stdout)
+        self.assertEqual(git(self.repo, "rev-parse", "v1.2.3.4-2^{commit}"), head)
+
+    def test_a_remote_whose_tags_cant_be_listed_tags_nothing(self):
+        # Not revision 1, as if the version had no release yet.
+        before = self.commit({"chromium/VERSIONS": PINS})
+        self.commit({"chromium/VERSIONS": PINS.replace("MACOS_TAG=1.2.3.4-1.1", "MACOS_TAG=1.2.3.4-1.2")})
+        git(self.repo, "config", "--remove-section", f"url.{os.path.join(self.tmp, 'origin.git')}")
+        self.remote_is("missing.git")
+        result = self.tag(before)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("can't list the release tags", result.stderr)
+        self.assertNotIn("dry run", result.stdout)
+        self.assertEqual(git(self.repo, "tag", "-l"), "")
 
     def test_no_revision_past_10(self):
         # Android's version code has one digit for the revision (android/scripts/version_code.py).

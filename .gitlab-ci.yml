@@ -49,6 +49,9 @@ workflow:
       variables: {LB_ANDROID_RUNNER: lb-linux-build}
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
       when: never                # the merge request pipeline covers it
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables: {LB_ANDROID_RUNNER: lb-linux-build}
+      auto_cancel: {on_new_commit: none}   # a newer push's pipeline wouldn't tag this one's release (auto-tag)
     - if: $CI_COMMIT_BRANCH
       variables: {LB_ANDROID_RUNNER: lb-linux-build}
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+\.\d+-([1-9]|10)$/

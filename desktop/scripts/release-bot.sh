@@ -212,13 +212,16 @@ tag() {
     echo "VERSIONS' pins are as at $CI_COMMIT_BEFORE_SHA; no release"
     return 0
   fi
-  local last next
-  last="$(git ls-remote --tags --refs "$REMOTE" 2>/dev/null | sed 's#.*refs/tags/##' |
+  local tags last next
+  tags="$(git ls-remote --tags --refs "$REMOTE")" || die "can't list the release tags"
+  last="$(printf '%s\n' "$tags" | sed 's#.*refs/tags/##' |
     grep -E "^v${CHROMIUM_VERSION//./\\.}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1 || true)"
   next="v$CHROMIUM_VERSION-$(( ${last:-0} + 1 ))"
   (release_revision "${next#v}" "$CHROMIUM_VERSION") >/dev/null 2>&1 ||
     die "$CHROMIUM_VERSION has no free revision left after -$last"
-  git tag -a "$next" -m "Little Browser $next (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)"
+  # -f: a run whose push failed leaves its tag in the checkout, which the next one may reuse. The
+  # push isn't forced, so a published tag never moves.
+  git tag -f -a "$next" -m "Little Browser $next (ungoogled-chromium $UNGOOGLED_TAG; macOS $UNGOOGLED_MACOS_TAG, Linux $UNGOOGLED_LINUX_TAG)"
   push "refs/tags/$next"
   echo "tagged $next"
 }
