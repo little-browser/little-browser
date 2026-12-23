@@ -145,6 +145,28 @@ final class Home {
         return incognitoSelected && incognitoTabs == 0;
     }
 
+    /** What the page panel's Incognito was chosen over, which Cancel in its search goes back to. */
+    enum IncognitoFrom {
+        PAGE,
+        /** A space's page of home, over a page. */
+        HOME,
+        /** The incognito tabs' page of home. */
+        INCOGNITO_HOME,
+        /** An incognito page: the search is typed over it, so leaving the search shows it. */
+        INCOGNITO_PAGE
+    }
+
+    /**
+     * What the page panel's Incognito is chosen over. A new tab's home counts as its page: it shows
+     * whenever that tab does.
+     */
+    static IncognitoFrom incognitoFrom(boolean homeOverPage, boolean incognitoSelected) {
+        if (homeOverPage) {
+            return incognitoSelected ? IncognitoFrom.INCOGNITO_HOME : IncognitoFrom.HOME;
+        }
+        return incognitoSelected ? IncognitoFrom.INCOGNITO_PAGE : IncognitoFrom.PAGE;
+    }
+
     /**
      * Whether home shows: not while the bar's address is typed in (the search screen is up). A
      * bottom sheet (the spaces sheet, a Peek) opens over it.

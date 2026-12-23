@@ -47,6 +47,14 @@ public class HomeTest {
     }
 
     @Test
+    public void thePanelsIncognitoKnowsWhatItWasChosenOver() {
+        assertEquals(Home.IncognitoFrom.PAGE, Home.incognitoFrom(false, false));
+        assertEquals(Home.IncognitoFrom.HOME, Home.incognitoFrom(true, false));
+        assertEquals(Home.IncognitoFrom.INCOGNITO_HOME, Home.incognitoFrom(true, true));
+        assertEquals(Home.IncognitoFrom.INCOGNITO_PAGE, Home.incognitoFrom(false, true));
+    }
+
+    @Test
     public void aNewTabsButtonSaysWhichKindItMakes() {
         assertEquals(R.string.lb_new_tab, Home.newTabName(/* incognito= */ false));
         assertEquals(R.string.lb_new_incognito_tab, Home.newTabName(/* incognito= */ true));

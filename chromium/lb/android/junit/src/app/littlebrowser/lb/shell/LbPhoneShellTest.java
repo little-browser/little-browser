@@ -3699,6 +3699,159 @@ public class LbPhoneShellTest {
         assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
     }
 
+    /**
+     * A window whose Back ends the typing, as Chromium's does, with its bar and {@code secrets}, on
+     * a regular page.
+     */
+    private Window typingWindow(android.widget.EditText[] address, String... secrets) {
+        BackActivity activity =
+                Robolectric.buildActivity(BackActivity.class, intent("Default", null))
+                        .setup()
+                        .get();
+        Window w = new Window(activity);
+        android.view.ViewGroup bar = toolbar(activity);
+        address[0] = addressIn(bar);
+        address[0].setFocusableInTouchMode(true);
+        activity.findViewById(android.R.id.content).setFocusableInTouchMode(true);
+        // Robolectric's activity has no focused view but the one it is told of.
+        activity.getWindow()
+                .getDecorView()
+                .getViewTreeObserver()
+                .addOnGlobalFocusChangeListener(
+                        (from, to) ->
+                                org.robolectric.Shadows.shadowOf(activity).setCurrentFocus(to));
+        Tab[] open = new Tab[secrets.length];
+        for (int i = 0; i < secrets.length; i++) open[i] = w.tab(secrets[i], false);
+        w.restored(w.tab("https://a1/", false)).switchesModels(open);
+        makesIncognitoTabs(w);
+        TabRemover secretRemover = mock(TabRemover.class);
+        doReturn(secretRemover).when(w.incognito).getTabRemover();
+        doAnswer(
+                        i -> {
+                            TabClosureParams params = i.getArgument(0);
+                            w.secret.removeAll(params.tabs);
+                            return null;
+                        })
+                .when(secretRemover)
+                .forceCloseTabs(any());
+        activity.getOnBackPressedDispatcher()
+                .addCallback(
+                        new androidx.activity.OnBackPressedCallback(true) {
+                            @Override
+                            public void handleOnBackPressed() {
+                                mChromiumsBacks++;
+                                stopTyping(activity);
+                            }
+                        });
+        w.start(bar.getChildAt(0));
+        LbPhoneShell.SidebarToolbar chromiums = mock(LbPhoneShell.SidebarToolbar.class);
+        doAnswer(i -> address[0].requestFocus()).when(chromiums).focusAddress();
+        w.shell.setSidebarToolbar(chromiums);
+        return w;
+    }
+
+    private int mChromiumsBacks;
+
+    private static void stopTyping(Activity activity) {
+        activity.findViewById(android.R.id.content).requestFocus();
+    }
+
+    // Cancel in the panel's Incognito search goes back to the page it was chosen over, and the
+    // blank incognito tab made for it goes.
+    @Test
+    public void cancellingThePanelsIncognitoShowsThePageAgain() {
+        useFakes();
+        android.widget.EditText[] address = new android.widget.EditText[1];
+        Window w = typingWindow(address);
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        assertTrue(w.selector.isIncognitoSelected());
+        assertEquals(1, w.secret.size());
+        assertTrue(address[0].isFocused());
+        w.shell.cancelForTesting().performClick();
+        assertFalse(address[0].isFocused());
+        assertFalse(w.selector.isIncognitoSelected());
+        assertEquals("https://a1/", w.selector.getCurrentTab().getUrl().getSpec());
+        assertTrue(w.secret.isEmpty());
+        assertNull(w.shell.homeForTesting());
+    }
+
+    // Back before the address has the keyboard goes back too, and isn't the page's as well.
+    @Test
+    public void backBeforeThePanelsIncognitoIsTypedInGoesBackOnce() {
+        useFakes();
+        android.widget.EditText[] address = new android.widget.EditText[1];
+        Window w = typingWindow(address);
+        w.shell.setSidebarToolbar(mock(LbPhoneShell.SidebarToolbar.class));
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        assertFalse(address[0].isFocused());
+        w.shell.cancelTyping();
+        assertFalse(w.selector.isIncognitoSelected());
+        assertTrue(w.secret.isEmpty());
+        assertEquals(0, mChromiumsBacks);
+    }
+
+    // The incognito tabs already open stay when the search is cancelled.
+    @Test
+    public void cancellingThePanelsIncognitoKeepsTheOpenIncognitoTabs() {
+        useFakes();
+        android.widget.EditText[] address = new android.widget.EditText[1];
+        Window w = typingWindow(address, "https://secret/");
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        assertTrue(w.selector.isIncognitoSelected());
+        w.shell.cancelForTesting().performClick();
+        assertFalse(w.selector.isIncognitoSelected());
+        assertEquals(1, w.secret.size());
+    }
+
+    // Chosen on home, Cancel shows home again: the space's page, or the incognito tabs'.
+    @Test
+    public void cancellingThePanelsIncognitoShowsHomeAgain() {
+        useFakes();
+        for (boolean incognitoPage : new boolean[] {false, true}) {
+            for (String[] open : new String[][] {{}, {"https://secret/"}}) {
+                android.widget.EditText[] address = new android.widget.EditText[1];
+                Window w = typingWindow(address, open);
+                if (incognitoPage) {
+                    w.shell.openIncognitoTabs();
+                } else {
+                    assertTrue(LbPhoneShell.showAllTabs(w.activity));
+                }
+                w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+                assertTrue(w.selector.isIncognitoSelected());
+                assertTrue(address[0].isFocused());
+                w.shell.cancelForTesting().performClick();
+                AllTabsView home = w.shell.homeForTesting();
+                assertNotNull(home);
+                assertTrue(home.isShown());
+                assertFalse(home.isForNewTab());
+                assertEquals(incognitoPage, home.isIncognito());
+                assertEquals(incognitoPage, w.selector.isIncognitoSelected());
+                assertEquals(open.length, w.secret.size());
+            }
+        }
+    }
+
+    // A search that ended by a pick isn't gone back from: Back then is the page's. Nor is one begun
+    // on an incognito page, which Cancel shows.
+    @Test
+    public void onlyCancelLeavesThePanelsIncognito() {
+        useFakes();
+        android.widget.EditText[] address = new android.widget.EditText[1];
+        Window w = typingWindow(address);
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        stopTyping(w.activity);
+        w.shell.cancelTyping();
+        assertTrue(w.selector.isIncognitoSelected());
+        assertEquals(1, w.secret.size());
+
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        assertTrue(address[0].isFocused());
+        w.shell.cancelTyping();
+        assertFalse(address[0].isFocused());
+        assertTrue(w.selector.isIncognitoSelected());
+        assertEquals(1, w.secret.size());
+    }
+
     // With incognito tabs open the panel's Incognito searches from the one shown, making none.
     @Test
     public void thePanelsIncognitoSearchesFromAnIncognitoTab() {

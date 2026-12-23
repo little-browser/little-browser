@@ -634,8 +634,10 @@ dragging it down, a tap outside it or Back. Over a page, from the top:
   prompt with its text selected and the keyboard up, the keyboard's Enter for OK;
 - the ad blocker's line for a web page: "Ads blocked on this site", and under it "Problems? Allow
   ads in site settings", or "Ads allowed on this site"; a tap opens Site settings;
-- the browser's own pages, a row of icons: **Incognito** (the search for a new incognito tab),
-  **Bookmarks** (Chromium's bookmark manager), **History**, **Downloads**, **Settings**.
+- the browser's own pages, a row of icons: **Incognito** (the search for a new incognito tab;
+  Cancel and Back in it go back to the page or home it was chosen over, and leave no blank
+  incognito tab behind), **Bookmarks** (Chromium's bookmark manager), **History**, **Downloads**,
+  **Settings**.
 
 On home, which shows no tab, the space's items: New tab, Archived tabs, Archive now (section 6;
 not over the incognito tabs) and Import bookmarks…, then the row of icons.

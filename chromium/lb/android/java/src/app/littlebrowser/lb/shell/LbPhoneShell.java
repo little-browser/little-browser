@@ -233,6 +233,7 @@ public class LbPhoneShell {
             }
         } else if (!typing && wasTyping) {
             NewTabSearch.end(mActivity);
+            endPanelIncognito();
         }
         updateBarButtons(typing);
         SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
@@ -3292,16 +3293,93 @@ public class LbPhoneShell {
      * The page panel's Incognito: the search for a new incognito tab. With none open there is no
      * tab to search from, so one is made, and before a new tab's home goes: home going from the
      * incognito tabs with none open selects the space's again (Home.leavesIncognito), and the
-     * search would be for a regular tab.
+     * search would be for a regular tab. Cancel and Back in the search go back to what it was
+     * chosen over ({@link #leavePanelIncognito}).
      */
     private void searchForNewIncognitoTab() {
+        AllTabsView home = mAllTabs;
+        Home.IncognitoFrom from =
+                Home.incognitoFrom(
+                        home != null && home.isShown() && !home.isForNewTab(),
+                        mSelector.isIncognitoSelected());
+        String space = spaceOnScreen();
+        boolean makesTab = mSelector.getModel(/* incognito= */ true).getCount() == 0;
         if (mAllTabs != null && !mAllTabs.isForNewTab()) mAllTabs.dismiss();
-        if (mSelector.getModel(/* incognito= */ true).getCount() == 0) {
+        if (makesTab) {
             openNewTab(/* incognito= */ true);
-            focusAddress();
         } else {
             mSelector.selectModel(/* incognito= */ true);
+        }
+        Tab over = mSelector.getCurrentTab();
+        if (over != null
+                && from != Home.IncognitoFrom.INCOGNITO_PAGE
+                && mActivity instanceof androidx.activity.ComponentActivity activity) {
+            mPanelIncognito = new PanelIncognito(over, makesTab, from, space);
+            mPanelIncognitoBack.remove();
+            activity.getOnBackPressedDispatcher().addCallback(mPanelIncognitoBack);
+        }
+        if (makesTab) {
+            focusAddress();
+        } else {
             openNewTabToType();
+        }
+    }
+
+    /**
+     * The search the page panel's Incognito began: the incognito tab it is typed over, whether that
+     * was made for it, and what it was chosen over, with the space whose page home was on.
+     */
+    private record PanelIncognito(
+            Tab over, boolean made, Home.IncognitoFrom from, String space) {}
+
+    private @Nullable PanelIncognito mPanelIncognito;
+
+    // Cancel and Back while that search is typed in: Chromium's Back ends the typing first.
+    private final androidx.activity.OnBackPressedCallback mPanelIncognitoBack =
+            new androidx.activity.OnBackPressedCallback(true) {
+                @Override
+                public void handleOnBackPressed() {
+                    PanelIncognito search = mPanelIncognito;
+                    // Not typed in yet, there is no typing to end: Back would be the page's.
+                    if (search == null || isAddress(mActivity.getCurrentFocus())) {
+                        setEnabled(false);
+                        cancelTyping();
+                        setEnabled(true);
+                    }
+                    // Chromium's Back may have closed only something in the search.
+                    if (search == null || isAddress(mActivity.getCurrentFocus())) return;
+                    endPanelIncognito();
+                    leavePanelIncognito(search);
+                }
+            };
+
+    private void endPanelIncognito() {
+        mPanelIncognito = null;
+        mPanelIncognitoBack.remove();
+    }
+
+    /** Goes back to what {@code search} was chosen over, closing the tab made for it. */
+    private void leavePanelIncognito(PanelIncognito search) {
+        if (mSelector.getCurrentTab() != search.over) return;
+        if (search.from != Home.IncognitoFrom.INCOGNITO_HOME) {
+            mSelector.selectModel(/* incognito= */ false);
+        }
+        if (search.made) {
+            mSelector.getModel(/* incognito= */ true)
+                    .getTabRemover()
+                    .forceCloseTabs(
+                            TabClosureParams.closeTab(search.over)
+                                    .allowUndo(false)
+                                    .saveToTabRestoreService(false)
+                                    .build());
+        }
+        switch (search.from) {
+            case HOME -> {
+                openAllTabs();
+                if (mAllTabs != null) mAllTabs.scrollToSpace(search.space);
+            }
+            case INCOGNITO_HOME -> openIncognitoTabs();
+            default -> {}
         }
     }
 
