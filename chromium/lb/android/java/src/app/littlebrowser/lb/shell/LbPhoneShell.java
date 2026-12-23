@@ -3458,7 +3458,7 @@ public class LbPhoneShell {
         Tab tab = mSelector.getCurrentTab();
         AllTabsView home = mAllTabs;
         boolean onHome = home != null && home.isShown();
-        state.incognitoHome = onHome && home.isIncognito();
+        state.noSpace = onHome ? home.isIncognito() : mSelector.isIncognitoSelected();
         if (tab == null || onHome || isShownNewTabPage()) return state;
         String url = tab.getUrl().getSpec();
         state.onPage = true;

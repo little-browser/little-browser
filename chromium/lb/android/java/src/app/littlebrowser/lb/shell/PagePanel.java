@@ -88,8 +88,8 @@ final class PagePanel implements BottomSheetContent {
         boolean onPage;
         boolean incognito;
 
-        /** Home shows the incognito tabs' page, so no space is on screen. */
-        boolean incognitoHome;
+        /** The incognito tabs' page of home or an incognito new tab: no space is on screen. */
+        boolean noSpace;
 
         String domain = "";
         /** Whether the page came over a secure connection: its domain has a lock before it. */
@@ -150,7 +150,7 @@ final class PagePanel implements BottomSheetContent {
     static List<Action> tabItems(State state) {
         if (!state.onPage) {
             List<Action> items = new ArrayList<>(List.of(Action.NEW_TAB, Action.ARCHIVED_TABS));
-            if (!state.incognitoHome) items.add(Action.ARCHIVE_NOW);
+            if (!state.noSpace) items.add(Action.ARCHIVE_NOW);
             items.add(Action.IMPORT_BOOKMARKS);
             return items;
         }

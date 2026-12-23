@@ -2149,6 +2149,19 @@ public class LbPhoneShellTest {
                 PagePanel.tabItems(w.shell.panelState()).contains(PagePanel.Action.ARCHIVE_NOW));
     }
 
+    // Nor has an incognito new tab, which has no home.
+    @Test
+    public void anIncognitoNewTabHasNoArchiveNow() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://shown/", false), w.tab("https://lone/", false));
+        w.switchesModels(w.tab("chrome-native://newtab/", false)).start();
+        w.selector.selectModel(true);
+        assertNull(w.shell.homeForTesting());
+        assertFalse(
+                PagePanel.tabItems(w.shell.panelState()).contains(PagePanel.Action.ARCHIVE_NOW));
+    }
+
     // A tab's last use is saved with it, and a tab made from a saved one keeps it until shown;
     // being shown counts from then.
     @Test
