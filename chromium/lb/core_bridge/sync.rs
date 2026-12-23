@@ -607,7 +607,8 @@ mod ffi {
         /// The pages sent to this device, oldest first; their records are deleted.
         fn take_sent_tabs(self: &mut SyncSession, now_ms: u64) -> Vec<SyncSentTab>;
         /// Removes another device; answers the store token hash to take off the store ("" for
-        /// none). The next check starts a new epoch without it.
+        /// none). The next check starts a new epoch without it, and without the group's recovery
+        /// phrase, which ends.
         fn remove_device(self: &mut SyncSession, id: &str, now_ms: u64) -> String;
         fn leave(self: &mut SyncSession, now_ms: u64);
 

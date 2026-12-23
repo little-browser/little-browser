@@ -160,13 +160,19 @@ pub fn use_phrase(
     let hash = store::token_hash(crypto, &phrase.token(crypto));
     let key = phrase.key(crypto);
     let engine = driver.engine_mut();
-    let old = engine.set_recovery(&key.public, &hash, now);
-    engine.keep_phrase(&key);
+    let old = engine.set_recovery(&key, &hash, now);
     Some(driver.group().remove_token(&old?))
 }
 
+/// Whether `phrase`, made on this device, is the group's: not one that a newer phrase replaced, or
+/// that ended with a device's removal, nor one that never became the group's.
+pub fn is_the_groups(crypto: &dyn Crypto, driver: &Driver, phrase: &RecoveryPhrase) -> bool {
+    driver.engine().is_the_phrase(&phrase.key(crypto).public)
+}
+
 /// Removing the group's phrase: its next epoch isn't sealed to it. Answers what takes the
-/// phrase's token off the store; `None` when the group has no phrase.
+/// phrase's token off the store; `None` when the group has no phrase, or its record doesn't say
+/// which token that is.
 pub fn remove_phrase(driver: &mut Driver, now: u64) -> Option<Request> {
     let old = driver.engine_mut().remove_recovery(now)?;
     Some(driver.group().remove_token(&old))

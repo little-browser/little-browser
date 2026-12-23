@@ -22,7 +22,9 @@
 //! A check: make the group if the store doesn't have it yet (solving its proof of work),
 //! `head`, and when it moved, list and fetch the new files; then upload what the engine has
 //! (in the request, or through an upload address for large files and stores that refuse them
-//! inline), and delete what it no longer needs. The group is made again when the store lost it.
+//! inline), and delete what it no longer needs. A removal's tokens go off the store before its
+//! epoch's key file goes up, so that the removed device can't delete it, and a device that leaves
+//! reads the route once more at the end. The group is made again when the store lost it.
 //! A refusal that only time fixes, or no answer, ends the check with the right
 //! [`Outcome`], keeping everything for the next one.
 
@@ -81,6 +83,10 @@ pub struct Progress {
     pub done: u32,
     pub total: u32,
 }
+
+/// How often a device that leaves lists the route again at the end of a check, at most: another
+/// that keeps writing can't hold it.
+const LEAVING_READS: u32 = 3;
 
 /// What the last request was for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +151,15 @@ pub struct Driver {
     read_all: bool,
     /// This check kept the group's store tokens already.
     kept: bool,
+    /// It asked for that before writing ([`Driver::after_reading`]), and what that was.
+    swept_first: bool,
+    sweeping_first: bool,
+    /// The cursor of the last file this check listed or uploaded: where it lists from when it reads
+    /// again before it ends.
+    listed_to: u64,
+    /// This device leaves, and uploaded since it last listed; and how often it listed again.
+    left_since: bool,
+    left_again: u32,
 }
 
 impl Driver {
@@ -174,6 +189,11 @@ impl Driver {
             running: false,
             read_all: false,
             kept: false,
+            swept_first: false,
+            sweeping_first: false,
+            listed_to: 0,
+            left_since: false,
+            left_again: 0,
         }
     }
 
@@ -319,6 +339,11 @@ impl Driver {
         self.freed = false;
         self.retried = false;
         self.kept = false;
+        self.swept_first = false;
+        self.sweeping_first = false;
+        self.listed_to = 0;
+        self.left_since = false;
+        self.left_again = 0;
         self.read_all = false;
         self.running = true;
         self.engine.start_reading();
@@ -453,6 +478,7 @@ impl Driver {
             Waiting::List => {
                 let list = store::read_list(answer)?;
                 let last = list.files.last().map(|f| f.cursor);
+                self.listed_to = self.listed_to.max(last.unwrap_or(0));
                 // Which to fetch is decided as each is reached, in cursor order: skipping a
                 // known file moves the cursor past it, so never before the files ahead of it
                 // were read.
@@ -533,6 +559,24 @@ impl Driver {
                 self.freed |= self.full;
                 Ok(self.delete_next(crypto, now))
             }
+            Waiting::Keep if std::mem::take(&mut self.sweeping_first) => {
+                match store::read_kept(answer) {
+                    Ok(again) => {
+                        let again_ms = again.map(|seconds| seconds.saturating_mul(1000));
+                        self.engine.tokens_kept(again_ms, now);
+                    }
+                    Err(err) if matches!(err.code(), Some(Code::WrongToken | Code::NoGroup)) => {
+                        return Err(err);
+                    }
+                    // The epoch doesn't wait for it: asked again once that is up.
+                    Err(_) => {
+                        self.kept = false;
+                        return Ok(None);
+                    }
+                }
+                // What the removed device wrote until then.
+                Ok(self.list_again())
+            }
             Waiting::Keep => {
                 let again = match store::read_kept(answer) {
                     Ok(again) => again,
@@ -572,6 +616,7 @@ impl Driver {
                 self.engine.upload_failed();
                 self.full = true;
                 self.to_delete = self.engine.deletions(now).into();
+                self.to_delete.extend(self.engine.junk());
                 Ok(self.delete_next(crypto, now))
             }
             _ => Err(err),
@@ -637,8 +682,24 @@ impl Driver {
         self.read |= self.read_all;
         let own = store::token_hash(crypto, &self.group.token);
         self.engine.keep_token_hash(&own, now);
+        // After a removal, its tokens go before the epoch's key file comes: it could write a key
+        // file of its own just before that one, or delete that one, before the others read it.
+        if self.engine.removal_open() && !std::mem::replace(&mut self.swept_first, true) {
+            if let Some(hashes) = self.engine.tokens_to_keep(now) {
+                self.kept = true;
+                self.sweeping_first = true;
+                self.waiting = Waiting::Keep;
+                return Step::Send(self.group.keep_tokens(crypto, &hashes));
+            }
+        }
         self.write(crypto, now)
             .unwrap_or(Step::Done(Outcome::Checked))
+    }
+
+    /// Lists what came on the route since this check last listed it.
+    fn list_again(&mut self) -> Option<Step> {
+        let request = self.list(self.listed_to.max(self.engine.cursor()));
+        self.send(Waiting::List, request)
     }
 
     fn write(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Step> {
@@ -648,6 +709,13 @@ impl Driver {
         }
         match self.engine.next_upload(crypto, now) {
             Some(upload) => self.upload(crypto, upload),
+            // A device that leaves forgets the group after this check: another's key file may have
+            // come before what says that it left, which the others then refuse. It reads that, and
+            // says so again under the new key.
+            None if std::mem::take(&mut self.left_since) && self.left_again < LEAVING_READS => {
+                self.left_again += 1;
+                self.list_again()
+            }
             None => {
                 self.to_delete = self.engine.deletions(now).into();
                 self.delete_next(crypto, now)
@@ -672,6 +740,7 @@ impl Driver {
     fn confirmed(&mut self, cursor: u64) {
         self.engine.uploaded(cursor);
         self.uploaded = true;
+        self.left_since = self.engine.is_leaving();
     }
 
     fn delete_next(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Step> {
@@ -2348,5 +2417,215 @@ mod tests {
         assert!(inline <= store::INLINE_MAX, "{inline}");
         check(&c, &mut store, &mut b, T0 + 2);
         assert_eq!(value(&b, "x"), Some(json!(large)));
+    }
+
+    /// b was removed, and goes on with a token that it let in itself, which no record names. It
+    /// uploads a forged key file every other check.
+    #[test]
+    fn a_removed_devices_other_token_goes_though_it_sends_forged_key_files() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        let removed = a.engine_mut().remove("b", T0 + 10);
+        assert_eq!(removed, Some(store::token_hash(&c, &[2; 32])));
+        // What the shell sends before the check.
+        let request = a.group().remove_token(&removed.unwrap());
+        store.answer(&request);
+        assert!(!store.has_token(a.group(), &[2; 32]));
+        let hidden = Group {
+            id: a.group().id,
+            token: [8; 32],
+        };
+        for i in 0..720u64 {
+            if i % 2 == 0 {
+                let theirs = EpochKeys::generate(&c, 2);
+                let guessed = EpochKeys::generate(&c, 1);
+                let to = [b.engine().device_key().public];
+                let junk = super::super::keys::key_file_v3(
+                    &c,
+                    &guessed,
+                    &theirs,
+                    &DeviceKey::generate(&c),
+                    &to,
+                );
+                let name = super::super::store::new_file_name(&c);
+                store.answer(&hidden.put_file(&c, &name, junk));
+            }
+            let now = T0 + 20 + i * 120_000;
+            check(&c, &mut store, &mut a, now);
+            check(&c, &mut store, &mut third, now + 1);
+        }
+        let epoch = a.engine().current_keys().epoch;
+        let stays = store.has_token(a.group(), &[8; 32]);
+        assert!(epoch > 1 && !stays);
+    }
+
+    /// The stolen device filled the group with files that don't open.
+    #[test]
+    fn files_that_open_for_nobody_go_when_there_is_no_room() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore {
+            max_bytes: 200_000,
+            ..FakeStore::default()
+        };
+        let [mut a, b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        // Until the store has no room.
+        let mut size = 65_536;
+        while size > 256 {
+            let name = super::super::store::new_file_name(&c);
+            let request = b.group().put_file(&c, &name, vec![1; size]);
+            if store.answer(&request).status == 507 {
+                size /= 2;
+            }
+        }
+        a.engine_mut().remove("b", T0 + 10);
+        for i in 0..60u64 {
+            let now = T0 + DAY + i * 6 * 3_600_000;
+            edit(&mut a, "x", i as i64, now);
+            check(&c, &mut store, &mut a, now);
+            check(&c, &mut store, &mut third, now + 1);
+        }
+        assert_eq!(value(&third, "x"), Some(json!(59)));
+    }
+
+    /// It tries to, with a token it let in, as soon as that lands.
+    #[test]
+    fn a_removed_device_cannot_delete_the_new_key_file() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, _b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        let hidden = Group {
+            id: a.group().id,
+            token: [8; 32],
+        };
+        let removed = a.engine_mut().remove("b", T0 + 10).unwrap();
+        store.answer(&a.group().remove_token(&removed));
+        a.start();
+        let (mut answer, mut seen, mut deleted) = (None, Vec::new(), 0);
+        while let Step::Send(request) = a.next(&c, answer.take(), T0 + 10) {
+            answer = Some(store.answer(&request));
+            let group = store.groups.values().next().unwrap();
+            let is_new = |name: &String, body: &Vec<u8>| {
+                super::super::keys::is_key_file(body) && !seen.contains(name)
+            };
+            let new: Vec<String> = group
+                .files
+                .iter()
+                .filter(|(name, _, body)| is_new(name, body))
+                .map(|(name, ..)| name.clone())
+                .collect();
+            for name in new {
+                let gone = store.answer(&hidden.delete_file(&name));
+                deleted += u32::from(gone.status == 204);
+                seen.push(name);
+            }
+        }
+        assert_eq!((seen.len(), deleted), (1, 0));
+        assert!(!store.has_token(a.group(), &[8; 32]));
+        for day in 1..60u64 {
+            let now = T0 + day * DAY;
+            edit(&mut a, "of a", day as i64, now);
+            edit(&mut third, "of c", day as i64, now);
+            for round in 0..3 {
+                check(&c, &mut store, &mut a, now + round * 1_200_000);
+                check(&c, &mut store, &mut third, now + round * 1_200_000);
+            }
+        }
+        assert_eq!(value(&third, "of a"), Some(json!(59)));
+        assert_eq!(value(&a, "of c"), Some(json!(59)));
+    }
+
+    #[test]
+    fn a_device_that_leaves_says_so_again_under_a_key_that_came_meanwhile() {
+        // Another device's key file lands between its last read and what says that it left, which
+        // the others refuse. It forgets the group right after this check.
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, mut b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        let phrase = DeviceKey::generate(&c);
+        let hash = store::token_hash(&c, &[9; 32]);
+        a.engine_mut().set_recovery(&phrase, &hash, T0 + 10);
+        b.engine_mut().leave(T0 + 10);
+        b.start();
+        let (mut answer, mut between) = (None, false);
+        while let Step::Send(request) = b.next(&c, answer.take(), T0 + 11) {
+            if !between && request.method == store::Method::Put {
+                between = true;
+                check(&c, &mut store, &mut a, T0 + 11);
+            }
+            answer = Some(store.answer(&request));
+        }
+        assert!(between);
+        for round in 1..4 {
+            check(&c, &mut store, &mut a, T0 + round * 1_200_000);
+            check(&c, &mut store, &mut third, T0 + round * 1_200_000);
+        }
+        for d in [&a, &third] {
+            let devices = d.engine().devices(T0 + 4_000_000);
+            assert!(devices.iter().all(|d| d.id != "b"), "{devices:?}");
+        }
+        assert_eq!(a.engine().current_keys(), third.engine().current_keys());
+        assert_ne!(a.engine().current_keys(), b.engine().current_keys());
+    }
+
+    #[test]
+    fn a_removals_epoch_doesnt_wait_for_tokens_the_store_cant_take_off() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, _b, _c] = three_with_a_hidden_token(&c, &mut store);
+        a.engine_mut().remove("b", T0 + 10);
+        a.start();
+        let (mut answer, mut asked) = (None, 0);
+        while let Step::Send(request) = a.next(&c, answer.take(), T0 + 10) {
+            let keep = request.path.ends_with("/tokens/keep");
+            asked += u32::from(keep);
+            answer = Some(if keep {
+                refuse(503, "busy")
+            } else {
+                store.answer(&request)
+            });
+        }
+        // Before the key file, and once more at the end.
+        assert_eq!((asked, a.engine().current_keys().epoch), (2, 2));
+        // A group that is gone, or a token that was taken off, ends the check there.
+        a.engine_mut().remove("c", T0 + 20);
+        a.start();
+        let (mut answer, mut requests) = (None, Vec::new());
+        let end = loop {
+            match a.next(&c, answer.take(), T0 + 20) {
+                Step::Send(request) => {
+                    let keep = request.path.ends_with("/tokens/keep");
+                    requests.push(keep);
+                    answer = Some(if keep {
+                        refuse(403, "wrong_token")
+                    } else {
+                        store.answer(&request)
+                    });
+                }
+                end => break end,
+            }
+        };
+        assert_eq!((end, requests.last()), (Step::Removed, Some(&true)));
+    }
+
+    #[test]
+    fn a_removals_epoch_comes_after_what_landed_before_the_tokens_went() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, _b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        a.engine_mut().remove("b", T0 + 10);
+        a.start();
+        let (mut answer, mut at) = (None, None);
+        while let Step::Send(request) = a.next(&c, answer.take(), T0 + 10) {
+            if at.is_none() && request.path.ends_with("/tokens/keep") {
+                edit(&mut third, "y", 7, T0 + 10);
+                check(&c, &mut store, &mut third, T0 + 10);
+                at = Some(a.engine().current_keys().epoch);
+            }
+            answer = Some(store.answer(&request));
+        }
+        // Read in this very check.
+        assert_eq!((at, value(&a, "y")), (Some(1), Some(json!(7))));
+        assert_eq!(a.engine().current_keys().epoch, 2);
     }
 }

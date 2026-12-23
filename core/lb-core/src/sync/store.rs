@@ -257,6 +257,11 @@ pub fn unb64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A key, or a token's hash, from its base64url; `None` for anything but 32 bytes.
+pub(super) fn key_from(text: &str) -> Option<Key> {
+    unb64(text)?.try_into().ok()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -872,6 +877,14 @@ mod tests {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn a_key_or_a_tokens_hash_is_32_bytes() {
+        assert_eq!(key_from(&b64(&[7; 32])), Some([7; 32]));
+        for bad in [&b64(&[7; 31]), &b64(&[7; 33]), "", "../../groups/x"] {
+            assert_eq!(key_from(bad), None, "{bad}");
+        }
     }
 
     #[test]

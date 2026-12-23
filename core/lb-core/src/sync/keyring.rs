@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use super::crypto::Key;
 use super::keys::{EpochKeys, KeyFile};
 use super::pairing::GroupKey;
-use super::store::{b64, unb64};
+use super::store::{b64, key_from};
 
 /// Whether a key file only seals its epoch's key again, to devices let in while the epoch began:
 /// a key file that starts an epoch goes to its writer too, and this one doesn't.
@@ -200,7 +200,7 @@ impl KeyRing {
     /// The order in which an epoch's keys came into use: the earlier ones first, whose place on
     /// the route isn't known, then by key file. Of two earlier ones nothing else is known of (an
     /// older version's welcome), the one with the smaller key comes last.
-    fn order(&self, entry: &Entry) -> impl Ord {
+    fn order(&self, entry: &Entry) -> impl Ord + use<> {
         let key = self.key_of(entry).map(|k| k.sync_key);
         (
             entry.cursor,
@@ -272,6 +272,29 @@ impl KeyRing {
     /// Where files under the key `id` are refused from.
     pub fn retired(&self, id: &Key) -> Option<u64> {
         self.entry(id)?.retired
+    }
+
+    /// Whether the group goes by the key `id` in its epoch.
+    pub fn goes_by(&self, id: &Key) -> bool {
+        let mut in_use = self.known.keys().filter_map(|&epoch| self.in_use(epoch));
+        in_use.any(|e| e.id == Some(*id))
+    }
+
+    /// Where on the route the key file of the key `id` is.
+    pub fn place(&self, id: &Key) -> Option<u64> {
+        self.entry(id)?.cursor
+    }
+
+    /// The epochs whose key in use came in a key file whose writer `by` says yes to, each with the
+    /// key's id and the public keys it went to.
+    pub fn started_by(&self, by: impl Fn(Key) -> bool) -> Vec<(u32, Key, Vec<Key>)> {
+        let in_use = self
+            .known
+            .keys()
+            .filter_map(|&e| Some((e, self.in_use(e)?)));
+        let ours = in_use.filter(|(_, e)| e.writer.is_some_and(&by));
+        ours.filter_map(|(epoch, e)| Some((epoch, e.id?, e.recipients.clone()?)))
+            .collect()
     }
 
     /// Whether the phrase whose public key is `phrase` opens the group: a key in use came in a
@@ -402,8 +425,17 @@ impl KeyRing {
                     let before = self.entries(epoch.saturating_sub(1)).iter();
                     before.filter(|e| e.refused).any(|e| e.id == Some(parent))
                 });
+                // Nor may it rest on a key that another of its epoch replaced before: a device
+                // which that one left out still has it.
+                let rests_on_replaced = entry.parent.is_some_and(|parent| {
+                    let before = self.entries(epoch.saturating_sub(1));
+                    let on = before.iter().find(|e| e.id == Some(parent));
+                    let good = before.iter().filter(|e| e.counts && !e.refused);
+                    let mut by_then = good.filter(|e| e.cursor.is_none_or(|c| c < at));
+                    on.is_some_and(|on| by_then.any(|e| self.order(e) > self.order(on)))
+                });
                 let late = !entry.earlier && over.is_some_and(|over| epoch < over);
-                if rests_on_refused || late {
+                if rests_on_refused || rests_on_replaced || late {
                     self.at(epoch, i).refuse();
                     continue;
                 }
@@ -498,13 +530,17 @@ impl KeyRing {
 
     /// The oldest key in use, of an epoch `begun` says yes to, that some of `devices` (public
     /// keys) don't have though they have the one in use before it.
-    pub fn lacked_by(&self, devices: &[Key], begun: impl Fn(u32) -> bool) -> Option<Lacked<'_>> {
+    pub fn lacked_by(
+        &self,
+        devices: &[Key],
+        begun: impl Fn(u32, &Key) -> bool,
+    ) -> Option<Lacked<'_>> {
         self.known.keys().find_map(|&epoch| {
             let (earlier, before) = self.has_in_use(epoch.checked_sub(1)?)?;
             let (entry, keys) = self.has_in_use(epoch)?;
             let lacks = |to: &&Key| earlier.went_to(to) && !entry.went_to(to);
             let by: Vec<Key> = devices.iter().filter(lacks).copied().collect();
-            (!by.is_empty() && begun(epoch)).then_some(Lacked { before, keys, by })
+            (!by.is_empty() && begun(epoch, &keys.id)).then_some(Lacked { before, keys, by })
         })
     }
 
@@ -651,7 +687,7 @@ impl KeyRing {
 
 /// A key saved as base64url.
 fn key(v: &Value) -> Option<Key> {
-    unb64(v.as_str()?)?.try_into().ok()
+    key_from(v.as_str()?)
 }
 
 fn key_list(v: &Value) -> Option<Vec<Key>> {
@@ -807,6 +843,8 @@ mod tests {
         let in_order = read([0, 1, 2, 3]);
         assert_eq!(in_order.current_keys(), &three);
         assert_eq!(in_order.retired(&late.id), Some(0));
+        let goes_by = [&first, &two, &narrower, &late, &three].map(|k| in_order.goes_by(&k.id));
+        assert_eq!(goes_by, [true, false, true, false, true]);
         for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2], [0, 3, 2, 1]] {
             let ring = read(order);
             assert_eq!(facts(&ring), facts(&in_order), "{order:?}");
@@ -931,14 +969,14 @@ mod tests {
         let two = epoch_key(2, 1);
         assert!(ring.take(file(&two, A, &[ME, A]), Some(first.id), 5, None));
         let devices = [ME, A, B, GONE];
-        let lacked = ring.lacked_by(&devices, |_| true).unwrap();
+        let lacked = ring.lacked_by(&devices, |_, _| true).unwrap();
         assert_eq!((lacked.before, lacked.keys), (&first, &two));
         assert_eq!(lacked.by, [B]);
-        assert!(ring.lacked_by(&devices, |_| false).is_none());
+        assert!(ring.lacked_by(&devices, |_, _| false).is_none());
         // Once given it, no more.
         ring.gave(&two.id, [B]);
         assert!(ring.current().went_to(&B));
-        assert!(ring.lacked_by(&devices, |_| true).is_none());
+        assert!(ring.lacked_by(&devices, |_, _| true).is_none());
     }
 
     #[test]

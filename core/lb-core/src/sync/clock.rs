@@ -27,6 +27,15 @@ impl Stamp {
             device: device.to_string(),
         }
     }
+
+    /// The first stamp of `device` after this one. There is none after the last, which only a
+    /// device that breaks the rules writes: then one that doesn't beat it.
+    pub fn next(&self, device: &str) -> Self {
+        match self.counter.checked_add(1) {
+            Some(counter) => Stamp::new(self.millis, counter, device),
+            None => Stamp::new(self.millis.saturating_add(1), 0, device),
+        }
+    }
 }
 
 /// True when `stamp` is further ahead of `wall_millis` than any device's clock may move its
@@ -121,6 +130,17 @@ mod tests {
         assert!(Stamp::new(2, 0, "a") > Stamp::new(1, 9, "z"));
         assert!(Stamp::new(1, 2, "a") > Stamp::new(1, 1, "z"));
         assert!(Stamp::new(1, 1, "b") > Stamp::new(1, 1, "a"));
+    }
+
+    #[test]
+    fn the_next_stamp_beats_every_one_but_the_last_there_is() {
+        let stamp = Stamp::new(5, 2, "z");
+        assert_eq!(stamp.next("a"), Stamp::new(5, 3, "a"));
+        assert!(stamp.next("a") > stamp);
+        let full = Stamp::new(5, u32::MAX, "z");
+        assert_eq!(full.next("a"), Stamp::new(6, 0, "a"));
+        let last = Stamp::new(u64::MAX, u32::MAX, "z");
+        assert!(last.next("a") < last);
     }
 
     #[test]

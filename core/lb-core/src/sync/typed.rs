@@ -478,7 +478,8 @@ mod tests {
     use super::super::engine::Engine;
     use super::super::join::{JoinStep, Joining};
     use super::super::keys::{DeviceKey, EpochKeys};
-    use super::super::store::{b64, Group, GroupId, Method};
+    use super::super::records::Kind;
+    use super::super::store::{self, b64, Group, GroupId, Method};
     use super::*;
 
     const NOW: u64 = 1_700_000_000_000;
@@ -637,6 +638,19 @@ mod tests {
     fn a_computer_types_the_code_another_shows_and_joins_its_group() {
         let c = FakeCrypto::default();
         let mut d = mac(&c);
+        // Another device of the group, into whose record a third wrote a key of its own.
+        let pc = Hello {
+            device: "pc".into(),
+            name: "PC".into(),
+            platform: "linux".into(),
+            public_key: DeviceKey::generate(&c).public,
+            token: Some([7; 32]),
+            reads: None,
+        };
+        let engine = d.engine_mut();
+        engine.admit(&c, &pc, NOW);
+        let theirs = json!(b64(&[8; 32]));
+        engine.edit("pc", Kind::Device, "public_key", theirs, NOW + 1);
         let mut o = Offering::new(&c, STORE, NOW).unwrap();
         let (digits, offer) = shown(&c, &mut o, &mut d);
         assert_eq!(o.name(), "");
@@ -686,10 +700,15 @@ mod tests {
         assert_eq!(driver.group().id, GROUP);
         assert_eq!(j.route(), STORE);
         assert_eq!(driver.engine().all_keys().len(), 2);
-        // The welcome says who let it in: an epoch's key it was left out of comes from there.
+        // The welcome says who let it in: an epoch's key it was left out of comes from there. And
+        // which keys the group's devices have, whatever their records say.
         let saved: Value = serde_json::from_str(&driver.engine().save()).unwrap();
         let mac = b64(&d.engine().device_key().public);
         assert_eq!(saved["admitter"], json!(mac));
+        let known = json!({"mac": mac, "pc": b64(&pc.public_key)});
+        assert_eq!(saved["device_keys"], known);
+        let token = store::token_hash(&c, &[7; 32]);
+        assert_eq!(saved["device_tokens"], json!({ "pc": token }));
     }
 
     #[test]

@@ -23,7 +23,7 @@ use super::crypto::{Crypto, Key};
 use super::driver::Driver;
 use super::join::{JoinFailure, POLL_MS};
 use super::keys::{self, DeviceKey, EpochKeys, ZERO_NONCE};
-use super::store::{self, b64, unb64, Code, GroupId, Request, Response, StoreError};
+use super::store::{self, b64, key_from, unb64, Code, GroupId, Request, Response, StoreError};
 
 /// How long a pairing code works.
 pub const CODE_SECONDS: u64 = 10 * 60;
@@ -73,7 +73,11 @@ pub struct Pairing {
 
 /// The most keys a welcome brings, the newest: it has to fit in a slot on the sync store. A
 /// group's older epochs have no files on the route by then.
-pub const WELCOME_KEYS_MAX: usize = 40;
+pub const WELCOME_KEYS_MAX: usize = 28;
+
+/// The most of the group's devices a welcome names, for the same reason. The new device takes any
+/// other's key from its record.
+pub const WELCOME_DEVICES_MAX: usize = 8;
 
 /// A key of the group, as a welcome gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,10 +114,37 @@ pub struct Welcome {
     /// device takes for an epoch started while it was being let in (`Engine::welcomed`).
     /// `None` from a version that doesn't say.
     pub by: Option<Key>,
+    /// The group's devices, as the one that wrote it knows them (`Engine::known_devices`): from
+    /// the records alone, the new one couldn't tell what another device wrote over them. Empty
+    /// from a version that doesn't say.
+    pub devices: Vec<KnownDevice>,
 }
 
-fn key_from(text: Option<&str>) -> Option<Key> {
-    unb64(text?)?.try_into().ok()
+/// What a device can't change about itself, as long as it keeps its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownDevice {
+    pub id: String,
+    pub public_key: Key,
+    /// Its store token's hash; `None` in a group on own storage.
+    pub token_hash: Option<Key>,
+}
+
+/// `[id, public key, token hash]`, the last only from a sync store's group.
+fn known_device_json(d: &KnownDevice) -> Value {
+    let hash = d.token_hash.map(|hash| b64(&hash));
+    let fields = [d.id.clone(), b64(&d.public_key)].into_iter().chain(hash);
+    json!(fields.collect::<Vec<String>>())
+}
+
+fn parse_known_device(v: &Value) -> Option<KnownDevice> {
+    Some(KnownDevice {
+        id: v[0].as_str()?.to_string(),
+        public_key: key_from(v[1].as_str()?)?,
+        token_hash: match v.get(2) {
+            None => None,
+            Some(hash) => Some(key_from(hash.as_str()?)?),
+        },
+    })
 }
 
 fn hello_json(h: &Hello) -> Value {
@@ -133,10 +164,10 @@ fn parse_hello(v: &Value) -> Option<Hello> {
         device: v["device"].as_str()?.to_string(),
         name: v["name"].as_str()?.to_string(),
         platform: v["platform"].as_str()?.to_string(),
-        public_key: key_from(v["public_key"].as_str())?,
+        public_key: key_from(v["public_key"].as_str()?)?,
         token: match v.get("token") {
             None => None,
-            Some(t) => Some(key_from(t.as_str())?),
+            Some(t) => Some(key_from(t.as_str()?)?),
         },
         reads: v["reads"].as_u64().and_then(|n| u8::try_from(n).ok()),
     })
@@ -195,6 +226,10 @@ impl Pairing {
         if let Some(by) = welcome.by {
             v["by"] = json!(b64(&by));
         }
+        if !welcome.devices.is_empty() {
+            let devices = welcome.devices.iter().map(known_device_json);
+            v["devices"] = devices.collect();
+        }
         let inner = keys::seal(crypto, recipient, &[WELCOME_MARK], v.to_string().as_bytes())?;
         let key = derive(crypto, &self.secret, WELCOME_INFO);
         let mut out = vec![WELCOME_MARK];
@@ -222,12 +257,12 @@ impl Pairing {
                 .map(|k| {
                     let epoch = u32::try_from(k[0].as_u64()?).ok()?;
                     Some(GroupKey {
-                        keys: EpochKeys::derive(crypto, epoch, key_from(k[1].as_str())?),
+                        keys: EpochKeys::derive(crypto, epoch, key_from(k[1].as_str()?)?),
                         retired: k[2].as_u64(),
                         to: match k.get(3) {
                             None => None,
                             Some(to) => {
-                                let to = to.as_array()?.iter().map(|key| key_from(key.as_str()));
+                                let to = to.as_array()?.iter().map(|key| key_from(key.as_str()?));
                                 Some(to.collect::<Option<Vec<_>>>()?)
                             }
                         },
@@ -243,7 +278,14 @@ impl Pairing {
                 keys,
                 by: match v.get("by") {
                     None => None,
-                    by => Some(key_from(by.and_then(Value::as_str))?),
+                    Some(by) => Some(key_from(by.as_str()?)?),
+                },
+                devices: match v.get("devices") {
+                    None => vec![],
+                    Some(devices) => {
+                        let devices = devices.as_array()?.iter().map(parse_known_device);
+                        devices.collect::<Option<Vec<_>>>()?
+                    }
                 },
             })
         };
@@ -332,10 +374,10 @@ impl LettingIn {
         let answer = answer.filter(|a| a.status != 0);
         match (waiting, answer) {
             (Letting::Token, _) => self.add_token(crypto, driver),
-            (Letting::Welcome, _) => self.put_welcome(crypto, driver),
+            (Letting::Welcome, _) => self.put_welcome(crypto, driver, now),
             (waiting, None) => self.unknown(waiting),
             (Letting::TokenSent, Some(answer)) => match store::read_done(&answer) {
-                Ok(()) => self.put_welcome(crypto, driver),
+                Ok(()) => self.put_welcome(crypto, driver, now),
                 Err(e) => self.failed(driver, waiting, e),
             },
             (Letting::WelcomeSent, Some(answer)) => match store::read_done(&answer) {
@@ -389,13 +431,14 @@ impl LettingIn {
         self.send(Letting::TokenSent, driver.group().add_token(crypto, &token))
     }
 
-    fn put_welcome(&mut self, crypto: &dyn Crypto, driver: &mut Driver) -> AdmitStep {
+    fn put_welcome(&mut self, crypto: &dyn Crypto, driver: &mut Driver, now: u64) -> AdmitStep {
         if self.welcome.is_none() {
             let welcome = Welcome {
                 group: driver.group().id,
                 route: self.route.clone(),
                 keys: driver.engine_mut().give_keys(&self.hello.public_key),
                 by: Some(driver.engine().device_key().public),
+                devices: driver.engine().known_devices(WELCOME_DEVICES_MAX, now),
             };
             self.welcome = self
                 .pairing
@@ -474,6 +517,18 @@ mod tests {
                 GroupKey::new(EpochKeys::derive(c, 2, [2; 32])),
             ],
             by: Some([6; 32]),
+            devices: vec![
+                KnownDevice {
+                    id: "mac".into(),
+                    public_key: [6; 32],
+                    token_hash: Some([7; 32]),
+                },
+                KnownDevice {
+                    id: "own-storage".into(),
+                    public_key: [8; 32],
+                    token_hash: None,
+                },
+            ],
         }
     }
 
@@ -515,6 +570,37 @@ mod tests {
             group_side.open_hello(&c, &answer),
             Err(PairError::BadMessage)
         );
+    }
+
+    #[test]
+    fn the_largest_welcome_fits_in_a_slot() {
+        // The store's limit is 4 KB, and a group's 16 tokens, a phrase's among them.
+        let c = FakeCrypto::default();
+        let phone_key = DeviceKey::generate(&c);
+        let key = |n: usize| GroupKey {
+            retired: Some(u64::from(u32::MAX)),
+            ..GroupKey::new(EpochKeys::derive(&c, u32::MAX - n as u32, [1; 32]))
+        };
+        let current = GroupKey {
+            retired: None,
+            to: Some(vec![[2; 32]; 17]),
+            ..key(0)
+        };
+        let device = KnownDevice {
+            id: b64(&[3; 16]),
+            public_key: [4; 32],
+            token_hash: Some([5; 32]),
+        };
+        let full = Welcome {
+            keys: (1..WELCOME_KEYS_MAX).map(key).chain([current]).collect(),
+            devices: vec![device; WELCOME_DEVICES_MAX],
+            ..welcome(&c)
+        };
+        let answer = pairing(5).seal_welcome(&c, &phone_key.public, &full);
+        let answer = answer.unwrap();
+        assert!(answer.len() <= 4096, "{}", answer.len());
+        let opened = pairing(5).open_welcome(&c, &phone_key, &answer);
+        assert_eq!(opened, Ok(full));
     }
 
     #[test]
@@ -573,9 +659,14 @@ mod tests {
             out.extend(c.aead_seal(&k, &ZERO_NONCE, &[WELCOME_MARK], &inner));
             out
         };
+        let group_key = json!([[1, b64(&[1; 32])]]);
+        let with_devices = |devices: Value| json!({"group": b64(&[4; 16]), "route": "x", "keys": group_key, "devices": devices});
         for v in [
             json!({"group": b64(&[4; 16]), "route": "x", "keys": []}),
             json!({"group": b64(&[4; 16]), "route": "x", "keys": [[1, "short"]]}),
+            with_devices(json!("mac")),
+            with_devices(json!([["mac"]])),
+            with_devices(json!([["mac", b64(&[6; 32]), "short"]])),
         ] {
             assert_eq!(
                 code.open_welcome(&c, &key, &seal(v.clone())),
@@ -583,5 +674,9 @@ mod tests {
                 "{v}"
             );
         }
+        // One from a version that doesn't name the group's devices is whole.
+        let older = json!({"group": b64(&[4; 16]), "route": "x", "keys": group_key});
+        let opened = code.open_welcome(&c, &key, &seal(older)).unwrap();
+        assert_eq!((opened.keys.len(), opened.devices), (1, vec![]));
     }
 }

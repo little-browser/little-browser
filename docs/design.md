@@ -802,7 +802,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   group (who is in it, a new epoch, what to drop).
 - **Read markers.** Each device keeps one small file saying, per device, up to which change file it
   has merged, without gaps, and when it wrote it. It renews it when what it merged changed (at most
-  every 10 minutes) and at least daily, so the others see it is active.
+  every 10 minutes) and at least daily, so the others see it is active. What a file says of how far
+  a device's change files got counts only up to 2^32 past what is known of it, so none can use up
+  the numbers.
 - **Snapshots.** Once the change files not yet in a snapshot are at least 20 adding up to half the
   newest snapshot's size, or 500 of any size, a device that has merged them may write a snapshot of
   the merged state covering them. A snapshot is a copy of everything, so it waits for enough changes
@@ -818,7 +820,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Epoch changes.** Once every active device (one that synced in the last 90 days) writes in a new
   epoch and a snapshot of it is up, the files of older epochs go: their change files once a snapshot
   covers them, and files refused for being under a replaced key (§8.5). Key files are never deleted:
-  they chain the epochs together (§8.5).
+  they chain the epochs together (§8.5). Files that open for nobody (no key of their epoch opens
+  them, or no key file brought their epoch) stay as well, but for when the group has no room left:
+  then a device that read each in three checks deletes them, so what a removed device filled the
+  group with doesn't end syncing.
 - **Devices away.** A device that hasn't synced for 90 days shows as away in the device list, by its
   newest read marker's time, but no later than when this device first read it. One that comes back
   within a year merges the latest snapshot and uploads its offline changes as usual. One that hasn't
@@ -909,19 +914,21 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   decides, by a rule that gives every device the same answer whatever it learned first
   (`core/lb-core/src/sync/keyring.rs`): the first counts, and a later one replaces it only when its
   writer was a recipient of the key in use and it goes to no one that key left out. A key file of an
-  epoch that is over never counts, and an epoch started on a key that doesn't count doesn't either.
-  A device whose own key loses writes again, under the group's, what it had written. A key file that
-  isn't authentic is left alone, never taken as removal, so whoever can upload a file (another
-  token, the store) can neither hand a device a key of their own nor make the group think it was
-  removed. A device also never writes with a key a removed or departed device wrote or received,
-  nor, for long, with one whose writer no device record names: it starts the next epoch first.
+  epoch that is over never counts, and an epoch started on a key that doesn't count, or that another
+  had replaced before, doesn't either. A device whose own key loses writes again, under the group's,
+  what it had written. A key file that isn't authentic is left alone, never taken as removal, so
+  whoever can upload a file (another token, the store) can neither hand a device a key of their own
+  nor make the group think it was removed. A device also never writes with a key a removed or
+  departed device wrote or received, nor, for long, with one whose writer no device record names: it
+  starts the next epoch first.
 - **Being left out.** A device that an epoch's key file doesn't go to was removed if the file's
   writer knew of it: it had read another device's file with its record (its own files don't count,
   since the group may refuse them). If not, the device was being let in as the epoch began. Its
   device record names the device that let it in (`let_in_by`), and that device, seeing it lacks the
-  key, writes a key file of the epoch that seals the same key again, to such devices alone. The new
-  device takes the key only from the device that let it in, which its welcome named, and only the
-  key the group goes by. Until then it reads on as far as it can and writes nothing; it stops,
+  key, writes a key file of the epoch that seals the same key again, to such devices alone, once the
+  device that started the epoch told of it (§8.7): the new device may just have been removed. The
+  new device takes the key only from the device that let it in, which its welcome named, and only
+  the key the group goes by. Until then it reads on as far as it can and writes nothing; it stops,
   saying it was removed, once the device that let it in is no longer in the group, or after a week.
   One let in by a version that names nobody has nobody to wait for, so it was removed.
 - **Older key files.** Version 3 has no cursor, and tells the key's recipients only whom it went to;
@@ -967,9 +974,10 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
      now share.
   2. The group's device opens the hello and asks "Add ‹device›?".
   3. On yes, it lets the new device's write token in on the sync store and writes the welcome (the
-     group, its route, its own public key, and the group's keys, the newest 40 at most, with where
-     on the route each was replaced and whom the current one went to; the keys are also sealed to
-     the new device's public key) into the slot. The new device reads it and clears the slot, and
+     group, its route, its own public key, what it knows of up to 8 of the group's devices (§8.7,
+     *Whose key is whose*), and the group's keys, the newest 28 at most, with where on the route
+     each was replaced and whom the current one went to; the keys are also sealed to the new
+     device's public key) into the slot. The new device reads it and clears the slot, and
      the code is used up. Until then it checks the slot every 2 seconds, and gives up when the code
      expires (`core/lb-core/src/sync/join.rs`); the group's device's side is `typed.rs`, with the
      steps after yes (the token, the welcome) in `pairing.rs`'s `LettingIn`. The new device's answer
@@ -995,40 +1003,66 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   doesn't). Our servers see the two devices' IP addresses and never any sync data.
 
 ### 8.7 Removing a device, recovery
-- **Leaving.** *Turn off sync on this device* stops syncing and keeps everything on the device.
-  The device marks itself as left, takes its token off the sync store and forgets the group (its
-  keys and state; a later Turn on sync starts or joins a group afresh), and the next remaining
-  device to sync starts a new epoch, since the leaving device still knows the key. On the group's
-  last device it also deletes the group from the sync store.
-- **Removing.** Any device in the group can remove another (a lost, stolen or sold one). That starts
-  a new epoch: a new sync key sealed to the remaining devices (and the recovery key) and a new
-  snapshot under the new key; files of the old epoch are deleted once every active device (§8.4) has
-  moved on (their key files stay). The other devices keep their tokens and read the new key from the
-  epoch's key file. The removed device keeps what it already downloaded and can read nothing newer.
-- **Shutting it out of the sync store.** The device that removes it takes its token, as its
-  device record gives it, off the sync store, unless the record gives another device's token or
-  the recovery phrase's (any device can write any record, so a stolen one could have). Then every
-  device of the group, at its first check after reading the removal, keeps only the group's
-  tokens: the ones its device records and the recovery record give (`POST …/tokens/keep`,
-  §8.8). That takes off every token the removed device let in, and every one those let in, which
-  no record names; and since every device does it, a removal made by a version that doesn't
-  still shuts the device out. A device that finds another hash than its own token's in its device
-  record writes its own back, so keeping the group's tokens keeps it. A device let in by one that
-  stays has a day for its own record to reach the route before keeping the group's tokens would
-  take it off: until then the store keeps it, and devices keep the group's tokens again when that
-  day is up. A device may still reach the route after its removal (own storage, a store without
-  `tokens/keep`, or for that day when it was let in less than a day before its removal); what
-  keeps it out then is the new epoch's key, which it can't replace with one of its own, and the
-  old key, under which nothing it writes counts any more (§8.5).
+- **Leaving.** *Turn off sync on this device* stops syncing and keeps everything on the device. The
+  device marks itself as left, takes its token off the sync store and forgets the group (its keys
+  and state; a later Turn on sync starts or joins a group afresh), and the next remaining device to
+  sync starts a new epoch, since the leaving device still knows the key. On the group's last device
+  it also deletes the group from the sync store. Before it forgets the group it reads the route once
+  more: if another device's new epoch came just before what says that it left, it says so again
+  under the new key.
+- **Removing.** Any device in the group can remove another (a lost, stolen or sold one). The device
+  that does starts a new epoch: a new sync key sealed to the remaining devices, but not to the
+  recovery phrase, which ends (*Recovery phrase* below), and a new snapshot under the new key; files
+  of the old epoch are deleted once every active device (§8.4) has moved on (their key files stay).
+  The other devices keep their tokens and read the new key from the epoch's key file. The removed
+  device keeps what it already downloaded and can read nothing newer.
+- **Shutting it out of the sync store.** The device that removes it takes its token off the sync
+  store, and keeps only the group's tokens, as below, before it writes the new epoch's key file,
+  then reads what came until then: the removed device can neither put a key file of its own just
+  before that one nor delete it. If the store can't do that, the epoch doesn't wait for it. Every
+  device of the group, at its first check after reading the removal, also keeps only the group's
+  tokens: its devices' and its recovery phrase's (`POST …/tokens/keep`, §8.8). That takes off every
+  token the removed device let in for no device, and every one those let in, which no record names;
+  and since every device does it, a removal made by a version that doesn't still shuts the device
+  out. A device that finds another hash than its own token's in its device record writes its own
+  back. A device let in by one that stays has a day for its own record to reach the route before
+  keeping the group's tokens would take it off: until then the store keeps it, and devices keep the
+  group's tokens again when that day is up. A device may still reach the route after its removal
+  (own storage, a store without `tokens/keep`, or for that day when it was let in less than a day
+  before its removal); what keeps it out then is the new epoch's key, which it can't replace with
+  one of its own, and the old key, under which nothing it writes counts any more (§8.5).
+- **Whose key is whose.** Every device can write every record, so a stolen one could put its own key
+  into another's device record, to get the next epoch's key, or its own token's hash, to stay on the
+  sync store; or make up a device with another's key. A device therefore goes by the public key and
+  the token's hash that each device's record gave first, which it keeps with its state (a device has
+  one of each for as long as it has its id), and one that a device has counts for no other. A new
+  device gets them from the one that lets it in, whose welcome names up to 8 devices (§8.6), first
+  those whose record says something else by now; it goes by the records for the rest, as a device
+  restored from the recovery phrase does for all. What a device reads first may still be made up:
+  one that was away can read a snapshot that a stolen device wrote meanwhile. So when a record gives
+  a second key, or one with the last stamp there is, a device that didn't let that one in, or wasn't
+  told of it in its welcome, seals no epoch to it, unless the current key already went to it from a
+  device still in the group. The device that let it in gives it the key (§8.5). A device puts right
+  what others wrote over in its own record, and goes by its own word on whether it left. The devices
+  that a removed one let in are in the list like any other, and stay until they are removed too.
 - **Who starts the epoch.** An epoch record lists the devices its key went to, one field each, so
-  two devices let in at the same time on two devices both count. The first remaining device to sync
-  after one of them left or was removed starts the next epoch. When two do it at once, the epoch
-  gets two keys, of which every device goes by the same one (§8.5), and the device whose key it
-  isn't writes again what the others refused. A device decides this only once it has read everything
-  on the route and knows every device the current key went to. When the epoch record doesn't follow
-  an epoch's key file within 10 minutes (its device stopped in between), another device starts the
-  next one. The device that started an epoch puts a copy of everything up under its key at once.
-  Epochs are numbered up to `u32::MAX`, and none comes after it.
+  two devices let in at the same time on two devices both count. A device that removed another, or
+  the recovery phrase, starts the next epoch itself, at its next check, whoever the current key is
+  said to have gone to. After a device left, the first remaining one to sync does. When two do it at
+  once, the epoch gets two keys, of which every device goes by the same one (§8.5), and the device
+  whose key it isn't writes again what the others refused. A device decides this only once it has
+  read everything on the route and, unless it removed one itself, knows every device the current key
+  went to. The epoch's record goes up right after its key file, and names the key, so that neither a
+  device let in meanwhile nor another attempt at the same epoch passes for it. Until it has come the
+  others start no epoch: it may say that a device they still list was removed. They wait for either
+  10 minutes at most, counted from when they first had the key: the device that started the epoch
+  may have stopped in between, and a removed one may have named a device that isn't there. Then they
+  go by whom the key file says the key went to, and start another epoch when it doesn't say (version
+  2). No epoch's key ever goes to a device that the one before didn't go to and its record doesn't
+  list, and the key file then doesn't say that such a device was removed. A device that stopped
+  before it told of an epoch does so with the next one it starts. The device that started an epoch
+  puts a copy of everything up under its key at once. Epochs are numbered up to `u32::MAX`, and none
+  comes after it.
 - **Letting a device in** (§8.6) writes the new device's device record, from its hello, along
   with its place in the epoch record, so the others list it before it has synced.
 - **A removed device coming back** finds the sync store refusing its token, or a key file that
@@ -1040,26 +1074,44 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   Settings. It is 24 words from the BIP-39 English list, encoded as BIP-39 encodes 256 bits with a
   checksum: the group's id (128 bits) and a random recovery secret (128 bits). The secret derives a
   recovery X25519 key pair and, on the sync store, a write token of its own; devices keep only the
-  public half and the token's hash, and every epoch's key is also sealed to the recovery key. So a
-  stolen device can't use it, the phrase stays valid through every removal, and a new device finds
-  the group, reads its key files and joins with the phrase and the route alone. The device that
-  makes the phrase writes the key file of the epoch the phrase starts with the recovery key as its
-  writer (§8.5), which nobody without the phrase could. It keeps the recovery key's private half
-  with its own secrets, and starts an epoch so again, for as long as an epoch another device started
-  meanwhile might not go to the phrase: until a copy of everything is up under a key the phrase
-  opens and every active device writes with it. Restoring reads the group's files as a device
-  holding the recovery key would, by the rules every device reads key files by (§8.5), from that
-  epoch on; the phrase counts as replaced or removed when an authentic key file of a newer epoch
-  isn't sealed to it. A phrase whose epoch has no such key file (made while a device of the group
-  read only version 2 key files, or by an earlier version) is restored from the oldest epoch sealed
-  to the recovery key, which a device that once held the group's keys could fake: making a new
-  phrase gives it one. Restoring adds the new device to the group and never replaces its own data:
-  what it has meets the group's as when joining (§8.3). A phrase that opens the keys of a group with
-  no records to read restores nothing: it fails, saying the servers couldn't be reached, rather than
-  join an empty group. A restore that fails or is cancelled takes the token it put on the store off
-  again. Making a new phrase, or removing it, starts a new epoch and takes the old token off the
-  store, so the old phrase opens nothing newer; removing it sets the group's recovery fields to null
-  (`core/lb-core/src/sync/recovery.rs`).
+  public half and the token's hash, and while there is a phrase, every new epoch's key is also
+  sealed to the recovery key. So a stolen device can't use a phrase made elsewhere, and a new device
+  finds the group, reads its key files and joins with the phrase and the route alone.
+
+  The phrase stays valid when a device leaves, but removing one always ends it: whoever has a stolen
+  device can make a phrase on it, and nothing in the phrase's record proves which device made it.
+  The epoch a removal starts isn't sealed to the phrase, the group's recovery fields become null,
+  its token goes with the removed device's (`tokens/keep`; one that a device that stays let in less
+  than a day before goes once that day is up), and the user makes a new one. The null is stamped
+  right after the phrase it ends, before anything a device could write then, so one made on another
+  device meanwhile, of which the removing device hadn't heard, outlasts it: its maker starts another
+  epoch, sealed to it too.
+
+  On any device but its maker, a phrase counts only once the current key went to it: the epoch's
+  record says so, which only a device with that key can write, and so does its key file, if that
+  says whom the key went to. One whose key is a device's never counts. Its token's hash is the one
+  written together with its key, whatever is written over it, and its maker writes that back. So
+  nothing that a removed device writes about a phrase brings it one that opens what comes after. A
+  phrase that still lacks the key a day after it was made (its maker was away) ends in a group that
+  ever removed a device, since its token may be off the store by then.
+
+  The device that makes the phrase writes the key file of the epoch the phrase starts with the
+  recovery key as its writer (§8.5), which nobody without the phrase could. It keeps the recovery
+  key's private half with its own secrets, and starts an epoch so again, for as long as an epoch
+  another device started meanwhile might not go to the phrase: until a copy of everything is up
+  under a key the phrase opens and every active device writes with it. Restoring reads the group's
+  files as a device holding the recovery key would, by the rules every device reads key files by
+  (§8.5), from that epoch on; the phrase counts as replaced or removed when an authentic key file of
+  a newer epoch isn't sealed to it. A phrase whose epoch has no such key file (made while a device
+  of the group read only version 2 key files, or by an earlier version) is restored from the oldest
+  epoch sealed to the recovery key, which a device that once held the group's keys could fake:
+  making a new phrase gives it one. Restoring adds the new device to the group and never replaces
+  its own data: what it has meets the group's as when joining (§8.3). A phrase that opens the keys
+  of a group with no records to read restores nothing: it fails, saying the servers couldn't be
+  reached, rather than join an empty group. A restore that fails or is cancelled takes the token it
+  put on the store off again. Making a new phrase, or removing it, starts a new epoch and takes the
+  old token off the store, so the old phrase opens nothing newer; removing it sets the group's
+  recovery fields to null (`core/lb-core/src/sync/recovery.rs`).
 - **Losing devices.** Losing some devices loses nothing: each device holds the full data and the
   keys. Losing every device without a phrase loses the synced data; that's the price of us
   holding nothing readable, and the UI says so plainly.
@@ -1119,11 +1171,12 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   that landed after a key file that replaced its key goes up again under the new key (§8.5). A file
   the store refused in the request (`too_large`) goes through an upload address, and so does any as
   large after it. `group_full` makes the device delete what it can (§8.4) and, if that made room,
-  try once more. After a device was removed (§8.7), a check ends with `tokens/keep`, once, and again
-  when its answer says; a store without it (`not_found`, `method_not_allowed`) is taken as having
-  nothing to do, and a failure asks again at the next check. A download is checked against the size
-  the list gave. A request times out after 2 minutes without progress, or after an hour in all, so a
-  large snapshot on a slow link still finishes.
+  try once more. After a device was removed (§8.7), or a recovery phrase whose record didn't give
+  its own token's hash, a check ends with `tokens/keep`, once, and again when its answer says; a
+  store without it (`not_found`, `method_not_allowed`) is taken as having nothing to do, and a
+  failure asks again at the next check. A download is checked against the size the list gave. A
+  request times out after 2 minutes without progress, or after an hour in all, so a large snapshot
+  on a slow link still finishes.
 - **When devices check.** On opening, on coming to the front (a window of the browser taking
   focus, desktop or phone, unless a check ended in the last 30 seconds), on opening Settings →
   Sync, right after uploading, then every 2 minutes while the browser is in use and every 30

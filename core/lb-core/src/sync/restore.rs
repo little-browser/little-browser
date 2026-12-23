@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(title(&a, "b2").as_deref(), Some("New"));
     }
 
-    /// A new epoch on `a`: a device it let in is removed again.
+    /// A new epoch on `a`: a device it let in leaves again.
     fn rotate(c: &FakeCrypto, store: &mut FakeStore, a: &mut Driver, who: &str, now: u64) {
         let hello = crate::sync::pairing::Hello {
             device: who.into(),
@@ -460,7 +460,8 @@ mod tests {
         };
         let before = a.engine().current_keys().epoch;
         a.engine_mut().admit(c, &hello, now);
-        a.engine_mut().remove(who, now);
+        let engine = a.engine_mut();
+        engine.edit(who, Kind::Device, "left", json!(true), now);
         check(c, store, a, now);
         assert_eq!(a.engine().current_keys().epoch, before + 1);
     }
@@ -531,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn a_key_file_sealed_to_the_phrase_by_a_device_removed_since_isnt_trusted() {
+    fn a_key_file_sealed_to_the_phrase_by_another_device_isnt_trusted() {
         let c = FakeCrypto::default();
         let mut store = FakeStore::default();
         let mut a = group(&c, &mut store);
@@ -555,7 +556,7 @@ mod tests {
         let phrase = make_phrase(&c, &mut store, &mut a, T0 + 2);
         check(&c, &mut store, &mut lost, T0 + 3);
         // The stolen device knows the recovery key's public half: it seals a key of its own to
-        // it, at an epoch older than the phrase's, before the user removes it.
+        // it, at an epoch older than the phrase's, and goes.
         let recovery = phrase.key(&c).public;
         let theirs = EpochKeys::generate(&c, 1);
         let forged = keys::key_file_v3(
@@ -566,8 +567,9 @@ mod tests {
             &[recovery],
         );
         upload(&mut store, "theirs", forged);
-        a.engine_mut().remove("lost", T0 + 4);
-        check(&c, &mut store, &mut a, T0 + 4);
+        lost.engine_mut().leave(T0 + 4);
+        check(&c, &mut store, &mut lost, T0 + 4);
+        check(&c, &mut store, &mut a, T0 + 5);
         assert_eq!(a.engine().current_keys().epoch, 3);
 
         let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {

@@ -325,7 +325,7 @@ fn recovery_phrases_match_bip39() {
 
 #[test]
 fn pairing_works_with_real_primitives() {
-    use lb_core::sync::pairing::{GroupKey, Hello, Pairing, Welcome};
+    use lb_core::sync::pairing::{GroupKey, Hello, KnownDevice, Pairing, Welcome};
     let c = RustCrypto::default();
     let phone = DeviceKey::generate(&c);
     let mut secret = [0; 32];
@@ -362,6 +362,11 @@ fn pairing_works_with_real_primitives() {
             },
         ],
         by: Some(phone.public),
+        devices: vec![KnownDevice {
+            id: "mac".into(),
+            public_key: phone.public,
+            token_hash: Some([6; 32]),
+        }],
     };
     let answer = group_side
         .seal_welcome(&c, &got.public_key, &welcome)
