@@ -29,8 +29,9 @@
 # spot instances; local disk on the macOS runners.
 #
 # Release automation: the infrastructure repository also creates the release-bot
-# token (LB_BOT_TOKEN, masked and protected) and the bot's commit identity (LB_BOT_NAME,
-# LB_BOT_EMAIL), the upstream-watch schedule (LB_SCHEDULE) and the protection on main and v* tags.
+# token (LB_BOT_TOKEN, masked and protected, for jobs of the release-bot environment only: .bot)
+# and the bot's commit identity (LB_BOT_NAME, LB_BOT_EMAIL), the upstream-watch schedule
+# (LB_SCHEDULE) and the protection on main and v* tags.
 #
 # Of the Chromium build jobs, only the Android ones have run; the macOS ones haven't run yet.
 
@@ -221,10 +222,15 @@ android-patch-check:
 
 # ------------------------------------------------------------------ release automation
 
+# The release bot's jobs, and no others, name this environment: GitLab gives LB_BOT_TOKEN, which can
+# push a release tag, only to its jobs. `access`: they deploy nothing.
 .bot:
   stage: check
   tags: [lb-linux]
   image: alpine:3
+  environment:
+    name: release-bot
+    action: access
   before_script:
     - apk add --no-cache bash git coreutils grep sed
 

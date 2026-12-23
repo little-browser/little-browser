@@ -12,7 +12,8 @@
 #   desktop/scripts/release-bot.sh tag    tag the release for the Chromium version in VERSIONS, when
 #                                         its pins differ from the previous commit's
 #
-# Needs LB_BOT_TOKEN: a project access token (role Maintainer, scope write_repository). Pushes made
+# Needs LB_BOT_TOKEN: the bot user's access token (role Maintainer, scope write_repository), which
+# GitLab gives only to jobs of the release-bot environment (.bot in .gitlab-ci.yml). Pushes made
 # with CI_JOB_TOKEN can't be used: GitLab doesn't let it push, and its pushes start no pipelines.
 # LB_DRY_RUN=1 prints the push instead of running it.
 set -euo pipefail

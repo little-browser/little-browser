@@ -14,7 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 def jobs(ci):
     """Top-level keys of a GitLab CI file, each with the text of its block."""
-    parts = re.split(r"(?m)^([.\w-]+):\n", ci)
+    parts = re.split(r"(?m)^([.\w-]+):(?:[ \t]+#.*)?\n", ci)
     return dict(zip(parts[1::2], parts[2::2]))
 
 
@@ -58,6 +58,38 @@ class CiStagesTest(unittest.TestCase):
         for job in self.jobs:
             if not job.startswith(".") and job not in listed:
                 self.assertNotIn(self.stage(job), expected, job)
+
+    def test_only_the_release_bots_jobs_get_its_token(self):
+        # The infrastructure repository gives LB_BOT_TOKEN, which can push a release tag, to the
+        # jobs of this environment only. Its name, its template's and those of the two jobs that
+        # extend it are on these lines and no others, so no job takes it from them in another way
+        # (extends as a list, !reference).
+        code = re.sub(r"(?m)(^|[ \t]+)#.*$", "", self.ci)
+        names = r"(?<![\w.-])(release-bot(?!\.sh)|\.bot|upstream-watch|auto-tag)(?![\w-])"
+        lines = [line for line in code.split("\n") if re.search(names, line)]
+        self.assertEqual(lines, [
+            ".bot:",
+            "    name: release-bot",
+            "upstream-watch:",
+            "  extends: .bot",
+            '    - if: $CI_PIPELINE_SOURCE == "schedule" && $LB_SCHEDULE == "upstream-watch"',
+            "auto-tag:",
+            "  extends: .bot"])
+        # Nor under a name put together from variables, or from elsewhere: every environment is
+        # named here in full, and nothing is merged in, included or run in a child pipeline.
+        names = re.findall(r"(?m)^  environment:\n    name: (.+)$", code)
+        self.assertEqual(names, ["release-bot", "sync-store/dev", "sync-store/prod"])
+        self.assertEqual(len(re.findall(r"environment[\"']?\s*:", code)), len(names))
+        self.assertNotRegex(code, r"<<|\b(include|trigger)[\"']?\s*:")
+        self.assertRegex(self.jobs[".bot"],
+                         r"(?m)^  environment:\n    name: release-bot\n    action: access$")
+        bots = ["upstream-watch", "auto-tag"]
+        for job in bots:
+            # Its own environment would replace the template's.
+            self.assertNotRegex(self.jobs[job], r"(?m)^  environment:", job)
+        runs = [job for job, block in self.jobs.items()
+                if re.search(r"(?m)^    - .*release-bot\.sh (bump|tag)$", block)]
+        self.assertEqual(runs, bots)
 
     def test_a_newer_push_never_cancels_mains_pipeline(self):
         # auto-tag runs only in the pipeline of the push that moves the pins: no later one tags it.
