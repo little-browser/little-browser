@@ -601,7 +601,8 @@ page panel holds the menu.
   (this space's, then the other spaces' of the window's profile), with text the tabs it finds by
   name, page title or address; then Chromium's suggestions (history, bookmarks, the search). For a
   new tab, "this space" is the space it is for. A search for an incognito tab lists no tabs, only
-  Chromium's suggestions. Shift+Enter opens a new tab, as there is no new window.
+  Chromium's suggestions. A search left by showing another tab is over, as with Cancel; Shift+Enter
+  opens a new tab, as there is no new window.
 - **Swipe the bar sideways** → previous / next tab in the space, pinned first, then the others.
 - Tap the tab count → **home**, over the page.
 - Tap the space button → **spaces sheet** (as tall as its rows, a grab handle on top, as the page

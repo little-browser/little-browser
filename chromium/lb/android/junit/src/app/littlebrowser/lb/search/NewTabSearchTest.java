@@ -47,6 +47,20 @@ public class NewTabSearchTest {
         assertFalse(NewTabSearch.leftBehind(searched, searched));
     }
 
+    // A window made again while typing goes on with the search once, and only in that window.
+    @Test
+    public void aSearchGoesOnInTheWindowMadeAgain() {
+        Activity again = Robolectric.buildActivity(Activity.class).setup().get();
+        Activity other = Robolectric.buildActivity(Activity.class).setup().get();
+        assertFalse(NewTabSearch.takeResumed(again));
+        NewTabSearch.resume(again);
+        // Not on until the typing is back.
+        assertFalse(NewTabSearch.isOn(again));
+        assertFalse(NewTabSearch.takeResumed(other));
+        assertTrue(NewTabSearch.takeResumed(again));
+        assertFalse(NewTabSearch.takeResumed(again));
+    }
+
     // Cancel (the address losing focus without a pick) leaves no search on.
     @Test
     public void endingLeavesNoSearch() {

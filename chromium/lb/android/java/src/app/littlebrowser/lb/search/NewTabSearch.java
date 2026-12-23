@@ -26,6 +26,9 @@ import java.util.WeakHashMap;
 public final class NewTabSearch {
     private static final Set<Activity> sOn = Collections.newSetFromMap(new WeakHashMap<>());
 
+    /** Windows made again while typing in a search for a new tab, before the typing is back. */
+    private static final Set<Activity> sResuming = Collections.newSetFromMap(new WeakHashMap<>());
+
     private NewTabSearch() {}
 
     /** Starts a search for a new tab in {@code activity}'s window. */
@@ -36,6 +39,19 @@ public final class NewTabSearch {
     /** Ends {@code activity}'s search for a new tab, if one is on (picked or cancelled). */
     public static void end(Activity activity) {
         sOn.remove(activity);
+    }
+
+    /**
+     * {@code activity} is its window made again (a theme change), and what was typed in a search
+     * for a new tab is about to be put back: the search goes on with it.
+     */
+    public static void resume(Activity activity) {
+        sResuming.add(activity);
+    }
+
+    /** Whether the typing beginning in {@code activity} is a search made to {@link #resume}. */
+    public static boolean takeResumed(Activity activity) {
+        return sResuming.remove(activity);
     }
 
     /** Whether the search in {@code context}'s window is for a new tab. */

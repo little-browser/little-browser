@@ -198,9 +198,11 @@ public class LbPhoneShell {
         AllTabsView home = mAllTabs;
         boolean typing = isAddress(newFocus);
         if (typing && !isAddress(oldFocus)) {
+            // Begun before the window was made again (a theme change): what was typed is back too.
+            boolean resumed = NewTabSearch.takeResumed(mActivity);
             boolean forNewTab =
                     Home.typingIsForNewTab(
-                            NewTabSearch.isOn(mActivity),
+                            resumed || NewTabSearch.isOn(mActivity),
                             home != null && home.isShown(),
                             home != null && home.isForNewTab());
             String space = spaceOnScreen();
@@ -222,7 +224,7 @@ public class LbPhoneShell {
                 mActivity.getWindow().getDecorView().post(this::focusAddress);
             } else if (forNewTab) {
                 NewTabSearch.start(mActivity);
-                ((android.widget.EditText) newFocus).setText("");
+                if (!resumed) ((android.widget.EditText) newFocus).setText("");
             }
         } else if (!typing && isAddress(oldFocus)) {
             NewTabSearch.end(mActivity);

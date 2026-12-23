@@ -3519,6 +3519,11 @@ public class LbPhoneShellTest {
         return bar;
     }
 
+    private static android.widget.EditText addressIn(android.view.ViewGroup toolbar) {
+        return (android.widget.EditText)
+                ((android.view.ViewGroup) toolbar.getChildAt(1)).getChildAt(0);
+    }
+
     private static android.widget.ImageView plusIn(android.view.ViewGroup toolbar) {
         return (android.widget.ImageView)
                 ((android.view.ViewGroup) toolbar.getChildAt(2)).getChildAt(1);
@@ -3557,6 +3562,40 @@ public class LbPhoneShellTest {
         verify(chromiums, org.mockito.Mockito.times(2)).focusAddress();
         assertTrue(w.selector.isIncognitoSelected());
         app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+    }
+
+    // What was typed in a search for a new tab is back in the window made again (a theme change):
+    // it stays, and is for a new tab still. A search just begun starts blank.
+    @Test
+    public void aSearchForANewTabGoesOnInTheWindowMadeAgain() {
+        useFakes();
+        Window w = new Window("Default");
+        android.view.ViewGroup bar = toolbar(w.activity);
+        w.restored(w.tab("https://a1/", false)).start(bar.getChildAt(0));
+        android.widget.EditText address = addressIn(bar);
+        address.setText("wiki");
+        app.littlebrowser.lb.search.NewTabSearch.resume(w.activity);
+        moveFocus(w.activity, null, address);
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        assertEquals("wiki", address.getText().toString());
+        moveFocus(w.activity, address, null);
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        // The page's address, tapped then, is the page's.
+        moveFocus(w.activity, null, address);
+        assertFalse(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        moveFocus(w.activity, address, null);
+        app.littlebrowser.lb.search.NewTabSearch.start(w.activity);
+        moveFocus(w.activity, null, address);
+        assertEquals("", address.getText().toString());
+        moveFocus(w.activity, address, null);
+    }
+
+    private static void moveFocus(Activity activity, @Nullable View from, @Nullable View to) {
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                activity.getWindow().getDecorView().getViewTreeObserver(),
+                "dispatchOnGlobalFocusChange",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, from),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(View.class, to));
     }
 
     /** Has {@code w}'s incognito tabs take a new tab as Chromium does: added, then shown. */

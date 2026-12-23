@@ -1,20 +1,61 @@
 # Little Browser (Android): a search for a new tab (docs/ux.md §10: the address's ＋ and home's ＋)
-# opens what it picks in a new tab, made only then, so Cancel leaves no tab behind. The phone
-# shell starts and ends it (app.littlebrowser.lb.search.NewTabSearch); the omnibox already
-# depends on our Java (search-tabs-deps.patch). Chromium keeps what is being typed with its tab, to
-# go on when that tab shows again: the tab searched over is left with nothing typed.
+# opens what it picks in a new tab, made only then, so Cancel leaves no tab behind; so does a
+# suggestion's action that loads a page ("View your history"). The phone shell starts and ends it
+# (app.littlebrowser.lb.search.NewTabSearch); the omnibox already depends on our Java
+# (search-tabs-deps.patch). Chromium keeps what is being typed with its tab, to go on when that tab
+# shows again: the tab searched over is left with nothing typed, once something is picked or
+# another tab is shown. An activity recreated while typing (a theme change) has the typing back,
+# and the search is for a new tab still.
 
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -460,6 +460,9 @@ public class RootUiCoordinator
+     private final OneshotSupplierImpl<ToolbarManager> mToolbarManagerOneshotSupplier =
+             new OneshotSupplierImpl<>();
+     private ActivityRecreationController mActivityRecreationController;
++    // Little Browser: whether the search typed in as the activity is recreated is for a new tab.
++    private static final String LB_NEW_TAB_SEARCH = "lb_new_tab_search";
++    private boolean mLbNewTabSearch;
+     private @Nullable RestoreTabsFeatureHelper mRestoreTabsFeatureHelper;
+     protected @Nullable EdgeToEdgeController mEdgeToEdgeController;
+     private @Nullable ComposedBrowserControlsVisibilityDelegate
+@@ -2962,6 +2965,7 @@ public class RootUiCoordinator
+      */
+     public void prepareUiState() {
+         mActivityRecreationController.prepareUiState();
++        mLbNewTabSearch = app.littlebrowser.lb.search.NewTabSearch.isOn(mActivity);
+     }
+ 
+     /** Returns the content {@link View} currently shown in the side panel, if any. */
+@@ -2979,6 +2983,7 @@ public class RootUiCoordinator
+     public void onSaveInstanceState(Bundle outState) {
+         assert mTabModelSelectorSupplier.get() != null;
+         mActivityRecreationController.saveUiState(outState);
++        outState.putBoolean(LB_NEW_TAB_SEARCH, mLbNewTabSearch);
+         if (mExclusiveAccessManager != null) {
+             mExclusiveAccessManager.saveFullscreenState(outState);
+         }
+@@ -3010,6 +3015,10 @@ public class RootUiCoordinator
+      * @param savedInstanceState The {@link Bundle} that is used to restore the UI state.
+      */
+     public void restoreUiState(@Nullable Bundle savedInstanceState) {
++        // Little Browser: Chromium has what was typed back; the search is for a new tab still.
++        if (savedInstanceState != null && savedInstanceState.getBoolean(LB_NEW_TAB_SEARCH)) {
++            app.littlebrowser.lb.search.NewTabSearch.resume(mActivity);
++        }
+         mActivityRecreationController.restoreUiState(savedInstanceState);
+     }
+ 
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
-@@ -1158,6 +1158,22 @@
+@@ -1154,7 +1154,22 @@ public class LocationBarMediator
              // side is initialized
              assert mNativeInitialized : "Loading URL before native side initialized";
  
 +            // Little Browser: a search for a new tab (the address's or home's ＋) opens its pick
 +            // in a new tab, made only now (app.littlebrowser.lb.search.NewTabSearch).
 +            FuseboxSessionState lbSearched = null;
-+            if (app.littlebrowser.lb.search.NewTabSearch.takeForLoad(mContext)
-+                    && !omniboxLoadUrlParams.openInNewWindow) {
++            if (app.littlebrowser.lb.search.NewTabSearch.takeForLoad(mContext)) {
 +                lbSearched = FuseboxSessionState.from(mLocationBarDataProvider);
 +                omniboxLoadUrlParams = lbInNewTab(omniboxLoadUrlParams);
 +            }
@@ -29,7 +70,8 @@
 +                }
                  // Without the following postDelayedTask, focusCurrentTab runs on the critical path
                  // of navigation. The following code postpones running focusCurrentTab and
-@@ -1170,6 +1186,20 @@
+                 // prioritizes running navigation code.
+@@ -1166,6 +1181,20 @@ public class LocationBarMediator
          }
      }
  
@@ -50,3 +92,74 @@
      /* package */ boolean didFocusUrlFromFakebox() {
          // Retrieve state for the tab in case we are in the process of activating the input session.
          var state = FuseboxSessionState.from(mLocationBarDataProvider);
+@@ -3012,7 +3041,21 @@ public class LocationBarMediator
+     @Override
+     public void onTabChanged(@Nullable Tab previousTab) {
+         boolean hadActiveInput = mCurrentInput != null;
++        // Little Browser: another tab shown leaves a search for a new tab, and what was typed goes
++        // with it: Chromium keeps it with the tab searched over, and would have it back there as
++        // an edit of that page's address.
++        boolean lbSearchLeft =
++                hadActiveInput && app.littlebrowser.lb.search.NewTabSearch.isOn(mContext);
+         suspendInput();
++        if (lbSearchLeft && previousTab != null && !previousTab.isDestroyed()) {
++            FuseboxSessionState lbSearched =
++                    previousTab.getUserDataHost().getUserData(FuseboxSessionState.class);
++            if (lbSearched != null
++                    && app.littlebrowser.lb.search.NewTabSearch.leftBehind(
++                            lbSearched, FuseboxSessionState.from(mLocationBarDataProvider))) {
++                lbSearched.deactivate();
++            }
++        }
+ 
+         // Restore the saved tab state.
+         FuseboxSessionState state = FuseboxSessionState.from(mLocationBarDataProvider);
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java
+@@ -286,6 +286,12 @@ class AutocompleteMediator
+         mSuggestionModels = mListPropertyModel.get(SuggestionListProperties.SUGGESTION_MODELS);
+         mOmniboxActionDelegate = omniboxActionDelegate;
+         mOmniboxActionDelegate.setOnKeywordModeEnteredCb(this::onKeywordModeEntered);
++        // Little Browser: a suggestion's action in a search for a new tab loads as a pick does.
++        mOmniboxActionDelegate.setLbLoadPick(
++                url ->
++                        delegate.loadUrl(
++                                new OmniboxLoadUrlParams.Builder(url, PageTransition.TYPED)
++                                        .build()));
+         mWindowAndroid = windowAndroid;
+         mEmbedder = embedder;
+         mDropdownViewInfoListBuilder =
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/action/OmniboxActionDelegateImpl.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/action/OmniboxActionDelegateImpl.java
+@@ -54,6 +54,7 @@ public class OmniboxActionDelegateImpl implements OmniboxActionDelegate {
+     private final Supplier<@Nullable TabWindowManager> mTabWindowManagerSupplier;
+     private final BringTabToFrontCallback mBringTabToFrontCallback;
+     private @Nullable Consumer<@Nullable SiteSearchData> mOnKeywordModeEnteredCb;
++    private @Nullable Consumer<String> mLbLoadPick;
+ 
+     public OmniboxActionDelegateImpl(
+             Context context,
+@@ -106,6 +107,11 @@ public class OmniboxActionDelegateImpl implements OmniboxActionDelegate {
+ 
+     @Override
+     public void loadPageInCurrentTab(String url) {
++        // Little Browser: in a search for a new tab, in that tab, not over the shown page.
++        if (mLbLoadPick != null && app.littlebrowser.lb.search.NewTabSearch.isOn(mContext)) {
++            mLbLoadPick.accept(url);
++            return;
++        }
+         var tab = mTabSupplier.get();
+         if (tab != null && tab.isUserInteractable()) {
+             tab.loadUrl(new LoadUrlParams(url));
+@@ -148,6 +154,11 @@ public class OmniboxActionDelegateImpl implements OmniboxActionDelegate {
+         }
+     }
+ 
++    /** Little Browser: how the search loads what is picked in it. */
++    public void setLbLoadPick(Consumer<String> loadPick) {
++        mLbLoadPick = loadPick;
++    }
++
+     public void setOnKeywordModeEnteredCb(
+             @Nullable Consumer<@Nullable SiteSearchData> onKeywordModeEnteredCb) {
+         mOnKeywordModeEnteredCb = onKeywordModeEnteredCb;
