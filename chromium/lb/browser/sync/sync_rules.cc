@@ -183,6 +183,12 @@ bool JoinReplace::TakeForRestore() {
 PendingPhrase::PendingPhrase() = default;
 PendingPhrase::~PendingPhrase() = default;
 
+void PendingPhrase::Ended(const std::vector<std::string>& words) {
+  if (words_ == words) {
+    Clear();
+  }
+}
+
 bool KeepsMirrorTarget(SyncState state, int asked_group, int group) {
   return state == SyncState::kOn && asked_group == group;
 }

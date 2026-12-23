@@ -290,6 +290,20 @@ TEST(PendingPhraseTest, WordsStayUntilShown) {
   EXPECT_TRUE(pending.words().empty());
 }
 
+TEST(PendingPhraseTest, WordsOfAPhraseThatEndedGoButNotNewerOnes) {
+  PendingPhrase pending;
+  pending.Made({"abandon", "ability"});
+  const std::vector<std::string> asked = pending.words();
+  // A new phrase is made while the service looks at the first.
+  pending.Made({"zoo"});
+  pending.Ended(asked);
+  EXPECT_EQ(pending.words(), std::vector<std::string>{"zoo"});
+  pending.Ended({});
+  EXPECT_EQ(pending.words(), std::vector<std::string>{"zoo"});
+  pending.Ended({"zoo"});
+  EXPECT_TRUE(pending.words().empty());
+}
+
 TEST(SyncRulesTest, AMirrorTargetCountsOnlyForTheGroupItWasAskedOf) {
   EXPECT_TRUE(KeepsMirrorTarget(SyncState::kOn, 3, 3));
   EXPECT_FALSE(KeepsMirrorTarget(SyncState::kOff, 3, 3));

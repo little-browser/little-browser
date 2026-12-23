@@ -144,7 +144,7 @@ class SyncService {
   // forgets the group. On a removed device it only forgets the group.
   void TurnOff();
   // Removes another device: its token goes from the store, and the next check starts a new epoch
-  // without it.
+  // without it. The group's recovery phrase ends.
   void RemoveDevice(const std::string& id);
   // Names a device of the group, this one or another ("My work laptop"): every device shows the
   // name once it has synced. `done` gets whether it changed (not for a name that is empty once
@@ -180,8 +180,8 @@ class SyncService {
   // Restoring a group from its recovery phrase (docs/design.md section 8.7), as typed: 24 words,
   // each whole or by its first four letters. While sync is off here, as a new device named
   // `device_name`, through this device's sync store: `done` gets kJoined, kNotACode (the words
-  // aren't a phrase), kRefused (the phrase opens no group there, or was replaced or removed) or
-  // kUnreachable. CancelJoin stops it.
+  // aren't a phrase), kRefused (the phrase opens no group there: it was replaced or removed, or
+  // ended with a device's removal) or kUnreachable. CancelJoin stops it.
   void RestoreWithPhrase(const std::string& words,
                          const std::string& device_name,
                          base::OnceCallback<void(SyncJoinResult)> done);
@@ -213,12 +213,15 @@ class SyncService {
   // Whether the group had profile `profile_id` when this device began to replace its copy.
   bool GroupHadProfile(const std::string& profile_id) const;
 
-  // Whether the group has a recovery phrase, made on any of its devices.
+  // Whether the group has a recovery phrase, made on any of its devices. By the time `done` runs,
+  // PendingRecoveryPhrase has no words of one that is no longer the group's: a page asks this
+  // before it shows them.
   void HasRecoveryPhrase(base::OnceCallback<void(bool)> done);
   // Makes the group's recovery phrase, or a new one that replaces it, while sync is on: its
   // token goes on the store, then the group's next epoch is sealed to it and the old phrase's
-  // token comes off. `done` gets the 24 words to show, or none when the store couldn't be reached
-  // or refused (nothing changed then). Right after Turn on sync, it waits for the first check.
+  // token comes off. `done` gets the 24 words to show, or none when the group has no new phrase:
+  // the store couldn't be reached or refused, or the group's record of its phrase can't be
+  // replaced. Right after Turn on sync, it waits for the first check.
   // The words are kept (PendingRecoveryPhrase) until a page says it showed them.
   void MakeRecoveryPhrase(base::OnceCallback<void(std::vector<std::string>)> done);
   // The words of the last phrase made that no page has shown yet (one closed while it was being

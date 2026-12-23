@@ -369,21 +369,26 @@ public final class Sync {
     /**
      * Restores a group from its recovery phrase as typed (24 words, each whole or by its first four
      * letters) while sync is off, as {@code deviceName}. {@code done} gets {@link #JOINED}, {@link
-     * #NOT_A_CODE} (the words aren't a phrase), {@link #REFUSED} (it opens no group, or was replaced
-     * or removed) or {@link #UNREACHABLE}. {@link #cancelJoin} stops it.
+     * #NOT_A_CODE} (the words aren't a phrase), {@link #REFUSED} (it opens no group: it was
+     * replaced or removed, or ended with a device's removal) or {@link #UNREACHABLE}. {@link
+     * #cancelJoin} stops it.
      */
     public static void restore(String words, String deviceName, Callback<Integer> done) {
         SyncJni.get().restore(words, deviceName, done);
     }
 
-    /** Whether the group has a recovery phrase. */
+    /**
+     * Whether the group has a recovery phrase. By the time it answers, {@link
+     * #pendingRecoveryPhrase} has no words of one that is no longer the group's: a page asks this
+     * before it shows them.
+     */
     public static void hasRecoveryPhrase(Callback<Boolean> done) {
         SyncJni.get().hasRecoveryPhrase(done);
     }
 
     /**
      * Makes the group's recovery phrase, or a new one that replaces it: {@code done} gets its 24
-     * words, or none when the servers couldn't be reached.
+     * words, or none when no phrase was made.
      */
     public static void makeRecoveryPhrase(Callback<String[]> done) {
         SyncJni.get().makeRecoveryPhrase(done);

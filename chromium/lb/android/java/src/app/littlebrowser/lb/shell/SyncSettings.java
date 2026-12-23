@@ -82,11 +82,8 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     /** A recovery phrase is being made: the page says so, and another tap does nothing. */
     private static boolean sMakingPhrase;
 
-    /**
-     * A made phrase's words, kept until a page shows them (none: making it failed); null when
-     * there are none to show.
-     */
-    private static String @Nullable [] sPhraseWords;
+    /** Making a recovery phrase failed, and no page has said so yet. */
+    private static boolean sPhraseFailed;
 
     /**
      * What happens to this phone's own data on the next join (asked first when it has some):
@@ -173,10 +170,14 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         if (card != null) card.update(Sync.status(), Sync.lastSynced());
     }
 
-    /** Sync changed, or the page shows: the rows, then a made phrase's words to show. */
+    /**
+     * Sync changed, or the page shows: the rows, then a made phrase's words to show. The service
+     * looks at the group's phrase first, and forgets words that aren't its any more: a device
+     * removed since they were made ended it.
+     */
     private void changed() {
         show();
-        showMadePhrase();
+        if (hasPhraseWords()) Sync.hasRecoveryPhrase(has -> showMadePhrase());
     }
 
     @Override
@@ -360,7 +361,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         sOfferPhrase = false;
         sReplace = false;
         sMakingPhrase = false;
-        sPhraseWords = null;
+        sPhraseFailed = false;
     }
 
     /** What restoring's end says, or 0 when there is nothing to say. */
@@ -441,8 +442,8 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * Makes the group's recovery phrase, or a new one, unless one is being made: its words are
-     * kept until a page shows them, whichever page shows when they come.
+     * Makes the group's recovery phrase, or a new one, unless one is being made: the service keeps
+     * its words until a page shows them, whichever page shows when they come.
      */
     static void makePhrase() {
         if (sMakingPhrase) return;
@@ -450,7 +451,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         Sync.makeRecoveryPhrase(
                 words -> {
                     sMakingPhrase = false;
-                    sPhraseWords = words;
+                    sPhraseFailed = words.length == 0;
                     Sync.notifyObservers();
                 });
     }
@@ -459,19 +460,20 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         return sMakingPhrase;
     }
 
+    /** Whether a page has a made phrase's words to show, or that making it failed. */
+    static boolean hasPhraseWords() {
+        return sPhraseFailed || Sync.pendingRecoveryPhrase().length > 0;
+    }
+
     /**
-     * The words of a phrase made and not yet shown, taking them (an empty list: making it failed);
-     * null when there are none. Words the service kept from a phrase this process didn't see made
-     * count too; the service forgets them once taken.
+     * The words of a phrase made and not yet shown, taking them: the service then forgets them. An
+     * empty list when making it failed; null when there are none.
      */
     static String @Nullable [] takePhraseWords() {
-        String[] words = sPhraseWords;
-        sPhraseWords = null;
-        if (words == null) {
-            String[] pending = Sync.pendingRecoveryPhrase();
-            if (pending.length > 0) words = pending;
-        }
-        if (words != null && words.length > 0) Sync.recoveryPhraseShown();
+        if (!hasPhraseWords()) return null;
+        sPhraseFailed = false;
+        String[] words = Sync.pendingRecoveryPhrase();
+        if (words.length > 0) Sync.recoveryPhraseShown();
         return words;
     }
 

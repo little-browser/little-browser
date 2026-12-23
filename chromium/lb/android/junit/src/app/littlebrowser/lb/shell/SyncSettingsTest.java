@@ -960,21 +960,70 @@ public class SyncSettingsTest {
         SyncSettings.makePhrase();
         ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
         verify(mSync).makeRecoveryPhrase(made.capture());
+        serviceKeepsWords("abandon", "ability");
         made.getValue().onResult(new String[] {"abandon", "ability"});
         DialogActivity activity = host(new SyncSettings());
+        answerHasPhrase();
         assertEquals(1, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
         verify(mSync).recoveryPhraseShown();
         // Shown once.
         assertEquals(null, SyncSettings.takePhraseWords());
     }
 
+    /** The service has {@code words} of a phrase that no page has shown, until one does. */
+    private void serviceKeepsWords(String... words) {
+        doReturn(words).when(mSync).pendingRecoveryPhrase();
+        doAnswer(
+                        call -> {
+                            doReturn(new String[0]).when(mSync).pendingRecoveryPhrase();
+                            return null;
+                        })
+                .when(mSync)
+                .recoveryPhraseShown();
+    }
+
+    /** The service answers every page that asked whether the group has a phrase: it has. */
+    @SuppressWarnings("unchecked")
+    private void answerHasPhrase() {
+        ArgumentCaptor<Callback<Boolean>> answer = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync, atLeastOnce()).hasRecoveryPhrase(answer.capture());
+        for (Callback<Boolean> done : answer.getAllValues()) done.onResult(true);
+    }
+
     @Test
-    public void wordsTheServiceKeptShowOnThePage() {
+    public void wordsTheServiceKeptShowOnThePageOnceItLookedAtThem() {
         doReturn(Sync.ON).when(mSync).state();
-        doReturn(new String[] {"abandon", "ability"}).when(mSync).pendingRecoveryPhrase();
+        serviceKeepsWords("abandon", "ability");
         DialogActivity activity = host(new SyncSettings());
-        assertEquals(1, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
+        String title = mContext.getString(R.string.lb_sync_phrase);
+        assertEquals(0, titled(activity, title).size());
+        verify(mSync, never()).recoveryPhraseShown();
+        answerHasPhrase();
+        assertEquals(1, titled(activity, title).size());
         verify(mSync).recoveryPhraseShown();
+    }
+
+    @Test
+    public void wordsStayForTheNextPageWhenThisOneIsLeftBeforeTheServiceAnswers() {
+        doReturn(Sync.ON).when(mSync).state();
+        serviceKeepsWords("abandon", "ability");
+        DialogActivity activity = host(new SyncSettings());
+        mHost.stop();
+        answerHasPhrase();
+        assertEquals(0, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
+        verify(mSync, never()).recoveryPhraseShown();
+    }
+
+    @Test
+    public void theWordsOfAPhraseThatEndedArentShown() {
+        doReturn(Sync.ON).when(mSync).state();
+        serviceKeepsWords("abandon", "ability");
+        DialogActivity activity = host(new SyncSettings());
+        // A device was removed since they were made: the service forgets them as it looks.
+        doReturn(new String[0]).when(mSync).pendingRecoveryPhrase();
+        answerHasPhrase();
+        assertEquals(0, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
+        verify(mSync, never()).recoveryPhraseShown();
     }
 
     @SuppressWarnings("unchecked")
@@ -986,5 +1035,20 @@ public class SyncSettingsTest {
         made.getValue().onResult(new String[0]);
         assertEquals(0, SyncSettings.takePhraseWords().length);
         verify(mSync, never()).recoveryPhraseShown();
+        // Said once.
+        assertEquals(null, SyncSettings.takePhraseWords());
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void aPageSaysThatMakingAPhraseFailed() {
+        doReturn(Sync.ON).when(mSync).state();
+        SyncSettings.makePhrase();
+        ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync).makeRecoveryPhrase(made.capture());
+        made.getValue().onResult(new String[0]);
+        DialogActivity activity = host(new SyncSettings());
+        answerHasPhrase();
+        assertEquals(1, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
     }
 }

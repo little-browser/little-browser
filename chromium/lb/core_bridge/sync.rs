@@ -235,10 +235,12 @@ mod ffi {
     struct SyncRecovery {
         /// The 24 words to show; empty when it didn't work.
         words: Vec<String>,
-        /// What takes the old phrase's token off the store: send it whatever the answer (an
+        /// What takes a token off the store that no phrase of the group has: the old phrase's, or
+        /// the new one's when that didn't become the group's. Send it with or without words (an
         /// empty method for none).
-        remove_old: SyncRequest,
-        /// Why it didn't work: "unreachable" or "refused"; "" when it did.
+        remove_token: SyncRequest,
+        /// Why it didn't work: "unreachable" or "refused" (by the store, or because another device
+        /// holds the group's phrase in place); "" when it did.
         failure: String,
     }
 
@@ -621,6 +623,9 @@ mod ffi {
 
         /// Whether the group has a recovery phrase.
         fn has_recovery(self: &SyncSession) -> bool;
+        /// Whether `words`, a phrase made here, are still the group's: neither a newer phrase nor
+        /// a device's removal ended it.
+        fn is_the_groups_phrase(self: &SyncSession, words: &Vec<String>) -> bool;
         /// Making a recovery phrase (or a new one replacing the last): what lets its token in on
         /// the store, to send and pass the answer to `recovery_added` (an empty method when sync
         /// isn't on).
@@ -1743,6 +1748,12 @@ impl SyncSession {
         self.driver.as_ref().is_some_and(|d| d.engine().has_recovery())
     }
 
+    fn is_the_groups_phrase(&self, words: &Vec<String>) -> bool {
+        let phrase = RecoveryPhrase::parse(B, &words.join(" ")).ok();
+        let both = self.driver.as_ref().zip(phrase);
+        both.is_some_and(|(d, phrase)| recovery::is_the_groups(B, d, &phrase))
+    }
+
     fn recovery_start(&mut self) -> SyncRequest {
         let Some(d) = &self.driver else {
             return empty_request();
@@ -1762,7 +1773,7 @@ impl SyncSession {
     ) -> SyncRecovery {
         let failed = |why: &str| SyncRecovery {
             words: vec![],
-            remove_old: empty_request(),
+            remove_token: empty_request(),
             failure: why.to_string(),
         };
         let (Some(phrase), Some(d)) = (self.phrase.take(), &mut self.driver) else {
@@ -1778,12 +1789,14 @@ impl SyncSession {
             }
             _ => return failed("unreachable"),
         }
-        let remove_old = recovery::use_phrase(B, d, &phrase, now_ms)
-            .map(to_request)
-            .unwrap_or_else(empty_request);
+        let used = recovery::use_phrase(B, d, &phrase, now_ms);
+        let remove_token = used.remove_token.map_or_else(empty_request, to_request);
+        if !used.is_the_groups {
+            return SyncRecovery { remove_token, ..failed("refused") };
+        }
         SyncRecovery {
             words: phrase.words(B).into_iter().map(str::to_string).collect(),
-            remove_old,
+            remove_token,
             failure: String::new(),
         }
     }

@@ -173,7 +173,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_inactive">Hasn\'t synced for 90 days; it catches up when it\'s back.</string>
     <string name="lb_sync_wrong_clock">Its clock is wrong.</string>
     <string name="lb_sync_remove_title">Remove %1$s?</string>
-    <string name="lb_sync_remove_confirm">It keeps what it already synced but gets nothing new. If it was lost or stolen, erase it with Find My or Find My Device.</string>
+    <string name="lb_sync_remove_confirm">It keeps what it already synced but gets nothing new. If it was lost or stolen, erase it with Find My or Find My Device. If you have a recovery phrase, it stops working: make a new one afterwards.</string>
     <string name="lb_sync_remove">Remove</string>
     <string name="lb_sync_add_device">Add a device</string>
     <string name="lb_sync_add_device_summary">Shows a code to type on the device to add.</string>
@@ -245,7 +245,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_phrase_write">Write these 24 words down, in order, and keep them somewhere safe. If you lose all your devices, they get back what you synced on a new one. Anyone who has them can read it, so don\'t share them or keep them on this phone.</string>
     <string name="lb_sync_phrase_written">I wrote them down</string>
     <string name="lb_sync_phrase_making">Making a recovery phrase…</string>
-    <string name="lb_sync_phrase_failed">Little Browser\'s servers can\'t be reached right now, so no phrase was made. Try again in a moment.</string>
+    <string name="lb_sync_phrase_failed">No recovery phrase was made. Little Browser\'s servers may be out of reach: try again in a moment.</string>
     <string name="lb_sync_restore">Use a recovery phrase</string>
     <string name="lb_sync_restore_summary">Lost all your devices? Type your recovery phrase to get back what you synced.</string>
     <string name="lb_sync_restore_intro">Type your 24-word recovery phrase. The first four letters of each word are enough.</string>
@@ -253,7 +253,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_restoring">Restoring…</string>
     <string name="lb_sync_restore_not_a_phrase">Those words aren\'t a recovery phrase. Check each word and its place, and try again.</string>
     <string name="lb_sync_restore_unreachable">Little Browser\'s servers can\'t be reached right now. Try again in a moment.</string>
-    <string name="lb_sync_restore_refused">That phrase doesn\'t open anything on Little Browser\'s servers. It may have been replaced by a newer one, or removed.</string>
+    <string name="lb_sync_restore_refused">That phrase doesn\'t open anything on Little Browser\'s servers. It may have been replaced by a newer one or removed, or a device was removed from sync since.</string>
     <string name="lb_sync_join_on">Sync is already on here. To join another group, turn it off first.</string>
     <!-- Auto-archive (docs/ux.md §6; the question §12). -->
     <string name="lb_archived_tabs">Archived tabs</string>

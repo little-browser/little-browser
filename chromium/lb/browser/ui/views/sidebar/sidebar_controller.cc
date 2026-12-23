@@ -2891,7 +2891,8 @@ void SidebarController::SeedDemoData() {
             }
             if (demo == "sync-dialog" || demo == "sync-pairing" || demo == "sync-join" ||
                 demo == "sync-type" || demo == "sync-offer" || demo == "sync-phrase" ||
-                demo == "sync-restore" || demo == "sync-data" || demo == "sync-turn-on") {
+                demo == "sync-restore" || demo == "sync-data" || demo == "sync-turn-on" ||
+                demo == "sync-remove") {
               RunSyncDialogDemo(self->browser(), demo == "sync-pairing" ? SyncDialogDemo::kAddDevice
                                                  : demo == "sync-join"  ? SyncDialogDemo::kJoin
                                                  : demo == "sync-type"  ? SyncDialogDemo::kType
@@ -2902,6 +2903,7 @@ void SidebarController::SeedDemoData() {
                                                  : demo == "sync-data" ? SyncDialogDemo::kData
                                                  : demo == "sync-turn-on"
                                                      ? SyncDialogDemo::kTurnOn
+                                                 : demo == "sync-remove" ? SyncDialogDemo::kRemove
                                                      : SyncDialogDemo::kOpen);
               return;
             }

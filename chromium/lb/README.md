@@ -105,7 +105,7 @@ lb/browser/ui/views/sync/sync_dialog.*  Settings → Sync (the command bar's "Sy
                                     per kind of data, turn off;
                                     --lb-sidebar-demo=sync-dialog, =sync-pairing, =sync-join,
                                     =sync-offer, =sync-type, =sync-phrase, =sync-restore,
-                                    =sync-data, =sync-turn-on (below)
+                                    =sync-data, =sync-turn-on, =sync-remove (below)
 lb/browser/media/auto_pip.*         auto-PiP's first-run question and its setting, every platform (unit tested)
 lb/browser/media/auto_pip_rules.*   //lb:media_rules: which player pops out, Ask counting as Allow,
                                     which parking tab stays awake (unit tested)
@@ -629,7 +629,12 @@ prominent one, right of Cancel on one row, as Join another group's Leave and joi
 with Show a new code, after a check ends ("result stays PASS"); then presses Leave and join and
 logs whether "Leaving…" had no Done and, once this device left its group, joining asks for the
 other group's code or what happens to this device's data ("leave and join PASS"): the demo leaves
-the group;
+the group; `=sync-remove`, in a user data directory whose group has another device (run
+`=sync-offer` and `=sync-type` first), asks to remove that device, makes a recovery phrase while
+the question shows, so that no page shows its words, and logs them, then clicks Remove and logs
+whether the question says that the phrase ends, the words were still kept until then and are shown
+by no page after it, the page says there is no phrase, and the list has a device less ("lb demo
+sync-remove: PASS …"): `=sync-restore` with those words then has to be refused;
 `=ad-blocker`, on a fresh profile (it counts the first-run questions as answered), waits for the
 filter lists, then on example.com an ad script must be blocked and a CDN script load, no per-site
 record may be kept and the console must show none of Chrome's abusive-ads messages; with a

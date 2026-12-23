@@ -365,15 +365,28 @@ class SyncWorker {
     return error;
   }
 
-  bool HasRecovery() { return session_ && (*session_)->has_recovery(); }
+  // Whether the group has a recovery phrase, and whether `made`, the words of one made here, are
+  // still its.
+  struct Phrase {
+    bool has = false;
+    bool made_is_the_groups = false;
+  };
+
+  Phrase LookAtPhrase(const std::vector<std::string>& made) {
+    if (!session_) {
+      return {};
+    }
+    return {(*session_)->has_recovery(),
+            (*session_)->is_the_groups_phrase(ToRustStrings(made))};
+  }
 
   // Making a recovery phrase: what lets its token in on the store.
   core::SyncRequest RecoveryStart() {
     return session_ ? (*session_)->recovery_start() : core::SyncRequest{};
   }
 
-  // The store's answer to RecoveryStart's request: the words, and what takes the old phrase's
-  // token off. Saved once the group is sealed to it.
+  // The store's answer to RecoveryStart's request: the words, and what takes a token that no
+  // phrase of the group has off the store.
   core::SyncRecovery RecoveryAdded(bool has_answer,
                                    uint16_t status,
                                    std::vector<std::pair<std::string, std::string>> headers,
@@ -384,9 +397,7 @@ class SyncWorker {
     rust::Vec<core::SyncHeader> rust_headers = ToRustHeaders(std::move(headers));
     core::SyncRecovery made = (*session_)->recovery_added(
         has_answer, status, std::move(rust_headers), ToBytes(body), NowMs());
-    if (std::string(made.failure).empty()) {
-      Save();
-    }
+    Save();
     return made;
   }
 
@@ -879,7 +890,11 @@ class SyncService::Impl {
   }
 
   void HasRecoveryPhrase(base::OnceCallback<void(bool)> done) {
-    worker_.AsyncCall(&SyncWorker::HasRecovery).Then(std::move(done));
+    const std::vector<std::string>& made = pending_phrase_.words();
+    worker_.AsyncCall(&SyncWorker::LookAtPhrase)
+        .WithArgs(made)
+        .Then(base::BindOnce(&Impl::OnPhraseLookedAt, weak_.GetWeakPtr(), made,
+                             std::move(done)));
   }
 
   // Making a recovery phrase, one at a time, once the group is on the store: right after sync is
@@ -1219,6 +1234,15 @@ class SyncService::Impl {
                                   std::move(then)));
   }
 
+  void OnPhraseLookedAt(const std::vector<std::string>& made,
+                        base::OnceCallback<void(bool)> done,
+                        SyncWorker::Phrase phrase) {
+    if (!phrase.made_is_the_groups) {
+      pending_phrase_.Ended(made);
+    }
+    std::move(done).Run(phrase.has);
+  }
+
   void StartPhrase() {
     worker_.AsyncCall(&SyncWorker::RecoveryStart)
         .Then(base::BindOnce(&Impl::SendPhraseToken, weak_.GetWeakPtr()));
@@ -1239,14 +1263,16 @@ class SyncService::Impl {
   }
 
   // The group is sealed to the phrase from the next check on, which goes now; the old phrase's
-  // token comes off first.
+  // token comes off first. So does the new one's when it didn't become the group's (no words).
   void OnPhraseAdded(core::SyncRecovery made) {
     std::vector<std::string> words;
     for (const rust::String& w : made.words) {
       words.push_back(ToString(w));
     }
+    SendThen(words.empty() ? base::DoNothing()
+                           : base::BindOnce(&Impl::CheckNow, weak_.GetWeakPtr()),
+             std::move(made.remove_token));
     if (!words.empty()) {
-      SendThen(base::BindOnce(&Impl::CheckNow, weak_.GetWeakPtr()), std::move(made.remove_old));
       // Kept until a page shows them: the old phrase stops working whether or not one does.
       pending_phrase_.Made(words);
     }

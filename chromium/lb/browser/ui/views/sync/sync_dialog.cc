@@ -125,7 +125,8 @@ constexpr char16_t kTurnOff[] = u"Turn off sync on this device";
 constexpr char16_t kRemoveAskPrefix[] = u"Remove ";
 constexpr char16_t kRemoveAskSuffix[] =
     u"? It keeps what it already synced but gets nothing new. If it was lost or stolen, erase it "
-    u"with Find My or Find My Device.";
+    u"with Find My or Find My Device. If you have a recovery phrase, it stops working: make a new "
+    u"one afterwards.";
 constexpr char16_t kCancel[] = u"Cancel";
 constexpr char16_t kAddType[] =
     u"On the device to add, open Settings → Sync, choose Join with another device and type this "
@@ -216,7 +217,7 @@ constexpr char16_t kPhraseWrite[] =
     u"don't share them or keep them on this computer.";
 constexpr char16_t kPhraseWritten[] = u"I wrote them down";
 constexpr char16_t kPhraseFailed[] =
-    u"Little Browser's servers can't be reached right now, so no phrase was made. Try again in a "
+    u"No recovery phrase was made. Little Browser's servers may be out of reach: try again in a "
     u"moment.";
 constexpr char16_t kRestoreAsk[] = u"Lost all your devices?";
 constexpr char16_t kRestore[] = u"Use a recovery phrase";
@@ -229,7 +230,7 @@ constexpr char16_t kRestoreNotAPhrase[] =
     u"Those words aren't a recovery phrase. Check each word and its place, and try again.";
 constexpr char16_t kRestoreRefused[] =
     u"That phrase doesn't open anything on Little Browser's servers. It may have been replaced by "
-    u"a newer one, or removed.";
+    u"a newer one or removed, or a device was removed from sync since.";
 
 // Each switch's name (docs/ux.md section 15), in SyncData's order.
 // Each kind's switch, by its value.
@@ -446,6 +447,9 @@ class SyncDialog : public BrowserModalDialog,
     }
     return false;
   }
+
+  // Asks whether to remove device `id` (the sync-remove demo).
+  void AskRemoveForDemo(const std::string& id, const std::u16string& name) { AskRemove(id, name); }
 
   // Which lines the status card drew (the sync-turn-on demo).
   const base::flat_set<SyncStatusCard::Line>& LinesDrawnForDemo() const {
@@ -1557,7 +1561,7 @@ class SyncDialog : public BrowserModalDialog,
 // it. Either way, once in the group, PASS when a check after joining finds the group's other
 // device, FAIL if none does within two minutes. sync-offer (sync on) shows a code to type; the
 // dialog logs it and the rest. sync-phrase turns sync on if it is off, then makes a recovery
-// phrase and logs its words.
+// phrase and logs its words. sync-remove (sync on, another device in the group) removes that device.
 class DialogDemo : public SyncObserver {
  public:
   DialogDemo(SyncDialogDemo demo, std::string code, Profile* profile)
@@ -1591,6 +1595,10 @@ class DialogDemo : public SyncObserver {
     }
     if (demo_ == SyncDialogDemo::kTurnOn) {
       PressTurnOn(state);
+      return;
+    }
+    if (demo_ == SyncDialogDemo::kRemove) {
+      StartRemoving(state);
       return;
     }
     if (!pressed_ && g_open_dialog && demo_ == SyncDialogDemo::kOffer && state == SyncState::kOn) {
@@ -1923,6 +1931,86 @@ class DialogDemo : public SyncObserver {
     delete this;
   }
 
+  // sync-remove: once this device has synced, asks whether to remove another one of the group.
+  void StartRemoving(SyncState state) {
+    if (pressed_) {
+      return;
+    }
+    if (!g_open_dialog || state != SyncState::kOn || !SyncService::Get().ready() ||
+        SyncService::Get().last_synced().is_null()) {
+      if (!deadline_.IsRunning()) {
+        deadline_.Start(FROM_HERE, base::Seconds(60),
+                        base::BindOnce(&DialogDemo::NeverSynced, base::Unretained(this)));
+      }
+      return;
+    }
+    deadline_.Stop();
+    pressed_ = true;
+    SyncService::Get().RemoveObserver(this);
+    SyncService::Get().Devices(base::BindOnce(&DialogDemo::AskToRemove, base::Unretained(this)));
+  }
+
+  void NeverSynced() {
+    LOG(WARNING) << "lb demo sync-remove: FAIL: sync isn't on, or didn't sync within a minute";
+    delete this;
+  }
+
+  void AskToRemove(std::vector<SyncDeviceInfo> devices) {
+    const auto other = std::ranges::find(devices, false, &SyncDeviceInfo::this_device);
+    if (!g_open_dialog || other == devices.end()) {
+      LOG(WARNING) << "lb demo sync-remove: FAIL: no other device";
+      delete this;
+      return;
+    }
+    devices_before_ = devices.size();
+    g_open_dialog->AskRemoveForDemo(other->id, base::UTF8ToUTF16(other->name));
+    checks_.Check(g_open_dialog->TextForDemo().contains(
+                      u"If you have a recovery phrase, it stops working"),
+                  "says_the_phrase_ends");
+    // Made while the question shows: no page shows its words, which wait for the next to open.
+    SyncService::Get().MakeRecoveryPhrase(
+        base::BindOnce(&DialogDemo::LookAtPhrase, base::Unretained(this)));
+  }
+
+  void LookAtPhrase(std::vector<std::string> words) {
+    // For the restoring device's demo (--lb-sync-code), which has to be refused.
+    LOG(WARNING) << "lb demo sync-remove: words " << base::JoinString(words, " ");
+    checks_.Check(words.size() == 24, "made_a_phrase");
+    SyncService::Get().HasRecoveryPhrase(
+        base::BindOnce(&DialogDemo::PressRemove, base::Unretained(this), words));
+  }
+
+  void PressRemove(const std::vector<std::string>& words, bool has_phrase) {
+    checks_.Check(has_phrase && SyncService::Get().PendingRecoveryPhrase() == words,
+                  "unseen_words_kept");
+    removed_at_ = base::Time::Now();
+    checks_.Check(g_open_dialog && g_open_dialog->ClickButtonForDemo(kRemove), "remove_clicked");
+    until_ = removed_at_ + base::Seconds(60);
+    WaitUntilRemoved();
+  }
+
+  // Until a check has ended since the removal and the page shows again.
+  void WaitUntilRemoved() {
+    const std::u16string text = g_open_dialog ? g_open_dialog->TextForDemo() : u"";
+    const bool synced = SyncService::Get().last_synced() > removed_at_;
+    if (g_open_dialog && base::Time::Now() < until_ && (!synced || !text.contains(kRoute))) {
+      deadline_.Start(FROM_HERE, base::Seconds(1),
+                      base::BindOnce(&DialogDemo::WaitUntilRemoved, base::Unretained(this)));
+      return;
+    }
+    checks_.Check(synced, "synced_after");
+    checks_.Check(text.contains(kPhraseNoneHeadline), "says_there_is_no_phrase");
+    checks_.Check(!text.contains(kPhraseWrite) && SyncService::Get().PendingRecoveryPhrase().empty(),
+                  "ended_words_not_shown");
+    SyncService::Get().Devices(base::BindOnce(&DialogDemo::EndRemoving, base::Unretained(this)));
+  }
+
+  void EndRemoving(std::vector<SyncDeviceInfo> devices) {
+    checks_.Check(devices.size() + 1 == devices_before_, "one_device_less");
+    LOG(WARNING) << "lb demo sync-remove: " << (checks_.ok ? "PASS" : "FAIL") << checks_.detail;
+    delete this;
+  }
+
   void OnDevices(std::vector<SyncDeviceInfo> devices) {
     if (devices.size() >= 2) {
       End(devices.size());
@@ -1977,6 +2065,10 @@ class DialogDemo : public SyncObserver {
   bool settled_ = false;
   base::Time until_;
   bool leaving_ok_ = false;
+  // sync-remove: the checks so far, the devices before and when Remove was pressed.
+  DemoChecks checks_;
+  size_t devices_before_ = 0;
+  base::Time removed_at_;
   base::OneShotTimer deadline_;
   base::WeakPtrFactory<DialogDemo> weak_{this};
 };
@@ -2015,6 +2107,7 @@ void RunSyncDialogDemo(BrowserWindowInterface* browser, SyncDialogDemo demo) {
     case SyncDialogDemo::kRestore:
     case SyncDialogDemo::kData:
     case SyncDialogDemo::kTurnOn:
+    case SyncDialogDemo::kRemove:
       // Deletes itself once it is over.
       new DialogDemo(demo,
                      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(

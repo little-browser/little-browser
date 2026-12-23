@@ -316,12 +316,14 @@ fn failure(err: &StoreError) -> JoinFailure {
 mod tests {
     use serde_json::json;
 
+    use super::super::clock::Stamp;
     use super::super::crypto::fake::FakeCrypto;
     use super::super::driver::Step;
     use super::super::engine::DeviceInfo;
     use super::super::fake_store::{refuse, FakeStore};
+    use super::super::file::{seal_file, Content, SyncFile};
     use super::super::keys::EpochKeys;
-    use super::super::records::Kind;
+    use super::super::records::{Kind, RecordSet};
     use super::super::recovery;
     use super::super::schedule::Outcome;
     use super::*;
@@ -373,7 +375,9 @@ mod tests {
     ) -> RecoveryPhrase {
         let (phrase, add) = recovery::new_phrase(c, a);
         assert_eq!(store.answer(&add).status, 204);
-        if let Some(remove) = recovery::use_phrase(c, a, &phrase, now) {
+        let used = recovery::use_phrase(c, a, &phrase, now);
+        assert!(used.is_the_groups);
+        if let Some(remove) = used.remove_token {
             assert_eq!(store.answer(&remove).status, 204);
         }
         check(c, store, a, now);
@@ -446,6 +450,64 @@ mod tests {
         check(&c, &mut store, &mut back, T0 + HOUR + 2);
         check(&c, &mut store, &mut a, T0 + HOUR + 3);
         assert_eq!(title(&a, "b2").as_deref(), Some("New"));
+    }
+
+    #[test]
+    fn a_phrase_is_the_groups_until_a_newer_one_or_a_removal_ends_it() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        // Made, but not in use yet: its token goes in first.
+        let (unused, _) = recovery::new_phrase(&c, &a);
+        assert!(!recovery::is_the_groups(&c, &a, &unused));
+        let first = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        assert!(recovery::is_the_groups(&c, &a, &first));
+        let second = make_phrase(&c, &mut store, &mut a, T0 + 2);
+        assert!(!recovery::is_the_groups(&c, &a, &first));
+        assert!(recovery::is_the_groups(&c, &a, &second));
+        // It still is one when a device leaves, and none once one is removed.
+        rotate(&c, &mut store, &mut a, "t1", T0 + HOUR);
+        assert!(recovery::is_the_groups(&c, &a, &second));
+        a.engine_mut().remove("t1", T0 + 2 * HOUR);
+        assert!(!recovery::is_the_groups(&c, &a, &second));
+        let third = make_phrase(&c, &mut store, &mut a, T0 + 3 * HOUR);
+        assert!(recovery::is_the_groups(&c, &a, &third));
+        recovery::remove_phrase(&mut a, T0 + 4 * HOUR);
+        assert!(!recovery::is_the_groups(&c, &a, &third));
+    }
+
+    #[test]
+    fn a_phrase_that_doesnt_become_the_groups_leaves_no_token() {
+        // A stolen device wrote the group's record of its phrase with the last stamp there is.
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let last = Stamp::new(u64::MAX, u32::MAX, "lost");
+        let mut records = RecordSet::new();
+        for (field, byte) in [("public_key", 7), ("token_hash", 8)] {
+            let value = json!(store::b64(&[byte; 32]));
+            records.set("recovery", Kind::Recovery, field, value, last.clone());
+        }
+        let file = SyncFile {
+            device: "lost".into(),
+            seq: 1,
+            time: T0 + 1,
+            content: Content::Change,
+            records,
+        };
+        let sealed = seal_file(&c, a.engine().current_keys(), &file);
+        upload(&mut store, "theirs", sealed);
+        check(&c, &mut store, &mut a, T0 + 1);
+
+        let tokens = |store: &FakeStore| store.groups.values().next().unwrap().tokens.clone();
+        let before = tokens(&store);
+        let (phrase, add) = recovery::new_phrase(&c, &a);
+        assert_eq!(store.answer(&add).status, 204);
+        assert_ne!(tokens(&store), before);
+        let used = recovery::use_phrase(&c, &mut a, &phrase, T0 + 2);
+        assert!(!used.is_the_groups && !recovery::is_the_groups(&c, &a, &phrase));
+        assert_eq!(store.answer(&used.remove_token.unwrap()).status, 204);
+        assert_eq!(tokens(&store), before);
     }
 
     /// A new epoch on `a`: a device it let in leaves again.

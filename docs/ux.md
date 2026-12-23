@@ -1054,16 +1054,21 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   phrase* ("Make a new recovery phrase? The one you have stops working.") and *Remove the phrase*
   ("Remove the recovery phrase? It stops working, and losing all your devices would mean losing
   what you synced."). The phrase belongs to the group, so any of its devices shows whether there
-  is one. While it is made the page says so ("Making a recovery phrase…" on a phone, "Loading…"
-  on a computer), with no button. A phrase made while no page showed it (the page was closed or
-  left meanwhile) shows when the page opens again; once its words have been drawn they count as
-  shown and aren't kept. When the servers can't be reached, no phrase is made, and it says so.
+  is one. Removing a device ends the phrase too, since whoever has that device could have made it
+  (design.md §8.7). While it is made the page says so ("Making a recovery phrase…" on a phone,
+  "Loading…" on a computer), with no button. A phrase made while no page showed it (the page was
+  closed or left meanwhile) shows when the page opens again, unless it has ended since; once its
+  words have been drawn they count as shown and aren't kept. When none could be made, it says so
+  ("No recovery phrase was made. Little Browser's servers may be out of reach: try again in a
+  moment.").
 - **Restoring**: with sync off, Settings → Sync asks "Lost all your devices?" and *Use a recovery
   phrase* takes the 24 words ("The first four letters of each word are enough."), with *Restore*:
-  "Restoring…" (with *Cancel*), then the Sync page, its status card following the first sync as
-  it brings everything the group synced, and the devices, this one among them. Restoring never replaces this device's data: what it has stays and goes up with the
-  group's. Words that aren't a phrase, a phrase that opens nothing (replaced by a newer one, or
-  removed) and servers that can't be reached each get a sentence saying so.
+  "Restoring…" (with *Cancel*), then the Sync page, its status card following the first sync as it
+  brings everything the group synced, and the devices, this one among them. Restoring never replaces
+  this device's data: what it has stays and goes up with the group's. Words that aren't a phrase, a
+  phrase that opens nothing ("That phrase doesn't open anything on Little Browser's servers. It may
+  have been replaced by a newer one or removed, or a device was removed from sync since.") and
+  servers that can't be reached each get a sentence saying so.
 - **Adding a device**: *Add a device* shows one code at once, on every platform: 8 digits ("1234
   5678"), with "On the device to add, open Settings → Sync, choose Join with another device and
   type this code:". Making it takes a few seconds ("Making a code to type…"; on a phone the dialog
@@ -1111,11 +1116,13 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   name."), with *Save*, the main button, and *Cancel* beside it: up to 40 characters, spaces trimmed, and a name with nothing in it isn't
   saved. A device starts with the name its user gave it: on a Mac the Computer Name in System Settings › General › About ("Sam's MacBook Pro", its host name if it has none), on a phone its own device name (its model if it has none). On a phone, another
   device's row also has *Remove…*. *Remove* asks "Remove ‹device›? It keeps what it already synced but gets nothing new. If it was
-  lost or stolen, erase it with Find My or Find My Device."; *Turn off sync on this device* keeps
-  everything here, and on the group's last device also deletes the group's files from our
-  servers. When the servers can't be reached, it says so; changes wait on the device. When the
-  group's data has run out of room on the servers, it says that instead ("Your synced data has
-  run out of room on Little Browser's servers…"), and changes wait the same way.
+  lost or stolen, erase it with Find My or Find My Device. If you have a recovery phrase, it stops
+  working: make a new one afterwards."; the phrase's card then says there is none, on every
+  device. *Turn off sync on this device* keeps everything here, and on the group's last device also
+  deletes the group's files from our servers. When the servers can't be reached, it says so; changes
+  wait on the device. When the group's data has run out of room on the servers, it says that instead
+  ("Your synced data has run out of room on Little Browser's servers…"), and changes wait the same
+  way.
 - **What syncs**: a switch per kind on this device, each on until turned off: *Bookmarks*,
   *Spaces and pinned tabs* (spaces, their pinned tabs and pinned groups), *Open tabs and groups*
   (today tabs, today groups and the archive), *Settings*, *Addresses*, *History (the last 30

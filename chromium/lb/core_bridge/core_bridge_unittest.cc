@@ -948,15 +948,15 @@ TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
   core::SyncRecovery made = session->recovery_added(true, 204, no_headers, {}, kNow);
   EXPECT_EQ(std::string(made.failure), "");
   ASSERT_EQ(made.words.size(), 24u);
-  EXPECT_EQ(std::string(made.remove_old.method), "");
+  EXPECT_EQ(std::string(made.remove_token.method), "");
   EXPECT_TRUE(session->has_recovery());
 
   // A new one takes the old one's token off.
   session->recovery_start();
   core::SyncRecovery again = session->recovery_added(true, 204, no_headers, {}, kNow + 1);
   ASSERT_EQ(again.words.size(), 24u);
-  EXPECT_EQ(std::string(again.remove_old.method), "DELETE");
-  EXPECT_NE(std::string(again.remove_old.path).find("/tokens/"), std::string::npos);
+  EXPECT_EQ(std::string(again.remove_token.method), "DELETE");
+  EXPECT_NE(std::string(again.remove_token.path).find("/tokens/"), std::string::npos);
 
   // Removing it: its token comes off, once.
   core::SyncRequest removed = session->recovery_remove(kNow + 2);
@@ -1029,6 +1029,64 @@ ShownCode ShowCode(core::SyncSession& mac, const std::string& store, uint64_t no
   EXPECT_EQ(step.kind, core::SyncJoinKind::Show);
   shown.code = std::string(step.code);
   return shown;
+}
+
+// Lets the device `id` into `mac`'s group: it types the code that `mac` shows, the slot's messages
+// passed by hand. Answers its session.
+rust::Box<core::SyncSession> LetIn(core::SyncSession& mac, const std::string& id, uint64_t now) {
+  const std::string store = "https://sync.example/";
+  const rust::Vec<core::SyncHeader> no_headers;
+  const ShownCode shown = ShowCode(mac, store, now);
+  rust::Box<core::SyncSession> joining =
+      core::sync_join_typed(shown.code, store, id, id, "linux", now);
+  joining->join_step(false, 0, no_headers, {}, now);
+  core::SyncJoinStep step = joining->join_step(true, 200, no_headers, Bytes(shown.offer), now);
+  const std::string typed(step.request.body.begin(), step.request.body.end());
+  joining->join_step(true, 204, no_headers, {}, now);
+  mac.offer_step(false, 0, no_headers, {}, now);
+  mac.offer_step(true, 200, no_headers, Bytes(typed), now);
+  mac.offer_approve();
+  mac.offer_step(false, 0, no_headers, {}, now);
+  step = mac.offer_step(true, 200, no_headers, Bytes(std::string("{}")), now);
+  const std::string welcome(step.request.body.begin(), step.request.body.end());
+  EXPECT_EQ(mac.offer_step(true, 204, no_headers, {}, now).kind, core::SyncJoinKind::Joined);
+  joining->join_step(false, 0, no_headers, {}, now);
+  joining->join_step(true, 200, no_headers, Bytes(welcome), now);
+  EXPECT_EQ(joining->join_step(true, 204, no_headers, {}, now).kind, core::SyncJoinKind::Joined);
+  return joining;
+}
+
+TEST(CoreBridgeTest, SyncSessionKnowsWhetherWordsAreStillTheGroupsPhrase) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> mac = core::sync_start_group("mac", "MacBook", "macos", kNow);
+  const auto make = [&mac](uint64_t now) {
+    mac->recovery_start();
+    return mac->recovery_added(true, 204, rust::Vec<core::SyncHeader>(), {}, now).words;
+  };
+  EXPECT_FALSE(mac->is_the_groups_phrase(rust::Vec<rust::String>()));
+  const rust::Vec<rust::String> first = make(kNow);
+  ASSERT_EQ(first.size(), 24u);
+  EXPECT_TRUE(mac->is_the_groups_phrase(first));
+
+  // A newer phrase takes its place, and that one is removed.
+  const rust::Vec<rust::String> second = make(kNow + 1);
+  EXPECT_FALSE(mac->is_the_groups_phrase(first));
+  EXPECT_TRUE(mac->is_the_groups_phrase(second));
+  mac->recovery_remove(kNow + 2);
+  EXPECT_FALSE(mac->is_the_groups_phrase(second));
+
+  // Removing a device ends the phrase; letting one in doesn't.
+  const rust::Vec<rust::String> third = make(kNow + 3);
+  rust::Box<core::SyncSession> laptop = LetIn(*mac, "laptop", kNow + 4);
+  EXPECT_TRUE(mac->is_the_groups_phrase(third));
+  EXPECT_NE(std::string(mac->remove_device("laptop", kNow + 5)), "");
+  EXPECT_FALSE(mac->is_the_groups_phrase(third));
+  EXPECT_FALSE(mac->has_recovery());
+
+  // Nor is it the phrase of a device that is in no group.
+  rust::Box<core::SyncSession> off =
+      core::sync_join_typed("1234 5678", "https://sync.example/", "l", "L", "linux", kNow);
+  EXPECT_FALSE(off->is_the_groups_phrase(third));
 }
 
 TEST(CoreBridgeTest, SyncJoinFailsWhenTheSlotIsGone) {

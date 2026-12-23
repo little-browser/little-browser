@@ -226,6 +226,9 @@ class PendingPhrase {
 
   void Made(std::vector<std::string> words) { words_ = std::move(words); }
   const std::vector<std::string>& words() const { return words_; }
+  // The phrase of `words` isn't the group's any more (a device was removed since it was made), so
+  // no page has them written down. Words made since stay.
+  void Ended(const std::vector<std::string>& words);
   // A page showed them, the phrase was removed, or sync went off.
   void Clear() { words_.clear(); }
 

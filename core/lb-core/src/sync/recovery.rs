@@ -147,21 +147,36 @@ pub fn new_phrase(crypto: &dyn Crypto, driver: &Driver) -> (RecoveryPhrase, Requ
     (phrase, add)
 }
 
+/// What came of using a phrase ([`use_phrase`]).
+pub struct UsedPhrase {
+    /// Whether it is the group's now. It isn't when the group's record of its phrase can't be
+    /// replaced (a removed device may have written it with a stamp that nothing beats): its words
+    /// open nothing, and aren't to be shown.
+    pub is_the_groups: bool,
+    /// What takes a token off the store that no phrase of the group has: the old phrase's, when
+    /// there was one, so it opens nothing newer; or this one's when it isn't the group's.
+    pub remove_token: Option<Request>,
+}
+
 /// The store let the phrase's token in: the group's next epoch, which starts with the next
 /// check, is sealed to it, its key file written with the phrase's own key
-/// ([`Engine::keep_phrase`](super::engine::Engine::keep_phrase)). Answers what takes the old
-/// phrase's token off the store, when there was one, so the old phrase opens nothing newer.
+/// ([`Engine::keep_phrase`](super::engine::Engine::keep_phrase)).
 pub fn use_phrase(
     crypto: &dyn Crypto,
     driver: &mut Driver,
     phrase: &RecoveryPhrase,
     now: u64,
-) -> Option<Request> {
+) -> UsedPhrase {
     let hash = store::token_hash(crypto, &phrase.token(crypto));
     let key = phrase.key(crypto);
     let engine = driver.engine_mut();
     let old = engine.set_recovery(&key, &hash, now);
-    Some(driver.group().remove_token(&old?))
+    let is_the_groups = is_the_groups(crypto, driver, phrase);
+    let gone = if is_the_groups { old } else { Some(hash) };
+    UsedPhrase {
+        is_the_groups,
+        remove_token: gone.map(|hash| driver.group().remove_token(&hash)),
+    }
 }
 
 /// Whether `phrase`, made on this device, is the group's: not one that a newer phrase replaced, or

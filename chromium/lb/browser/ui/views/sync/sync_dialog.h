@@ -30,6 +30,7 @@ enum class SyncDialogDemo {
   kRestore,
   kData,
   kTurnOn,
+  kRemove,
 };
 
 // --lb-sidebar-demo=sync-dialog opens the dialog; =sync-pairing also presses "Add a device", so a
@@ -46,7 +47,9 @@ enum class SyncDialogDemo {
 // Turn on sync and logs whether the Sync page then shows with the recovery phrase offered at its
 // top and this device's platform on its row, then whether why adding failed stays after a check
 // ends, then leaves the group to join another and logs whether "Leaving…" had no Done and joining
-// followed. With --lb-ui-snapshot-dialog it is captured.
+// followed; =sync-remove, with sync on in a group of two or more, removes another device through
+// its question and logs whether the recovery phrase ended with it, its words shown by no page.
+// With --lb-ui-snapshot-dialog it is captured.
 void RunSyncDialogDemo(BrowserWindowInterface* browser, SyncDialogDemo demo);
 
 }  // namespace lb
