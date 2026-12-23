@@ -3273,6 +3273,23 @@ public class LbPhoneShell {
     }
 
     /**
+     * The page panel's Incognito: the search for a new incognito tab. With none open there is no
+     * tab to search from, so one is made, and before a new tab's home goes: home going from the
+     * incognito tabs with none open selects the space's again (Home.leavesIncognito), and the
+     * search would be for a regular tab.
+     */
+    private void searchForNewIncognitoTab() {
+        if (mAllTabs != null && !mAllTabs.isForNewTab()) mAllTabs.dismiss();
+        if (mSelector.getModel(/* incognito= */ true).getCount() == 0) {
+            openNewTab(/* incognito= */ true);
+            focusAddress();
+        } else {
+            mSelector.selectModel(/* incognito= */ true);
+            openNewTabToType();
+        }
+    }
+
+    /**
      * The space a new tab goes in and Archive now tidies: that of home's page in view, else the
      * window's.
      */
@@ -3522,11 +3539,7 @@ public class LbPhoneShell {
             case ARCHIVED_TABS -> showArchivedTabs();
             case ARCHIVE_NOW -> archiveNow();
             case IMPORT_BOOKMARKS -> mImportBookmarks.start();
-            case INCOGNITO -> {
-                if (mAllTabs != null && !mAllTabs.isForNewTab()) mAllTabs.dismiss();
-                mSelector.selectModel(/* incognito= */ true);
-                openNewTabToType();
-            }
+            case INCOGNITO -> searchForNewIncognitoTab();
             case BOOKMARKS -> runChromiumMenu("all_bookmarks_menu_id");
             case HISTORY -> runChromiumMenu("open_history_menu_id");
             case DOWNLOADS -> runChromiumMenu("downloads_menu_id");

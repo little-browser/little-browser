@@ -1172,6 +1172,8 @@ public class LbPhoneShellTest {
         final List<Tab> tabs = new ArrayList<>();
         final List<TabModelObserver> observers = new ArrayList<>();
         final List<TabModelObserver> incognitoObservers = new ArrayList<>();
+        // The incognito tabs, for switchesModels.
+        final List<Tab> secret = new ArrayList<>();
         final List<TabModelSelectorObserver> selectorObservers = new ArrayList<>();
         int index = -1;
         LbPhoneShell shell;
@@ -1436,7 +1438,7 @@ public class LbPhoneShellTest {
          * selects its shown tab again (TabModelUtils.setIndex, FROM_USER), its observers told.
          */
         Window switchesModels(Tab... incognitoTabs) {
-            List<Tab> secret = new ArrayList<>(List.of(incognitoTabs));
+            secret.addAll(List.of(incognitoTabs));
             boolean[] incognitoSelected = {false};
             SettableMonotonicObservableSupplier<TabModel> models =
                     ObservableSuppliers.createMonotonic();
@@ -3554,6 +3556,58 @@ public class LbPhoneShellTest {
         assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
         verify(chromiums, org.mockito.Mockito.times(2)).focusAddress();
         assertTrue(w.selector.isIncognitoSelected());
+        app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
+    }
+
+    /** Has {@code w}'s incognito tabs take a new tab as Chromium does: added, then shown. */
+    private static void makesIncognitoTabs(Window w) {
+        TabCreator creator = mock(TabCreator.class);
+        doReturn(creator).when(w.incognito).getTabCreator();
+        doAnswer(
+                        i -> {
+                            Tab made = w.tab("chrome-native://newtab/", false);
+                            w.secret.add(0, made);
+                            w.selector.selectModel(true);
+                            return made;
+                        })
+                .when(creator)
+                .createNewTab(any(), anyInt(), any());
+    }
+
+    // The page panel's Incognito from a new tab's home, with no incognito tab open: home going
+    // doesn't take the window back to the regular tabs, where the search would be kept in the
+    // history. The same from the empty incognito tabs' page over that new tab.
+    @Test
+    public void thePanelsIncognitoIsNeverARegularSearch() {
+        useFakes();
+        for (boolean fromIncognitoPage : new boolean[] {false, true}) {
+            Window w = new Window("Default");
+            w.restored(w.tab("chrome-native://newtab/", false)).switchesModels().start();
+            makesIncognitoTabs(w);
+            LbPhoneShell.SidebarToolbar chromiums = mock(LbPhoneShell.SidebarToolbar.class);
+            w.shell.setSidebarToolbar(chromiums);
+            if (fromIncognitoPage) w.shell.openIncognitoTabs();
+            assertTrue(w.shell.homeForTesting().isShown());
+            w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+            assertTrue(w.selector.isIncognitoSelected());
+            assertEquals(1, w.secret.size());
+            verify(chromiums).focusAddress();
+        }
+    }
+
+    // With incognito tabs open the panel's Incognito searches from the one shown, making none.
+    @Test
+    public void thePanelsIncognitoSearchesFromAnIncognitoTab() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false))
+                .switchesModels(w.tab("https://secret/", false))
+                .start();
+        makesIncognitoTabs(w);
+        w.shell.onPanelAction(PagePanel.Action.INCOGNITO);
+        assertTrue(w.selector.isIncognitoSelected());
+        assertTrue(app.littlebrowser.lb.search.NewTabSearch.isOn(w.activity));
+        assertEquals(1, w.secret.size());
         app.littlebrowser.lb.search.NewTabSearch.end(w.activity);
     }
 
