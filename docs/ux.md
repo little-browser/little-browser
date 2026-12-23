@@ -723,7 +723,8 @@ the desktop's zones: the title row (the sidebar toggle, back, forward, reload, a
 end), the address row (the site's info, a warning, "Not secure" or "Dangerous", for a page the
 address bar would warn about, then the page's domain), the shown space (tap: the spaces sheet), the
 "Pinned" and the pinned tabs as rows, the divider (always there), "Tabs" and today's tabs, and the footer at the bottom with every space,
-centred as on the desktop, and ＋ in the corner (New space, then New tab and New tab group).
+centred as on the desktop, and ＋ in the corner (New space, then New tab, "New incognito tab" while
+the incognito tabs are shown, and New tab group).
 Nothing is above the page: it is inset 8 dp on every side with rounded corners and a soft shadow,
 on the sidebar's colour, which the shown space tints (incognito tabs keep Chromium's colours); in
 fullscreen the page has the whole screen. A tap on the address brings Chromium's address bar up

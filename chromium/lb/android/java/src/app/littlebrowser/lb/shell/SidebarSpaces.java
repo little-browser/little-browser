@@ -466,16 +466,21 @@ public final class SidebarSpaces {
 
     private void showAddMenu(View anchor) {
         PopupMenu menu = new PopupMenu(mActivity, anchor);
-        menu.getMenu().add(0, AddAction.NEW_SPACE.ordinal(), 0, R.string.lb_new_space);
-        menu.getMenu().add(1, AddAction.NEW_TAB.ordinal(), 1, R.string.lb_new_tab);
-        menu.getMenu().add(1, AddAction.NEW_TAB_GROUP.ordinal(), 2, R.string.lb_new_tab_group);
-        menu.getMenu().setGroupDividerEnabled(true);
+        fillAddMenu(menu.getMenu());
         menu.setOnMenuItemClickListener(
                 item -> {
                     add(AddAction.values()[item.getItemId()]);
                     return true;
                 });
         menu.show();
+    }
+
+    void fillAddMenu(android.view.Menu menu) {
+        menu.add(0, AddAction.NEW_SPACE.ordinal(), 0, R.string.lb_new_space);
+        // Among the tabs shown, so an incognito one while those are.
+        menu.add(1, AddAction.NEW_TAB.ordinal(), 1, Home.newTabName(mIncognito));
+        menu.add(1, AddAction.NEW_TAB_GROUP.ordinal(), 2, R.string.lb_new_tab_group);
+        menu.setGroupDividerEnabled(true);
     }
 
     /** Carries out ＋'s choice {@code action}. */

@@ -458,6 +458,23 @@ public class SidebarSpacesTest {
         assertEquals(rail, sidebar.color());
     }
 
+    // ＋'s New tab is among the tabs shown, and says so while those are the incognito ones.
+    @Test
+    public void addMenuNamesAnIncognitoTab() {
+        SidebarSpaces sidebar = decorate();
+        assertEquals("New tab", newTabItem(sidebar));
+        sidebar.setIncognito(true);
+        assertEquals("New incognito tab", newTabItem(sidebar));
+    }
+
+    private String newTabItem(SidebarSpaces sidebar) {
+        android.view.Menu menu =
+                new android.widget.PopupMenu(mRail.getContext(), mRail).getMenu();
+        sidebar.fillAddMenu(menu);
+        return String.valueOf(
+                menu.findItem(SidebarSpaces.AddAction.NEW_TAB.ordinal()).getTitle());
+    }
+
     @Test
     public void incognitoTabsTakeChromiumsColoursWithNoTint() {
         SidebarSpaces sidebar = decorate();

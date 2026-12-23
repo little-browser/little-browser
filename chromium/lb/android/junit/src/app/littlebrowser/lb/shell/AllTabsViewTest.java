@@ -607,6 +607,21 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
+    // ＋ is spoken as what it makes, on a home that shows one kind of page and then the other.
+    @Test
+    public void addSaysWhichKindOfTabItMakes() {
+        doReturn(1).when(mIncognito).getCount();
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        View add = footerButton(view, 2);
+        assertEquals("New tab", String.valueOf(add.getContentDescription()));
+        view.show(/* forNewTab= */ false, /* incognito= */ true);
+        assertEquals("New incognito tab", String.valueOf(add.getContentDescription()));
+        view.show(/* forNewTab= */ false, /* incognito= */ false);
+        assertEquals("New tab", String.valueOf(add.getContentDescription()));
+        view.dismiss();
+    }
+
     // Incognito's ＋ opens an incognito tab at once.
     @Test
     public void incognitosAddOpensAnIncognitoTab() {

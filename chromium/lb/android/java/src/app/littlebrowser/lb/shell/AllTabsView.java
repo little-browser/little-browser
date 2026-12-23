@@ -236,7 +236,6 @@ final class AllTabsView {
         mAdd.setMinimumHeight(0);
         mAdd.setStateListAnimator(null);
         mAdd.setElevation(dp(6));
-        mAdd.setContentDescription(context.getString(R.string.lb_new_tab));
         mAdd.setOnClickListener(
                 v -> {
                     // The search for a new tab in the space in view, made only once it picks
@@ -1726,8 +1725,9 @@ final class AllTabsView {
     }
 
     /**
-     * The footer: ＋ in the colour of the space in view (the accent for incognito); Done, the
-     * primary button, filled with the accent (branding/README.md, Colours), Close all in it.
+     * The footer: ＋ in the colour of the space in view, or incognito's purple, and named for the
+     * kind of tab it makes; Done, the primary button, filled with the accent (branding/README.md,
+     * Colours), Close all in it.
      */
     private void colourButtons() {
         int accent = accent();
@@ -1738,6 +1738,7 @@ final class AllTabsView {
         fab.setColor(
                 mIncognito ? INCOGNITO_TINT : space == null ? accent : SpaceStore.tint(space.hue));
         mAdd.setBackground(fab);
+        mAdd.setContentDescription(mActivity.getString(Home.newTabName(mIncognito)));
         // The bar's space button says which space's page is in view.
         if (mShown) mShell.showOnBar(space);
         GradientDrawable pill = new GradientDrawable();
