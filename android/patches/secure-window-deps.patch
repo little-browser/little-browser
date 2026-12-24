@@ -1,0 +1,13 @@
+# Little Browser (Android): Chromium's screenshot protection depends on our Java
+# (app.littlebrowser.lb.lock.SecureWindow). The native half of secure-window.patch.
+
+--- a/chrome/browser/android/screenshot_protection/BUILD.gn
++++ b/chrome/browser/android/screenshot_protection/BUILD.gn
+@@ -20,6 +20,7 @@
+       "//chrome/browser/tabmodel:java",
+       "//chrome/browser/ui/android/layouts:java",
+       "//components/policy/android:policy_java",
++      "//lb/android:java",  # Little Browser: SecureWindow
+       "//third_party/androidx:androidx_annotation_annotation_java",
+     ]
+   }

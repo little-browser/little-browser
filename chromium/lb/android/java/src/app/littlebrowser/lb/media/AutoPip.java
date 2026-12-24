@@ -9,6 +9,8 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.content_public.browser.WebContents;
 
+import app.littlebrowser.lb.lock.BrowserLock;
+
 import org.jni_zero.JNINamespace;
 import org.jni_zero.JniType;
 import org.jni_zero.NativeMethods;
@@ -63,13 +65,15 @@ public final class AutoPip {
      * picture-in-picture: for a fullscreen video that allows it ({@code fullscreenVideoAllowed}),
      * as Chromium does, or, on leaving the app ({@code leaving}), for the shown tab's video that
      * auto-PiP would pop out, unless something of the app's covers that tab ({@code tabCovered}:
-     * the window would shrink with it instead of the video).
+     * the window would shrink with it instead of the video). Not while the browser is locked: the
+     * lock screen covers whatever plays.
      */
     public static boolean takesAppToPictureInPicture(
             boolean fullscreenVideoAllowed,
             boolean leaving,
             boolean tabCovered,
             @Nullable WebContents tab) {
+        if (BrowserLock.supported() && BrowserLock.locked()) return false;
         return fullscreenVideoAllowed || (leaving && !tabCovered && canPopOutOnLeave(tab));
     }
 

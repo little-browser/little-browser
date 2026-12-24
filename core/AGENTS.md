@@ -22,11 +22,11 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
 - **Model.** `model.rs` mirrors `docs/ux.md` §5 and §6: profiles, browser-wide spaces,
   pinned and today tabs. Change the spec and the model together.
 - **Rules.** `spaces.rs`, `tabs.rs`, `pinned_groups.rs`, `archive.rs`, `load_progress.rs`,
-  `command_bar.rs`, `adblock.rs`, `search_choice.rs` and `password_manager.rs` hold the rules every shell needs (docs/ux.md §4–§6,
-  §12; docs/design.md §5), as plain functions over plain data: ids, flags, hues, text, URL specs.
-  A shell keeps its saved form and its own types around them (the Chromium builds' are in
-  `chromium/lb`, through `core_bridge/rules.rs` and `core_bridge/tabs.rs`). A rule that only one shell has
-  stays in that shell.
+  `command_bar.rs`, `adblock.rs`, `search_choice.rs`, `password_manager.rs` and `browser_lock.rs`
+  hold the rules every shell needs (docs/ux.md §4–§6, §12, §16; docs/design.md §5, §7.14), as plain
+  functions over plain data: ids, flags, hues, text, URL specs. A shell keeps its saved form and its
+  own types around them (the Chromium builds' are in `chromium/lb`, through `core_bridge/rules.rs`
+  and `core_bridge/tabs.rs`). A rule that only one shell has stays in that shell.
 - **Sync.** `sync/` has the rules of `docs/design.md` §8:
   - Records (§8.3): clock stamps (`clock.rs`), records and their merge (`records.rs`), reading
     parents and order from them (`tree.rs`), position keys (`position.rs`) and ids (`ids.rs`).

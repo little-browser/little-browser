@@ -266,6 +266,16 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_auto_archive_title">Tidy up unused tabs?</string>
     <string name="lb_auto_archive_intro">Today tabs you haven’t used for a while go to Archived tabs, where they stay for 30 days. Pinned tabs never do. You can change this in Settings › Spaces.</string>
     <string name="lb_use_this">Use this</string>
+    <string name="lb_lock">Lock Little Browser</string>
+    <string name="lb_lock_asks">Asks for your fingerprint, face or phone lock</string>
+    <string name="lb_lock_needs_screen_lock">Set a screen lock on this phone first</string>
+    <string name="lb_lock_title">Little Browser is locked</string>
+    <string name="lb_unlock">Unlock</string>
+    <string name="lb_lock_widget">Bookmarks are hidden while Little Browser\'s lock is on</string>
+    <string name="lb_lock_ask_title">Lock Little Browser when you\'re away?</string>
+    <string name="lb_lock_ask_intro">Locked, it shows no tab or page until you unlock it with your fingerprint, face or phone lock. It locks each time it starts, and after you\'ve been away from it for a while. You can change this in Settings.</string>
+    <string name="lb_lock_ask_off">Don\'t lock</string>
+    <string name="lb_lock_ask_on">Lock after 5 minutes away</string>
     <string name="lb_auto_pip_title">Pop out playing videos when you switch away?</string>
     <string name="lb_auto_pip_intro">When you switch to another tab or space, or leave Little Browser, while a video plays with sound, it can keep playing in a small window above the rest, and come back when you return. You can turn it off for a site in its site settings, or for every site in Settings.</string>
     <string name="lb_auto_pip_on">Pop out playing videos</string>

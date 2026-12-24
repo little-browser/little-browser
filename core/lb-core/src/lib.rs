@@ -13,6 +13,7 @@
 
 pub mod adblock;
 pub mod archive;
+pub mod browser_lock;
 pub mod command_bar;
 pub mod element_hiding;
 pub mod import;

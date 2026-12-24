@@ -4,6 +4,8 @@
 
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 
+#include <algorithm>
+
 #include "base/location.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
@@ -45,6 +47,16 @@ bool CanAskFirstRunQuestionIn(BrowserWindowInterface* browser) {
       {.closing = !browser || !browser->GetWindow() || browser->IsDeleteScheduled(),
        .app_quitting =
            browser_shutdown::IsTryingToQuit() || browser_shutdown::HasShutdownStarted()});
+}
+
+bool HasModalDialog(BrowserWindowInterface* browser) {
+  views::Widget* window =
+      views::Widget::GetWidgetForNativeWindow(browser->GetWindow()->GetNativeWindow());
+  return window &&
+         std::ranges::any_of(views::Widget::GetAllOwnedWidgets(window->GetNativeView()),
+                             [&](views::Widget* widget) {
+                               return widget != window && widget->IsModal() && !widget->IsClosed();
+                             });
 }
 
 }  // namespace lb

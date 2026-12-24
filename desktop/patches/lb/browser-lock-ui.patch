@@ -1,0 +1,367 @@
+# Little Browser: the browser lock's hooks in Views and Settings (docs/ux.md "Device unlock",
+# docs/design.md §7.14). Every browser window is covered by the lock screen before it first shows
+# while the browser is locked (lb::CoverWindowIfLocked, chromium/lb/browser/ui/views/lock), and its
+# title names no page; the keyboard stays with the lock screen, extensions' shortcuts do nothing,
+# and nothing can be dropped on the tabs. The bubble after a crash waits for the unlock. Settings ›
+# Privacy and security has Lock Little Browser (lb_spaces/lb_lock_row.ts), whose work
+# lb::SpacesSettingsHandler does.
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -312,6 +312,7 @@
+ #include "content/public/common/content_features.h"
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/drop_data.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "extensions/common/command.h"
+ #include "media/capture/capture_switches.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -1666,6 +1667,10 @@
+     return;
+   }
+ 
++  // Little Browser: while the browser is locked, a window shows its lock screen
++  // from its first frame.
++  lb::CoverWindowIfLocked(browser());
++
+   if (auto* manager = InitialWebUIManager::From(browser())) {
+     if (manager->RequestDeferShow(base::BindOnce(
+             &BrowserView::Show, weak_ptr_factory_.GetWeakPtr()))) {
+@@ -1726,6 +1731,8 @@
+ }
+ 
+ void BrowserView::ShowInactive() {
++  // Little Browser: as in Show().
++  lb::CoverWindowIfLocked(browser());
+   if (!browser_widget_->IsVisible()) {
+     browser_widget_->ShowInactive();
+   }
+@@ -2301,6 +2308,10 @@
+ }
+ 
+ void BrowserView::RestoreFocus() {
++  // Little Browser: a locked window's keyboard is the lock screen's.
++  if (lb::IsBrowserLocked()) {
++    return;
++  }
+   WebContents* selected_web_contents = GetActiveWebContents();
+   if (selected_web_contents) {
+     selected_web_contents->RestoreFocus();
+@@ -3784,6 +3795,10 @@
+ }
+ 
+ std::u16string BrowserView::GetWindowTitle() const {
++  // Little Browser: a locked browser names no page.
++  if (lb::IsBrowserLocked()) {
++    return lb::LockedWindowTitle();
++  }
+   std::u16string title =
+       WindowMetadataController::From(browser_.get())
+           ->GetWindowTitleForCurrentTab(true /* include_app_name */);
+@@ -3804,6 +3819,10 @@
+ }
+ 
+ std::u16string BrowserView::GetAccessibleWindowTitle() const {
++  // Little Browser: a locked browser names no page.
++  if (lb::IsBrowserLocked()) {
++    return lb::LockedWindowTitle();
++  }
+   // If there is a focused and visible tab-modal dialog, report the dialog's
+   // title instead of the page title.
+   views::Widget* tab_modal =
+--- a/chrome/browser/ui/views/frame/browser_root_view.cc
++++ b/chrome/browser/ui/views/frame/browser_root_view.cc
+@@ -38,6 +38,7 @@
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/common/buildflags.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "net/base/filename_util.h"
+ #include "net/base/mime_util.h"
+ #include "third_party/blink/public/common/mime_util/mime_util.h"
+@@ -226,6 +227,10 @@
+ }
+ 
+ bool BrowserRootView::CanDrop(const ui::OSExchangeData& data) {
++  // Little Browser: a locked browser opens nothing dropped on it.
++  if (lb::IsBrowserLocked()) {
++    return false;
++  }
+   // If it's not tabbed browser, we don't have to support drag and drops.
+   if (!browser_view_->GetIsNormalType()) {
+     return false;
+--- a/chrome/browser/ui/views/extensions/extension_keybinding_registry_views.cc
++++ b/chrome/browser/ui/views/extensions/extension_keybinding_registry_views.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/extensions/accelerator_priority.h"
+ #include "extensions/common/extension.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/base/accelerators/command.h"
+ #include "ui/views/focus/focus_manager.h"
+ 
+@@ -95,7 +96,8 @@
+ }
+ 
+ bool ExtensionKeybindingRegistryViews::CanHandleAccelerators() const {
+-  return true;
++  // Little Browser: no extension's shortcut works in a locked browser.
++  return !lb::IsBrowserLocked();
+ }
+ 
+ void ExtensionKeybindingRegistryViews::OnHostActivationChanged(bool active) {
+--- a/chrome/browser/ui/views/extensions/extension_action_delegate_desktop.cc
++++ b/chrome/browser/ui/views/extensions/extension_action_delegate_desktop.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/views/extensions/extensions_container_views.h"
+ #include "extensions/common/api/extension_action/action_info.h"
+ #include "extensions/common/command.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/views/view.h"
+ 
+ using extensions::ActionInfo;
+@@ -214,7 +215,8 @@
+ }
+ 
+ bool ExtensionActionDelegateDesktop::CanHandleAccelerators() const {
+-  return model_->CanHandleAccelerators();
++  // Little Browser: no extension's shortcut works in a locked browser.
++  return !lb::IsBrowserLocked() && model_->CanHandleAccelerators();
+ }
+ 
+ void ExtensionActionDelegateDesktop::OnExtensionHostDestroyed(
+--- a/chrome/browser/ui/views/session_crashed_bubble_view.cc
++++ b/chrome/browser/ui/views/session_crashed_bubble_view.cc
+@@ -44,6 +44,7 @@
+ #include "components/strings/grit/components_strings.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/base/buildflags.h"
+ #include "ui/base/interaction/element_identifier.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -319,6 +320,19 @@
+     bool skip_tab_checking) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M162);
+   if (browser->GetProfile()->IsOffTheRecord()) {
++    return;
++  }
++  // Little Browser: it waits until the browser is unlocked.
++  if (lb::IsBrowserLocked()) {
++    lb::RunWhenUnlocked(base::BindOnce(
++        [](base::WeakPtr<BrowserWindowInterface> browser,
++           bool skip_tab_checking) {
++          if (browser) {
++            ShowSessionCrashedBubbleIfNotOffTheRecordProfile(browser.get(),
++                                                             skip_tab_checking);
++          }
++        },
++        browser->GetWeakPtr(), skip_tab_checking));
+     return;
+   }
+ 
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -337,6 +337,8 @@
+     "people_page/people_page.ts",
+     "people_page/people_page_index.html.ts",
+     "people_page/people_page_index.ts",
++    "lb_spaces/lb_lock_row.html.ts",
++    "lb_spaces/lb_lock_row.ts",
+     "lb_spaces/lb_profile_page.html.ts",
+     "lb_spaces/lb_profile_page.ts",
+     "lb_spaces/lb_profiles_list.html.ts",
+@@ -707,6 +709,7 @@
+     "people_page/manage_profile.css",
+     "people_page/people_page.css",
+     "people_page/people_page_index.css",
++    "lb_spaces/lb_lock_row.css",
+     "lb_spaces/lb_profile_page.css",
+     "lb_spaces/lb_profiles_list.css",
+     "lb_spaces/lb_spaces_page.css",
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
+@@ -11,6 +11,8 @@
+ import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
+ import 'chrome://resources/cr_elements/cr_toast/cr_toast.js';
+ import '../icons.html.js';
++// Little Browser: the browser lock's setting.
++import '../lb_spaces/lb_lock_row.js';
+ import '../privacy_icons.html.js';
+ import '../settings_page/settings_section.js';
+ import './privacy_guide/privacy_guide_dialog.js';
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -42,6 +42,8 @@
+       @click="${this.onSiteSettingsLinkRowClick_}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
++  <!-- Little Browser: Lock Little Browser. -->
++  <settings-lb-lock-row></settings-lb-lock-row>
+   <cr-toast id="deleteBrowsingDataToast" duration="5000">
+     <div>${this.dbdDeletionConfirmationToastLabel_}</div>
+   </cr-toast>
+--- a/chrome/browser/resources/settings/lb_spaces/lb_spaces_browser_proxy.ts
++++ b/chrome/browser/resources/settings/lb_spaces/lb_spaces_browser_proxy.ts
+@@ -42,7 +42,25 @@
+   canDelete: boolean;
+ }
+ 
++// When the browser locks (docs/ux.md "Device unlock").
++export interface LbBrowserLock {
++  // Whether this platform has the lock, and whether the computer has a password to ask for.
++  supported: boolean;
++  canAsk: boolean;
++  setting: number;
++  choices: Array<{value: number, label: string}>;
++}
++
+ export class LbSpacesBrowserProxy {
++  getBrowserLock(): Promise<LbBrowserLock> {
++    return sendWithPromise('lbGetBrowserLock');
++  }
++  setBrowserLock(setting: number) {
++    chrome.send('lbSetBrowserLock', [setting]);
++  }
++  onLockChanged(callback: () => void): WebUiListener {
++    return addWebUiListener('lb-lock-changed', callback);
++  }
+   getSpaces(): Promise<LbSpacesInfo> {
+     return sendWithPromise('lbGetSpaces');
+   }
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_lock_row.css
+@@ -0,0 +1,15 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
++ * #import=../settings_shared_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit md-select-lit
++ * #css_wrapper_metadata_end */
++
++.cr-row {
++  border-top: var(--cr-separator-line);
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_lock_row.html.ts
+@@ -0,0 +1,28 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsLbLockRowElement} from './lb_lock_row.js';
++
++export function getHtml(this: SettingsLbLockRowElement) {
++  return html`<!--_html_template_start_-->
++${this.lock_ && this.lock_.supported ? html`
++  <div class="cr-row">
++    <div class="flex cr-padded-text">
++      <div>Lock Little Browser</div>
++      <div class="cr-secondary-text">${this.summary_()}</div>
++    </div>
++    <select class="md-select" id="lock" aria-label="Lock Little Browser"
++        ?disabled="${!this.lock_.canAsk}" @change="${this.onChange_}">
++      ${this.lock_.choices.map(choice => html`
++        <option value="${choice.value}" ?selected="${this.isSetting_(choice.value)}">
++          ${choice.label}
++        </option>
++      `)}
++    </select>
++  </div>
++` : ''}
++<!--_html_template_end_-->`;
++}
+--- /dev/null
++++ b/chrome/browser/resources/settings/lb_spaces/lb_lock_row.ts
+@@ -0,0 +1,85 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// Little Browser: Settings › Privacy and security › Lock Little Browser (docs/ux.md "Device
++// unlock"): when the browser locks. lb::SpacesSettingsHandler asks for the device's unlock before
++// any change; without it the setting stays, and the row shows it again.
++
++import type {WebUiListener} from 'chrome://resources/js/cr.js';
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {getCss} from './lb_lock_row.css.js';
++import {getHtml} from './lb_lock_row.html.js';
++import {LbSpacesBrowserProxy} from './lb_spaces_browser_proxy.js';
++import type {LbBrowserLock} from './lb_spaces_browser_proxy.js';
++
++export class SettingsLbLockRowElement extends CrLitElement {
++  static get is() {
++    return 'settings-lb-lock-row';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      lock_: {type: Object},
++    };
++  }
++
++  protected accessor lock_: LbBrowserLock|null = null;
++  private proxy_ = LbSpacesBrowserProxy.getInstance();
++  private listener_: WebUiListener|null = null;
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.listener_ = this.proxy_.onLockChanged(() => this.load_());
++    this.load_();
++  }
++
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    if (this.listener_) {
++      this.proxy_.stopListening(this.listener_);
++      this.listener_ = null;
++    }
++  }
++
++  private async load_() {
++    this.lock_ = await this.proxy_.getBrowserLock();
++    await this.updateComplete;
++    // The user's own pick stays in the menu when the unlock was refused: back to the setting.
++    const select = this.shadowRoot.querySelector('select');
++    if (select && this.lock_) {
++      select.value = String(this.lock_.setting);
++    }
++  }
++
++  protected summary_(): string {
++    return this.lock_ && this.lock_.canAsk ?
++        'Asks for Touch ID or your Mac’s password' :
++        'Set a password for your Mac first';
++  }
++
++  protected isSetting_(choice: number): boolean {
++    return !!this.lock_ && choice === this.lock_.setting;
++  }
++
++  protected onChange_(e: Event) {
++    this.proxy_.setBrowserLock(Number((e.target as HTMLSelectElement).value));
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-lb-lock-row': SettingsLbLockRowElement;
++  }
++}
++
++customElements.define(SettingsLbLockRowElement.is, SettingsLbLockRowElement);

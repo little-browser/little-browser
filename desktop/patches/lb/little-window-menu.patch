@@ -1,6 +1,7 @@
 # Little Browser: the File menu has "New little window" (Cmd+Option+N) after "New Incognito
 # window" (docs/ux.md section 8). The item comes from lb::AddLittleWindowMenuItem; the window
-# enables it although Chromium's command table doesn't list IDC_NEW_LITTLE_WINDOW, and running it
+# enables it (but not while the browser is locked) although Chromium's command table doesn't list
+# IDC_NEW_LITTLE_WINDOW, and running it
 # goes through lb::HandleCommandFirst (command-hooks.patch), as the shortcut does.
 --- a/chrome/browser/ui/cocoa/main_menu_builder.mm
 +++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
@@ -27,23 +28,24 @@
  
 --- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
 +++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
-@@ -78,6 +78,8 @@
+@@ -78,6 +78,9 @@
  #include "ui/native_theme/native_theme.h"
  #import "ui/views/cocoa/native_widget_mac_ns_window_host.h"
  #include "ui/views/interaction/element_tracker_views.h"
 +
 +#include "lb/browser/ui/lb_command_ids.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
  
  namespace {
  
-@@ -413,6 +415,12 @@
+@@ -413,6 +416,12 @@
      remote_cocoa::mojom::ValidateUserInterfaceItemResult* result) {
    BrowserWindowInterface* const browser =
        browser_view_ ? browser_view_->browser() : nullptr;
 +  // Little Browser: the File menu's "New little window", which Chromium's
 +  // command table doesn't list; every window handles it (lb::HandleCommandFirst).
 +  if (browser && tag == IDC_NEW_LITTLE_WINDOW) {
-+    result->enable = true;
++    result->enable = lb::CommandWorksNow(tag);
 +    return;
 +  }
    if (!browser || !chrome::SupportsCommand(browser, tag)) {

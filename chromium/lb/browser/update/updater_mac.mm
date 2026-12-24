@@ -21,6 +21,8 @@
 #include "base/time/time.h"
 #include "lb/browser/demo/demo_log.h"
 #import "lb/browser/update/sparkle_api.h"
+#include "lb/browser/unlock/browser_lock.h"
+#include "lb/browser/unlock/system_unlock.h"
 #include "lb/browser/update/update_reminder.h"
 #include "lb/browser/version/release_version.h"
 
@@ -273,7 +275,7 @@ void NotStarted(const std::string& why) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
-  return lb::CanCheckForUpdates() && g_updater.canCheckForUpdates;
+  return lb::CanCheckForUpdates() && g_updater.canCheckForUpdates && !lb::GetBrowserLock().locked();
 }
 
 @end

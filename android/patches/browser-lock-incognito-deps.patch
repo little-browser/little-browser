@@ -1,0 +1,21 @@
+# Little Browser (Android): incognito's Java and its tests depend on ours, for the browser's lock
+# (app.littlebrowser.lb.lock.BrowserLock). The native half of browser-lock-incognito.patch.
+
+--- a/chrome/browser/incognito/BUILD.gn
++++ b/chrome/browser/incognito/BUILD.gn
+@@ -53,6 +53,7 @@
+     "//components/prefs/android:java",
+     "//components/user_prefs/android:java",
+     "//content/public/android:content_java",
++    "//lb/android:java",  # Little Browser: the browser's lock (BrowserLock)
+     "//third_party/androidx:androidx_activity_activity_java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_preference_preference_java",
+@@ -176,6 +177,7 @@
+     "//components/prefs/android:java",
+     "//components/user_prefs/android:java",
+     "//content/public/android:content_java",
++    "//lb/android:java",  # Little Browser: the browser's lock (BrowserLock)
+     "//third_party/androidx:androidx_activity_activity_java",
+     "//third_party/jni_zero:jni_zero_java",
+     "//third_party/junit",

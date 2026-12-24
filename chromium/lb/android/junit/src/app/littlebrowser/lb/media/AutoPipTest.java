@@ -17,10 +17,14 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
+import org.robolectric.annotation.Config;
 
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.content_public.browser.WebContents;
+
+import app.littlebrowser.lb.lock.BrowserLock;
+import app.littlebrowser.lb.lock.BrowserLockTest.FakeLock;
 
 /**
  * The Java side of the auto-PiP bridge: the profile and the answer reach native as given, and
@@ -34,10 +38,12 @@ public class AutoPipTest {
     @Mock private AutoPip.Natives mNatives;
     @Mock private Profile mProfile;
     @Mock private WebContents mTab;
+    private final FakeLock mLock = new FakeLock();
 
     @Before
     public void setUp() {
         AutoPip.setNativesForTesting(mNatives);
+        BrowserLock.setNativesForTesting(mLock);
     }
 
     @Test
@@ -93,6 +99,18 @@ public class AutoPipTest {
     public void onlyLeavingTheAppTakesItForAVideoThatIsntFullscreen() {
         doReturn(true).when(mNatives).canPopOutOnLeave(mTab);
         assertFalse(AutoPip.takesAppToPictureInPicture(false, false, false, mTab));
+    }
+
+    // The cover would go into the little window with it.
+    @Test
+    @Config(sdk = 33)
+    public void theAppStaysWhileTheBrowserIsLocked() {
+        doReturn(true).when(mNatives).canPopOutOnLeave(mTab);
+        mLock.lock(1);
+        assertFalse(AutoPip.takesAppToPictureInPicture(false, true, false, mTab));
+        assertFalse(AutoPip.takesAppToPictureInPicture(true, false, false, mTab));
+        mLock.lock(BrowserLock.NEVER);
+        assertTrue(AutoPip.takesAppToPictureInPicture(false, true, false, mTab));
     }
 
     @Test

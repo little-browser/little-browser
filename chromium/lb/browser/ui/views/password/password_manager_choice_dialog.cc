@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
@@ -72,6 +73,7 @@ PasswordManagerInstallResult Grouped(extensions::webstore_install::Result result
 void OnInstalled(base::WeakPtr<BrowserWindowInterface> browser,
                  base::WeakPtr<Profile> profile,
                  size_t manager,
+                 base::OnceClosure done,
                  bool success,
                  const std::string& error,
                  extensions::webstore_install::Result result) {
@@ -87,22 +89,24 @@ void OnInstalled(base::WeakPtr<BrowserWindowInterface> browser,
     chrome::ShowWarningMessageBoxAsync(browser->GetWindow()->GetNativeWindow(),
                                        u"Password manager not added", *after.message);
   }
+  std::move(done).Run();
 }
 
 // Chromium's store install: fetches the extension's details from the store, shows the install
-// prompt with its permissions, then downloads and installs it.
-void Install(BrowserWindowInterface* browser, size_t manager) {
+// prompt with its permissions, then downloads and installs it. `done` runs after that.
+void Install(BrowserWindowInterface* browser, size_t manager, base::OnceClosure done) {
   Profile* profile = browser->GetProfile();
   auto installer = base::MakeRefCounted<extensions::WebstoreInstallWithPrompt>(
       PasswordManagers()[manager].extension_id, profile, browser->GetWindow()->GetNativeWindow(),
-      base::BindOnce(&OnInstalled, browser->GetWeakPtr(), profile->GetWeakPtr(), manager));
+      base::BindOnce(&OnInstalled, browser->GetWeakPtr(), profile->GetWeakPtr(), manager,
+                     std::move(done)));
   installer->BeginInstall();
 }
 
 class PasswordManagerChoiceDialog : public BrowserModalDialog {
  public:
-  explicit PasswordManagerChoiceDialog(BrowserWindowInterface* browser)
-      : browser_(browser->GetWeakPtr()) {
+  PasswordManagerChoiceDialog(BrowserWindowInterface* browser, base::OnceClosure done)
+      : browser_(browser->GetWeakPtr()), done_(std::move(done)) {
     auto contents = std::make_unique<views::View>();
     SetTitle(u"Choose a password manager");
     SetModalType(ui::mojom::ModalType::kWindow);
@@ -133,7 +137,12 @@ class PasswordManagerChoiceDialog : public BrowserModalDialog {
     SetContentsView(std::move(contents));
   }
 
-  ~PasswordManagerChoiceDialog() override { VLOG(1) << "lb: password manager choice closed"; }
+  ~PasswordManagerChoiceDialog() override {
+    VLOG(1) << "lb: password manager choice closed";
+    if (done_) {
+      std::move(done_).Run();
+    }
+  }
 
   base::WeakPtr<PasswordManagerChoiceDialog> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
@@ -167,18 +176,20 @@ class PasswordManagerChoiceDialog : public BrowserModalDialog {
 
   void Choose() {
     if (const int i = Selected(); i >= 0 && browser_) {
-      Install(browser_.get(), static_cast<size_t>(i));
+      Install(browser_.get(), static_cast<size_t>(i), std::move(done_));
     }
   }
 
   base::WeakPtr<BrowserWindowInterface> browser_;
+  base::OnceClosure done_;
   std::vector<raw_ptr<views::RadioButton>> radios_;
   base::WeakPtrFactory<PasswordManagerChoiceDialog> weak_factory_{this};
 };
 
 }  // namespace
 
-void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser) {
+void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser, base::OnceClosure done) {
+  base::ScopedClosureRunner run_done(std::move(done));
   // The window is closing or the app quits (the question before closed with it): not now, and not
   // recorded as asked.
   if (!CanAskFirstRunQuestionIn(browser)) {
@@ -205,7 +216,7 @@ void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser) {
   if (step == PasswordManagerChoiceStep::kSettled) {
     return;
   }
-  auto dialog = std::make_unique<PasswordManagerChoiceDialog>(browser);
+  auto dialog = std::make_unique<PasswordManagerChoiceDialog>(browser, run_done.Release());
   OpenDialogs().push_back(dialog->GetWeakPtr());
   VLOG(1) << "lb: password manager choice shown";
   BrowserModalDialog::Show(std::move(dialog), browser);

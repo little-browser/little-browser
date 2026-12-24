@@ -52,9 +52,10 @@ struct DemoChecks {
   void Check(bool condition, const std::string& name);
 };
 
-// Counts the first-run questions (the import offer, the search engine, auto-PiP and password
-// manager choices, how long unused tabs stay) as answered, so they don't open over the window first (and take the
-// --lb-ui-snapshot-dialog snapshot). Call when the window opens, before they are asked.
+// Counts the first-run questions (the import offer, the search engine, how long unused tabs stay,
+// auto-PiP, the lock and the password manager) as answered, so they don't open over the window
+// first (and take the --lb-ui-snapshot-dialog snapshot). Call when the window opens, before they
+// are asked.
 void SkipFirstRunQuestionsForDemo(Profile* profile);
 
 // Clicks `view` with the left mouse button, as the mouse does (press, then release), at `point` in

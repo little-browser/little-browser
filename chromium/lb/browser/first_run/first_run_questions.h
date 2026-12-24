@@ -7,9 +7,9 @@
 
 namespace lb {
 
-// The window a first-run question (docs/ux.md section 12: the import offer, the search engine,
-// the password manager) would open over. Each question opens when the one before it closes, and
-// closing the window or quitting closes the open one, from inside the window's teardown.
+// The window a first-run question (docs/ux.md section 12: the search engine, the password manager
+// and those between) would open over. Each question opens when the one before it closes, and closing
+// the window or quitting closes the open one, from inside the window's teardown.
 struct FirstRunQuestionWindow {
   // The window is closing: its delete is scheduled, or it is already being torn down.
   bool closing = false;

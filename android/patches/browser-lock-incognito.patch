@@ -1,0 +1,154 @@
+# Little Browser (Android): unlocking the browser unlocks incognito too, where Chromium's lock of
+# incognito tabs is on: one unlock, not two in a row. Alone, incognito asks as Chromium's does.
+
+--- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImpl.java
++++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImpl.java
+@@ -32,6 +32,8 @@
+ import org.chromium.chrome.browser.tabmodel.TabModelUtils;
+ import org.chromium.ui.modaldialog.DialogDismissalCause;
+ 
++import app.littlebrowser.lb.lock.BrowserLock;
++
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.function.Supplier;
+@@ -98,6 +100,9 @@
+                     }
+                 }
+             };
++
++    // Little Browser: unlocking the browser unlocks incognito too: one unlock, not two in a row.
++    private final Runnable mBrowserUnlocked = this::onBrowserUnlocked;
+ 
+     // If the user has closed all Incognito tabs, then they don't need to go through re-auth to open
+     // fresh Incognito tabs.
+@@ -249,10 +254,16 @@
+ 
+         mActivityLifecycleDispatcher.register(this);
+         ApplicationStatus.registerTaskVisibilityListener(this);
++        BrowserLock.addUnlockObserver(mBrowserUnlocked);  // Little Browser
+ 
+         TabModelUtils.runOnTabStateInitialized(
+                 mTabModelSelector,
+                 mCallbackController.makeCancelable(_ -> onTabStateInitializedForReauth()));
++    }
++
++    // Little Browser
++    private void onBrowserUnlocked() {
++        if (mIncognitoReauthPending) mIncognitoReauthCallback.onIncognitoReauthSuccess();
+     }
+ 
+     /**
+@@ -264,6 +275,7 @@
+     @SuppressWarnings("NullAway")
+     public void destroy() {
+         ApplicationStatus.unregisterTaskVisibilityListener(this);
++        BrowserLock.removeUnlockObserver(mBrowserUnlocked);  // Little Browser
+         mActivityLifecycleDispatcher.unregister(this);
+         mTabModelSelector.setIncognitoReauthDialogDelegate(null);
+         mTabModelSelector.removeIncognitoTabModelObserver(mIncognitoTabModelObserver);
+@@ -418,7 +430,9 @@
+     private void onTabStateInitializedForReauth() {
+         mIncognitoReauthPending =
+                 mTabModelSelector.getModel(/* incognito= */ true).getCount() > 0
+-                        && mIsIncognitoReauthPendingOnRestoreSupplier.get();
++                        && mIsIncognitoReauthPendingOnRestoreSupplier.get()
++                        // Little Browser: unlocking the browser as it started counts here too.
++                        && !BrowserLock.unlockedThisVisit();
+         showDialogIfRequired();
+     }
+ }
+--- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImplTest.java
++++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImplTest.java
+@@ -25,6 +25,7 @@
+ import org.mockito.Mock;
+ import org.mockito.junit.MockitoJUnit;
+ import org.mockito.junit.MockitoRule;
++import org.robolectric.annotation.Config;
+ 
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.OneshotSupplierImpl;
+@@ -45,6 +46,8 @@
+ import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.components.user_prefs.UserPrefsJni;
+ 
++import app.littlebrowser.lb.lock.BrowserLock;
++
+ /** Unit tests for {@link IncognitoReauthControllerImpl}. */
+ @RunWith(BaseRobolectricTestRunner.class)
+ public class IncognitoReauthControllerImplTest {
+@@ -75,6 +78,9 @@
+             mTabSwitcherCustomViewManagerOneshotSupplier;
+     private SettableMonotonicObservableSupplier<Profile> mProfileObservableSupplier;
+ 
++    // Little Browser: the browser's lock, whose unlock opens incognito too.
++    @Mock private BrowserLock.Natives mBrowserLockMock;
++
+     private boolean mIsIncognitoReauthPendingOnRestore;
+ 
+     private void switchToIncognitoTabModel() {
+@@ -90,6 +96,8 @@
+     @Before
+     public void setUp() {
+         UserPrefsJni.setInstanceForTesting(mUserPrefsJniMock);
++        BrowserLock.setNativesForTesting(mBrowserLockMock);
++        BrowserLock.resetObserversForTesting();
+         when(mUserPrefsJniMock.get(mProfileMock)).thenReturn(mPrefServiceMock);
+         when(mPrefServiceMock.getBoolean(Pref.INCOGNITO_REAUTHENTICATION_FOR_ANDROID))
+                 .thenReturn(true);
+@@ -181,6 +189,55 @@
+                 mIncognitoReauthController.isReauthPageShowing());
+     }
+ 
++    // Little Browser: the browser was unlocked before the tabs were restored.
++    @Test
++    @Config(sdk = 33)
++    public void testTabsRestoredAfterUnlockingTheBrowser_DoNotAskAgain() {
++        doReturn(true).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        doReturn(false).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        doReturn(1).when(mIncognitoTabModelMock).getCount();
++        switchToIncognitoTabModel();
++        mIsIncognitoReauthPendingOnRestore = true;
++        mTabModelSelectorObserverCaptor.getValue().onTabStateInitialized();
++        assertFalse(mIncognitoReauthController.isReauthPageShowing());
++    }
++
++    // Little Browser: but not one of an earlier visit.
++    @Test
++    @Config(sdk = 33)
++    public void testTabsRestoredAfterLeavingTheBrowser_AskAgain() {
++        doReturn(true).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        doReturn(false).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        BrowserLock.wentAway(0);
++        doReturn(1).when(mIncognitoTabModelMock).getCount();
++        switchToIncognitoTabModel();
++        mIsIncognitoReauthPendingOnRestore = true;
++        mTabModelSelectorObserverCaptor.getValue().onTabStateInitialized();
++        assertTrue(mIncognitoReauthController.isReauthPageShowing());
++    }
++
++    // Little Browser
++    @Test
++    @Config(sdk = 33) // The browser's lock is there from Android 11.
++    public void testUnlockingTheBrowser_UnlocksIncognitoToo() {
++        doReturn(1).when(mIncognitoTabModelMock).getCount();
++        switchToIncognitoTabModel();
++        doReturn(true).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        mIncognitoReauthController.onTaskVisibilityChanged(TASK_ID, false);
++        mIncognitoReauthController.onStartWithNative();
++        assertTrue(mIncognitoReauthController.isReauthPageShowing());
++
++        doReturn(false).when(mBrowserLockMock).locked();
++        BrowserLock.notifyForTesting();
++        assertFalse(mIncognitoReauthController.isReauthPageShowing());
++        assertFalse(mIncognitoReauthController.isIncognitoReauthPending());
++    }
++
+     /**
+      * This tests that we do show a re-auth when Incognito tabs already exists after Chrome comes to
+      * foreground.

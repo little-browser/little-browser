@@ -791,9 +791,10 @@ work.
 ## 12. First run
 
 Questions one after the other in dialogs over the first window: the search engine, auto-PiP's and
-the password manager once per profile, and after the search engine auto-archive once per browser
-(section 6); a window opened meanwhile waits for them. "Not now" skips the search engine and password manager
-questions; auto-archive's can't be skipped.
+the password manager once per profile, and once per browser auto-archive (section 6), after the
+search engine, and the lock (section 16), after auto-PiP; a window opened meanwhile waits for them,
+and they wait for a locked browser to be unlocked.
+"Not now" skips the search engine and password manager questions; the others can't be skipped.
 
 **A profile sync made** here, from another device's, was set up on that device: a question whose
 answer sync brings isn't asked. The search engine comes with *Settings* and, on computers, the
@@ -832,7 +833,9 @@ very first run. A window that was waiting goes on with its own questions.
    search from the command bar brings the choice back.
 2. **Auto-PiP.** "Pop out playing videos when you switch away?", with *Pop out playing videos*
    chosen and only *Use this* (section 6).
-3. **Password manager.** Little Browser has no password manager of its own (design.md §7.8), so
+3. **The lock.** "Lock Little Browser when you're away?", with *Don't lock* chosen and only *Use
+   this* (section 16).
+4. **Password manager.** Little Browser has no password manager of its own (design.md §7.8), so
    it offers one as an extension: 1Password, Bitwarden or Proton Pass, in alphabetical order, each
    with one line about it. Picking one shows Chromium's install prompt with the extension's
    permissions, and it installs from the Chrome Web Store. If the store can't be reached, a
@@ -1185,6 +1188,147 @@ the basics). How it works and why our servers can't read it: [design.md](design.
 
 ---
 
+## 16. Device unlock
+
+Some things ask first that whoever holds the device can unlock it: its fingerprint or face, or
+what the system offers in their place, the phone's PIN, pattern or password, or the Mac's password
+(on a Mac also an Apple Watch). The system asks, in its own dialog; Little Browser has no PIN of
+its own and never sees any of them. How it is built, and what it does and doesn't protect against:
+[design.md](design.md) §7.14.
+
+**Before a recovery phrase** (section 15). *Make a recovery phrase* and *Make a new phrase* ask for
+the unlock each time, however recent the last one: "make a recovery phrase" is the reason the Mac's
+dialog gives. Making a new one asks its own question first, then for the unlock.
+- Cancelled or failed, nothing was made, an older phrase still works, and the page is as it was,
+  with no message: the button is there to try again.
+- A phrase made while no page showed it asks again before its words show: its card says "Your
+  recovery phrase is ready." with *Show the words*.
+- The words are in no screenshot on Android, nor in Recents' picture.
+- *Remove the phrase* doesn't ask: it lets nobody read more.
+- A device with no password or screen lock has nothing to ask for, so the phrase is made without:
+  whoever holds such a phone could set a lock and pass it. The other devices' notice still comes.
+
+**Before adding a device** (section 15). *Add* in "Add ‹device› to sync?" asks for the unlock, as
+that is what lets the device in: the 8 digits alone open nothing, so showing them doesn't ask. "add
+a device to sync" is the reason the Mac's dialog gives.
+- Cancelled or failed, the question stays, with *Add* to try again, until the code's 10 minutes are
+  up. The new device says "Joining…" meanwhile.
+- Without a password or screen lock it is as for a phrase: the device is added, and the notice
+  comes.
+
+**The notice of a new phrase.** When the group gets a new recovery phrase, every other device
+- *Remove* on another device doesn't ask: it takes something away from that device, and gives
+  nobody anything. A device added and removed again before the others next sync leaves no notice.
+
+**Before joining another device's sync, or restoring from a phrase** (section 15). What this device
+has goes to the group it joins, so *Join* and *Restore* ask first too: whoever holds it could
+otherwise send everything in it to a group of their own. "sync this device's data" is the reason
+the Mac's dialog gives. Cancelled or failed, the digits or words typed stay, to try again. Turning
+sync on, which gives nobody else anything, doesn't ask.
+says so, once, in a dialog over the window in use: **"A recovery phrase was made"**, "It was made
+on ‹Pixel 9› on 24 December. Anyone who has its 24 words can read what you sync. If it wasn't
+you, remove it.", with *It was me* and *Remove the phrase*.
+- It comes at the device's next sync, in the browser only, never as a system notification: a
+  browser that isn't running doesn't sync, so it has nothing to tell until it is opened and has
+  synced once. It waits for a regular window, for the first-run questions, and for a locked browser
+  to be unlocked.
+- *It was me* closes it for good on this device. Each device asks for itself, so an answer given on
+  a stolen one silences no other. Escape, Back or closing the window is no answer: it comes back
+  the next time the browser starts.
+- *Remove the phrase* does what Settings → Sync's does, with no second question, then opens the
+  *Devices* part of Settings → Sync, saying "The phrase is removed. If ‹Pixel 9› was lost or
+  stolen, remove it here too.": a device still in the group could make another.
+- It is about the phrase the group has now: one replaced or ended meanwhile takes its notice with
+  it, one that is open too, and a newer one brings its own. "The phrase is removed" is said only
+  when this removed it. A device that joins, or restores from the phrase, isn't told of the one
+  already there, nor is one that updates to the first version with the notice.
+- The phrase's card in Settings → Sync always says where and when it was made, on every device:
+  "Made on ‹Pixel 9›, 24 December 2026" ("Made on this device, …"), or only the date when that
+  device's name isn't known.
+
+**The notice of a new device.** When a device comes into the group, every other device says so in
+the same way, but for the one that let it in: **"‹Galaxy S30› was added to sync"**, "It was added on
+‹Pixel 9› on 24 December, and gets everything you sync. If it wasn't you, remove it.", with *It was
+me* and *Remove…*. For a device restored from the recovery phrase it says "It was added with your
+recovery phrase on 24 December…": whoever did that has the words. When its record doesn't say how it
+came, the notice is "It gets everything you sync. If it wasn't you, remove it."
+- When it comes, *It was me*, and Escape or Back are as for the phrase's notice. With both to show,
+  the phrase's comes first.
+- *Remove…* asks what *Remove* in Settings → Sync asks, since that ends the recovery phrase too,
+  then opens *Devices*, saying "‹Galaxy S30› is removed. If ‹Pixel 9› was lost or stolen, remove it
+  here too." (for one restored from the phrase, only the first sentence: the phrase has ended).
+  *Cancel* goes back to the notice.
+- Several new at once share one notice: **"3 devices were added to sync"**, with each one's name,
+  where and when, *It was me* for all of them, and *See devices*, which opens *Devices* and is no
+  answer: the notice comes back for those still there.
+- A device that is removed or leaves takes its notice with it, and one that left and joins again is
+  new again. A device that joins or restores isn't told of those already there, nor is one that
+  updates to the first version with the notice.
+- *Devices* in Settings → Sync says under each device where and when it was added ("Added on ‹Pixel
+  9›, 24 December 2026", "Added with the recovery phrase, …"), where its record says, this device
+  among them.
+
+**Locking the browser.** Settings → Privacy and security has **Lock Little Browser**, for the whole
+browser, every profile and incognito included, and for this device only: it doesn't sync. Its
+choices: *Don't lock* (the default), or lock when Little Browser starts and after some time away:
+*Right away* (phones and tablets only), *After 1 minute*, *After 5 minutes*, *After 15 minutes*,
+*After 1 hour*, and on a Mac also *Only when it starts*. Its line says "Asks for your fingerprint,
+face or phone lock" ("Touch ID or your Mac's password"), or, with no password or screen lock on
+the device, "Set a screen lock on this phone first" ("Set a password for your Mac first"), the
+choices faded.
+- **Any change to it asks for the unlock**, turning it on too, so nobody is locked out by a prompt
+  that doesn't work here, and nobody holding an unlocked browser can turn it off.
+- **Asked once**, as every setting the user should choose is (section 12): after auto-PiP's question
+  and before the password manager's, once per browser, on a new install and on the first window
+  after the update: "Lock Little Browser when you're away?", with *Don't lock* chosen, *Lock after 5
+  minutes away* and only *Use this*. It says that a locked browser shows nothing until it is
+  unlocked, that it locks each time it starts too, and where to change this. Choosing the lock asks
+  for the unlock; cancelled, the question stays. A device with no password or screen lock isn't
+  asked until it has one.
+- **Away**, on a phone or tablet, is from when no part of Little Browser is on screen: another app,
+  the home screen, the screen off. The app shrunk into picture-in-picture is still on screen. On a
+  Mac it is from the last key or pointer input in any app: a browser window is often read beside
+  another app, and one in use elsewhere on the Mac isn't left alone. A video playing in Little
+  Browser that keeps the display on counts as use until it ends, and so does unlocking the browser.
+  The Mac's own lock screen or sleep doesn't start the time again, and what is typed on that lock
+  screen doesn't count as use.
+- **Starting** always locks, after an update's or a crash's restart too, and on a phone also when
+  the system had ended the app meanwhile, however short the time away. A window that opens while the
+  browser is locked is locked.
+- **While locked**, every window shows only the lock screen: the logo, "Little Browser is locked"
+  and *Unlock*. Nothing else of the browser is in sight or in reach: no page, tab, title or address,
+  in its windows, little windows, Peeks, dialogs, DevTools, installed sites, and on Android its
+  Custom Tabs, Settings, history, bookmarks and downloads screens and the search widget's. On a Mac
+  the window titles and the Dock menu name no page, the menus of pages (History, Bookmarks, Tab,
+  Spaces) are gone, and only Quit, Hide, Minimise, closing a window and going to the next one work;
+  File › Share, the Touch Bar, Handoff, AppleScript and extensions' shortcuts give away nothing and
+  do nothing. On Android the assistant and Handoff get no page.
+- **Outside the app, while the lock is on**, before it is locked too: Android's Recents shows no
+  picture of the app and doesn't name a Custom Tab's page, and the bookmarks widget says "Bookmarks
+  are hidden while Little Browser's lock is on". Android 11 and 12 can leave out Recents' picture
+  only for windows that no screenshot can show either, so there screenshots of Little Browser don't
+  work while the lock is on. Android 13 and later allow them until it locks.
+- **Unlocking**: the system's prompt opens by itself as the browser comes to the front, once; closed
+  without unlocking, *Unlock*, Return or Space open it again. One unlock is for every window, and
+  everything is as it was left, a half-filled form too.
+- **What goes on meanwhile**: downloads, sync, sound and a video already popped out, which goes back
+  to its tab only after the unlock. None pops out because the browser locks. The system's media
+  controls work, but don't name what plays; on Android, what is paused they don't name from when
+  Little Browser leaves the screen, if the lock is on. Sites' notifications still show, as the system's
+  settings have them; a tap on one, or on a finished download's, asks for the unlock first. So does
+  a link from another app, a file or a page shared to Little Browser: it opens once unlocked, and is
+  dropped if the browser quits before. Pages sent from another device wait with their notice.
+- **Incognito's own lock** on Android (*Lock incognito tabs when you leave Little Browser*,
+  Chromium's) stays a setting of its own. An unlock of the browser counts for it, so there are never
+  two prompts in a row.
+- **If the device's lock goes**, the browser opens without asking, and the setting's line says a
+  screen lock is needed; it locks again once there is one. Taking a device's lock off needs that
+  lock, so this gives nobody a way in.
+- Android 10 and Linux have neither the unlock nor the lock (design.md §7.14): a phrase is made and
+  a device added without it, and the setting isn't shown.
+
+---
+
 ## Not built yet
 
 Specified, so the intent isn't lost, but not in the browser on any platform yet:
@@ -1226,127 +1370,8 @@ Specified, so the intent isn't lost, but not in the browser on any platform yet:
     finishes and unreadable after 10 minutes in any case; our servers see the two devices'
     addresses, none of your data).
   - *Settings → Sync*: *Change where devices meet*.
-- **Device unlock, the notices about a new recovery phrase or device, and the browser lock**, on
-  macOS and Android: [below](#device-unlock).
 - **iOS** (iPhone and iPad): the whole app. On iPhone, holding a link shows the system link
   preview (UIContextMenu via `WKUIDelegate`) with our actions (Open in New Tab, also a tap on the
   preview; Open in Background; Copy Link; Share); iPad uses the desktop sidebar layout at
   ~700 pt and wider, its tabs a list only as there (section 2), and iPhone's home has the cards
   (section 10); there is no little window on iOS.
-
-### Device unlock
-
-Some things ask first that whoever holds the device can unlock it: its fingerprint or face, or
-what the system offers in their place, the phone's PIN, pattern or password, or the Mac's password
-(on a Mac also an Apple Watch). The system asks, in its own dialog; Little Browser has no PIN of
-its own and never sees any of them. How it is built, and what it does and doesn't protect against:
-[design.md](design.md) §7.14.
-
-**Before a recovery phrase** (section 15). *Make a recovery phrase* and *Make a new phrase* ask for
-the unlock each time, however recent the last one: "make a recovery phrase" is the reason the Mac's
-dialog gives. Making a new one asks its own question first, then for the unlock.
-- Cancelled or failed, nothing was made, an older phrase still works, and the page is as it was,
-  with no message: the button is there to try again.
-- A phrase made while no page showed it asks again before its words show: the page says "Your
-  recovery phrase is ready." with *Show the words*.
-- *Remove the phrase* and restoring from one don't ask: neither lets anyone read more.
-- A device with no password or screen lock has nothing to ask for, so the phrase is made without:
-  whoever holds such a phone could set a lock and pass it. The other devices' notice still comes.
-
-**Before adding a device** (section 15). *Add* in "Add ‹device› to sync?" asks for the unlock, as
-that is what lets the device in: the 8 digits alone open nothing, so showing them doesn't ask. "add
-a device to sync" is the reason the Mac's dialog gives.
-- Cancelled or failed, the question stays, with *Add* to try again, until the code's 10 minutes are
-  up. The new device says "Joining…" meanwhile.
-- The new device asks for nothing: joining, or restoring from a phrase, gives away none of its own.
-- Without a password or screen lock it is as for a phrase: the device is added, and the notice
-  comes.
-
-**The notice of a new phrase.** When the group gets a new recovery phrase, every other device
-says so, once, in a dialog over the window in use: **"A recovery phrase was made"**, "It was made
-on ‹Pixel 9› on 24 December. Anyone who has its 24 words can read what you sync. If it wasn't
-you, remove it.", with *It was me* and *Remove the phrase*.
-- It comes at the device's next sync, in the browser only, never as a system notification: a
-  browser that isn't running doesn't sync, so it has nothing to tell until it is opened. It waits
-  for a regular window, for the first-run questions, and for a locked browser to be unlocked.
-- *It was me* closes it for good on this device. Each device asks for itself, so an answer given on
-  a stolen one silences no other. Escape, Back or closing the window is no answer: it comes back
-  the next time the browser starts.
-- *Remove the phrase* does what Settings → Sync's does, with no second question, then opens the
-  *Devices* part of Settings → Sync, saying "The phrase is removed. If ‹Pixel 9› was lost or
-  stolen, remove it here too.": a device still in the group could make another.
-- It is about the phrase the group has now: one replaced or ended meanwhile takes its notice with
-  it, and a newer one brings its own. A device that joins, or restores from the phrase, isn't told
-  of the one already there, nor is one that updates to the first version with the notice.
-- The phrase's card in Settings → Sync always says where and when it was made, on every device:
-  "Made on ‹Pixel 9›, 24 December 2026" ("Made on this device, …"), or only the date when that
-  device's name isn't known.
-
-**The notice of a new device.** When a device comes into the group, every other device says so in
-the same way, but for the one that let it in: **"‹Galaxy S30› was added to sync"**, "It was added on
-‹Pixel 9› on 24 December, and gets everything you sync. If it wasn't you, remove it.", with *It was
-me* and *Remove…*. For a device restored from the recovery phrase it says "It was added with your
-recovery phrase on 24 December…": whoever did that has the words. When its record doesn't say how it
-came, the notice is "It gets everything you sync. If it wasn't you, remove it."
-- When it comes, *It was me*, and Escape or Back are as for the phrase's notice. With both to show,
-  the phrase's comes first.
-- *Remove…* asks what *Remove* in Settings → Sync asks, since that ends the recovery phrase too,
-  then opens *Devices*, saying "‹Galaxy S30› is removed. If ‹Pixel 9› was lost or stolen, remove it
-  here too." (for one restored from the phrase, only the first sentence: the phrase has ended).
-  *Cancel* goes back to the notice.
-- Several new at once share one notice: **"3 devices were added to sync"**, with each one's name,
-  where and when, *It was me* for all of them, and *See devices*, which opens *Devices* and is no
-  answer: the notice comes back for those still there.
-- A device that is removed or leaves takes its notice with it, and one that left and joins again is
-  new again. A device that joins or restores isn't told of those already there, nor is one that
-  updates to the first version with the notice.
-- *Devices* in Settings → Sync says under each device where and when it was added ("Added on ‹Pixel
-  9›, 24 December 2026", "Added with the recovery phrase, …"), where its record says.
-
-**Locking the browser.** Settings → Privacy and security has **Lock Little Browser**, for the whole
-browser, every profile and incognito included, and for this device only: it doesn't sync. Its
-choices: *Don't lock* (the default), or lock when Little Browser starts and after some time away:
-*Right away* (phones and tablets only), *After 1 minute*, *After 5 minutes*, *After 15 minutes*,
-*After 1 hour*, and on a Mac also *Only when it starts*. Its line says "Asks for your fingerprint,
-face or phone lock" ("Touch ID or your Mac's password"), or, with no password or screen lock on
-the device, "Set a screen lock on this phone first" ("Set a password for your Mac first"), the
-choices faded.
-- **Any change to it asks for the unlock**, turning it on too, so nobody is locked out by a prompt
-  that doesn't work here, and nobody holding an unlocked browser can turn it off.
-- **Asked once**, as every setting the user should choose is (section 12): after auto-PiP's question
-  and before the password manager's, once per browser, on a new install and on the first window
-  after the update: "Lock Little Browser when you're away?", with *Don't lock* chosen, *Lock after 5
-  minutes away* and only *Use this*. Choosing the lock asks for the unlock; cancelled, the question
-  stays. A device with no password or screen lock isn't asked until it has one.
-- **Away**, on a phone or tablet, is from when no part of Little Browser is on screen: another app,
-  the home screen, the screen off. The app shrunk into picture-in-picture is still on screen. On a
-  Mac it is from the last key or pointer input in any app: a browser window is often read beside
-  another app, and one in use elsewhere on the Mac isn't left alone. A video that keeps the Mac's
-  display on counts as use. The Mac's own lock screen or sleep doesn't start the time again, and
-  what is typed on that lock screen doesn't count as use.
-- **Starting** always locks, after an update's or a crash's restart too, and on a phone also when
-  the system had ended the app meanwhile, however short the time away. A window that opens while the
-  browser is locked is locked.
-- **While locked**, every window shows only the lock screen: the logo, "Little Browser is locked"
-  and *Unlock*. Nothing else of the browser is in sight or in reach: no page, tab, title or address,
-  in its windows, little windows, Peeks, dialogs, DevTools, installed sites, and on Android its
-  Custom Tabs, Settings, history, bookmarks and downloads screens and the search widget's. On a Mac
-  the window titles, the History, Bookmarks, Spaces and Window menus and the Dock menu name no page,
-  and only Quit, Hide, Minimise, closing a window and About work. On Android Recents shows no
-  picture of the app while the lock is on, before it is locked too.
-- **Unlocking**: the system's prompt opens by itself as the browser comes to the front, once; closed
-  without unlocking, *Unlock* opens it again. One unlock is for every window, and everything is as
-  it was left, a half-filled form too.
-- **What goes on meanwhile**: downloads, sync, sound and a video already popped out, which goes back
-  to its tab only after the unlock. Sites' notifications still show, as the system's settings have
-  them; a tap on one asks for the unlock first. So does a link from another app, a file or a page
-  shared to Little Browser: it opens once unlocked, and is dropped if the browser quits before.
-  Pages sent from another device wait with their notice.
-- **Incognito's own lock** on Android (*Lock incognito tabs when you leave Little Browser*,
-  Chromium's) stays a setting of its own. An unlock of the browser counts for it, so there are never
-  two prompts in a row.
-- **If the device's lock goes**, the browser opens without asking, and the setting's line says a
-  screen lock is needed; it locks again once there is one. Taking a device's lock off needs that
-  lock, so this gives nobody a way in.
-- Android 10 and Linux have neither the unlock nor the lock (design.md §7.14): a phrase is made and
-  a device added without it, and the setting isn't shown.

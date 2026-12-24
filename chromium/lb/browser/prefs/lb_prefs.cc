@@ -20,6 +20,8 @@ void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterIntegerPref(kAutoArchivePref, 1);  // a week
   registry->RegisterListPref(kArchivePref);
   registry->RegisterBooleanPref(kAutoArchiveAskedPref, false);
+  registry->RegisterIntegerPref(kBrowserLockPref, 0);  // it never locks
+  registry->RegisterBooleanPref(kBrowserLockAskedPref, false);
   registry->RegisterListPref(kDeletedProfilesPref);
   registry->RegisterTimePref(kFilterListsUpdatedPref, base::Time());
   registry->RegisterStringPref(kSyncReplacingPref, std::string());

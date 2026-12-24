@@ -32,6 +32,7 @@ build is in `../../desktop/AGENTS.md`.
   | When the ad blocker's filter lists were last downloaded (browser-wide) | Local State `lb.filter_lists_updated` |
   | Auto-archive's setting and the archive (browser-wide; `browser/spaces/archive_store.*`, watched by the Archived tabs list, the archive's sync mirror and Android's `ArchiveStore` bridge) | Local State `lb.auto_archive`, `lb.archive` |
   | Whether first run asked how long unused tabs stay, set once it is answered (browser-wide) | Local State `lb.auto_archive_asked` |
+  | When the browser locks behind the device's unlock (lb-core's `browser_lock.rs`; browser-wide, doesn't sync), and whether first run asked it, set once it is answered. Android keeps a copy of the first in the app's preferences, for activities that show before the native side runs | Local State `lb.browser_lock`, `lb.browser_lock_asked` |
   | Profiles deleted while loaded, wiped at the next start before anything loads them (browser-wide) | Local State `lb.deleted_profiles` |
   | Each profile's id in sync records, by profile directory (browser-wide) | Local State `lb.sync_profiles` |
   | While this device replaces its copy with the group's (it joined one, or was away for over a year), which mirrors did (lb-core's `own_copy.rs` `Replacing`, as JSON; browser-wide) | Local State `lb.sync_replacing` |
@@ -93,8 +94,9 @@ build is in `../../desktop/AGENTS.md`.
   (`browser/spaces/archive_rules.*`), the sync service's decisions (`browser/sync/sync_rules.*`),
   what the mirrors of kinds kept by key keep around their models (`browser/sync/mirror_rules.*`),
   a device's platform as people say it and its row's line (`browser/sync/device_platform.*`),
-  auto-PiP's question and its setting (`browser/media/auto_pip.*`) and command matching
-  (`browser/command_bar/command_matching.*`).
+  the device's unlock and the browser's lock on it (`browser/unlock/device_unlock.*`, `browser_lock.*`,
+  `boot_clock.*`), auto-PiP's question and its setting (`browser/media/auto_pip.*`) and command
+  matching (`browser/command_bar/command_matching.*`).
 - **`//lb:media_rules`**, auto-PiP's rules over Chromium's media session and content setting
   (`browser/media/auto_pip_rules.*`): which of a page's players pops out, Ask counting as Allow,
   and which parking tab stays awake. Its own target, with no other dependency on `//lb`, because
@@ -128,7 +130,9 @@ build is in `../../desktop/AGENTS.md`.
   swipe tracker and the space keys in `browser/spaces/`, the rest of `browser/tabs/` (with the
   window buttons' title row), `browser/password/`, `browser/peek/`, `browser/little_window/`,
   `browser/lifetime/` (the quit warning and its `lb.warn_before_quitting` pref, in Local State),
-  the Sync dialog's rules (`browser/sync/sync_dialog_rules.*`), the command bar's new-tab rules
+  the Sync dialog's rules (`browser/sync/sync_dialog_rules.*`), the desktop's side of the browser
+  lock (`browser/unlock/away_time.*`, `lock_looks.*`, `locked_commands.*`), the command bar's
+  new-tab rules
   (`browser/command_bar/new_tab_rules.*`) and the rules and readers of
   `browser/importer/`), on top of `:engine` and `:prefs`. Rules every platform needs are lb-core's; the C++ files keep the
   saved forms and Chromium's types around them and call lb-core for the rules, as `:engine`'s

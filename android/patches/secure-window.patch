@@ -1,0 +1,130 @@
+# Little Browser (Android): Chromium's screenshot protection (incognito tabs, protected pages) and
+# the browser's lock both keep a window from screenshots and Recents. They ask one owner
+# (app.littlebrowser.lb.lock.SecureWindow), so neither undoes the other's.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java
+@@ -5,13 +5,12 @@
+ package org.chromium.chrome.browser.incognito;
+ 
+ import android.app.Activity;
+-import android.os.Build;
+-import android.view.Window;
+-import android.view.WindowManager;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ 
++import app.littlebrowser.lb.lock.SecureWindow;
++
+ import java.util.function.Supplier;
+ 
+ /**
+@@ -22,7 +21,6 @@
+ public abstract class IncognitoSnapshotController {
+ 
+     private final Activity mActivity;
+-    private final Window mWindow;
+     private final Supplier<Boolean> mIsShowingIncognitoSupplier;
+ 
+     /**
+@@ -33,7 +31,6 @@
+     protected IncognitoSnapshotController(
+             Activity activity, Supplier<Boolean> isShowingIncognitoSupplier) {
+         mActivity = activity;
+-        mWindow = activity.getWindow();
+         mIsShowingIncognitoSupplier = isShowingIncognitoSupplier;
+     }
+ 
+@@ -41,24 +38,12 @@
+     protected void updateIncognitoTabSnapshotState() {
+         assert mIsShowingIncognitoSupplier != null : "Supplier not found!";
+ 
+-        WindowManager.LayoutParams attributes = mWindow.getAttributes();
+-        boolean currentSecureState =
+-                (attributes.flags & WindowManager.LayoutParams.FLAG_SECURE)
+-                        == WindowManager.LayoutParams.FLAG_SECURE;
+-
+         boolean expectedSecureState = mIsShowingIncognitoSupplier.get();
+         if (ChromeFeatureList.sIncognitoScreenshot.isEnabled()) {
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-                mActivity.setRecentsScreenshotEnabled(!expectedSecureState);
+-            }
++            // Little Browser: through SecureWindow, since the browser's lock has a say too.
++            SecureWindow.setNoPicture(mActivity, SecureWindow.PAGE, expectedSecureState);
+             expectedSecureState = false;
+         }
+-        if (currentSecureState == expectedSecureState) return;
+-
+-        if (expectedSecureState) {
+-            mWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+-        } else {
+-            mWindow.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+-        }
++        SecureWindow.setSecure(mActivity, SecureWindow.PAGE, expectedSecureState);
+     }
+ }
+--- a/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java
++++ b/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java
+@@ -7,8 +7,6 @@
+ import static org.chromium.build.NullUtil.assertNonNull;
+ 
+ import android.app.Activity;
+-import android.os.Build;
+-import android.view.Window;
+ import android.view.WindowManager;
+ 
+ import androidx.annotation.VisibleForTesting;
+@@ -36,6 +34,8 @@
+ import org.chromium.chrome.browser.tabmodel.TabModelSelectorObserver;
+ import org.chromium.components.policy.PolicyMap;
+ import org.chromium.components.policy.PolicyService;
++
++import app.littlebrowser.lb.lock.SecureWindow;
+ 
+ /**
+  * A class providing a complete implementation of using {@link
+@@ -57,7 +57,6 @@
+ public class ScreenshotProtectionController
+         implements PolicyService.Observer, TabModelSelectorObserver {
+     private final Activity mActivity;
+-    private final Window mWindow;
+     private final NullableObservableSupplier<Tab> mActivityTabProvider;
+     private final TabModelSelector mTabModelSelector;
+     private final MonotonicObservableSupplier<LayoutStateProvider> mLayoutStateProviderSupplier;
+@@ -120,7 +119,6 @@
+             boolean isCustomTab,
+             MonotonicObservableSupplier<LayoutStateProvider> layoutStateProviderSupplier) {
+         mActivity = activity;
+-        mWindow = activity.getWindow();
+         mActivityTabProvider = activityTabProvider;
+         mTabModelSelector = tabModelSelector;
+         mLayoutStateProviderSupplier = layoutStateProviderSupplier;
+@@ -276,23 +274,10 @@
+ 
+     /** Sets the attributes flags to secure if screenshots should be blocked */
+     private void updateScreenshotProtectionState() {
+-        WindowManager.LayoutParams attributes = mWindow.getAttributes();
+-        boolean currentSecureState =
+-                (attributes.flags & WindowManager.LayoutParams.FLAG_SECURE)
+-                        == WindowManager.LayoutParams.FLAG_SECURE;
+-
+-        boolean expectedSecureState = isScreenshotBlocked();
+-
+-        if (currentSecureState == expectedSecureState) return;
+-
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            mActivity.setRecentsScreenshotEnabled(!expectedSecureState);
+-        }
+-        if (expectedSecureState) {
+-            mWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+-        } else {
+-            mWindow.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+-        }
++        // Little Browser: through SecureWindow, since the browser's lock has a say too.
++        boolean blocked = isScreenshotBlocked();
++        SecureWindow.setNoPicture(mActivity, SecureWindow.PAGE, blocked);
++        SecureWindow.setSecure(mActivity, SecureWindow.PAGE, blocked);
+     }
+ 
+     // PolicyService.Observer override

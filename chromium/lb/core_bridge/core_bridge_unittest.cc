@@ -17,6 +17,7 @@
 #include "lb/core_bridge/lib.rs.h"
 #include "lb/core_bridge/rules.rs.h"
 #include "lb/core_bridge/sync.rs.h"
+#include "lb/core_bridge/tabs.rs.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace lb {
@@ -1088,6 +1089,19 @@ TEST(CoreBridgeTest, SyncSessionKnowsWhetherWordsAreStillTheGroupsPhrase) {
       core::sync_join_typed("1234 5678", "https://sync.example/", "l", "L", "linux", kNow);
   EXPECT_FALSE(off->is_the_groups_phrase(third));
   EXPECT_FALSE(off->is_leaving());
+}
+
+// The browser lock's rule: its values, and which way it answers.
+TEST(CoreBridgeTest, BrowserLock) {
+  EXPECT_EQ(core::browser_lock_setting(0), 0);
+  EXPECT_EQ(core::browser_lock_setting(99), core::browser_lock_offered());
+  EXPECT_EQ(core::browser_lock_away_ms(0), -1);
+  EXPECT_EQ(core::browser_lock_away_ms(2), 60'000);
+  EXPECT_FALSE(core::browser_locked(2, true, true, -1));
+  EXPECT_FALSE(core::browser_locked(2, true, true, 59'999));
+  EXPECT_TRUE(core::browser_locked(2, true, true, 60'000));
+  EXPECT_TRUE(core::browser_locked(2, true, false, -1));
+  EXPECT_FALSE(core::browser_locked(2, false, false, -1));
 }
 
 TEST(CoreBridgeTest, SyncSessionStillLeavesOnceLoadedAgain) {

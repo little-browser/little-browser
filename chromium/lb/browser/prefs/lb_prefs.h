@@ -33,6 +33,10 @@ inline constexpr char kAutoArchivePref[] = "lb.auto_archive";
 inline constexpr char kArchivePref[] = "lb.archive";
 // Local State: whether first run asked how long unused tabs stay (once per browser).
 inline constexpr char kAutoArchiveAskedPref[] = "lb.auto_archive_asked";
+// Local State: the browser lock's setting (unlock/browser_lock.h), and whether first run asked it
+// (once per browser). Neither syncs.
+inline constexpr char kBrowserLockPref[] = "lb.browser_lock";
+inline constexpr char kBrowserLockAskedPref[] = "lb.browser_lock_asked";
 // Local State: the directories (base names) of profiles deleted while loaded, wiped at the next
 // start before anything loads them (Android: Chromium's deletion helper is the desktop's only).
 inline constexpr char kDeletedProfilesPref[] = "lb.deleted_profiles";

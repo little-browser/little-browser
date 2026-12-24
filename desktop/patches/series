@@ -106,4 +106,8 @@ lb/linux-window-buttons-ui.patch     # [linux] the window buttons are in the sid
 lb/split-page-replaced-ui.patch       # the shown split view's other half shows its tab's new page when a window sharing the space hands it over
 lb/sync-settings-row-ui.patch        # Settings: Sync in the menu opens our sync dialog
 lb/window-drag-above-page-ui.patch   # a press in the margin above the page drags the window (UI)
+lb/browser-lock.patch                 # a locked browser takes only quitting and closing or minimising a window; notifications and launches wait
+lb/browser-lock-media.patch           # the system's media controls name no page of a locked browser
+lb/browser-lock-ui.patch              # the browser lock: windows covered from their first frame, no page in their titles, its row in Settings (UI)
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
+lb/browser-lock-mac.patch             # [mac] the browser lock in the menu bar, the Dock menu, sharing, Handoff, what other apps open and AppleScript

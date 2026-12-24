@@ -21,6 +21,8 @@ TEST(LbPrefsTest, LocalStateStartsEmpty) {
   EXPECT_TRUE(prefs.GetDict(kSpaceTabsPref).empty());
   EXPECT_TRUE(prefs.GetList(kDeletedProfilesPref).empty());
   EXPECT_EQ(prefs.GetTime(kFilterListsUpdatedPref), base::Time());
+  EXPECT_EQ(prefs.GetInteger(kBrowserLockPref), 0);
+  EXPECT_FALSE(prefs.GetBoolean(kBrowserLockAskedPref));
 }
 
 // A new profile has no active space yet, and hasn't been asked first run's questions.
@@ -39,6 +41,8 @@ TEST(LbPrefsTest, NamesAreStable) {
   EXPECT_STREQ(kSpaceTabsPref, "lb.space_tabs");
   EXPECT_STREQ(kDeletedProfilesPref, "lb.deleted_profiles");
   EXPECT_STREQ(kFilterListsUpdatedPref, "lb.filter_lists_updated");
+  EXPECT_STREQ(kBrowserLockPref, "lb.browser_lock");
+  EXPECT_STREQ(kBrowserLockAskedPref, "lb.browser_lock_asked");
   EXPECT_STREQ(kActiveSpacePref, "lb.active_space");
   EXPECT_STREQ(kSearchChoiceShownPref, "lb.search_choice_shown");
   EXPECT_STREQ(kPasswordManagerChoiceShownPref, "lb.password_manager_choice_shown");

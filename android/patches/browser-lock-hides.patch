@@ -1,0 +1,327 @@
+# Little Browser (Android): what is outside the app doesn't tell what is in it
+# (app.littlebrowser.lb.shell.LockCover). While the browser is locked, the assistant and another
+# device get no page, and media controls don't name what plays. While the lock is on, locked now or
+# not, Recents doesn't name a Custom Tab's page and the bookmarks widget lists none.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -304,6 +304,8 @@
+ import org.chromium.ui.theme.ThemeResourceWrapper;
+ import org.chromium.ui.theme.ThemeResourceWrapperProvider;
+ import org.chromium.url.GURL;
++
++import app.littlebrowser.lb.shell.LockCover;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+@@ -1896,6 +1898,7 @@
+ 
+     @Override
+     public void onProvideAssistContent(AssistContent outContent) {
++        if (LockCover.locked()) return; // Little Browser: the browser is locked
+         Tab tab = getActivityTab();
+         // No information is provided in incognito mode and overview mode.
+         if (tab != null && !tab.isOffTheRecord() && !isInOverviewMode()) {
+@@ -1943,6 +1946,7 @@
+     public @Nullable HandoffActivityData onHandoffActivityDataRequested(
+             HandoffActivityDataRequestInfo requestInfo) {
+         if (Build.VERSION.SDK_INT < HANDOFF_SDK_VERSION) return null;
++        if (LockCover.locked()) return null; // Little Browser: the browser is locked
+ 
+         var controller = mRootUiCoordinator.getHandoffController();
+         assumeNonNull(controller);
+--- a/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetServiceImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetServiceImpl.java
+@@ -60,6 +60,8 @@
+ import org.chromium.components.favicon.LargeIconBridge;
+ import org.chromium.components.favicon.LargeIconBridge.LargeIconCallback;
+ import org.chromium.ui.base.ViewUtils;
++
++import app.littlebrowser.lb.shell.LockCover;
+ 
+ import java.util.ArrayList;
+ import java.util.HashMap;
+@@ -283,6 +285,10 @@
+ 
+         // Accessed only on the UI thread
+         private BookmarkModel mBookmarkModel;
++
++        // Little Browser: the list is hidden, since the browser's lock is on. Set with the list.
++        private volatile boolean mHidden;
++        private final Runnable mLockChanged = this::onLockChanged;
+ 
+         // Accessed only on binder threads.
+         private @Nullable BookmarkItem mCurrentFolder;
+@@ -326,6 +332,13 @@
+                             redrawWidget(mWidgetId);
+                         }
+                     });
++            LockCover.addObserver(mLockChanged); // Little Browser
++        }
++
++        // Little Browser: the lock was turned on or off, among others.
++        @UiThread
++        private void onLockChanged() {
++            if (mHidden != LockCover.isOn()) redrawWidget(mWidgetId);
+         }
+ 
+         @UiThread
+@@ -362,7 +375,10 @@
+         public void onDestroy() {
+             PostTask.runOrPostTask(
+                     TaskTraits.UI_DEFAULT,
+-                    () -> SystemNightModeMonitor.getInstance().removeObserver(this));
++                    () -> {
++                        SystemNightModeMonitor.getInstance().removeObserver(this);
++                        LockCover.removeObserver(mLockChanged); // Little Browser
++                    });
+             deleteWidgetState(mWidgetId);
+         }
+ 
+@@ -397,24 +413,35 @@
+             final BookmarkLoader bookmarkLoader = new BookmarkLoader();
+             PostTask.runOrPostTask(
+                     TaskTraits.UI_DEFAULT,
+-                    () ->
+-                            bookmarkLoader.initialize(
+-                                    mContext,
+-                                    folderId,
+-                                    (@Nullable BookmarkItem folder,
+-                                            @Nullable BookmarkItem parent,
+-                                            @Nullable List<BookmarkListEntry> entries,
+-                                            Map<BookmarkId, Bitmap> favicons) -> {
+-                                        mCurrentFolder = folder;
+-                                        mParentFolder = parent;
+-                                        mEntries.clear();
+-                                        if (entries != null) {
+-                                            mEntries.addAll(entries);
+-                                        }
+-                                        mFavicons.clear();
+-                                        mFavicons.putAll(favicons);
+-                                        latch.countDown();
+-                                    }));
++                    () -> {
++                        // Little Browser: while the lock is on, the widget lists nothing.
++                        mHidden = LockCover.isOn();
++                        if (mHidden) {
++                            mCurrentFolder = null;
++                            mParentFolder = null;
++                            mEntries.clear();
++                            mFavicons.clear();
++                            latch.countDown();
++                            return;
++                        }
++                        bookmarkLoader.initialize(
++                                mContext,
++                                folderId,
++                                (@Nullable BookmarkItem folder,
++                                        @Nullable BookmarkItem parent,
++                                        @Nullable List<BookmarkListEntry> entries,
++                                        Map<BookmarkId, Bitmap> favicons) -> {
++                                    mCurrentFolder = folder;
++                                    mParentFolder = parent;
++                                    mEntries.clear();
++                                    if (entries != null) {
++                                        mEntries.addAll(entries);
++                                    }
++                                    mFavicons.clear();
++                                    mFavicons.putAll(favicons);
++                                    latch.countDown();
++                                });
++                    });
+             try {
+                 latch.await();
+             } catch (InterruptedException e) {
+@@ -444,6 +471,7 @@
+         @BinderThread
+         @Override
+         public int getCount() {
++            if (mHidden) return 1; // Little Browser: the row that says so
+             // On some Sony devices, getCount() could be called before onDatasetChanged()
+             // returns. If it happens, refresh widget until the bookmarks are all loaded.
+             if (mCurrentFolder == null
+@@ -496,6 +524,7 @@
+         @BinderThread
+         @Override
+         public @Nullable RemoteViews getViewAt(int position) {
++            if (mHidden) return createHiddenView(); // Little Browser
+             // Handle navigation bookmark item to the parent folder.
+             if (mParentFolder != null) {
+                 // The position 0 is saved for an entry of the current folder used to go up.
+@@ -601,6 +630,21 @@
+             return views;
+         }
+ 
++        // Little Browser: one row in place of the bookmarks, which opens the browser.
++        private RemoteViews createHiddenView() {
++            RemoteViews views =
++                    new RemoteViews(mContext.getPackageName(), R.layout.bookmark_widget_item);
++            views.setTextViewText(
++                    R.id.title,
++                    mContext.getString(app.littlebrowser.lb.shell.R.string.lb_lock_widget));
++            views.setViewVisibility(R.id.favicon, View.GONE);
++            views.setViewVisibility(R.id.back_button, View.GONE);
++            views.setOnClickFillInIntent(
++                    R.id.list_item,
++                    new Intent(Intent.ACTION_VIEW).addCategory(Intent.CATEGORY_LAUNCHER));
++            return views;
++        }
++
+         private RemoteViews createEmptyItemView() {
+             RemoteViews views =
+                     new RemoteViews(mContext.getPackageName(), R.layout.bookmark_widget_empty_item);
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabTaskDescriptionHelper.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabTaskDescriptionHelper.java
+@@ -32,6 +32,8 @@
+ import org.chromium.ui.util.ColorUtils;
+ import org.chromium.url.GURL;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ /**
+  * Helper that updates the Android task description given the state of the current tab.
+  *
+@@ -58,6 +60,9 @@
+ 
+     private @Nullable Bitmap mLargestFavicon;
+ 
++    // Little Browser: the lock was turned on or off.
++    private final Runnable mLockChanged = this::updateTaskDescription;
++
+     public CustomTabTaskDescriptionHelper(
+             Activity activity,
+             CustomTabActivityTabProvider customTabActivityTabProvider,
+@@ -100,6 +105,7 @@
+         mFaviconHelper = new FaviconHelper();
+ 
+         startObserving();
++        LockCover.addObserver(mLockChanged); // Little Browser
+     }
+ 
+     private void startObserving() {
+@@ -205,6 +211,8 @@
+     /** Computes the title for the task description. */
+     private @Nullable String computeTitle() {
+         if (!TextUtils.isEmpty(mForceTitle)) return mForceTitle;
++        // Little Browser: while the lock is on, Recents doesn't say which page is open.
++        if (LockCover.isOn()) return null;
+ 
+         Tab currentTab = mTabProvider.getTab();
+         if (currentTab == null) return null;
+@@ -222,6 +230,7 @@
+         if (mUseClientIcon) return null;
+ 
+         if (mForceIcon != null) return mForceIcon;
++        if (LockCover.isOn()) return null; // Little Browser
+ 
+         Tab currentTab = mTabProvider.getTab();
+         if (currentTab == null) return null;
+@@ -236,6 +245,8 @@
+ 
+     /** Computes the theme color for the task description. */
+     private int computeThemeColor() {
++        // Little Browser: nor its color.
++        if (LockCover.isOn()) return ColorUtils.getOpaqueColor(mDefaultThemeColor);
+         Tab tab = mTabProvider.getTab();
+         int themeColor =
+                 mToolbarThemeColorProvider.getThemeColorOrFallback(tab, mDefaultThemeColor);
+@@ -273,6 +284,7 @@
+     /** Destroys all dependent components of the task description helper. */
+     @Override
+     public void onDestroy() {
++        LockCover.removeObserver(mLockChanged); // Little Browser
+         if (mFaviconHelper != null) {
+             mFaviconHelper.destroy();
+         }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/media/ui/MediaSessionTabHelper.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/media/ui/MediaSessionTabHelper.java
+@@ -26,6 +26,8 @@
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.url.GURL;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ /**
+  * A tab helper that wraps {@link MediaSessionHelper} and is responsible for Chrome-specific
+  * behavior.
+@@ -37,6 +39,9 @@
+     private @Nullable Tab mTab;
+     @VisibleForTesting @Nullable MediaSessionHelper mMediaSessionHelper;
+ 
++    // Little Browser: it may be time to hide what plays, or to show it.
++    private final Runnable mLockChanged = this::updateMediaNotification;
++
+     @VisibleForTesting
+     final TabObserver mTabObserver =
+             new TabObserver() {
+@@ -60,6 +65,7 @@
+                 public void onDestroyed(Tab tab) {
+                     assert mTab == tab;
+ 
++                    LockCover.removeObserver(mLockChanged); // Little Browser
+                     if (mMediaSessionHelper != null) mMediaSessionHelper.destroy();
+                     mTab.removeObserver(this);
+                     mTab = null;
+@@ -76,8 +82,20 @@
+         mTab = tab;
+         mTab.addObserver(mTabObserver);
+         maybeCreateOrUpdateMediaSessionHelper();
++        LockCover.addObserver(mLockChanged); // Little Browser
+     }
+ 
++    // Little Browser
++    private void updateMediaNotification() {
++        if (mMediaSessionHelper != null) mMediaSessionHelper.updateNotification();
++    }
++
++    // Little Browser: while the browser is locked, media controls don't say what plays.
++    @Override
++    public boolean hidesWhatPlays(boolean paused) {
++        return LockCover.hidesWhatPlays(paused);
++    }
++
+     private void maybeCreateOrUpdateMediaSessionHelper() {
+         if (mTab == null) return;
+         WebContents webContents = mTab.getWebContents();
+--- a/components/browser_ui/media/android/java/src/org/chromium/components/browser_ui/media/MediaSessionHelper.java
++++ b/components/browser_ui/media/android/java/src/org/chromium/components/browser_ui/media/MediaSessionHelper.java
+@@ -294,7 +294,26 @@
+             mHandler.removeCallbacks(mHideNotificationDelayedTask);
+             mHideNotificationDelayedTask = null;
+         }
+-        mDelegate.showMediaNotification(mNotificationInfoBuilder.build());
++        MediaNotificationInfo info = mNotificationInfoBuilder.build();
++        // Little Browser: "A site is playing media", as incognito's says.
++        if (mDelegate.hidesWhatPlays(info.isPaused)) {
++            String title =
++                    ContextUtils.getApplicationContext()
++                            .getString(R.string.media_notification_incognito);
++            info =
++                    new MediaNotificationInfo.Builder(info)
++                            .setMetadata(new MediaMetadata(title, "", "", ""))
++                            .setOrigin("")
++                            .setNotificationLargeIcon(null)
++                            .setMediaSessionImage(null)
++                            .build();
++        }
++        mDelegate.showMediaNotification(info);
++    }
++
++    /** Little Browser: shows it again, if it shows, after {@link Delegate#hidesWhatPlays} changed. */
++    public void updateNotification() {
++        if (!isNotificationHidingOrHidden()) showNotification();
+     }
+ 
+     private MediaSessionObserver createMediaSessionObserver(MediaSession mediaSession) {
+@@ -544,6 +563,11 @@
+         /** Shows a notification with the given metadata. */
+         void showMediaNotification(MediaNotificationInfo notificationInfo);
+ 
++        /** Little Browser: whether the notification mustn't say what plays, or is paused, nor where. */
++        default boolean hidesWhatPlays(boolean paused) {
++            return false;
++        }
++
+         /** Hides the active notification. */
+         void hideMediaNotification();
+ 

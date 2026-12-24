@@ -1,0 +1,291 @@
+# Little Browser (Android): the browser's lock (docs/ux.md "Device unlock"). While it is locked, a
+# cover is over every activity (app.littlebrowser.lb.shell.LockCover), and what something outside
+# opens, a link, a file, a notification or a download, waits for the unlock.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+@@ -24,6 +24,9 @@
+ import org.chromium.chrome.browser.customtabs.PopupCreatorFactory;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.fonts.FontPreloader;
++import org.chromium.chrome.browser.init.BrowserParts;
++import org.chromium.chrome.browser.init.ChromeBrowserInitializer;
++import org.chromium.chrome.browser.init.EmptyBrowserParts;
+ import org.chromium.chrome.browser.night_mode.SystemNightModeMonitor;
+ import org.chromium.chrome.browser.notifications.chime.ChimeDelegate;
+ import org.chromium.chrome.browser.profiles.ProfileResolver;
+@@ -33,6 +36,8 @@
+ import org.chromium.components.module_installer.util.ModuleUtil;
+ import org.chromium.url.GURL;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ /**
+  * Basic application functionality that should be shared among all browser applications that use
+  * chrome layer.
+@@ -96,6 +101,17 @@
+         }
+ 
+         BrowserExitReasonTracker.onBrowserProcessCreated();
++
++        // Little Browser: while the browser is locked, a cover over every activity, whose unlock
++        // needs the browser's native side: started as NativeStartupBridge does.
++        LockCover.install(
++                getApplication(),
++                () -> {
++                    BrowserParts parts = new EmptyBrowserParts() {};
++                    ChromeBrowserInitializer initializer = ChromeBrowserInitializer.getInstance();
++                    initializer.handlePreNativeStartupAndLoadLibraries(parts);
++                    initializer.handlePostNativeStartup(/* isAsync= */ true, parts);
++                });
+     }
+ 
+     @Override
+--- a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
+@@ -70,6 +70,8 @@
+ import org.chromium.ui.widget.Toast;
+ import org.chromium.webapk.lib.common.WebApkConstants;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.util.Set;
+@@ -538,6 +540,7 @@
+ 
+     private boolean maybeStartNavigation() {
+         if (!ProfileManager.isInitialized()) return false;
++        if (LockCover.locked()) return false; // Little Browser: the link waits for the unlock
+         if (IntentHandler.willLaunchIncognitoCustomTab(mIntent)) return false;
+         if (clearTopIntentsForCustomTabsEnabled(mIntent)
+                 && SessionDataHolder.getInstance()
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabActivity.java
+@@ -150,6 +150,8 @@
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+ import org.chromium.components.embedder_support.delegate.WebContentsDelegateAndroid;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.util.function.Supplier;
+@@ -160,7 +162,8 @@
+  * CustomTabActivity}.
+  */
+ @NullMarked
+-public abstract class BaseCustomTabActivity extends ChromeActivity {
++public abstract class BaseCustomTabActivity extends ChromeActivity
++        implements LockCover.LittleWindow {
+     private static final String KEY_CUSTOM_TAB_INTENT_DATA_HOLDER =
+             "CustomTabActivity.custom_tab_intent_data_holder";
+     private static final String KEY_OTR_PROFILE_ID = "CustomTabActivity.otr_profile_id";
+@@ -734,7 +737,10 @@
+         mResumeManager = maybeCreateResumeManager();
+         boolean shouldRestore = mResumeManager != null && mResumeManager.isTabResumptionRequested();
+         HiddenTab hiddenTab =
+-                (mIntentDataProvider.isOffTheRecord() || shouldRestore)
++                // Little Browser: nor while the browser is locked, before the link may open.
++                (mIntentDataProvider.isOffTheRecord()
++                                || shouldRestore
++                                || LockCover.holdsStart(this))
+                         ? null
+                         : CustomTabActivityTabController.takeHiddenTab(mIntentDataProvider);
+ 
+@@ -1867,6 +1873,16 @@
+         return assertNonNull(mNavigationController);
+     }
+ 
++    // Little Browser: LockCover.LittleWindow.
++    @Override
++    public boolean isMinimized() {
++        var manager =
++                mMinimizationManagerHolder == null
++                        ? null
++                        : mMinimizationManagerHolder.getMinimizationManager();
++        return manager != null && manager.isMinimized();
++    }
++
+     private CustomTabMinimizationManagerHolder getCustomTabMinimizationManagerHolder() {
+         return assertNonNull(mMinimizationManagerHolder);
+     }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityTabController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityTabController.java
+@@ -78,6 +78,8 @@
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.ui.base.ActivityWindowAndroid;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ import java.util.function.Supplier;
+ 
+ /** Creates a new Tab or retrieves an existing Tab for the CustomTabActivity, and initializes it. */
+@@ -249,6 +251,9 @@
+     }
+ 
+     public void setUpInitialTab(@Nullable Tab hiddenTab) {
++        // Little Browser: while the browser is locked, the link waits, and its tab with it: it is
++        // made as the activity starts (finishNativeInitialization).
++        if (LockCover.holdsStart(mActivity)) return;
+         if ((mSavedInstanceStateSupplier.get() == null
+                         && CustomTabsConnection.getInstance().hasWarmUpBeenFinished())
+                 || checkIfTabReparentingParamsExistForIntent(mIntent)) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabIntentHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabIntentHandler.java
+@@ -23,6 +23,8 @@
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.net.NetworkChangeNotifier;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ /**
+  * Handles the incoming intents: the one that starts the activity, as well as subsequent intents
+  * received in onNewIntent.
+@@ -129,7 +131,13 @@
+             return false;
+         }
+ 
+-        runWhenTabCreated(() -> mHandlingStrategy.handleNewIntent(intentDataProvider));
++        // Little Browser: while the browser is locked, the link waits for the unlock.
++        LockCover.openWhenUnlocked(
++                mContext,
++                intent,
++                () ->
++                        runWhenTabCreated(
++                                () -> mHandlingStrategy.handleNewIntent(intentDataProvider)));
+ 
+         return true;
+     }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadBroadcastManagerImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadBroadcastManagerImpl.java
+@@ -51,6 +51,8 @@
+ import org.chromium.components.offline_items_collection.OpenParams;
+ import org.chromium.components.offline_items_collection.PendingState;
+ import org.chromium.content_public.browser.BrowserStartupController;
++
++import app.littlebrowser.lb.shell.LockCover;
+ 
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+@@ -298,14 +300,23 @@
+         // Handle actions that do not require a specific entry or service delegate.
+         switch (action) {
+             case ACTION_NOTIFICATION_CLICKED:
+-                if (org.chromium.components.browser_ui.util.DownloadUtils
+-                        .shouldDisplayDownloadAsDangerous(
+-                                dangerType, OfflineItemState.IN_PROGRESS)) {
+-                    DownloadManagerService.openDownloadsPage(
+-                            otrProfileId, DownloadOpenSource.NOTIFICATION);
+-                } else if (id != null) {
+-                    openDownload(ContextUtils.getApplicationContext(), intent, otrProfileId, id);
+-                }
++                // Little Browser: while the browser is locked, what it opens waits for the unlock.
++                final int danger = dangerType;
++                LockCover.runWhenUnlocked(
++                        () -> {
++                            if (org.chromium.components.browser_ui.util.DownloadUtils
++                                    .shouldDisplayDownloadAsDangerous(
++                                            danger, OfflineItemState.IN_PROGRESS)) {
++                                DownloadManagerService.openDownloadsPage(
++                                        otrProfileId, DownloadOpenSource.NOTIFICATION);
++                            } else if (id != null) {
++                                openDownload(
++                                        ContextUtils.getApplicationContext(),
++                                        intent,
++                                        otrProfileId,
++                                        id);
++                            }
++                        });
+                 return;
+ 
+             case ACTION_DOWNLOAD_OPEN:
+@@ -313,8 +324,11 @@
+                     OpenParams openParams = new OpenParams(LaunchLocation.NOTIFICATION);
+                     openParams.openInIncognito =
+                             IntentUtils.safeGetBooleanExtra(intent, EXTRA_IS_OFF_THE_RECORD, false);
+-                    OfflineContentAggregatorNotificationBridgeUiFactory.instance()
+-                            .openItem(openParams, id);
++                    // Little Browser: as above.
++                    LockCover.runWhenUnlocked(
++                            () ->
++                                    OfflineContentAggregatorNotificationBridgeUiFactory.instance()
++                                            .openItem(openParams, id));
+                 }
+                 return;
+         }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/AsyncInitializationActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/AsyncInitializationActivity.java
+@@ -67,6 +67,8 @@
+ import org.chromium.ui.display.DisplayUtil;
+ import org.chromium.ui.widget.Toast;
+ 
++import app.littlebrowser.lb.shell.LockCover;
++
+ /**
+  * An activity that talks with application and activity level delegates for async initialization.
+  */
+@@ -84,6 +86,9 @@
+     private final NativeInitializationController mNativeInitializationController =
+             new NativeInitializationController(this);
+ 
++    // Little Browser: the start waited for the browser's unlock.
++    private boolean mHeldByLock;
++
+     private final ActivityLifecycleDispatcherImpl mLifecycleDispatcher =
+             new ActivityLifecycleDispatcherImpl(this);
+     private final MultiWindowModeStateDispatcherImpl mMultiWindowModeStateDispatcher =
+@@ -461,6 +466,14 @@
+         }
+ 
+         mStartupDelayed = shouldDelayBrowserStartup();
++        // Little Browser: while the browser is locked, what this activity was opened for (a link, a
++        // file) waits for the unlock.
++        if (!mStartupDelayed
++                && LockCover.delaysStart(
++                        this, savedInstanceState, this::startDelayedNativeInitialization)) {
++            mStartupDelayed = true;
++            mHeldByLock = true;
++        }
+ 
+         ChromeBrowserInitializer.getInstance().handlePreNativeStartupAndLoadLibraries(this);
+         return true;
+@@ -708,7 +721,11 @@
+     public void onNewIntent(Intent intent) {
+         if (intent == null) return;
+         if (ShareHelper.isCleanerIntent(intent)) return;
+-        mNativeInitializationController.onNewIntent(intent);
++        // Little Browser: while the browser is locked, a link waits for the unlock.
++        LockCover.openWhenUnlocked(
++                this, intent, () -> mNativeInitializationController.onNewIntent(intent));
++        // Little Browser: a start that waits still has its own link to open, from getIntent().
++        if (mHeldByLock && !mLifecycleDispatcher.isNativeInitializationFinished()) return;
+         setIntent(intent);
+     }
+ 
+--- a/chrome/android/java/src/org/chromium/chrome/browser/notifications/NotificationPlatformBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/notifications/NotificationPlatformBridge.java
+@@ -73,6 +73,8 @@
+ import org.chromium.content_public.browser.BrowserStartupController;
+ import org.chromium.url.URI;
+ import org.chromium.webapk.lib.client.WebApkIdentityServiceClient;
++
++import app.littlebrowser.lb.shell.LockCover;
+ 
+ import java.net.URISyntaxException;
+ import java.util.Collections;
+@@ -357,7 +359,13 @@
+             int actionIndex =
+                     intent.getIntExtra(
+                             NotificationConstants.EXTRA_NOTIFICATION_INFO_ACTION_INDEX, -1);
+-            sInstance.onNotificationClicked(attributes, actionIndex, getNotificationReply(intent));
++            // Little Browser: while the browser is locked, what it opens waits for the unlock.
++            LockCover.runWhenUnlocked(
++                    () -> {
++                        if (sInstance == null) return;
++                        sInstance.onNotificationClicked(
++                                attributes, actionIndex, getNotificationReply(intent));
++                    });
+             return true;
+         } else if (NotificationConstants.ACTION_CLOSE_NOTIFICATION.equals(intent.getAction())) {
+             // Notification deleteIntent is executed only "when the notification is explicitly

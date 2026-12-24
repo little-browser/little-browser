@@ -1,0 +1,375 @@
+# Little Browser: the browser lock on macOS outside its windows (docs/ux.md "Device unlock"). It starts
+# with the browser. While it is locked, the app's own menu items and the Dock menu do nothing but
+# quit, close and minimise; File › Share, the Touch Bar and Handoff give away no page; what other
+# apps open (links, a page handed off, a sign-in, files for an installed site) waits until it is
+# unlocked; quitting offers no change of the setting that asks; and AppleScript gets no windows,
+# tabs or bookmarks. A question about quitting ends as the browser locks, which is no yes
+# (lock_question_mac.h).
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -138,6 +138,8 @@
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "lb/browser/ui/views/little_window/little_window.h"
++#include "lb/browser/ui/views/lock/lock_question_mac.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "net/base/filename_util.h"
+ #include "ui/base/base_window.h"
+@@ -1056,15 +1058,17 @@
+   [alert addButtonWithTitle:@"Quit"];
+   NSButton* cancel = [alert addButtonWithTitle:@"Cancel"];
+   cancel.keyEquivalent = @"\e";
+-  [alert addButtonWithTitle:@"Quit and Don't Ask Again"];
++  // Changes a setting, which a locked browser doesn't.
++  if (!lb::IsBrowserLocked()) {
++    [alert addButtonWithTitle:@"Quit and Don't Ask Again"];
++  }
+ 
+   [NSApp activateIgnoringOtherApps:YES];
+-  const NSModalResponse response = [alert runModal];
+-  if (response == NSAlertSecondButtonReturn) {
+-    return ConfirmQuitResultAborted;
+-  }
++  const NSModalResponse response = lb::RunQuestion(alert);
+   if (response == NSAlertThirdButtonReturn) {
+     g_browser_process->local_state()->SetBoolean(prefs::kConfirmToQuitEnabled, false);
++  } else if (response != NSAlertFirstButtonReturn) {
++    return ConfirmQuitResultAborted;  // Cancel, or the browser locked meanwhile
+   }
+   return ConfirmQuitResultConfirmed;
+ }
+@@ -1381,6 +1385,14 @@
+   }
+ 
+   _handoffObserver = std::make_unique<HandoffObserver>(self);
++  // Little Browser: nor one it handed out before it locked.
++  lb::RunOnLockChange(base::BindRepeating(^{
++    BrowserWindowInterface* active =
++        GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
++    [self updateHandoffManager:active ? active->GetTabStripModel()
++                                            ->GetActiveWebContents()
++                                      : nullptr];
++  }));
+ 
+   ASWebAuthenticationSessionWebBrowserSessionManager.sharedManager
+       .sessionHandler = self;
+@@ -1435,8 +1447,9 @@
+   [alert addButtonWithTitle:exitTitle];
+ 
+   // 'waitButton' is the default choice.
+-  int choice = [alert runModal];
+-  return choice == NSAlertFirstButtonReturn ? YES : NO;
++  // Little Browser: it ends as the browser locks, which isn't to quit.
++  int choice = lb::RunQuestion(alert);
++  return choice == NSAlertSecondButtonReturn ? NO : YES;
+ }
+ 
+ // Check all profiles for in progress downloads, and if we find any, prompt the
+@@ -1608,6 +1621,13 @@
+ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+   SEL action = [item action];
+   BOOL enable = NO;
++  // Little Browser: while the browser is locked, only what leaves it works.
++  if (lb::IsBrowserLocked() && action != @selector(terminate:) &&
++      !((action == @selector(commandDispatch:) ||
++         action == @selector(commandFromDock:)) &&
++        lb::CommandWorksNow(item.tag))) {
++    return NO;
++  }
+   // Whether the profile is loaded and opening a new browser window is allowed.
+   BOOL canOpenNewBrowser = [self canOpenNewBrowser];
+   BOOL hasLoadedProfile = [self lastProfileIfLoaded] ? YES : NO;
+@@ -1695,6 +1715,11 @@
+ }
+ 
+ - (void)commandDispatch:(id)sender {
++  // Little Browser: as in -validateUserInterfaceItem:, for what doesn't ask it.
++  if ([sender respondsToSelector:@selector(tag)] &&
++      !lb::CommandWorksNow([sender tag])) {
++    return;
++  }
+   // Drop commands received after shutdown was initiated.
+   if (g_browser_process->IsShuttingDown() ||
+       browser_shutdown::IsTryingToQuit()) {
+@@ -2106,7 +2131,13 @@
+   }
+ 
+   if (!startupTabs.empty()) {
+-    [self openStartupTabsReplacingNTP:std::move(startupTabs)];
++    // Little Browser: a link from another app waits until the browser is
++    // unlocked.
++    lb::AskToUnlockFor(base::BindOnce(
++        ^(StartupTabs tabs) {
++          [self openStartupTabsReplacingNTP:std::move(tabs)];
++        },
++        std::move(startupTabs)));
+   }
+ }
+ 
+@@ -2170,6 +2201,10 @@
+ 
+ - (NSMenu*)applicationDockMenu:(NSApplication*)sender {
+   NSMenu* dockMenu = [[NSMenu alloc] initWithTitle:@""];
++  // Little Browser: a locked browser's has nothing.
++  if (lb::IsBrowserLocked()) {
++    return dockMenu;
++  }
+ 
+   BOOL profilesAdded = [_profileMenuController insertItemsIntoMenu:dockMenu
+                                                           atOffset:0
+@@ -2522,7 +2557,12 @@
+   StartupTabs tabs;
+   tabs.emplace_back(gurl, /*is_untrusted_launch=*/true);
+ 
+-  [self openStartupTabsReplacingNTP:std::move(tabs)];
++  // Little Browser: a page handed off waits until the browser is unlocked.
++  lb::AskToUnlockFor(base::BindOnce(
++      ^(StartupTabs handedOff) {
++        [self openStartupTabsReplacingNTP:std::move(handedOff)];
++      },
++      std::move(tabs)));
+   return YES;
+ }
+ 
+@@ -2552,8 +2592,10 @@
+ }
+ 
+ - (BOOL)isHandoffEligible:(content::WebContents*)webContents {
+-  if (!webContents)
++  // Little Browser: a locked browser hands no page to other devices.
++  if (!webContents || lb::IsBrowserLocked()) {
+     return NO;
++  }
+ 
+   Profile* profile =
+       Profile::FromBrowserContext(webContents->GetBrowserContext());
+@@ -2592,10 +2634,15 @@
+         << "Duplicate ASWebAuthenticationSessionRequest";
+     [GetPendingWebAuthRequests() setObject:request forKey:key];
+ 
+-    app_controller_mac::RunInLastProfileSafely(
+-        base::BindOnce(&BeginHandlingWebAuthenticationSessionRequestWithProfile,
+-                       request),
+-        app_controller_mac::kShowProfilePickerOnFailure);
++    // Little Browser: another app's sign-in waits until the browser is
++    // unlocked.
++    lb::AskToUnlockFor(base::BindOnce(^{
++      app_controller_mac::RunInLastProfileSafely(
++          base::BindOnce(
++              &BeginHandlingWebAuthenticationSessionRequestWithProfile,
++              request),
++          app_controller_mac::kShowProfilePickerOnFailure);
++    }));
+   });
+ }
+ 
+--- a/chrome/browser/chrome_browser_main_mac.mm
++++ b/chrome/browser/chrome_browser_main_mac.mm
+@@ -42,6 +42,7 @@
+ #include "components/version_info/channel.h"
+ #include "content/public/common/main_function_params.h"
+ #include "content/public/common/result_codes.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "lb/browser/update/updater_mac.h"
+ #include "net/cert/internal/system_trust_store.h"
+ #include "ui/base/cocoa/permissions_utils.h"
+@@ -181,6 +182,11 @@
+                                                 bool is_initial_profile) {
+   ChromeBrowserMainPartsPosix::PostProfileInit(profile, is_initial_profile);
+ 
++  // Little Browser: a browser with a lock set starts locked.
++  if (is_initial_profile) {
++    lb::StartBrowserLock();
++  }
++
+   // Little Browser: check for updates when the app is packaged with the updater. Its restart
+   // into the update is the user's choice, so that quit doesn't ask first.
+   if (is_initial_profile) {
+--- a/chrome/browser/apps/app_shim/app_shim_manager_mac.cc
++++ b/chrome/browser/apps/app_shim/app_shim_manager_mac.cc
+@@ -79,6 +79,7 @@
+ #include "components/crash/core/common/crash_key.h"
+ #include "components/crx_file/id_util.h"
+ #include "content/public/browser/browser_context.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+@@ -1614,9 +1615,12 @@
+   LoadAndLaunchAppParams params;
+   params.app_id = host->GetAppId();
+   params.files = files;
+-  LoadAndLaunchApp(
++  // Little Browser: files opened with an installed site wait until the browser
++  // is unlocked.
++  lb::AskToUnlockFor(base::BindOnce(
++      &AppShimManager::LoadAndLaunchApp, weak_factory_.GetWeakPtr(),
+       app_state->IsMultiProfile() ? base::FilePath() : host->GetProfilePath(),
+-      params, base::DoNothing());
++      params, base::DoNothing()));
+   if (app_shim_observer_) {
+     app_shim_observer_->OnShimOpenedURLs(host->GetAppShimPid());
+   }
+@@ -1669,9 +1673,12 @@
+   LoadAndLaunchAppParams params;
+   params.app_id = host->GetAppId();
+   params.urls = urls;
+-  LoadAndLaunchApp(
++  // Little Browser: links opened with an installed site wait until the browser
++  // is unlocked.
++  lb::AskToUnlockFor(base::BindOnce(
++      &AppShimManager::LoadAndLaunchApp, weak_factory_.GetWeakPtr(),
+       app_state->IsMultiProfile() ? base::FilePath() : host->GetProfilePath(),
+-      params, base::DoNothing());
++      params, base::DoNothing()));
+   if (app_shim_observer_) {
+     app_shim_observer_->OnShimOpenedURLs(host->GetAppShimPid());
+   }
+--- a/chrome/browser/ui/cocoa/applescript/browsercrapplication+applescript.mm
++++ b/chrome/browser/ui/cocoa/applescript/browsercrapplication+applescript.mm
+@@ -20,6 +20,7 @@
+ #import "chrome/browser/ui/cocoa/applescript/error_applescript.h"
+ #import "chrome/browser/ui/cocoa/applescript/window_applescript.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/base/base_window.h"
+ 
+ using bookmarks::BookmarkModel;
+@@ -27,6 +28,10 @@
+ @implementation BrowserCrApplication (AppleScriptAdditions)
+ 
+ - (NSArray*)appleScriptWindows {
++  // Little Browser: a locked browser gives no windows or tabs.
++  if (lb::IsBrowserLocked()) {
++    return @[];
++  }
+   std::map<NSWindow*, BrowserWindowInterface*> browsers;
+   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+       [&](BrowserWindowInterface* browser) {
+@@ -81,6 +86,9 @@
+ }
+ 
+ - (BookmarkFolderAppleScript*)otherBookmarks {
++  if (lb::IsBrowserLocked()) {
++    return nil;
++  }
+   Profile* lastProfile = AppController.sharedController.lastProfile;
+   if (!lastProfile) {
+     AppleScript::SetError(AppleScript::Error::kGetProfile);
+@@ -102,6 +110,9 @@
+ }
+ 
+ - (BookmarkFolderAppleScript*)bookmarksBar {
++  if (lb::IsBrowserLocked()) {
++    return nil;
++  }
+   Profile* lastProfile = AppController.sharedController.lastProfile;
+   if (!lastProfile) {
+     AppleScript::SetError(AppleScript::Error::kGetProfile);
+@@ -123,6 +134,10 @@
+ }
+ 
+ - (NSArray<BookmarkFolderAppleScript*>*)bookmarkFolders {
++  // Little Browser: nor bookmarks.
++  if (lb::IsBrowserLocked()) {
++    return @[];
++  }
+   return @[ self.otherBookmarks, self.bookmarksBar ];
+ }
+ 
+--- a/chrome/browser/ui/cocoa/applescript/window_applescript.mm
++++ b/chrome/browser/ui/cocoa/applescript/window_applescript.mm
+@@ -32,6 +32,7 @@
+ #include "chrome/common/url_constants.h"
+ #include "components/sessions/core/session_id.h"
+ #include "content/public/browser/web_contents.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+ #include "ui/base/page_transition_types.h"
+@@ -55,6 +56,10 @@
+ }
+ 
+ - (instancetype)init {
++  // Little Browser: a locked browser opens no window for a script.
++  if (lb::IsBrowserLocked()) {
++    return nil;
++  }
+   // Check which mode to open a new window.
+   NSScriptCommand* command = [NSScriptCommand currentCommand];
+   NSString* mode = command.evaluatedArguments[@"KeyDictionary"][@"mode"];
+--- a/chrome/browser/ui/cocoa/share_menu_controller.mm
++++ b/chrome/browser/ui/cocoa/share_menu_controller.mm
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/omnibox/browser/location_bar_model.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "net/base/apple/url_conversions.h"
+ #include "ui/base/accelerators/platform_accelerator_cocoa.h"
+ #include "ui/base/base_window.h"
+@@ -49,6 +50,10 @@
+     @"com.apple.reminders.RemindersShareExtension";
+ 
+ bool CanShare() {
++  // Little Browser: a locked browser shares no page.
++  if (lb::IsBrowserLocked()) {
++    return false;
++  }
+   BrowserWindowInterface* last_active_browser =
+       GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+   return last_active_browser &&
+@@ -161,7 +166,7 @@
+ 
+ - (BOOL)validateMenuItem:(NSMenuItem*)menuItem {
+   if (menuItem.action == @selector(openSharingPrefs:)) {
+-    return YES;
++    return !lb::IsBrowserLocked();
+   }
+ 
+   return CanShare();
+@@ -247,7 +252,10 @@
+ 
+ // Performs the share action using the sharing service represented by |sender|.
+ - (void)performShare:(NSMenuItem*)sender {
+-  CHECK(CanShare());
++  // Little Browser: the browser may have locked with the menu open.
++  if (!CanShare()) {
++    return;
++  }
+   BrowserWindowInterface* browser =
+       GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+   CHECK(browser);
+@@ -290,7 +298,9 @@
+ }
+ 
+ - (void)emailLink:(id)sender {
+-  CHECK(CanShare());
++  if (!CanShare()) {  // Little Browser: as above.
++    return;
++  }
+   BrowserWindowInterface* browser =
+       GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+   CHECK(browser);
+--- a/chrome/browser/ui/cocoa/touchbar/browser_window_touch_bar_controller.mm
++++ b/chrome/browser/ui/cocoa/touchbar/browser_window_touch_bar_controller.mm
+@@ -14,6 +14,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #import "ui/base/cocoa/touch_bar_util.h"
+ 
+ @interface BrowserWindowTouchBarController () {
+@@ -52,6 +53,10 @@
+ }
+ 
+ - (NSTouchBar*)makeTouchBar {
++  // Little Browser: a locked browser shows no page's address there.
++  if (lb::IsBrowserLocked()) {
++    return nil;
++  }
+   NSTouchBar* touchBar = [_webTextfieldTouchBar makeTouchBar];
+   if (touchBar) {
+     return touchBar;

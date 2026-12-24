@@ -274,12 +274,13 @@ Built so far, on macOS desktop: spaces and profiles, the command bar, the first-
 and password-manager choices, Chrome Web Store extensions (MV3), the ad blocker (network filtering),
 Peek, the little window, tab groups and split view (Chromium's own), Safe Browsing in standard mode,
 the quit warning, the updater, import from other browsers (§7.6), auto-archive (ux.md §6), sync
-through Little Browser's servers (§8) with Send to device, and everything Chromium already
+through Little Browser's servers (§8) with Send to device, the device unlock and the browser lock
+(§7.14), and everything Chromium already
 provides (incognito, DevTools, PiP). On Android: spaces and profiles (a window per profile),
 the phone shell (the bar at the bottom, search, home, the spaces sheet), the tablet
 sidebar on Chromium's vertical tabs, Peek, the little window, the first-run choices, the ad blocker,
-Safe Browsing in standard mode, bookmarks file import, auto-archive, and sync with Send
-to device. The rest of the table is
+Safe Browsing in standard mode, bookmarks file import, auto-archive, sync with Send to device, and
+the device unlock and the browser lock. The rest of the table is
 specified but not built. How Android gets each macOS feature, and how far each is built, is in
 [android-ui.md](android-ui.md) ("Features, macOS → Android").
 
@@ -533,9 +534,10 @@ package manager or Flatpak instead of updating itself; no Linux package updates 
 leave updates to the app stores.
 
 ### 7.14 Device unlock and the browser lock
-Not built yet. The behaviour is in [ux.md](ux.md) ("Device unlock"): the system's unlock before
-making a recovery phrase and before letting a device into the sync group, a notice on the other
-devices of either (§8.7), and an optional lock on the whole browser.
+The behaviour is in [ux.md](ux.md) (section 16, "Device unlock"): the system's unlock before
+making a recovery phrase, before letting a device into the sync group and before this one joins or
+restores a group, a notice on the other devices of a new phrase or device (§8.7), and an optional
+lock on the whole browser.
 
 **What it protects against.** Someone who holds the device while it is unlocked and uses the
 browser as it is: a snatched phone, a borrowed Mac. It doesn't encrypt anything, and it doesn't
@@ -548,61 +550,103 @@ password, or the Mac's password. One of ours would have to be stored, limited in
 when forgotten, which without an account means wiping the browser, to guard only against someone who
 knows the device's own.
 
-**The unlock** is Chromium's `device_reauth::DeviceAuthenticator`, from
-`ChromeDeviceAuthenticatorFactory`, asked with a validity of zero, so an earlier unlock never
-answers for a later one.
-- macOS: Local Authentication. With Touch ID or an Apple Watch its prompt takes those or the Mac's
-  password; without, Chromium asks for the password through Authorization Services.
-- Android: `BiometricPrompt` with the screen lock as its fallback, whose title is "Verify it's you".
-  It needs a `FragmentActivity`, which every activity that shows the lock screen has to be. Chromium
-  keeps its own incognito lock off below Android 11, for a possible fault in the prompt there, and
-  so do we (`IncognitoReauthManager.isIncognitoReauthFeatureAvailable`).
+**The unlock** is a `device_reauth::DeviceAuthenticator`, Chromium's interface for it, and no
+earlier unlock ever answers for a later one.
+- macOS: ours, over Local Authentication (`mac_unlock.*`), whose one prompt takes Touch ID, an Apple
+  Watch or the Mac's password. Chromium's own asks for the password through Authorization Services
+  on a Mac without Touch ID, which holds up the whole browser until it is answered and can't be
+  cancelled.
+- Android: Chromium's, from `ChromeDeviceAuthenticatorFactory`, with a validity of zero:
+  `BiometricPrompt` with the screen lock as its fallback, whose title is "Verify it's you".
+  It needs a `FragmentActivity`: over an activity of another kind, *Unlock* opens the browser's
+  own window, which asks. Chromium keeps its own incognito lock off below Android 11, for a
+  possible fault in the prompt there, and so do we
+  (`IncognitoReauthManager.isIncognitoReauthFeatureAvailable`).
 - Linux: Chromium has no authenticator there, so there is no unlock and no lock.
 - iOS: Local Authentication, with the passcode as its fallback.
-- `lb::DeviceUnlock` (`//lb:browser`) wraps it: whether this device can ask, and asking. A success,
-  or a device that can't ask, gives an `UnlockProof`, which nothing else can make.
-  `SyncService::MakeRecoveryPhrase`, what gives a finished phrase's words, and
-  `ApproveAddingDevice` take one, so no page can skip it by mistake.
+- `lb::DeviceUnlock` (`//lb:engine`) wraps it, over the adapter that finds the platform's
+  (`system_unlock.*`, `//lb:browser`): whether this device can ask, and asking, one question at a
+  time: a new one ends the last. A success, or a device that can't ask, gives an `UnlockProof`,
+  which nothing else can make and which can't be copied. `SyncService`'s calls that make a phrase,
+  give a finished one's words, let a device in, join a group and restore one take a proof, and so
+  does `BrowserLock::Set`: code that forgot to ask doesn't compile.
+- An unlock for anything opens a locked browser too; a proof without a question doesn't.
 
 **When the browser is locked** is one rule for every platform, in lb-core (`browser_lock.rs`), over
 a small state: the setting, whether the device can ask, whether it was unlocked since it started,
-and how long it has been away. The same module has the choices each platform offers, their default,
-and that a change to the setting needs an unlock. The shells only say when "away" began:
-- Android: when the last of the app's activities stops (`ApplicationStatus`).
-- macOS: the last input in any app (`ui::CalculateIdleTime`), put off while a video keeps the
-  display awake. The start of the time is kept when the screen locks or the Mac sleeps, since the
-  password typed to come back is input too.
+and how long it has been away. The same module has the choices each platform offers and their
+default; the shared `lb::BrowserLock` (`//lb:engine`) keeps the setting and what was unlocked when.
+The shells only say since when their user is away, never from before the last unlock:
+- Android: since the last of the app's activities stopped (`LockCover`); one made again, as when the
+  phone turns, isn't away.
+- macOS: since the last input in any app (`ui::CalculateIdleTime`), or since a video in the browser
+  last kept the display on, if that was later (`away_time.*`). The time runs on when the screen
+  locks or the Mac sleeps, since the password typed to come back is input too.
 - Time away is counted on a clock that runs on through sleep and that nobody can set
   (`CLOCK_BOOTTIME`, `mach_continuous_time`), never the wall clock.
 
-The setting is Local State's `lb.browser_lock` (minutes away, and whether it is on), with
-`lb.browser_lock_asked` for its first-run question (`setting_question`). Neither syncs: a device may
-have no screen lock, and a stolen one mustn't turn off the others' lock.
+The setting is Local State's `lb.browser_lock` (one number: never, only when it starts, or after how
+long away), with `lb.browser_lock_asked` for its first-run question (`setting_question`). Neither
+syncs: a device may have no screen lock, and a stolen one mustn't turn off the others' lock.
 
 **The lock screen** covers, and never closes, what is there, so tabs, forms and playing sound stay
-as they are; covered pages count as hidden, as those of a covered window do.
+as they are.
 - macOS: a view over the whole of every browser window (little windows, installed sites and DevTools
   windows too), which takes the keyboard. Bubbles, dialogs and Peeks are windows of their own above
-  it, so each window's child windows are hidden with it and shown again after. Window titles are
-  "Little Browser" meanwhile, commands go through one list of what stays allowed, menus that name
-  pages are empty, and AppleScript gets no windows, tabs or bookmarks. The cover is up as soon as
-  the time is, not when the window comes to the front, so a window in sight beside another app, or
-  in Mission Control, doesn't show its page first.
-- Android: a full-screen view over each activity of the app as it starts, put up before its first
-  frame, from one `ActivityStateListener`, so a new kind of screen is covered without being listed.
-  Only the window of a video popped out (`PictureInPictureActivity`) stays as it is. Back leaves
-  the app. Recents' picture is off while the setting is on
-  (`Activity.setRecentsScreenshotEnabled`, Android 13; `FLAG_SECURE` before, which also stops
-  screenshots).
-- Links and shares that come while locked wait in the shell, before any tab is made for them.
+  it, and stay open but out of sight: transparent, taking no click or key, and hidden from VoiceOver
+  (`WindowHider`, `lock_windows_mac.mm`). Closing one, or ordering it out, would answer it. As
+  Chromium changes a window's transparency whenever it likes, every window is looked at each time
+  before anything is drawn, which also catches those that open meanwhile. An installed site's
+  windows are drawn by a process of its own, so there it goes through their widgets. A hidden
+  window that stays the key one, as a sheet does, has nothing in it with the keyboard, so Edit and
+  Services in the menu bar have nothing to act on; what had it gets it back. Menus that are open
+  close. A question that the whole app waits for, as on quitting, would stop the lock's own timer
+  and every click, so it looks at the time itself and ends as the browser locks, as if cancelled
+  (`RunQuestion`, `lock_question_mac.h`). A page's own question (`confirm`, `prompt`) is answered as
+  when its tab is left.
+  Window titles are "Little Browser" meanwhile, commands go through one list of what stays allowed
+  (`locked_commands.*`), menus that name pages are hidden, File › Share, the Touch Bar and Handoff
+  have no page, extensions' shortcuts do nothing, nothing can be dropped on a window, and
+  AppleScript gets no windows, tabs or bookmarks. Covered pages count as hidden, as those of a
+  covered window do, but that pops out no video. The cover is up as soon as the time is, not when
+  the window comes to the front, so a window in sight beside another app, or in Mission Control,
+  doesn't show its page first.
+- Android: a full-screen view over each activity of the app, put up before its first frame by one
+  `ActivityLifecycleCallbacks` (`LockCover`), so a new kind of screen is covered without being
+  listed. Only the window of a video popped out stays as it is: a Custom Tab made small, whose card
+  names its page, is covered (`LockCover.LittleWindow`). The
+  cover takes the window's keys, touches, mouse and drops, and Back leaves the app, or closes a
+  Custom Tab opened in another app's task. Dialogs, menus and popups are windows of their own, of
+  which Android tells nothing: they are hidden, and looked for while the lock screen shows. An
+  activity can show before the browser's native side runs: until then the setting as last seen, kept
+  in the app's preferences, says whether to cover it, and the browser is started to ask. Recents'
+  picture is off while the setting is on (`Activity.setRecentsScreenshotEnabled`, Android 13;
+  before, `FLAG_SECURE` for as long as the setting is on, since one set as the app goes can come
+  after the picture). While locked every window has `FLAG_SECURE`, so what is under the cover goes
+  to no screenshot. Chromium sets both for pages of its own (incognito), so one owner,
+  `SecureWindow`, keeps who wants what. The assistant and Handoff are given no page while locked;
+  Recents doesn't name a Custom Tab's page, and the bookmarks widget lists none, while the setting
+  is on (`browser-lock-hides.patch`).
+- Links, files and shares that come while locked wait in the shell, before any tab is made for them,
+  and so does what a tap on a notification does. On Android one that opens a new activity waits
+  there, its start put off until the unlock, with no tab made nor a preloaded one taken, and goes on
+  to the activity made again meanwhile (as when dark mode comes on).
+- What the system's media controls show of a page is Chromium's own placeholder for incognito. On
+  Android a timer locks the browser in the background, for their sake, as the time away is up. An
+  app that plays nothing can be frozen there, timers and all, so what is paused is hidden from when
+  the app leaves the screen.
 
 **Tests.** lb-core: every choice, each side of its time, starting, a device that can't ask; and in
 the sync engine, for each way a phrase or a device comes and goes, which devices have a notice due.
-Shared layer: `DeviceUnlock` over Chromium's `MockDeviceAuthenticator`, and that no words come and
-no device is let in without a proof. macOS: which commands stay allowed, as a plain function in
-`//lb:model`, and a demo mode with a stand-in for the system's prompt (`--lb-sidebar-demo=lock`)
-that looks for any window, menu or title still naming a page. Android: Robolectric for the listener,
-the cover and the links that wait. The system's prompts themselves are checked by hand on both.
+Shared layer: `DeviceUnlock` over Chromium's `MockDeviceAuthenticator`, `BrowserLock` over a clock
+of the test's, and the notices' words. That the calls above need a proof is the compiler's to check.
+macOS: since when nobody is there, when to look again and to ask, and which commands and keys work,
+as plain functions, and a demo mode with a stand-in for the system's prompt
+(`--lb-sidebar-demo=lock`, and `=lock-start` for a browser that starts locked) that looks for any
+window, menu or title still naming a page, and changes the setting in Settings with the unlock and
+without; the sync demos join, restore, add and make a phrase with the unlock refused first. Android:
+Robolectric for the listener, the cover, what waits and what Chromium's hooks do while locked. The
+system's prompts themselves are checked by hand on both.
 
 ---
 
@@ -1209,10 +1253,12 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   too, at the yes that sends the welcome (§8.6); without it, a stolen device could let another in
   instead of making a phrase, and that one would stay after the stolen one's removal. The other
   devices tell their user of it for the same reason as of a phrase, and by the same rules:
-  - Each device keeps, with its state, the devices its user knows of, each by its id and the public
-    key it had first (*Whose key is whose*): itself, those it let in, those in the group when it had
-    first read it whole or first ran a version that keeps this, and those answered in the notice. A
-    device that left is taken off, so one that comes back is new. The notice is due for every other
+  - Each device keeps, with its state, the ids of the devices its user knows of: those it let in,
+    those in the group when it had first read it whole or first ran a version that keeps this, and
+    those answered in the notice. One let in while the group is still being uploaded finds nobody
+    there, or only others let in then: it waits for the device that let it in before it takes them
+    as known, for a day at most. A device that left is taken off,
+    so one that comes back is new. The notice is due for every other
     device in the list, made-up ones included, as they too can be given the key.
   - Who let it in is its record's `let_in_by`, and when is that field's stamp. A device restored
     from the phrase writes `recovery` there itself, which is no device's id, so nobody takes it for

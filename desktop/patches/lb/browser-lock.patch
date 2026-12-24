@@ -1,0 +1,116 @@
+# Little Browser: while the browser is locked (docs/ux.md "Device unlock"), only quitting and closing
+# or minimising a window work: every other command counts as disabled, for keys, menus and callers
+# alike (lb::CommandWorksNow, chromium/lb/browser/ui/views/lock). lb::HandleCommandFirst
+# (command-hooks.patch) stops them too, before our own commands. Extensions' global shortcuts do
+# nothing; what a notification's click or a second launch opens waits until it is unlocked.
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/browser_command_controller.h"
+ 
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
+ 
+ #include <stddef.h>
+@@ -655,6 +656,10 @@
+ }
+ 
+ bool BrowserCommandController::IsCommandEnabled(int id) const {
++  // Little Browser: a locked browser takes only a few commands.
++  if (!lb::CommandWorksNow(id)) {
++    return false;
++  }
+   return command_updater_->IsCommandEnabled(id);
+ }
+ 
+--- a/chrome/browser/extensions/extension_commands_global_registry.cc
++++ b/chrome/browser/extensions/extension_commands_global_registry.cc
+@@ -21,6 +21,7 @@
+ #include "extensions/browser/pref_names.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/base/accelerators/command.h"
+ #include "ui/base/accelerators/global_accelerator_listener/global_accelerator_listener.h"
+ 
+@@ -314,12 +315,20 @@
+ 
+ void ExtensionCommandsGlobalRegistry::OnKeyPressed(
+     const ui::Accelerator& accelerator) {
++  // Little Browser: no extension's shortcut works in a locked browser.
++  if (lb::IsBrowserLocked()) {
++    return;
++  }
+   ExtensionKeybindingRegistry::NotifyEventTargets(accelerator);
+ }
+ 
+ void ExtensionCommandsGlobalRegistry::ExecuteCommand(
+     const ExtensionId& extension_id,
+     const std::string& command_id) {
++  // Little Browser: as in OnKeyPressed().
++  if (lb::IsBrowserLocked()) {
++    return;
++  }
+   CommandExecuted(extension_id, command_id, ui::Accelerator());
+ }
+ 
+--- a/chrome/browser/notifications/notification_display_service_impl.cc
++++ b/chrome/browser/notifications/notification_display_service_impl.cc
+@@ -24,6 +24,7 @@
+ #include "components/safe_browsing/buildflags.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "ui/message_center/public/cpp/notification.h"
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+@@ -148,6 +149,16 @@
+     const std::optional<bool>& by_user,
+     const std::optional<bool>& is_suspicious,
+     base::OnceClosure on_completed_cb) {
++  // Little Browser: what a click, a button or a reply does waits until the
++  // browser is unlocked.
++  if (operation != NotificationOperation::kClose && lb::IsBrowserLocked()) {
++    lb::AskToUnlockFor(base::BindOnce(
++        &NotificationDisplayServiceImpl::ProcessNotificationOperation,
++        weak_factory_.GetWeakPtr(), operation, notification_type, origin,
++        notification_id, action_index, reply, by_user, is_suspicious,
++        std::move(on_completed_cb)));
++    return;
++  }
+   NotificationHandler* handler = GetNotificationHandler(notification_type);
+   // TODO(crbug.com/586355582): CHECK-exclusion: Convert to a CHECK once we are
+   // confident it won't be triggered.
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -98,6 +98,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/common/switches.h"
+ #include "lb/browser/ui/views/little_window/little_window.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "printing/buildflags/buildflags.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -1594,6 +1595,21 @@
+   CHECK_NE(mode, StartupProfileMode::kError, base::NotFatalUntil::M162);
+   if (mode == StartupProfileMode::kBrowserWindow && !profile) {
+     LOG(ERROR) << "Failed to load the profile.";
++    return;
++  }
++
++  // Little Browser: what a second launch opens waits until the browser is
++  // unlocked.
++  if (profile && lb::IsBrowserLocked()) {
++    lb::AskToUnlockFor(base::BindOnce(
++        [](const base::CommandLine& command_line, const base::FilePath& cur_dir,
++           StartupProfileMode mode, base::WeakPtr<Profile> profile) {
++          if (profile) {
++            ProcessCommandLineWithProfile(command_line, cur_dir, mode,
++                                          profile.get());
++          }
++        },
++        command_line, cur_dir, mode, profile->GetWeakPtr()));
+     return;
+   }
+ 

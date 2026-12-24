@@ -5,12 +5,17 @@
 #ifndef LB_BROWSER_UI_WEBUI_SPACES_SETTINGS_HANDLER_H_
 #define LB_BROWSER_UI_WEBUI_SPACES_SETTINGS_HANDLER_H_
 
+#include <optional>
+
+#include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/values.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_attributes_storage_observer.h"
 #include "chrome/browser/ui/webui/settings/settings_page_ui_handler.h"
 #include "components/prefs/pref_change_registrar.h"
+#include "lb/browser/unlock/browser_lock.h"
+#include "lb/browser/unlock/device_unlock.h"
 
 namespace lb {
 
@@ -21,9 +26,10 @@ class SidebarController;
 // The spaces in order, each renamed, given an icon or colour, moved or deleted from there, and a
 // new space; every profile, renamed, its spaces named, its own Settings opened and deleted with
 // its spaces. Tells the page when spaces or profiles change, wherever they changed. Settings' Sync
-// opens the sync dialog through it.
+// opens the sync dialog through it, and Settings' Lock Little Browser is its too.
 class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
-                              public ProfileAttributesStorageObserver {
+                              public ProfileAttributesStorageObserver,
+                              public BrowserLock::Observer {
  public:
   SpacesSettingsHandler();
   SpacesSettingsHandler(const SpacesSettingsHandler&) = delete;
@@ -39,6 +45,9 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
                            const std::u16string& profile_name) override;
   void OnProfileNameChanged(const base::FilePath& profile_path,
                             const std::u16string& old_profile_name) override;
+
+  // BrowserLock::Observer:
+  void OnBrowserLockSettingChanged() override;
 
  private:
   // settings::SettingsPageUIHandler:
@@ -68,6 +77,14 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
   // Settings' Sync (desktop/patches/lb/sync-settings-row-ui.patch): the sync dialog, over the
   // page's window.
   void HandleShowSyncDialog(const base::ListValue& args);
+  // Settings' Lock Little Browser (desktop/patches/lb/browser-lock-ui.patch; docs/ux.md "Device
+  // unlock"): the setting, its choices and whether there is an unlock to ask for; and a change to
+  // it, which takes the unlock. The page is told how it stands after, changed or not.
+  void HandleGetBrowserLock(const base::ListValue& args);
+  void HandleSetBrowserLock(const base::ListValue& args);
+  // Ends the unlock's question that a pick of the lock asked, if it is up.
+  void EndLockQuestion();
+  void OnUnlockedToSetLock(int setting, std::optional<UnlockProof> proof);
   void HandleImportIntoProfile(const base::ListValue& args);
   void HandleNewProfile(const base::ListValue& args);
   // Loads the profile in `dir` and opens its own Settings at `sub_page` (its window's).
@@ -79,6 +96,10 @@ class SpacesSettingsHandler : public settings::SettingsPageUIHandler,
   PrefChangeRegistrar local_state_registrar_;
   base::ScopedObservation<ProfileAttributesStorage, ProfileAttributesStorageObserver>
       storage_observation_{this};
+  base::ScopedObservation<BrowserLock, BrowserLock::Observer> lock_observation_{this};
+  // The system's dialog is up for a change this page asked for.
+  bool asking_to_set_lock_ = false;
+  base::WeakPtrFactory<SpacesSettingsHandler> weak_{this};
 };
 
 // Deletes the profile in `dir` (a profile directory's base name) and, once it is gone, its spaces

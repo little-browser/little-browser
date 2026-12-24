@@ -48,6 +48,7 @@ rust_static_library("lb_core") {
   sources = [
     "//lb_core/src/adblock.rs",
     "//lb_core/src/archive.rs",
+    "//lb_core/src/browser_lock.rs",
     "//lb_core/src/command_bar.rs",
     "//lb_core/src/element_hiding.rs",
     "//lb_core/src/import/addresses.rs",
@@ -318,6 +319,12 @@ source_set("engine") {
     "browser/tabs/tab_names.h",
     "browser/tabs/tab_sync_ids.cc",
     "browser/tabs/tab_sync_ids.h",
+    "browser/unlock/boot_clock.cc",
+    "browser/unlock/boot_clock.h",
+    "browser/unlock/browser_lock.cc",
+    "browser/unlock/browser_lock.h",
+    "browser/unlock/device_unlock.cc",
+    "browser/unlock/device_unlock.h",
     "browser/version/release_version.cc",
     "browser/version/release_version.h",
   ]
@@ -337,6 +344,7 @@ source_set("engine") {
     "//base/version_info",  # the release version: the Chromium version it extends
     "//components/autofill/core/browser",  # sync: addresses as records
     "//components/bookmarks/browser",  # merging imported bookmarks
+    "//components/device_reauth",  # the device unlock: Chromium's authenticator
     "//components/search_engines",  # the search engine choice
     "//components/subresource_filter/core/common",
     "//components/subresource_filter/tools/rule_parser",
@@ -380,6 +388,8 @@ source_set("browser") {
     "browser/sync/space_sync.h",
     "browser/sync/sync_service.cc",
     "browser/sync/sync_service.h",
+    "browser/unlock/system_unlock.cc",
+    "browser/unlock/system_unlock.h",
   ]
   public_deps = [
     ":engine",
@@ -392,8 +402,10 @@ source_set("browser") {
     "//chrome/browser:browser_process",
     "//chrome/browser/autofill",  # sync: each profile's addresses
     "//chrome/browser/bookmarks",  # sync: each profile's bookmark model
+    "//chrome/browser/device_reauth",  # the device unlock
     "//chrome/browser/history",  # sync: each profile's history
     "//components/autofill/core/browser",
+    "//components/device_reauth",
     "//components/history/core/browser",
     "//components/keyed_service/core",
     "//chrome/browser/content_settings:content_settings_factory",
@@ -422,11 +434,19 @@ source_set("browser") {
   if (!is_android) {
     deps += [ "//chrome/browser/lifetime:termination_notification" ]  # sync: saves as it quits
   }
+  if (is_mac) {
+    sources += [
+      "browser/unlock/mac_unlock.h",
+      "browser/unlock/mac_unlock.mm",
+    ]
+    frameworks = [ "LocalAuthentication.framework" ]  # mac_unlock
+  }
   if (is_android) {
     # The native side of the Android shell's Java (//lb/android).
     sources += [
       "android/adblock/site_ads_android.cc",
       "android/importer/bookmarks_file_android.cc",
+      "android/lock/browser_lock_android.cc",
       "android/media/auto_pip_android.cc",
       "android/password/password_managers_android.cc",
       "android/profiles/profiles_android.cc",
@@ -519,6 +539,12 @@ if (!is_android) {
       "browser/tabs/window_save.cc",
       "browser/tabs/window_save.h",
       "browser/ui/lb_command_ids.h",  # also in the sidebar's views target, which includes it
+      "browser/unlock/away_time.cc",  # the browser lock: since when nobody is at the computer
+      "browser/unlock/away_time.h",
+      "browser/unlock/lock_looks.cc",  # the browser lock: when to look again, and to ask
+      "browser/unlock/lock_looks.h",
+      "browser/unlock/locked_commands.cc",  # the browser lock: the commands that still work
+      "browser/unlock/locked_commands.h",
       "browser/update/update_reminder.cc",
       "browser/update/update_reminder.h",
       "browser/sync/device_name.cc",  # sync: a computer's name in its group
@@ -679,6 +705,9 @@ if (!is_android) {
       "browser/sync/send_to_device_unittest.cc",
       "browser/sync/sync_data_unittest.cc",
       "browser/sync/sync_dialog_rules_unittest.cc",
+      "browser/unlock/away_time_unittest.cc",
+      "browser/unlock/lock_looks_unittest.cc",
+      "browser/unlock/locked_commands_unittest.cc",
       "browser/sync/sync_profiles_unittest.cc",
       "browser/sync/sync_rules_unittest.cc",
       "browser/sync/sync_secrets_unittest.cc",
@@ -704,6 +733,9 @@ if (!is_android) {
       "common/page_names_unittest.cc",
       "browser/update/update_checks_unittest.cc",
       "browser/update/update_reminder_unittest.cc",
+      "browser/unlock/boot_clock_unittest.cc",
+      "browser/unlock/browser_lock_unittest.cc",
+      "browser/unlock/device_unlock_unittest.cc",
       "browser/version/release_version_unittest.cc",
     ]
     deps = [
@@ -718,6 +750,8 @@ if (!is_android) {
       "//base/test:test_support",
       "//components/bookmarks/browser",  # merging imported bookmarks
       "//components/bookmarks/test",
+      "//components/device_reauth",  # the device unlock
+      "//components/device_reauth:test_support",
       "//ui/base",  # merging imported bookmarks: the model's folder names
       "//base/version_info",
       "//chrome/app:command_ids",

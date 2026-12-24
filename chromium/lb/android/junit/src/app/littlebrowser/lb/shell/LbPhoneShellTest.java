@@ -42,6 +42,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
+import org.robolectric.annotation.Config;
 
 import org.chromium.base.Callback;
 import org.chromium.base.Token;
@@ -73,6 +74,8 @@ import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
 
+import app.littlebrowser.lb.lock.BrowserLock;
+import app.littlebrowser.lb.lock.BrowserLockTest;
 import app.littlebrowser.lb.media.AutoPip;
 import app.littlebrowser.lb.profiles.Profiles;
 import app.littlebrowser.lb.search.Matching;
@@ -2354,13 +2357,16 @@ public class LbPhoneShellTest {
     }
 
     // First run's questions after the search engine's come in order, each once the last is
-    // answered: auto-archive's, auto-PiP's, then the password manager.
+    // answered: auto-archive's, auto-PiP's, the lock's, then the password manager.
     @Test
-    public void theAutoPipQuestionComesBetweenAutoArchiveAndThePasswordManager() {
+    @Config(sdk = 33) // the lock is from Android 11
+    public void theQuestionsComeInOrderAfterTheSearchEngines() {
         useFakes();
         mArchive.asked = false;
         AutoPipScreenTest.FakeAutoPip autoPip = new AutoPipScreenTest.FakeAutoPip();
         AutoPip.setNativesForTesting(autoPip);
+        BrowserLockTest.FakeLock lock = new BrowserLockTest.FakeLock();
+        BrowserLock.setNativesForTesting(lock);
         Window w = new Window("Default");
         w.restored(w.tab("https://shown/", false)).start();
         List<String> next = new ArrayList<>();
@@ -2375,6 +2381,11 @@ public class LbPhoneShellTest {
         question.use();
         assertTrue(autoPip.asked);
         assertNull(w.shell.autoPipScreenForTesting());
+        // The lock's, between it and the password manager.
+        assertTrue(next.isEmpty());
+        w.shell.browserLockScreenForTesting().use();
+        assertTrue(lock.asked);
+        assertNull(w.shell.browserLockScreenForTesting());
         assertEquals(List.of("password manager"), next);
         // Asked: the next window goes straight on.
         w.shell.askAutoPip(mock(Profile.class), () -> next.add("again"));

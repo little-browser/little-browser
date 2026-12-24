@@ -20,6 +20,7 @@ lb/android/                         the Android shell (docs/android-ui.md): its 
                                     Robolectric tests in junit/src (lb_junit_tests), and the native
                                     side of each class in */*_android.cc, built into //lb:browser
   adblock/SiteAds                   the site-info Ads switch over the shared ad blocker
+  lock/BrowserLock                  the browser's lock, for its cover (LockCover) and its setting
   media/AutoPip                     auto-PiP's setting and question, and whether leaving the app
                                     takes it into picture-in-picture for the shown tab's video
   tabs/TabRules                     lb-core's pinned-close and tab-to-show rules
@@ -106,6 +107,22 @@ lb/browser/ui/views/sync/sync_dialog.*  Settings → Sync (the command bar's "Sy
                                     --lb-sidebar-demo=sync-dialog, =sync-pairing, =sync-join,
                                     =sync-offer, =sync-type, =sync-phrase, =sync-restore,
                                     =sync-data, =sync-turn-on, =sync-remove (below)
+lb/browser/unlock/device_unlock.*   the device's own unlock, and the proof of it that making a phrase,
+                                    letting a device in, and joining a group take (unit tested)
+lb/browser/unlock/system_unlock.*   the unlock over the platform's authenticator, and the browser's
+                                    lock
+lb/browser/unlock/mac_unlock.*      the Mac's authenticator, over Local Authentication
+lb/browser/unlock/browser_lock.*    whether the browser is locked, its setting and its question
+                                    (unit tested)
+lb/browser/unlock/boot_clock.*      a clock that runs on through sleep (unit tested)
+lb/browser/unlock/away_time.*       since when nobody is at the computer, in //lb:model (unit tested)
+lb/browser/unlock/lock_looks.*      when the lock screen looks at the user again, and when it asks by
+                                    itself, in //lb:model (unit tested)
+lb/browser/unlock/locked_commands.*  the commands and keys that work while locked, in //lb:model (unit
+                                    tested)
+lb/browser/ui/views/lock/           the desktop's lock screen over every window, its first-run
+                                    question, and --lb-sidebar-demo=lock, =lock-start (below)
+lb/browser/demo/demo_unlock.*       the demos' stand-in for the system's unlock dialog
 lb/browser/media/auto_pip.*         auto-PiP's first-run question and its setting, every platform (unit tested)
 lb/browser/media/auto_pip_rules.*   //lb:media_rules: which player pops out, Ask counting as Allow,
                                     which parking tab stays awake (unit tested)
@@ -633,8 +650,18 @@ the group; `=sync-remove`, in a user data directory whose group has another devi
 `=sync-offer` and `=sync-type` first), asks to remove that device, makes a recovery phrase while
 the question shows, so that no page shows its words, and logs them, then clicks Remove and logs
 whether the question says that the phrase ends, the words were still kept until then and are shown
-by no page after it, the page says there is no phrase, and the list has a device less ("lb demo
+by no page after it, the page says there is no phrase, and the device is off the list ("lb demo
 sync-remove: PASS …"): `=sync-restore` with those words then has to be refused;
+`=lock`, on a fresh profile, locks the browser and logs whether the lock
+screen fills every window with *Unlock* in sight and nothing still names a page, whether commands
+and a link wait, and whether one unlock, by a stand-in for the system's dialog, brings everything
+back, with the keyboard where it was in a dialog and a Peek, and whether locking closes an open menu
+and ends a question the app waits for, then whether the
+row in Settings → Privacy and security changes the lock with the unlock and not without ("lb demo
+lock: PASS …"); `=lock-start` does the same in a user data directory whose Local State has
+`lb.browser_lock` set (3: after 5 minutes), where the browser has to be locked as it starts: run
+both with `--disable-backgrounding-occluded-windows` when its window isn't in sight, and leave the
+demo in front, one at a time: they check what has the keyboard;
 `=ad-blocker`, on a fresh profile (it counts the first-run questions as answered), waits for the
 filter lists, then on example.com an ad script must be blocked and a CDN script load, no per-site
 record may be kept and the console must show none of Chrome's abusive-ads messages; with a

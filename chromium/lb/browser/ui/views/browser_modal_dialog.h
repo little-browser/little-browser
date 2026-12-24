@@ -46,6 +46,8 @@ class BrowserModalDialog : public views::DialogDelegate, public views::WidgetObs
 // Whether a first-run question may open over `browser` now: not while the window closes or the app
 // quits (CanAskFirstRunQuestion in lb/browser/first_run/first_run_questions.h).
 bool CanAskFirstRunQuestionIn(BrowserWindowInterface* browser);
+// Whether a dialog modal to `browser`'s window is open: a window has one at a time.
+bool HasModalDialog(BrowserWindowInterface* browser);
 
 }  // namespace lb
 

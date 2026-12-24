@@ -15,6 +15,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/delete_profile_helper.h"
 #include "chrome/browser/profiles/nuke_profile_directory_utils.h"
@@ -37,6 +38,8 @@
 #include "lb/browser/sync/profile_sync.h"
 #include "lb/browser/ui/views/sidebar/sidebar_controller.h"
 #include "lb/browser/ui/views/sync/sync_dialog.h"
+#include "lb/browser/unlock/browser_lock.h"
+#include "lb/browser/unlock/system_unlock.h"
 
 namespace lb {
 
@@ -198,7 +201,10 @@ void ConnectProfileSync() {
 }
 
 SpacesSettingsHandler::SpacesSettingsHandler() = default;
-SpacesSettingsHandler::~SpacesSettingsHandler() = default;
+SpacesSettingsHandler::~SpacesSettingsHandler() {
+  // A tab that closes needn't disallow JavaScript first.
+  EndLockQuestion();
+}
 
 void SpacesSettingsHandler::RegisterMessages() {
   const auto add = [this](const char* name,
@@ -219,6 +225,8 @@ void SpacesSettingsHandler::RegisterMessages() {
   add("lbDeleteProfile", &SpacesSettingsHandler::HandleDeleteProfile);
   add("lbOpenProfileSettings", &SpacesSettingsHandler::HandleOpenProfileSettings);
   add("lbShowSyncDialog", &SpacesSettingsHandler::HandleShowSyncDialog);
+  add("lbGetBrowserLock", &SpacesSettingsHandler::HandleGetBrowserLock);
+  add("lbSetBrowserLock", &SpacesSettingsHandler::HandleSetBrowserLock);
   add("lbImportIntoProfile", &SpacesSettingsHandler::HandleImportIntoProfile);
   add("lbNewProfile", &SpacesSettingsHandler::HandleNewProfile);
 }
@@ -231,14 +239,32 @@ void SpacesSettingsHandler::OnJavascriptAllowed() {
   local_state_registrar_.Add(kAutoArchivePref,
                              base::BindRepeating(&SpacesSettingsHandler::NotifyChanged,
                                                  base::Unretained(this)));
+  // Another window's Settings can change it.
+  lock_observation_.Observe(&GetBrowserLock());
   if (ProfileManager* manager = g_browser_process->profile_manager()) {
     storage_observation_.Observe(&manager->GetProfileAttributesStorage());
   }
 }
 
 void SpacesSettingsHandler::OnJavascriptDisallowed() {
+  weak_.InvalidateWeakPtrs();
   local_state_registrar_.RemoveAll();
   storage_observation_.Reset();
+  lock_observation_.Reset();
+  EndLockQuestion();
+}
+
+void SpacesSettingsHandler::EndLockQuestion() {
+  // The page is gone, and its question with it.
+  if (std::exchange(asking_to_set_lock_, false)) {
+    CancelUnlockQuestion();
+  }
+}
+
+void SpacesSettingsHandler::OnBrowserLockSettingChanged() {
+  if (IsJavascriptAllowed()) {
+    FireWebUIListener("lb-lock-changed");
+  }
 }
 
 void SpacesSettingsHandler::OnProfileAdded(const base::FilePath& profile_path) {
@@ -266,6 +292,47 @@ void SpacesSettingsHandler::HandleShowSyncDialog(const base::ListValue& args) {
   if (BrowserWindowInterface* browser = tab ? tab->GetBrowserWindowInterface() : nullptr) {
     ShowSyncDialog(browser);
   }
+}
+
+void SpacesSettingsHandler::HandleGetBrowserLock(const base::ListValue& args) {
+  if (args.empty()) {
+    return;
+  }
+  AllowJavascript();
+  base::ListValue choices;
+  for (int choice : BrowserLock::Choices(/*phone=*/false)) {
+    choices.Append(base::DictValue()
+                       .Set("value", choice)
+                       .Set("label", base::UTF16ToUTF8(BrowserLock::ChoiceLabel(choice))));
+  }
+  ResolveJavascriptCallback(args[0], base::DictValue()
+                                         .Set("supported", BUILDFLAG(IS_MAC) ? true : false)
+                                         .Set("canAsk", CanAskForUnlock())
+                                         .Set("setting", GetBrowserLock().setting())
+                                         .Set("choices", std::move(choices)));
+}
+
+void SpacesSettingsHandler::HandleSetBrowserLock(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_int()) {
+    return;
+  }
+  AllowJavascript();
+  if (asking_to_set_lock_ || !CanAskForUnlock()) {
+    OnBrowserLockSettingChanged();  // The row shows the setting again.
+    return;
+  }
+  asking_to_set_lock_ = true;
+  AskForUnlock(UnlockReason::kChangeLock,
+               base::BindOnce(&SpacesSettingsHandler::OnUnlockedToSetLock, weak_.GetWeakPtr(),
+                              args[0].GetInt()));
+}
+
+void SpacesSettingsHandler::OnUnlockedToSetLock(int setting, std::optional<UnlockProof> proof) {
+  asking_to_set_lock_ = false;
+  if (proof) {
+    GetBrowserLock().Set(setting, *std::move(proof));
+  }
+  OnBrowserLockSettingChanged();
 }
 
 SidebarController* SpacesSettingsHandler::Controller() {

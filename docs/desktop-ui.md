@@ -558,12 +558,12 @@ Browser-modal dialogs don't own their `DialogDelegate` (only allow-listed classe
 widget to), so ours derive from `BrowserModalDialog` (`browser_modal_dialog.*`), which deletes the
 dialog when its widget is destroyed.
 
-The first-run questions (the import offer, the search engine, the password manager) each open
-when the one before closes. Closing the window or quitting closes the open one from inside the
-window's teardown (`~Browser` has already reset its window), so each question first asks
-`CanAskFirstRunQuestionIn` (`browser_modal_dialog.*`, the rule in `//lb:model`'s
-`browser/first_run/first_run_questions.*`) and opens nothing over a closing window or while the
-app quits.
+The first-run questions (the import offer, the search engine, auto-archive, auto-PiP, the lock, the
+password manager) each open when the one before closes, and not while the browser is locked. Closing
+the window or quitting closes the open one from inside the window's teardown (`~Browser` has already
+reset its window), so each question first asks `CanAskFirstRunQuestionIn` (`browser_modal_dialog.*`,
+the rule in `//lb:model`'s `browser/first_run/first_run_questions.*`) and opens nothing over a
+closing window or while the app quits.
 
 ## Import
 

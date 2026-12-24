@@ -7,6 +7,7 @@
 #include "build/build_config.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -121,6 +122,8 @@
 #include "lb/browser/ui/views/lifetime/quit_dialog.h"
 #endif
 #include "lb/browser/ui/views/little_window/little_window_menu.h"
+#include "lb/browser/ui/views/lock/lock_choice_dialog.h"
+#include "lb/browser/ui/views/lock/lock_screen.h"
 #include "lb/browser/ui/views/media/auto_pip_choice_dialog.h"
 #include "lb/browser/ui/views/media/auto_pip_demo.h"
 #include "lb/browser/ui/views/media/parked_pip.h"
@@ -161,39 +164,26 @@ namespace lb {
 
 namespace {
 
-// First run's questions after the import offer: the search engine, then how long unused tabs
-// stay, then auto-PiP, then the password manager (which may end in Chromium's install prompt, so
-// it is last).
-void AskSearchEngineThenTheRest(base::WeakPtr<BrowserWindowInterface> browser) {
+// First run's questions after the import offer, each once the one before is answered: the search
+// engine, how long unused tabs stay, auto-PiP, the browser lock, then the password manager (which
+// may end in Chromium's install prompt, so it is last).
+void AskFirstRunQuestions(base::WeakPtr<BrowserWindowInterface> browser, size_t next) {
+  using Question = void (*)(BrowserWindowInterface*, base::OnceClosure);
+  static constexpr auto kQuestions = std::to_array<Question>(
+      {&MaybeShowSearchChoice, &MaybeShowAutoArchiveChoice, &MaybeShowAutoPipChoice,
+       &MaybeShowLockChoice, &MaybeShowPasswordManagerChoice});
   if (!browser) {
     return;
   }
-  MaybeShowSearchChoice(
-      browser.get(),
-      base::BindOnce(
-          [](base::WeakPtr<BrowserWindowInterface> browser) {
-            if (!browser) {
-              return;
-            }
-            MaybeShowAutoArchiveChoice(
-                browser.get(),
-                base::BindOnce(
-                    [](base::WeakPtr<BrowserWindowInterface> browser) {
-                      if (!browser) {
-                        return;
-                      }
-                      MaybeShowAutoPipChoice(browser.get(),
-                                             base::BindOnce(
-                                                 [](base::WeakPtr<BrowserWindowInterface> browser) {
-                                                   if (browser) {
-                                                     MaybeShowPasswordManagerChoice(browser.get());
-                                                   }
-                                                 },
-                                                 browser));
-                    },
-                    browser));
-          },
-          browser));
+  // A browser that locked meanwhile asks the rest once it is unlocked.
+  if (IsBrowserLocked()) {
+    RunWhenUnlocked(base::BindOnce(&AskFirstRunQuestions, browser, next));
+    return;
+  }
+  if (next == kQuestions.size()) {
+    return;
+  }
+  kQuestions[next](browser.get(), base::BindOnce(&AskFirstRunQuestions, browser, next + 1));
 }
 
 // A saved tab's name and link as session tab extra data, for chrome::AddRestoredTab.
@@ -714,7 +704,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
     if (mode == "ad-blocker" || mode == "peek" || mode == "space-avatar" ||
         mode.starts_with("sync") || mode == "tracking-params" || mode == "element-hiding" ||
         mode == "update-prompt" || mode == "archive" || mode == "auto-pip" ||
-        mode == "space-keys" ||
+        mode == "space-keys" || mode.starts_with("lock") ||
         (mode.starts_with("import") && !mode.starts_with("import-first-run"))) {
       SkipFirstRunQuestionsForDemo(browser_->GetProfile());  // before they are asked below
     }
@@ -722,7 +712,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
 
   // After the window's first tabs are in: fill a fresh window with the space's saved tabs,
   // record the window's space in the session, and ask the first-run questions (search engine,
-  // auto-archive, auto-PiP, password manager).
+  // auto-archive, auto-PiP, the lock, password manager).
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<SidebarController> self) {
@@ -741,17 +731,20 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
                      GetWeakPtr()));
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
-      base::BindOnce(
-          [](base::WeakPtr<SidebarController> self) {
-            if (self) {
-              // First-run questions, one after the other (docs/ux.md section 12): the import
-              // offer, the search engine, auto-archive, auto-PiP, the password manager.
-              MaybeShowImportOffer(self->browser(),
-                                   base::BindOnce(&AskSearchEngineThenTheRest,
-                                                  self->browser()->GetWeakPtr()));
-            }
-          },
-          GetWeakPtr()),
+      base::BindOnce(&RunWhenUnlocked,
+                     base::BindOnce(
+                         [](base::WeakPtr<SidebarController> self) {
+                           if (self) {
+                             // First-run questions, one after the other (docs/ux.md section 12):
+                             // the import offer, the search engine, auto-archive, auto-PiP, the
+                             // lock, the password manager.
+                             MaybeShowImportOffer(
+                                 self->browser(),
+                                 base::BindOnce(&AskFirstRunQuestions,
+                                                self->browser()->GetWeakPtr(), size_t{0}));
+                           }
+                         },
+                         GetWeakPtr())),
       base::Seconds(1));
 }
 
@@ -2865,6 +2858,10 @@ void SidebarController::SeedDemoData() {
               RunSyncDemo(self->browser()->GetProfile());
               return;
             }
+            if (demo == "lock" || demo == "lock-start") {
+              RunLockDemo(self->browser(), /*locked_at_start=*/demo == "lock-start");
+              return;
+            }
             if (demo == "sync-pins") {
               RunPinnedSyncDemo(self->browser());
               return;
@@ -3464,6 +3461,9 @@ void OnTabClicked(const tabs::TabInterface* tab) {
 }
 
 bool HandleCommandFirst(BrowserWindowInterface* browser, int command_id) {
+  if (!CommandWorksNow(command_id)) {
+    return true;  // the browser is locked
+  }
   if (command_id == IDC_NEW_LITTLE_WINDOW) {
     return ShowLittleWindowCommandBar(browser);
   }
@@ -3573,6 +3573,9 @@ bool HandleSpaceKey(BrowserWindowInterface* browser, const ui::Accelerator& acce
   const std::optional<SpaceKey> key = SpaceKeyFor(accelerator);
   if (!key) {
     return false;
+  }
+  if (IsBrowserLocked()) {
+    return true;
   }
   SidebarController* controller = SidebarController::FromBrowser(browser);
   if (!controller) {

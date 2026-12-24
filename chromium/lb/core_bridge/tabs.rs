@@ -10,6 +10,7 @@
 //! or group is empty.
 
 use lb_core::sync::keyed::Items;
+use lb_core::browser_lock::{self, LockAfter};
 use lb_core::{archive, load_progress, password_manager, pinned_groups, setting_question, tabs};
 
 #[cxx::bridge(namespace = "lb::core")]
@@ -174,6 +175,15 @@ mod ffi {
         /// Whether to ask a setting's question now (lb_core::setting_question): once, in a
         /// normal window, never tied to the first run.
         fn ask_setting_question(off_the_record: bool, asked: bool) -> bool;
+        /// The browser lock (lb_core::browser_lock): the setting's value as the shells keep it (an
+        /// unknown one is still a lock), its choices in order, the one its question offers, after
+        /// how long away it locks (-1 for never), and whether the browser is locked now (`away_ms`
+        /// -1 while the user is here).
+        fn browser_lock_setting(value: i64) -> i32;
+        fn browser_lock_choices(phone: bool) -> Vec<i32>;
+        fn browser_lock_offered() -> i32;
+        fn browser_lock_away_ms(setting: i32) -> i64;
+        fn browser_locked(setting: i32, can_ask: bool, unlocked: bool, away_ms: i64) -> bool;
         /// The setting's value as the shells keep it: an unknown one is the default's.
         fn archive_setting(value: i64) -> i32;
         fn archive_to_archive(tabs: &Vec<ArchiveTodayTab>, now_ms: i64, setting: i32) -> Vec<bool>;
@@ -622,6 +632,33 @@ fn ask_setting_question(off_the_record: bool, asked: bool) -> bool {
     setting_question::should_ask(&setting_question::State {
         off_the_record,
         asked,
+    })
+}
+
+fn browser_lock_setting(value: i64) -> i32 {
+    LockAfter::from_value(value) as i32
+}
+
+fn browser_lock_choices(phone: bool) -> Vec<i32> {
+    let choices = LockAfter::choices(phone);
+    choices.into_iter().map(|c| c as i32).collect()
+}
+
+fn browser_lock_offered() -> i32 {
+    LockAfter::OFFERED as i32
+}
+
+fn browser_lock_away_ms(setting: i32) -> i64 {
+    let setting = LockAfter::from_value(setting.into());
+    setting.away_ms().map_or(-1, |ms| ms as i64)
+}
+
+fn browser_locked(setting: i32, can_ask: bool, unlocked: bool, away_ms: i64) -> bool {
+    browser_lock::is_locked(&browser_lock::State {
+        setting: LockAfter::from_value(setting.into()),
+        can_ask,
+        unlocked,
+        away_ms: u64::try_from(away_ms).ok(),
     })
 }
 

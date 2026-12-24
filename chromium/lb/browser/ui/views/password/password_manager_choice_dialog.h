@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include "base/functional/callback_forward.h"
 #include "lb/browser/prefs/lb_prefs.h"  // kPasswordManagerChoiceShownPref: the choice was offered
 
 class BrowserWindowInterface;
@@ -18,8 +19,9 @@ namespace lb {
 // managers is installed already (NextPasswordManagerChoiceStep). Picking one shows Chromium's
 // install prompt, then installs it from the Chrome Web Store; if that fails before the user
 // answers the prompt, the user is told and the choice comes back
-// (AfterPasswordManagerInstallResult).
-void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser);
+// (AfterPasswordManagerInstallResult). `done` runs once it is answered, or at once when it isn't
+// asked.
+void MaybeShowPasswordManagerChoice(BrowserWindowInterface* browser, base::OnceClosure done);
 
 // Whether the choice is open in any window (the --lb-sidebar-demo=password-manager check).
 bool IsPasswordManagerChoiceOpenForTesting();

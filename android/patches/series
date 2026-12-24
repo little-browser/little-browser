@@ -88,6 +88,13 @@ page-panel.patch                    # on a phone, swiping the bar up opens the p
 home-bar-address.patch              # on a phone, the bar keeps its address on a new tab, where home covers the page's search box
 spaces-profiles-settings.patch      # Settings has Profiles and Spaces, each managed there as on the desktop
 sync-settings.patch                 # Settings has Sync (app.littlebrowser.lb.shell.SyncSettings)
+secure-window-deps.patch            # the screenshot protection's Java depends on ours (native half of the next)
+secure-window.patch                 # Chromium's screenshot protection and the browser's lock share one window flag
+browser-lock.patch                  # the browser's lock: a cover over every activity, and links and notifications wait for the unlock
+browser-lock-hides.patch            # what is outside the app (assistant, Recents, media controls, the widget) doesn't tell what is in it
+browser-lock-setting.patch          # Privacy and security has the browser's lock, over the incognito lock
+browser-lock-incognito-deps.patch   # incognito's Java depends on ours (native half of the next)
+browser-lock-incognito.patch        # unlocking the browser unlocks incognito too
 settings-no-google-deps.patch       # the search engine settings Java depends on ours (native half of the next)
 settings-no-google.patch            # Settings has no Google services or Password Manager; suggestions' switch on Search engine
 #

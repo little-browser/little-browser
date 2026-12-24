@@ -1,0 +1,139 @@
+# Little Browser: what plays in a locked browser stays out of sight (docs/ux.md "Device unlock"): the
+# system's media controls name no page, but show Chromium's placeholder for incognito until it is
+# unlocked, and no video pops out as the lock screen covers its page.
+--- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
++++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
+@@ -31,6 +31,7 @@
+ #include "content/public/browser/media_session_service.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "lb/browser/media/auto_pip_rules.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "media/base/media_switches.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -504,7 +505,9 @@
+     // page; that pops the video out as a covered window does (docs/design.md §7.10).
+     case OcclusionState::kHidden:
+     case OcclusionState::kOccluded:
+-      if (!is_in_picture_in_picture_) {
++      // Little Browser: hidden by the lock screen, its video would show what
++      // plays in a locked browser.
++      if (!is_in_picture_in_picture_ && !lb::IsBrowserLocked()) {
+         MaybeEnterAutoPictureInPicture();
+         MaybeScheduleAsyncTasks();
+       }
+--- a/chrome/browser/media/chrome_media_session_client.cc
++++ b/chrome/browser/media/chrome_media_session_client.cc
+@@ -7,6 +7,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "chrome/grit/theme_resources.h"
++#include "lb/browser/ui/views/lock/lock_screen.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/resource/resource_bundle.h"
+@@ -19,6 +20,10 @@
+ 
+ bool ChromeMediaSessionClient::ShouldHideMetadata(
+     content::BrowserContext* browser_context) const {
++  // Little Browser: a locked browser names no page.
++  if (lb::IsBrowserLocked()) {
++    return true;
++  }
+   return Profile::FromBrowserContext(browser_context)
+       ->IsPrimaryOTRProfileWithRegularParent();
+ }
+--- a/content/public/browser/media_session.h
++++ b/content/public/browser/media_session.h
+@@ -62,6 +62,10 @@
+   // tests.  Static so that it can be optimized away outside of tests.
+   CONTENT_EXPORT static void FlushObserversForTesting(WebContents* contents);
+ 
++  // Little Browser: MediaSessionClient::ShouldHideMetadata may answer
++  // differently from now on.
++  virtual void HideMetadataMayHaveChanged() {}
++
+   // Tell the media session a user action has performed.
+   virtual void DidReceiveAction(
+       media_session::mojom::MediaSessionAction action) = 0;
+--- a/content/browser/media/session/media_session_impl.h
++++ b/content/browser/media/session/media_session_impl.h
+@@ -199,6 +199,7 @@
+ 
+   // Called when a MediaSessionAction is received. The action will be forwarded
+   // to blink::MediaSession corresponding to the current routed service.
++  void HideMetadataMayHaveChanged() override;
+   void DidReceiveAction(
+       media_session::mojom::MediaSessionAction action) override;
+ 
+--- a/content/browser/media/session/media_session_impl.cc
++++ b/content/browser/media/session/media_session_impl.cc
+@@ -1618,6 +1618,10 @@
+     RebuildAndNotifyMetadataChanged();
+   }
+ #endif  // BUILDFLAG(IS_CHROMEOS)
++}
++
++void MediaSessionImpl::HideMetadataMayHaveChanged() {
++  RebuildAndNotifyMediaSessionInfoChanged();
+ }
+ 
+ bool MediaSessionImpl::AddOneShotPlayer(MediaSessionPlayerObserver* observer,
+--- a/content/browser/media/system_media_controls/system_media_controls_notifier.h
++++ b/content/browser/media/system_media_controls/system_media_controls_notifier.h
+@@ -127,6 +127,10 @@
+   // Icon to use once `icon_update_timer_` fires.
+   std::optional<SkBitmap> delayed_icon_update_;
+ 
++  // Little Browser: the last of both, for when they are hidden or shown again.
++  std::optional<media_session::MediaMetadata> last_metadata_;
++  std::optional<SkBitmap> last_icon_;
++
+   // Pending action to set once `actions_update_timer_` fires.
+   std::optional<bool> delayed_is_seek_to_enabled_;
+ 
+--- a/content/browser/media/system_media_controls/system_media_controls_notifier.cc
++++ b/content/browser/media/system_media_controls/system_media_controls_notifier.cc
+@@ -91,7 +91,17 @@
+ 
+   bool is_playing = false;
+ 
++  // Little Browser: a browser that locks or unlocks hides or shows what plays.
++  const bool was_hidden = session_info_ptr_ && session_info_ptr_->hide_metadata;
+   session_info_ptr_ = std::move(session_info_ptr);
++  if (session_info_ptr_ && session_info_ptr_->hide_metadata != was_hidden) {
++    if (last_metadata_) {
++      DebounceMetadataUpdate(*last_metadata_);
++    }
++    if (last_icon_) {
++      DebounceIconUpdate(*last_icon_);
++    }
++  }
+   if (session_info_ptr_) {
+     is_playing = session_info_ptr_->playback_state ==
+                  media_session::mojom::MediaPlaybackState::kPlaying;
+@@ -200,6 +210,7 @@
+     media_session::MediaMetadata metadata) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   delayed_metadata_update_ = metadata;
++  last_metadata_ = metadata;
+ 
+   MaybeScheduleMetadataUpdate();
+ }
+@@ -218,6 +229,7 @@
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
+   delayed_icon_update_ = bitmap;
++  last_icon_ = bitmap;
+ 
+   // Only update `delayed_icon_update_` once every kDebounceDelay.
+   if (!icon_update_timer_.IsRunning()) {
+@@ -353,6 +365,8 @@
+   delayed_position_update_ = std::nullopt;
+   delayed_metadata_update_ = std::nullopt;
+   delayed_playback_status_ = std::nullopt;
++  last_metadata_ = std::nullopt;
++  last_icon_ = std::nullopt;
+ 
+   system_media_controls_->ClearMetadata();
+ }

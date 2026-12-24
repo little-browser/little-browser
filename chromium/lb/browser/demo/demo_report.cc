@@ -50,6 +50,7 @@ void SkipFirstRunQuestionsForDemo(Profile* profile) {
   profile->GetPrefs()->SetBoolean(kPasswordManagerChoiceShownPref, true);
   MarkAutoPipAsked(*profile->GetPrefs());
   MarkAutoArchiveAsked(*g_browser_process->local_state());
+  g_browser_process->local_state()->SetBoolean(kBrowserLockAskedPref, true);
 }
 
 void ClickViewForDemo(views::View* view, std::optional<gfx::Point> point) {
