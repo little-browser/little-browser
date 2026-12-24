@@ -17,7 +17,7 @@
 //! request, and [`status`] what Settings → Sync says of it. [`pairing`] adds a device to a
 //! group (§8.6) by a code [`typed`] on the new device,
 //! [`join`] is the new device's side of it through the sync store, and [`recovery`] is the
-//! recovery phrase (§8.7).
+//! recovery phrase (§8.7). [`told`] is what a device's user knows of the phrase and the devices.
 
 pub mod clock;
 pub mod crypto;
@@ -49,5 +49,6 @@ pub mod status;
 pub mod store;
 pub mod tabs;
 pub mod today;
+pub mod told;
 pub mod tree;
 pub mod typed;

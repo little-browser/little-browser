@@ -6,9 +6,11 @@ package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -22,11 +24,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.TextView;
@@ -49,9 +54,11 @@ import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadows.ShadowLooper;
 
 import org.chromium.base.Callback;
 import org.chromium.base.test.BaseRobolectricTestRunner;
+import org.chromium.build.annotations.Nullable;
 import org.chromium.ui.modaldialog.DialogDismissalCause;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogManagerHolder;
@@ -63,6 +70,7 @@ import app.littlebrowser.lb.sync.Sync.Device;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /** Settings → Sync: device rows, joining with a typed code and what its end says. */
 @RunWith(BaseRobolectricTestRunner.class)
@@ -75,6 +83,9 @@ public class SyncSettingsTest {
     private int mChanged;
     private final Runnable mCounter = () -> mChanged++;
     private ActivityController<DialogActivity> mHost;
+    @Mock private Activity mActivity;
+    private boolean mRefuse;
+    private @Nullable Boolean mUnlocked;
 
     /** A Settings activity with the modal dialog manager Settings has, a mock the test sees. */
     public static class DialogActivity extends AppCompatActivity
@@ -109,12 +120,23 @@ public class SyncSettingsTest {
         doAnswer(call -> "Android · " + call.getArgument(1))
                 .when(mSync)
                 .deviceStatusLine(anyString(), anyString());
+        doAnswer(call -> answerUnlock(call.getArgument(3)))
+                .when(mSync)
+                .joinWithCode(any(), anyString(), anyString(), any(), any());
+        doAnswer(call -> answerUnlock(call.getArgument(3)))
+                .when(mSync)
+                .restore(any(), anyString(), anyString(), any(), any());
         // Up to date, until a test says otherwise.
         status(Sync.LOOK_UP_TO_DATE, Sync.LINE_LAST_SYNCED, Sync.BAR_NONE, false, 0, 0);
         Sync.resetObserversForTesting();
         SyncSettings.resetJoinForTesting();
         // Joining's end reaches the pages through Sync's observers; this one counts it.
         Sync.addObserver(mCounter);
+    }
+
+    private Object answerUnlock(Callback<Boolean> unlocked) {
+        unlocked.onResult(!mRefuse);
+        return null;
     }
 
     @After
@@ -132,6 +154,15 @@ public class SyncSettingsTest {
                 .add(android.R.id.content, page)
                 .commitNow();
         return activity;
+    }
+
+    /** Joins as the page does; the user unlocks the device, unless {@link #mRefuse}. */
+    private void join(String digits) {
+        SyncSettings.joinWithCode(mActivity, digits, "Pixel", unlocked -> mUnlocked = unlocked);
+    }
+
+    private void restore(String words) {
+        SyncSettings.restore(mActivity, words, "Pixel", unlocked -> mUnlocked = unlocked);
     }
 
     /** The dialogs {@code activity} was asked to show, in order. */
@@ -169,7 +200,7 @@ public class SyncSettingsTest {
     }
 
     private Device device(boolean thisDevice, long lastSynced, boolean inactive, boolean clock) {
-        return new Device("id", "Pixel", "android", thisDevice, lastSynced, inactive, clock);
+        return new Device("id", "Pixel", "android", thisDevice, lastSynced, inactive, clock, "");
     }
 
     @Test
@@ -224,7 +255,7 @@ public class SyncSettingsTest {
         SyncCards.StatusPreference before = page.findPreference("status");
         assertEquals(Sync.LOOK_UP_TO_DATE, before.status().look);
         // The page asked for the phrase once as it was built; a step of a check doesn't build it.
-        long built = calls("hasRecoveryPhrase");
+        long built = calls("recoveryPhrase");
 
         status(Sync.LOOK_SYNCING, Sync.LINE_RECEIVING, 30, true, 12, 40);
         Sync.notifyProgressForTesting();
@@ -236,7 +267,7 @@ public class SyncSettingsTest {
         assertTrue(
                 after.text(),
                 after.text().contains("Getting changes from your other devices · 12 of 40"));
-        assertEquals(built, calls("hasRecoveryPhrase"));
+        assertEquals(built, calls("recoveryPhrase"));
 
         // Off the screen, it hears of nothing.
         mHost.stop();
@@ -325,13 +356,13 @@ public class SyncSettingsTest {
     @Test
     public void typingACodeJoinsAndAWrongOneIsSaid() {
         doReturn(Sync.OFF).when(mSync).state();
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
+        join("1234 5678");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         assertEquals(SyncSettings.JOIN_WAITING, SyncSettings.joinState());
         // A second code while the first is joining is ignored.
-        SyncSettings.joinWithCode("8765 4321", "Pixel");
-        verify(mSync, never()).joinWithCode(eq("8765 4321"), anyString(), any());
+        join("8765 4321");
+        verify(mSync, never()).joinWithCode(any(), eq("8765 4321"), anyString(), any(), any());
         done.getValue().onResult(Sync.WRONG_CODE);
         assertEquals(Sync.WRONG_CODE, SyncSettings.joinState());
         assertEquals(1, mChanged);
@@ -348,15 +379,15 @@ public class SyncSettingsTest {
         doReturn(Sync.OFF).when(mSync).state();
         assertFalse(SyncSettings.replacesOwnCopy());
         SyncSettings.chooseOwnCopy(true);
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
+        join("1234 5678");
         verify(mSync).setReplaceOnJoin(true);
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         // A code that didn't work keeps the answer for trying again.
         done.getValue().onResult(Sync.WRONG_CODE);
         assertTrue(SyncSettings.replacesOwnCopy());
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
-        verify(mSync, times(2)).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        join("1234 5678");
+        verify(mSync, times(2)).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         done.getValue().onResult(Sync.JOINED);
         assertFalse(SyncSettings.replacesOwnCopy());
     }
@@ -414,10 +445,51 @@ public class SyncSettingsTest {
     @SuppressWarnings("unchecked")
     private Callback<Integer> joinAndCapture() {
         doReturn(Sync.OFF).when(mSync).state();
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
+        join("1234 5678");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         return done.getValue();
+    }
+
+    // This phone's data would go to the group: without the unlock, nothing joins.
+    @Test
+    public void withoutTheUnlockNothingJoinsOrRestores() {
+        doReturn(Sync.OFF).when(mSync).state();
+        SyncSettings.chooseOwnCopy(true);
+        mRefuse = true;
+        join("1234 5678");
+        assertEquals(false, mUnlocked);
+        assertEquals(SyncSettings.JOIN_NONE, SyncSettings.joinState());
+        restore("words");
+        assertEquals(false, mUnlocked);
+        assertEquals(SyncSettings.JOIN_NONE, SyncSettings.restoreState());
+        verify(mSync, never()).setReplaceOnJoin(anyBoolean());
+        assertTrue(SyncSettings.replacesOwnCopy());
+    }
+
+    // The field stays, with what was typed, until the unlock.
+    @Test
+    public void theCodesFieldStaysUntilTheUnlock() {
+        doReturn(Sync.OFF).when(mSync).state();
+        SyncSettings page = new SyncSettings();
+        DialogActivity activity = host(page);
+        page.findPreference("type_code").performClick();
+        PropertyModel field =
+                titled(activity, mContext.getString(R.string.lb_sync_type_code)).get(0);
+        ModalDialogProperties.Controller controller = field.get(ModalDialogProperties.CONTROLLER);
+        mRefuse = true;
+        controller.onClick(field, ModalDialogProperties.ButtonType.POSITIVE);
+        verify(mSync).joinWithCode(eq(activity), anyString(), anyString(), any(), any());
+        verify(activity.mDialogs, never()).dismissDialog(any(), anyInt());
+        mRefuse = false;
+        controller.onClick(field, ModalDialogProperties.ButtonType.POSITIVE);
+        verify(activity.mDialogs)
+                .dismissDialog(field, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
+        assertEquals(SyncSettings.JOIN_WAITING, SyncSettings.joinState());
+        // And the page says it waits.
+        assertEquals(
+                mContext.getString(R.string.lb_sync_join_waiting),
+                page.findPreference("join").getSummary());
     }
 
     @Test
@@ -439,16 +511,16 @@ public class SyncSettingsTest {
     @Test
     public void aSecondCodeWhileJoiningIsIgnored() {
         joinAndCapture();
-        SyncSettings.joinWithCode("8765 4321", "Pixel");
-        verify(mSync, never()).joinWithCode(eq("8765 4321"), anyString(), any());
+        join("8765 4321");
+        verify(mSync, never()).joinWithCode(any(), eq("8765 4321"), anyString(), any(), any());
     }
 
     @SuppressWarnings("unchecked")
     private SyncSettings shownOnAfter(int result) {
         doReturn(Sync.ON).when(mSync).state();
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
+        join("1234 5678");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         done.getValue().onResult(result);
         SyncSettings page = new SyncSettings();
         new SettingsPageHost(page);
@@ -466,8 +538,8 @@ public class SyncSettingsTest {
     @Test
     public void aRemovedDeviceCanJoinAgain() {
         doReturn(Sync.REMOVED).when(mSync).state();
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), any());
+        join("1234 5678");
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), any());
     }
 
     @Test
@@ -494,9 +566,9 @@ public class SyncSettingsTest {
 
     @SuppressWarnings("unchecked")
     private Callback<Integer> restoreAndCapture() {
-        SyncSettings.restore("words", "Pixel");
+        restore("words");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).restore(eq("words"), eq("Pixel"), done.capture());
+        verify(mSync).restore(any(), eq("words"), eq("Pixel"), any(), done.capture());
         return done.getValue();
     }
 
@@ -519,11 +591,11 @@ public class SyncSettingsTest {
     @Test
     public void oneRestoreOrJoinAtATime() {
         restoreAndCapture();
-        SyncSettings.restore("other", "Pixel");
-        verify(mSync, never()).restore(eq("other"), anyString(), any());
+        restore("other");
+        verify(mSync, never()).restore(any(), eq("other"), anyString(), any(), any());
         doReturn(Sync.OFF).when(mSync).state();
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
-        verify(mSync, never()).joinWithCode(anyString(), anyString(), any());
+        join("1234 5678");
+        verify(mSync, never()).joinWithCode(any(), anyString(), anyString(), any(), any());
         SyncSettings.cancelRestore();
         verify(mSync).cancelJoin();
         assertEquals(SyncSettings.JOIN_NONE, SyncSettings.restoreState());
@@ -581,9 +653,9 @@ public class SyncSettingsTest {
         doReturn(Sync.ON).when(mSync).state();
         SyncSettings page = new SyncSettings();
         new SettingsPageHost(page);
-        ArgumentCaptor<Callback<Boolean>> answer = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync, atLeastOnce()).hasRecoveryPhrase(answer.capture());
-        answer.getValue().onResult(has);
+        ArgumentCaptor<Callback<String>> answer = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync, atLeastOnce()).recoveryPhrase(answer.capture());
+        answer.getValue().onResult(has ? "Made on Mac, 24 December 2026" : null);
         return page;
     }
 
@@ -602,7 +674,7 @@ public class SyncSettingsTest {
         assertTrue(make.filled());
         assertTrue(page.findPreference("phrase_remove") == null);
         make.press();
-        verify(mSync).makeRecoveryPhrase(any());
+        verify(mSync).makeRecoveryPhrase(any(), any());
     }
 
     @Test
@@ -611,9 +683,9 @@ public class SyncSettingsTest {
         doReturn(Sync.OFF).when(mSync).state();
         SyncSettings.turnOn("Pixel");
         SyncSettings page = shownOnWithPhrase(false);
-        ArgumentCaptor<Callback<Boolean>> answer = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync, atLeastOnce()).hasRecoveryPhrase(answer.capture());
-        answer.getValue().onResult(false);
+        ArgumentCaptor<Callback<String>> answer = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync, atLeastOnce()).recoveryPhrase(answer.capture());
+        answer.getValue().onResult(null);
         assertEquals(
                 mContext.getString(R.string.lb_sync_phrase_offer),
                 page.findPreference("phrase_state").getSummary());
@@ -624,7 +696,7 @@ public class SyncSettingsTest {
     public void withAPhraseSyncOnOffersANewOneOrRemovingIt() {
         SyncSettings page = shownOnWithPhrase(true);
         assertEquals(
-                mContext.getString(R.string.lb_sync_phrase_set),
+                mContext.getString(R.string.lb_sync_phrase_set) + "\nMade on Mac, 24 December 2026",
                 page.findPreference("phrase_state").getSummary());
         assertEquals(
                 mContext.getString(R.string.lb_sync_phrase_set_headline),
@@ -771,9 +843,9 @@ public class SyncSettingsTest {
         doReturn(Sync.OFF).when(mSync).state();
         SyncSettings first = new SyncSettings();
         new SettingsPageHost(first);
-        SyncSettings.joinWithCode("1234 5678", "Pixel");
+        join("1234 5678");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("1234 5678"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("1234 5678"), eq("Pixel"), any(), done.capture());
         leave(first);
         SyncSettings second = new SyncSettings();
         new SettingsPageHost(second);
@@ -820,9 +892,9 @@ public class SyncSettingsTest {
     @Test
     public void typedDigitsThatArentACodeAreAWrongCode() {
         doReturn(Sync.OFF).when(mSync).state();
-        SyncSettings.joinWithCode("12", "Pixel");
+        join("12");
         ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).joinWithCode(eq("12"), eq("Pixel"), done.capture());
+        verify(mSync).joinWithCode(any(), eq("12"), eq("Pixel"), any(), done.capture());
         done.getValue().onResult(Sync.NOT_A_CODE);
         assertEquals(Sync.WRONG_CODE, SyncSettings.joinState());
     }
@@ -930,20 +1002,21 @@ public class SyncSettingsTest {
     @Test
     public void restoringKeepsThisPhonesData() {
         SyncSettings.chooseOwnCopy(true);
-        SyncSettings.restore("words", "Pixel");
+        restore("words");
         InOrder order = inOrder(mSync);
+        // As the unlock says yes, which is before the restore begins (sync_android.cc).
+        order.verify(mSync).restore(any(), eq("words"), eq("Pixel"), any(), any());
         order.verify(mSync).setReplaceOnJoin(false);
-        order.verify(mSync).restore(eq("words"), eq("Pixel"), any());
     }
 
     // B8: making a phrase.
     @SuppressWarnings("unchecked")
     @Test
     public void aPhraseBeingMadeSaysSoAndOneIsMadeAtATime() {
-        SyncSettings.makePhrase();
-        SyncSettings.makePhrase();
+        SyncSettings.makePhrase(mActivity);
+        SyncSettings.makePhrase(mActivity);
         ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync, times(1)).makeRecoveryPhrase(made.capture());
+        verify(mSync, times(1)).makeRecoveryPhrase(any(), made.capture());
         SyncSettings page = shownOnWithPhrase(false);
         assertEquals(
                 mContext.getString(R.string.lb_sync_phrase_making),
@@ -953,85 +1026,211 @@ public class SyncSettingsTest {
         assertFalse(SyncSettings.makingPhrase());
     }
 
+    /** Makes a phrase, as the page's button does; what is made of it goes to the callback. */
     @SuppressWarnings("unchecked")
-    @Test
-    public void wordsMadeAfterThePageWasLeftShowOnTheNextPage() {
-        doReturn(Sync.ON).when(mSync).state();
-        SyncSettings.makePhrase();
+    private Callback<String[]> making() {
+        SyncSettings.makePhrase(mActivity);
         ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).makeRecoveryPhrase(made.capture());
-        serviceKeepsWords("abandon", "ability");
-        made.getValue().onResult(new String[] {"abandon", "ability"});
+        verify(mSync).makeRecoveryPhrase(any(), made.capture());
+        return made.getValue();
+    }
+
+    private int wordsShown(DialogActivity activity) {
+        return titled(activity, mContext.getString(R.string.lb_sync_phrase)).size();
+    }
+
+    @Test
+    public void theWordsShowOnThePageThatShows() {
+        doReturn(Sync.ON).when(mSync).state();
         DialogActivity activity = host(new SyncSettings());
-        answerHasPhrase();
-        assertEquals(1, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
+        making().onResult(new String[] {"abandon", "ability"});
+        assertEquals(1, wordsShown(activity));
         verify(mSync).recoveryPhraseShown();
         // Shown once.
         assertEquals(null, SyncSettings.takePhraseWords());
     }
 
-    /** The service has {@code words} of a phrase that no page has shown, until one does. */
-    private void serviceKeepsWords(String... words) {
-        doReturn(words).when(mSync).pendingRecoveryPhrase();
-        doAnswer(
-                        call -> {
-                            doReturn(new String[0]).when(mSync).pendingRecoveryPhrase();
-                            return null;
-                        })
-                .when(mSync)
-                .recoveryPhraseShown();
-    }
-
-    /** The service answers every page that asked whether the group has a phrase: it has. */
-    @SuppressWarnings("unchecked")
-    private void answerHasPhrase() {
-        ArgumentCaptor<Callback<Boolean>> answer = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync, atLeastOnce()).hasRecoveryPhrase(answer.capture());
-        for (Callback<Boolean> done : answer.getAllValues()) done.onResult(true);
-    }
-
+    // The unlock closed or failed: nothing was made, and nothing is said.
     @Test
-    public void wordsTheServiceKeptShowOnThePageOnceItLookedAtThem() {
+    public void withoutTheUnlockThePageIsAsItWas() {
         doReturn(Sync.ON).when(mSync).state();
-        serviceKeepsWords("abandon", "ability");
         DialogActivity activity = host(new SyncSettings());
-        String title = mContext.getString(R.string.lb_sync_phrase);
-        assertEquals(0, titled(activity, title).size());
+        making().onResult(null);
+        assertFalse(SyncSettings.makingPhrase());
+        assertEquals(0, wordsShown(activity));
         verify(mSync, never()).recoveryPhraseShown();
+    }
+
+    // The phone's own PIN screen took the page off the screen, and it is back in a moment.
+    @Test
+    public void wordsWaitAMomentForThePageToComeBack() {
+        doReturn(Sync.ON).when(mSync).state();
+        DialogActivity activity = host(new SyncSettings());
+        Callback<String[]> made = making();
+        mHost.pause().stop();
+        made.onResult(new String[] {"abandon", "ability"});
+        assertEquals(0, wordsShown(activity));
+        mHost.start().resume();
+        assertEquals(1, wordsShown(activity));
+    }
+
+    // With no page for longer, they are behind an unlock of their own.
+    @Test
+    public void wordsMadeWithNoPageAskForTheUnlockAgain() {
+        doReturn(Sync.ON).when(mSync).state();
+        DialogActivity activity = host(new SyncSettings());
+        Callback<String[]> made = making();
+        mHost.pause().stop();
+        made.onResult(new String[] {"abandon", "ability"});
+        ShadowLooper.idleMainLooper(LockCover.BACK_WITHIN_MS, TimeUnit.MILLISECONDS);
+        doReturn(true).when(mSync).hasPendingRecoveryPhrase();
+        mHost.start().resume();
+        assertEquals(0, wordsShown(activity));
+        verify(mSync, never()).recoveryPhraseShown();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void showTheWordsTakesTheUnlock() {
+        doReturn(Sync.ON).when(mSync).state();
+        doReturn(true).when(mSync).hasPendingRecoveryPhrase();
+        SyncSettings page = new SyncSettings();
+        DialogActivity activity = host(page);
         answerHasPhrase();
-        assertEquals(1, titled(activity, title).size());
+        assertEquals(
+                mContext.getString(R.string.lb_sync_phrase_ready_headline),
+                page.findPreference("phrase_state").getTitle());
+        // Its words come first: no new one until they were seen. Removing it needs none of them.
+        assertNull(page.findPreference("phrase_new"));
+        assertNotNull(page.findPreference("phrase_remove"));
+        SyncCards.ButtonPreference show = page.findPreference("phrase_show");
+        show.press();
+        show.press(); // once at a time
+        ArgumentCaptor<Callback<String[]>> words = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync).showRecoveryPhrase(eq(activity), words.capture());
+        words.getValue().onResult(null);
+        assertEquals(0, wordsShown(activity));
+        verify(mSync, never()).recoveryPhraseShown();
+        show.press();
+        verify(mSync, times(2)).showRecoveryPhrase(eq(activity), words.capture());
+        words.getValue().onResult(new String[] {"abandon", "ability"});
+        assertEquals(1, wordsShown(activity));
         verify(mSync).recoveryPhraseShown();
     }
 
-    @Test
-    public void wordsStayForTheNextPageWhenThisOneIsLeftBeforeTheServiceAnswers() {
-        doReturn(Sync.ON).when(mSync).state();
-        serviceKeepsWords("abandon", "ability");
-        DialogActivity activity = host(new SyncSettings());
-        mHost.stop();
-        answerHasPhrase();
-        assertEquals(0, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
-        verify(mSync, never()).recoveryPhraseShown();
-    }
-
+    // It ended meanwhile, as a device was removed: there are no words to show.
+    @SuppressWarnings("unchecked")
     @Test
     public void theWordsOfAPhraseThatEndedArentShown() {
         doReturn(Sync.ON).when(mSync).state();
-        serviceKeepsWords("abandon", "ability");
-        DialogActivity activity = host(new SyncSettings());
-        // A device was removed since they were made: the service forgets them as it looks.
-        doReturn(new String[0]).when(mSync).pendingRecoveryPhrase();
+        doReturn(true).when(mSync).hasPendingRecoveryPhrase();
+        SyncSettings page = new SyncSettings();
+        DialogActivity activity = host(page);
         answerHasPhrase();
-        assertEquals(0, titled(activity, mContext.getString(R.string.lb_sync_phrase)).size());
+        ((SyncCards.ButtonPreference) page.findPreference("phrase_show")).press();
+        ArgumentCaptor<Callback<String[]>> words = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync).showRecoveryPhrase(any(), words.capture());
+        words.getValue().onResult(new String[0]);
+        assertEquals(0, wordsShown(activity));
         verify(mSync, never()).recoveryPhraseShown();
+    }
+
+    /** The service answers every page that asked about the group's phrase: it has one. */
+    @SuppressWarnings("unchecked")
+    private void answerHasPhrase() {
+        ArgumentCaptor<Callback<String>> answer = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync, atLeastOnce()).recoveryPhrase(answer.capture());
+        for (Callback<String> done : answer.getAllValues()) done.onResult("");
+    }
+
+    @Test
+    public void aDeviceSaysWhereAndWhenItWasAdded() {
+        Device other =
+                new Device("b", "Pixel", "android", false, -1, false, false, "Added on Mac, 24 May");
+        assertEquals(
+                "Android · Not synced yet\nAdded on Mac, 24 May",
+                SyncSettings.summaryOf(mContext, other, 0));
+        Device self =
+                new Device("a", "Mac", "android", true, -1, false, false, "Added on Pixel, 1 May");
+        assertEquals(
+                "Android · Not synced yet\nAdded on Pixel, 1 May",
+                SyncSettings.summaryOf(mContext, self, 0));
+    }
+
+    @Test
+    public void whatANoticeRemovedIsSaidAboveTheDevices() {
+        doReturn(Sync.ON).when(mSync).state();
+        SyncSettings page = new SyncSettings();
+        page.setArguments(SyncSettings.argsForDevices("The phrase is removed."));
+        host(page);
+        assertEquals("The phrase is removed.", page.findPreference("note").getSummary());
+        SyncSettings plain = devicesPage();
+        host(plain);
+        assertNull(plain.findPreference("note"));
+    }
+
+    // It is about the last removal: the next thing done there takes it away.
+    @Test
+    public void theNoteGoesOnceADeviceIsAdded() {
+        doReturn(Sync.ON).when(mSync).state();
+        SyncSettings page = new SyncSettings();
+        page.setArguments(SyncSettings.argsForDevices("The phrase is removed."));
+        host(page);
+        page.findPreference("add").performClick();
+        assertNull(page.findPreference("note"));
+    }
+
+    // Whoever sees a picture of the words has them.
+    @Test
+    public void theWordsAreInNoScreenshot() {
+        DialogActivity activity = Robolectric.buildActivity(DialogActivity.class).setup().get();
+        View body = new View(activity);
+        SyncSettings.keepOffScreenshots(body);
+        Dialog dialog = new Dialog(activity);
+        dialog.setContentView(body);
+        dialog.show();
+        ShadowLooper.idleMainLooper(); // which attaches the dialog's views
+        WindowManager.LayoutParams settings =
+                (WindowManager.LayoutParams) body.getRootView().getLayoutParams();
+        assertTrue((settings.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+    }
+
+    // Add lets the device in once this one was unlocked: until then the question stays, and goes
+    // with its code.
+    @SuppressWarnings("unchecked")
+    @Test
+    public void addStaysUntilTheUnlockOrTheCodesEnd() {
+        SyncSettings page = devicesPage();
+        DialogActivity activity = host(page);
+        page.findPreference("add").performClick();
+        ArgumentCaptor<Callback<String[]>> hello = ArgumentCaptor.forClass(Callback.class);
+        ArgumentCaptor<Callback<Integer>> done = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync).startAddingDevice(any(), hello.capture(), done.capture());
+        hello.getValue().onResult(new String[] {"Mac", "macos"});
+        PropertyModel question =
+                titled(activity, mContext.getString(R.string.lb_sync_add_title, "Mac")).get(0);
+        question.get(ModalDialogProperties.CONTROLLER)
+                .onClick(question, ModalDialogProperties.ButtonType.POSITIVE);
+        ArgumentCaptor<Callback<Boolean>> unlocked = ArgumentCaptor.forClass(Callback.class);
+        verify(mSync).approveAddingDevice(eq(activity), unlocked.capture());
+        unlocked.getValue().onResult(false);
+        verify(activity.mDialogs, never())
+                .dismissDialog(question, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
+        verify(mSync, never()).cancelAddingDevice();
+        done.getValue().onResult(Sync.EXPIRED);
+        verify(activity.mDialogs)
+                .dismissDialog(question, DialogDismissalCause.DISMISSED_BY_NATIVE);
+        assertEquals(
+                mContext.getString(R.string.lb_sync_add_expired),
+                page.findPreference("add_result").getSummary());
     }
 
     @SuppressWarnings("unchecked")
     @Test
     public void aFailedPhraseIsSaidAndTheServiceHasNothingToForget() {
-        SyncSettings.makePhrase();
+        SyncSettings.makePhrase(mActivity);
         ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).makeRecoveryPhrase(made.capture());
+        verify(mSync).makeRecoveryPhrase(any(), made.capture());
         made.getValue().onResult(new String[0]);
         assertEquals(0, SyncSettings.takePhraseWords().length);
         verify(mSync, never()).recoveryPhraseShown();
@@ -1043,9 +1242,9 @@ public class SyncSettingsTest {
     @Test
     public void aPageSaysThatMakingAPhraseFailed() {
         doReturn(Sync.ON).when(mSync).state();
-        SyncSettings.makePhrase();
+        SyncSettings.makePhrase(mActivity);
         ArgumentCaptor<Callback<String[]>> made = ArgumentCaptor.forClass(Callback.class);
-        verify(mSync).makeRecoveryPhrase(made.capture());
+        verify(mSync).makeRecoveryPhrase(any(), made.capture());
         made.getValue().onResult(new String[0]);
         DialogActivity activity = host(new SyncSettings());
         answerHasPhrase();

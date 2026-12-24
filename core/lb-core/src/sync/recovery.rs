@@ -187,8 +187,15 @@ pub fn is_the_groups(crypto: &dyn Crypto, driver: &Driver, phrase: &RecoveryPhra
 
 /// Removing the group's phrase: its next epoch isn't sealed to it. Answers what takes the
 /// phrase's token off the store; `None` when the group has no phrase, or its record doesn't say
-/// which token that is.
-pub fn remove_phrase(driver: &mut Driver, now: u64) -> Option<Request> {
+/// which token that is. `named`, a phrase's public key ([`PhraseInfo::key`]), is the only one to
+/// remove: nothing happens when the group has another by now.
+///
+/// [`PhraseInfo::key`]: super::told::PhraseInfo::key
+pub fn remove_phrase(driver: &mut Driver, named: Option<&str>, now: u64) -> Option<Request> {
+    let has = driver.engine().phrase_info(now).map(|p| p.key);
+    if named.is_some() && has.as_deref() != named {
+        return None;
+    }
     let old = driver.engine_mut().remove_recovery(now)?;
     Some(driver.group().remove_token(&old))
 }

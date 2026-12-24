@@ -10,12 +10,15 @@
 #include <string>
 #include <vector>
 
-#include "base/functional/callback_forward.h"
+#include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/no_destructor.h"
 #include "base/observer_list_types.h"
 #include "base/time/time.h"
 #include "lb/browser/sync/sync_data.h"
+#include "lb/browser/sync/sync_news.h"
 #include "lb/browser/sync/sync_rules.h"
+#include "lb/browser/unlock/device_unlock.h"
 
 namespace lb {
 
@@ -81,16 +84,6 @@ struct SyncStatusCard {
   uint32_t total = 0;
 };
 
-struct SyncDeviceInfo {
-  std::string id;
-  std::string name;
-  std::string platform;
-  bool this_device = false;
-  std::optional<int64_t> last_synced_ms;
-  bool inactive = false;
-  bool wrong_clock = false;
-};
-
 // A page another device sent to this one (sent_tabs.h), or one to send: its sender's name (when
 // received), link, title, the space it was sent from and the tab's sync id ("" for none).
 struct SyncSentTab {
@@ -146,6 +139,9 @@ class SyncService {
   // Removes another device: its token goes from the store, and the next check starts a new epoch
   // without it. The group's recovery phrase ends.
   void RemoveDevice(const std::string& id);
+  // Removes the device a notice is about: nothing if it left meanwhile, when the phrase the group
+  // has may be newer than the notice.
+  void RemoveToldDevice(const std::string& id);
   // Names a device of the group, this one or another ("My work laptop"): every device shows the
   // name once it has synced. `done` gets whether it changed (not for a name that is empty once
   // cleaned, nor a device not in the group). CleanDeviceName: a name as typed, as it would be kept,
@@ -158,13 +154,13 @@ class SyncService {
   // Adding a device (docs/design.md section 8.6, docs/ux.md "Adding a device"), while sync is
   // on: `on_code` gets the 8 digits for the new device's user to type ("1234 5678"; a later call
   // replaces them), and `on_hello` the new device's name and platform once it typed them.
-  // ApproveAddingDevice lets it in. `done` gets how adding ended: kAdded, or kWrongCode, kExpired
-  // (10 minutes), kUnreachable, kRefused. CancelAddingDevice stops it (`done` isn't called);
-  // starting again replaces it with a new code.
+  // ApproveAddingDevice lets it in, once this device was unlocked. `done` gets how adding ended:
+  // kAdded, or kWrongCode, kExpired (10 minutes), kUnreachable, kRefused. CancelAddingDevice stops
+  // it (`done` isn't called); starting again replaces it with a new code.
   void StartAddingDevice(base::RepeatingCallback<void(std::string)> on_code,
                          base::OnceCallback<void(std::string, std::string)> on_hello,
                          base::OnceCallback<void(SyncJoinResult)> done);
-  void ApproveAddingDevice();
+  void ApproveAddingDevice(UnlockProof proof);
   void CancelAddingDevice();
 
   // Joining a group by typing the 8 digits a device of the group shows (docs/design.md section
@@ -173,8 +169,10 @@ class SyncService {
   // showed it to say yes. Once joined, sync is on, and everything the group has arrives with the
   // first check. While sync is on here, it is refused (kRefused): this device already syncs.
   // `done` gets how it ended: kJoined, kNotACode (not 8 digits), kWrongCode, kExpired,
-  // kUnreachable or kRefused.
-  void JoinWithCode(const std::string& digits,
+  // kUnreachable or kRefused. Joining and restoring take this device's unlock, as this device's
+  // data goes to the group.
+  void JoinWithCode(UnlockProof proof,
+                    const std::string& digits,
                     const std::string& device_name,
                     base::OnceCallback<void(SyncJoinResult)> done);
   // Restoring a group from its recovery phrase (docs/design.md section 8.7), as typed: 24 words,
@@ -182,7 +180,8 @@ class SyncService {
   // `device_name`, through this device's sync store: `done` gets kJoined, kNotACode (the words
   // aren't a phrase), kRefused (the phrase opens no group there: it was replaced or removed, or
   // ended with a device's removal) or kUnreachable. CancelJoin stops it.
-  void RestoreWithPhrase(const std::string& words,
+  void RestoreWithPhrase(UnlockProof proof,
+                         const std::string& words,
                          const std::string& device_name,
                          base::OnceCallback<void(SyncJoinResult)> done);
   // Stops waiting: `done` isn't called, and SetReplaceOnJoin's answer goes. A yes that already
@@ -213,25 +212,40 @@ class SyncService {
   // Whether the group had profile `profile_id` when this device began to replace its copy.
   bool GroupHadProfile(const std::string& profile_id) const;
 
-  // Whether the group has a recovery phrase, made on any of its devices. By the time `done` runs,
-  // PendingRecoveryPhrase has no words of one that is no longer the group's: a page asks this
-  // before it shows them.
-  void HasRecoveryPhrase(base::OnceCallback<void(bool)> done);
+  // The group's recovery phrase, made on any of its devices, if it has one. By the time `done`
+  // runs, HasPendingRecoveryPhrase counts no words of one that is no longer the group's: a page
+  // asks this before it offers them.
+  void RecoveryPhrase(base::OnceCallback<void(std::optional<SyncPhraseInfo>)> done);
   // Makes the group's recovery phrase, or a new one that replaces it, while sync is on: its
   // token goes on the store, then the group's next epoch is sealed to it and the old phrase's
   // token comes off. `done` gets the 24 words to show, or none when the group has no new phrase:
   // the store couldn't be reached or refused, or the group's record of its phrase can't be
   // replaced. Right after Turn on sync, it waits for the first check.
   // The words are kept (PendingRecoveryPhrase) until a page says it showed them.
-  void MakeRecoveryPhrase(base::OnceCallback<void(std::vector<std::string>)> done);
-  // The words of the last phrase made that no page has shown yet (one closed while it was being
-  // made): the page shows them when it opens again, since the old phrase stopped working. Empty
-  // when there are none. RecoveryPhraseShown: a page showed them.
-  const std::vector<std::string>& PendingRecoveryPhrase() const;
+  void MakeRecoveryPhrase(UnlockProof proof,
+                          base::OnceCallback<void(std::vector<std::string>)> done);
+  // Whether there are words of the last phrase made that no page has shown yet (one closed while it
+  // was being made), and those words, for an unlock of their own: the page offers them when it opens
+  // again, since the old phrase stopped working. The group's phrase is looked at once more first:
+  // `done` gets none when theirs has ended. RecoveryPhraseShown: a page showed them.
+  bool HasPendingRecoveryPhrase() const;
+  void PendingRecoveryPhrase(UnlockProof proof,
+                             base::OnceCallback<void(std::vector<std::string>)> done);
   void RecoveryPhraseShown();
   // Removes the group's phrase: its token comes off the store, and the next epoch isn't sealed
-  // to it.
-  void RemoveRecoveryPhrase();
+  // to it. With a `key`, only when the group's is still that one: `done` gets whether it was.
+  void RemoveRecoveryPhrase(const std::string& key = std::string(),
+                            base::OnceCallback<void(bool)> done = base::DoNothing());
+
+  // The notice this device's user is due (sync_news.h), about the phrase or a device that came from
+  // another device: kNone for none, and until this run's first check has read what the group has
+  // now. The shell asks after each check, and shows it; while one shows, it asks instead whether
+  // that is still due (IsStillNews), and closes it once it isn't. Then: "It was me", which is for
+  // good; or closed without an answer, until the browser starts again.
+  void NextNotice(base::OnceCallback<void(SyncNotice)> done);
+  void IsNoticeDue(const SyncNotice& notice, base::OnceCallback<void(bool)> done);
+  void NoticeAnswered(const SyncNotice& notice);
+  void NoticePutOff(const SyncNotice& notice);
 
   // A local edit of a record's field (`value_json`: the field's JSON value).
   void Edit(const std::string& id,

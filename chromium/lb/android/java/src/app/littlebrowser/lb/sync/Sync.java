@@ -4,6 +4,8 @@
 
 package app.littlebrowser.lb.sync;
 
+import android.app.Activity;
+
 import org.jni_zero.CalledByNative;
 import org.jni_zero.JNINamespace;
 import org.jni_zero.JniType;
@@ -135,6 +137,11 @@ public final class Sync {
         public final boolean inactive;
         /** Its clock runs more than a day ahead of this device's. */
         public final boolean wrongClock;
+        /**
+         * Where and when it was added, "Added on Pixel 9, 24 December 2026"; "" when its record
+         * doesn't say.
+         */
+        public final String added;
 
         public Device(
                 String id,
@@ -143,7 +150,8 @@ public final class Sync {
                 boolean thisDevice,
                 long lastSynced,
                 boolean inactive,
-                boolean wrongClock) {
+                boolean wrongClock,
+                String added) {
             this.id = id;
             this.name = name;
             this.platform = platform;
@@ -151,6 +159,7 @@ public final class Sync {
             this.lastSynced = lastSynced;
             this.inactive = inactive;
             this.wrongClock = wrongClock;
+            this.added = added;
         }
     }
 
@@ -298,13 +307,19 @@ public final class Sync {
             String[] names,
             String[] platforms,
             long[] lastSynced,
-            int[] flags) {
-        done.onResult(devicesOf(ids, names, platforms, lastSynced, flags));
+            int[] flags,
+            String[] added) {
+        done.onResult(devicesOf(ids, names, platforms, lastSynced, flags, added));
     }
 
     /** The devices from the native side's parallel arrays; {@code flags}: 1 this, 2 inactive, 4 clock. */
     static List<Device> devicesOf(
-            String[] ids, String[] names, String[] platforms, long[] lastSynced, int[] flags) {
+            String[] ids,
+            String[] names,
+            String[] platforms,
+            long[] lastSynced,
+            int[] flags,
+            String[] added) {
         List<Device> devices = new ArrayList<>();
         for (int i = 0; i < ids.length; i++) {
             devices.add(
@@ -315,7 +330,8 @@ public final class Sync {
                             (flags[i] & 1) != 0,
                             lastSynced[i],
                             (flags[i] & 2) != 0,
-                            (flags[i] & 4) != 0));
+                            (flags[i] & 4) != 0,
+                            added[i]));
         }
         return devices;
     }
@@ -332,9 +348,13 @@ public final class Sync {
         SyncJni.get().startAddingDevice(onDigits, onHello, done);
     }
 
-    /** "Add ‹device›?" yes: lets it in; {@code done} of {@link #startAddingDevice} says so. */
-    public static void approveAddingDevice() {
-        SyncJni.get().approveAddingDevice();
+    /**
+     * "Add ‹device›?" yes: asks for the device's unlock over {@code activity}, then lets it in;
+     * {@code done} of {@link #startAddingDevice} says so. {@code unlocked} gets whether the user
+     * unlocked: if not, the question can be answered again until the code runs out.
+     */
+    public static void approveAddingDevice(Activity activity, Callback<Boolean> unlocked) {
+        SyncJni.get().approveAddingDevice(activity, unlocked);
     }
 
     /** Stops showing the code; {@code done} isn't called. */
@@ -346,10 +366,18 @@ public final class Sync {
      * Joining a group by typing the 8 digits a device of the group shows, while sync is off, as
      * {@code deviceName}: it waits up to the code's 10 minutes for the device that showed it to
      * say yes. While sync is on, it is refused ({@link #REFUSED}): this device already syncs.
-     * {@code done} gets how it ended: {@link #JOINED}, {@link #WRONG_CODE} and the others.
+     * This device's data goes to the group, so it asks for the unlock over {@code activity} first:
+     * {@code unlocked} gets whether the user unlocked, and without it nothing joins and {@code done}
+     * isn't called. {@code done} gets how it ended: {@link #JOINED}, {@link #WRONG_CODE} and the
+     * others.
      */
-    public static void joinWithCode(String digits, String deviceName, Callback<Integer> done) {
-        SyncJni.get().joinWithCode(digits, deviceName, done);
+    public static void joinWithCode(
+            Activity activity,
+            String digits,
+            String deviceName,
+            Callback<Boolean> unlocked,
+            Callback<Integer> done) {
+        SyncJni.get().joinWithCode(activity, digits, deviceName, unlocked, done);
     }
 
     /** Checks the store now (opening Settings → Sync): its list then has who joined since. */
@@ -368,39 +396,56 @@ public final class Sync {
 
     /**
      * Restores a group from its recovery phrase as typed (24 words, each whole or by its first four
-     * letters) while sync is off, as {@code deviceName}. {@code done} gets {@link #JOINED}, {@link
-     * #NOT_A_CODE} (the words aren't a phrase), {@link #REFUSED} (it opens no group: it was
-     * replaced or removed, or ended with a device's removal) or {@link #UNREACHABLE}. {@link
-     * #cancelJoin} stops it.
+     * letters) while sync is off, as {@code deviceName}, once the device was unlocked over {@code
+     * activity}, as for a code: {@code unlocked} gets whether it was. {@code done} gets {@link
+     * #JOINED}, {@link #NOT_A_CODE} (the words aren't a phrase), {@link #REFUSED} (it opens no
+     * group: it was replaced or removed, or ended with a device's removal) or {@link
+     * #UNREACHABLE}. {@link #cancelJoin} stops it.
      */
-    public static void restore(String words, String deviceName, Callback<Integer> done) {
-        SyncJni.get().restore(words, deviceName, done);
+    public static void restore(
+            Activity activity,
+            String words,
+            String deviceName,
+            Callback<Boolean> unlocked,
+            Callback<Integer> done) {
+        SyncJni.get().restore(activity, words, deviceName, unlocked, done);
     }
 
     /**
-     * Whether the group has a recovery phrase. By the time it answers, {@link
-     * #pendingRecoveryPhrase} has no words of one that is no longer the group's: a page asks this
-     * before it shows them.
+     * The group's recovery phrase: {@code done} gets where and when it was made ("Made on Pixel 9,
+     * 24 December 2026", "" when that isn't known), or null for no phrase. By the time it answers,
+     * {@link #hasPendingRecoveryPhrase} counts no words of one that is no longer the group's: a
+     * page asks this before it offers them.
      */
-    public static void hasRecoveryPhrase(Callback<Boolean> done) {
-        SyncJni.get().hasRecoveryPhrase(done);
+    public static void recoveryPhrase(Callback<@Nullable String> done) {
+        SyncJni.get().recoveryPhrase(done);
     }
 
     /**
-     * Makes the group's recovery phrase, or a new one that replaces it: {@code done} gets its 24
-     * words, or none when no phrase was made.
+     * Asks for the device's unlock over {@code activity}, then makes the group's recovery phrase,
+     * or a new one that replaces it: {@code done} gets its 24 words, none when no phrase was made,
+     * or null when the user didn't unlock.
      */
-    public static void makeRecoveryPhrase(Callback<String[]> done) {
-        SyncJni.get().makeRecoveryPhrase(done);
+    public static void makeRecoveryPhrase(
+            Activity activity, Callback<String @Nullable []> done) {
+        SyncJni.get().makeRecoveryPhrase(activity, done);
     }
 
     /**
-     * The words of the last phrase made that no page has shown yet (the page that made it closed
-     * meanwhile): the old phrase stopped working, so a page shows them. Empty when there are none.
+     * Whether there are words of the last phrase made that no page has shown yet (the page that
+     * made it closed meanwhile): the old phrase stopped working, so a page offers them.
      */
-    public static String[] pendingRecoveryPhrase() {
-        String[] words = SyncJni.get().pendingRecoveryPhrase();
-        return words == null ? new String[0] : words;
+    public static boolean hasPendingRecoveryPhrase() {
+        return SyncJni.get().hasPendingRecoveryPhrase();
+    }
+
+    /**
+     * Those words, after the device's unlock over {@code activity}: {@code done} gets none when
+     * there are none any more, or null when the user didn't unlock.
+     */
+    public static void showRecoveryPhrase(
+            Activity activity, Callback<String @Nullable []> done) {
+        SyncJni.get().showRecoveryPhrase(activity, done);
     }
 
     /** A page showed the phrase's words: the service forgets them. */
@@ -411,6 +456,82 @@ public final class Sync {
     /** Removes the group's recovery phrase: it stops working. */
     public static void removeRecoveryPhrase() {
         SyncJni.get().removeRecoveryPhrase();
+    }
+
+    /** What a notice is about (lb::SyncNotice's kinds). */
+    public static final int NOTICE_NONE = 0;
+    public static final int NOTICE_PHRASE = 1;
+    public static final int NOTICE_DEVICE = 2;
+    public static final int NOTICE_DEVICES = 3;
+
+    /**
+     * A notice of a recovery phrase or a device that came from another device
+     * (lb/browser/sync/sync_news.h), with its words, the same on every platform.
+     */
+    public static final class Notice {
+        public final int kind;
+        /** NOTICE_DEVICE: the device's name. */
+        public final String name;
+        public final String title;
+        public final String text;
+        /** NOTICE_DEVICES: each device's name, then where and when it was added ("" if unknown). */
+        public final String[] rows;
+        /** What the list of devices says once the phrase or the device was removed from here. */
+        public final String removed;
+
+        public Notice(
+                int kind, String name, String title, String text, String[] rows, String removed) {
+            this.kind = kind;
+            this.name = name;
+            this.title = title;
+            this.text = text;
+            this.rows = rows;
+            this.removed = removed;
+        }
+    }
+
+    /**
+     * The notice this device's user is due; null for none. Asked again only once the last one was
+     * answered, put off or never shown.
+     */
+    public static void nextNotice(Callback<@Nullable Notice> done) {
+        SyncJni.get().nextNotice(done);
+    }
+
+    @CalledByNative
+    static void onNotice(
+            Callback<@Nullable Notice> done,
+            int kind,
+            @JniType("std::u16string") String name,
+            @JniType("std::u16string") String title,
+            @JniType("std::u16string") String text,
+            @JniType("std::vector<std::u16string>") String[] rows,
+            @JniType("std::u16string") String removed) {
+        done.onResult(
+                kind == NOTICE_NONE ? null : new Notice(kind, name, title, text, rows, removed));
+    }
+
+    /** "It was me": the last notice doesn't come again. */
+    public static void noticeAnswered() {
+        SyncJni.get().noticeAnswered();
+    }
+
+    /** The last notice was closed without an answer: it waits for the browser's next start. */
+    public static void noticePutOff() {
+        SyncJni.get().noticePutOff();
+    }
+
+    /** Whether what the last notice is about is still there: {@code done} gets it. */
+    public static void isNoticeDue(Callback<Boolean> done) {
+        SyncJni.get().isNoticeDue(done);
+    }
+
+    /**
+     * Removes the phrase or the device the last notice is about: {@code done} gets whether
+     * something was removed, since the phrase may have been replaced or removed meanwhile.
+     */
+    public static void noticeRemove(Callback<Boolean> done) {
+        SyncJni.get().noticeRemove(done);
     }
 
     /**
@@ -702,13 +823,15 @@ public final class Sync {
                 Callback<String[]> onHello,
                 Callback<Integer> done);
 
-        void approveAddingDevice();
+        void approveAddingDevice(Activity activity, Callback<Boolean> unlocked);
 
         void cancelAddingDevice();
 
         void joinWithCode(
+                Activity activity,
                 @JniType("std::string") String digits,
                 @JniType("std::string") String deviceName,
+                Callback<Boolean> unlocked,
                 Callback<Integer> done);
 
         void cancelJoin();
@@ -722,16 +845,19 @@ public final class Sync {
         void setReplaceOnJoin(boolean replace);
 
         void restore(
+                Activity activity,
                 @JniType("std::string") String words,
                 @JniType("std::string") String deviceName,
+                Callback<Boolean> unlocked,
                 Callback<Integer> done);
 
-        void hasRecoveryPhrase(Callback<Boolean> done);
+        void recoveryPhrase(Callback<@Nullable String> done);
 
-        void makeRecoveryPhrase(Callback<String[]> done);
+        void makeRecoveryPhrase(Activity activity, Callback<String @Nullable []> done);
 
-        @JniType("std::vector<std::string>")
-        String @Nullable [] pendingRecoveryPhrase();
+        boolean hasPendingRecoveryPhrase();
+
+        void showRecoveryPhrase(Activity activity, Callback<String @Nullable []> done);
 
         void recoveryPhraseShown();
 
@@ -744,6 +870,16 @@ public final class Sync {
                 @JniType("std::u16string") String synced);
 
         void removeRecoveryPhrase();
+
+        void nextNotice(Callback<@Nullable Notice> done);
+
+        void noticeAnswered();
+
+        void noticePutOff();
+
+        void isNoticeDue(Callback<Boolean> done);
+
+        void noticeRemove(Callback<Boolean> done);
     }
 
     public static void setNativesForTesting(Natives natives) {

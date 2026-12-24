@@ -104,6 +104,7 @@ rust_static_library("lb_core") {
     "//lb_core/src/sync/store.rs",
     "//lb_core/src/sync/tabs.rs",
     "//lb_core/src/sync/today.rs",
+    "//lb_core/src/sync/told.rs",
     "//lb_core/src/sync/tree.rs",
     "//lb_core/src/sync/typed.rs",
     "//lb_core/src/tabs.rs",
@@ -301,6 +302,8 @@ source_set("engine") {
     "browser/sync/send_to_device.h",
     "browser/sync/sync_data.cc",
     "browser/sync/sync_data.h",
+    "browser/sync/sync_news.cc",
+    "browser/sync/sync_news.h",
     "browser/sync/sync_profiles.cc",
     "browser/sync/sync_profiles.h",
     "browser/sync/sync_rules.cc",
@@ -341,6 +344,7 @@ source_set("engine") {
   deps = [
     ":release_buildflags",
     "//base",
+    "//base:i18n",  # the sync notices' dates
     "//base/version_info",  # the release version: the Chromium version it extends
     "//components/autofill/core/browser",  # sync: addresses as records
     "//components/bookmarks/browser",  # merging imported bookmarks
@@ -704,6 +708,7 @@ if (!is_android) {
       "browser/sync/pinned_records_unittest.cc",
       "browser/sync/send_to_device_unittest.cc",
       "browser/sync/sync_data_unittest.cc",
+      "browser/sync/sync_news_unittest.cc",
       "browser/sync/sync_dialog_rules_unittest.cc",
       "browser/unlock/away_time_unittest.cc",
       "browser/unlock/lock_looks_unittest.cc",

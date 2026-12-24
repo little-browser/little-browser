@@ -17,12 +17,14 @@ use lb_core::sync::crypto::{self, Crypto, Key, Pake};
 use lb_core::sync::driver::{self, Driver, Progress, Stage, Step};
 use lb_core::sync::engine::{Engine, Report};
 use lb_core::sync::join::{JoinFailure, JoinStep, Joining, POLL_MS};
+use lb_core::sync::engine::DeviceInfo;
 use lb_core::sync::keys::{DeviceKey, EpochKeys};
 use lb_core::sync::mirror::{self, Scope};
 use lb_core::sync::own_copy;
 use lb_core::sync::pinned;
 use lb_core::sync::tabs;
 use lb_core::sync::today;
+use lb_core::sync::told::{Came, Maker, PhraseInfo};
 use lb_core::sync::{history, keyed};
 use lb_core::sync::profiles::{self, Profile};
 use lb_core::sync::records::Kind;
@@ -279,6 +281,37 @@ mod ffi {
         last_synced: i64,
         inactive: bool,
         wrong_clock: bool,
+        added: SyncCame,
+    }
+
+    /// Who made a recovery phrase or let a device in (told::Maker).
+    enum SyncMaker {
+        Unknown,
+        ThisDevice,
+        Device,
+        Phrase,
+    }
+
+    /// Where a phrase or a device came from (told::Came).
+    struct SyncCame {
+        by: SyncMaker,
+        /// For Device: its name, and whether it is still in the group.
+        name: String,
+        here: bool,
+        /// Milliseconds since the Unix epoch; -1 when it isn't known.
+        at: i64,
+    }
+
+    /// The group's recovery phrase (told::PhraseInfo): an empty `key` for none.
+    struct SyncPhrase {
+        key: String,
+        came: SyncCame,
+    }
+
+    /// What this device's user hasn't been told of (told::News).
+    struct SyncNews {
+        phrase: SyncPhrase,
+        devices: Vec<SyncDevice>,
     }
 
     extern "Rust" {
@@ -612,6 +645,8 @@ mod ffi {
         /// none). The next check starts a new epoch without it, and without the group's recovery
         /// phrase, which ends.
         fn remove_device(self: &mut SyncSession, id: &str, now_ms: u64) -> String;
+        /// `remove_device` for one a notice is about: nothing when it left meanwhile.
+        fn remove_told_of(self: &mut SyncSession, id: &str, now_ms: u64) -> String;
         /// Turning sync off here: the next check says so on the store.
         fn leave(self: &mut SyncSession, now_ms: u64);
         /// Whether sync is being turned off here, as the saved state says too (Engine::leave).
@@ -624,8 +659,13 @@ mod ffi {
         /// Whether this is the group's only device left.
         fn only_device(self: &SyncSession, now_ms: u64) -> bool;
 
-        /// Whether the group has a recovery phrase.
-        fn has_recovery(self: &SyncSession) -> bool;
+        /// The group's recovery phrase, where and when it was made.
+        fn phrase(self: &SyncSession, now_ms: u64) -> SyncPhrase;
+        /// The phrase made and the devices let in elsewhere that this device's user hasn't been
+        /// told of, and telling: whether that changed anything, to save.
+        fn news(self: &SyncSession, now_ms: u64) -> SyncNews;
+        fn tell_phrase(self: &mut SyncSession, key: &str) -> bool;
+        fn tell_devices(self: &mut SyncSession, ids: &Vec<String>) -> bool;
         /// Whether `words`, a phrase made here, are still the group's: neither a newer phrase nor
         /// a device's removal ended it.
         fn is_the_groups_phrase(self: &SyncSession, words: &Vec<String>) -> bool;
@@ -644,8 +684,9 @@ mod ffi {
             now_ms: u64,
         ) -> SyncRecovery;
         /// Removing the group's phrase: what takes its token off the store (an empty method for
-        /// none). The next check starts an epoch that isn't sealed to it.
-        fn recovery_remove(self: &mut SyncSession, now_ms: u64) -> SyncRequest;
+        /// none). The next check starts an epoch that isn't sealed to it. With a `key`, only when
+        /// the group's is still that one; "" for whichever it has.
+        fn recovery_remove(self: &mut SyncSession, key: &str, now_ms: u64) -> SyncRequest;
 
         /// The sync store a joining session's requests go to; once joined, the group's.
         fn join_route(self: &SyncSession) -> String;
@@ -744,8 +785,9 @@ mod ffi {
 }
 
 use ffi::{
-    SyncDevice, SyncEpochKey, SyncHeader, SyncJoinKind, SyncJoinStep, SyncRecovery, SyncRequest,
-    SyncSecrets, SyncSentTab, SyncStep, SyncStepKind,
+    SyncCame, SyncDevice, SyncEpochKey, SyncHeader, SyncJoinKind, SyncJoinStep, SyncMaker,
+    SyncNews, SyncPhrase, SyncRecovery, SyncRequest, SyncSecrets, SyncSentTab, SyncStep,
+    SyncStepKind,
 };
 
 const B: &Bssl = &Bssl;
@@ -1235,6 +1277,50 @@ fn failure_name(why: JoinFailure) -> &'static str {
     }
 }
 
+fn to_ms(at: Option<u64>) -> i64 {
+    at.and_then(|t| i64::try_from(t).ok()).unwrap_or(-1)
+}
+
+fn to_came(came: Came) -> SyncCame {
+    let (by, name, here) = match came.by {
+        Maker::Unknown => (SyncMaker::Unknown, String::new(), false),
+        Maker::ThisDevice => (SyncMaker::ThisDevice, String::new(), true),
+        Maker::Device { name, here } => (SyncMaker::Device, name, here),
+        Maker::Phrase => (SyncMaker::Phrase, String::new(), false),
+    };
+    SyncCame {
+        by,
+        name,
+        here,
+        at: to_ms(came.at),
+    }
+}
+
+/// `None` as one with no key.
+fn to_phrase(info: Option<PhraseInfo>) -> SyncPhrase {
+    let (key, came) = match info {
+        Some(info) => (info.key, info.came),
+        None => Default::default(),
+    };
+    SyncPhrase {
+        key,
+        came: to_came(came),
+    }
+}
+
+fn to_device(info: DeviceInfo) -> SyncDevice {
+    SyncDevice {
+        id: info.id,
+        name: info.name,
+        platform: info.platform,
+        this_device: info.this_device,
+        last_synced: to_ms(info.last_synced),
+        inactive: info.inactive,
+        wrong_clock: info.wrong_clock,
+        added: to_came(info.added),
+    }
+}
+
 fn empty_request() -> SyncRequest {
     SyncRequest {
         method: String::new(),
@@ -1662,18 +1748,7 @@ impl SyncSession {
         d.engine()
             .devices(now_ms)
             .into_iter()
-            .map(|info| SyncDevice {
-                id: info.id,
-                name: info.name,
-                platform: info.platform,
-                this_device: info.this_device,
-                last_synced: info
-                    .last_synced
-                    .and_then(|t| i64::try_from(t).ok())
-                    .unwrap_or(-1),
-                inactive: info.inactive,
-                wrong_clock: info.wrong_clock,
-            })
+            .map(to_device)
             .collect()
     }
 
@@ -1723,6 +1798,13 @@ impl SyncSession {
             .unwrap_or_default()
     }
 
+    fn remove_told_of(&mut self, id: &str, now_ms: u64) -> String {
+        self.driver
+            .as_mut()
+            .and_then(|d| d.engine_mut().remove_told_of(id, now_ms))
+            .unwrap_or_default()
+    }
+
     fn leave(&mut self, now_ms: u64) {
         if let Some(d) = &mut self.driver {
             d.engine_mut().leave(now_ms);
@@ -1751,8 +1833,30 @@ impl SyncSession {
             .is_some_and(|d| d.engine().devices(now_ms).len() <= 1)
     }
 
-    fn has_recovery(&self) -> bool {
-        self.driver.as_ref().is_some_and(|d| d.engine().has_recovery())
+    fn phrase(&self, now_ms: u64) -> SyncPhrase {
+        let driver = self.driver.as_ref();
+        to_phrase(driver.and_then(|d| d.engine().phrase_info(now_ms)))
+    }
+
+    fn news(&self, now_ms: u64) -> SyncNews {
+        let news = self.driver.as_ref().map(|d| d.engine().news(now_ms));
+        let news = news.unwrap_or_default();
+        SyncNews {
+            phrase: to_phrase(news.phrase),
+            devices: news.devices.into_iter().map(to_device).collect(),
+        }
+    }
+
+    fn tell_phrase(&mut self, key: &str) -> bool {
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().tell_phrase(key))
+    }
+
+    fn tell_devices(&mut self, ids: &Vec<String>) -> bool {
+        self.driver
+            .as_mut()
+            .is_some_and(|d| d.engine_mut().tell_devices(ids))
     }
 
     fn is_the_groups_phrase(&self, words: &Vec<String>) -> bool {
@@ -1808,10 +1912,11 @@ impl SyncSession {
         }
     }
 
-    fn recovery_remove(&mut self, now_ms: u64) -> SyncRequest {
+    fn recovery_remove(&mut self, key: &str, now_ms: u64) -> SyncRequest {
+        let named = Some(key).filter(|key| !key.is_empty());
         self.driver
             .as_mut()
-            .and_then(|d| recovery::remove_phrase(d, now_ms))
+            .and_then(|d| recovery::remove_phrase(d, named, now_ms))
             .map(to_request)
             .unwrap_or_else(empty_request)
     }

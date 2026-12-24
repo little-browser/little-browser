@@ -12,11 +12,13 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "lb/browser/unlock/browser_lock.h"
+#include "lb/browser/unlock/system_unlock.h"
 
 namespace lb {
 namespace {
 
-class SentTabs : public SyncObserver {
+class SentTabs : public SyncObserver, public BrowserLock::Observer {
  public:
   void Start() {
     if (started_) {
@@ -24,6 +26,7 @@ class SentTabs : public SyncObserver {
     }
     started_ = true;
     SyncService::Get().AddObserver(this);
+    GetBrowserLock().AddObserver(this);
     Refresh();
   }
 
@@ -39,6 +42,9 @@ class SentTabs : public SyncObserver {
   void OnSyncStateChanged() override { Refresh(); }
   void OnSyncRecordsChanged() override { Refresh(); }
 
+  // BrowserLock::Observer: the pages, and their notice, wait for the unlock.
+  void OnBrowserLockChanged() override { Refresh(); }
+
   // The devices again, and the pages sent here, once this device's profiles met the group's
   // (a page's space is the group's id).
   void Refresh() {
@@ -47,7 +53,7 @@ class SentTabs : public SyncObserver {
       return;
     }
     SyncService::Get().Devices(base::BindOnce(&SentTabs::OnDevices, weak_.GetWeakPtr()));
-    if (shell_ && !taking_) {
+    if (shell_ && !taking_ && !GetBrowserLock().locked()) {
       taking_ = true;
       SyncService::Get().TakeSentTabs(base::BindOnce(&SentTabs::OnTaken, weak_.GetWeakPtr()));
     }

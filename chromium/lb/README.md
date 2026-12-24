@@ -91,6 +91,8 @@ lb/browser/sync/send_to_device.*    which pages can be sent, and its words (unit
 lb/browser/sync/sync_rules.*        the sync service's decisions around lb-core's: its states, requests
                                     and answers, its chain of checks and how the last one ended,
                                     joining and letting a device in (unit tested)
+lb/browser/sync/sync_news.*         the notices of a recovery phrase or device made elsewhere: which
+                                    is due, its words and what its buttons do (unit tested)
 lb/browser/sync/mirror_rules.*      what the mirrors of kinds kept by key keep around their models,
                                     and which re-added items they revive (unit tested)
 lb/browser/sync/device_platform.*   a device's platform as people say it, and its row's line,
@@ -107,6 +109,8 @@ lb/browser/ui/views/sync/sync_dialog.*  Settings → Sync (the command bar's "Sy
                                     --lb-sidebar-demo=sync-dialog, =sync-pairing, =sync-join,
                                     =sync-offer, =sync-type, =sync-phrase, =sync-restore,
                                     =sync-data, =sync-turn-on, =sync-remove (below)
+lb/browser/ui/views/sync/sync_notice_dialog.*  the desktop's dialog for sync's notices, and
+                                    --lb-sidebar-demo=sync-notice (below)
 lb/browser/unlock/device_unlock.*   the device's own unlock, and the proof of it that making a phrase,
                                     letting a device in, and joining a group take (unit tested)
 lb/browser/unlock/system_unlock.*   the unlock over the platform's authenticator, and the browser's
@@ -652,7 +656,10 @@ the question shows, so that no page shows its words, and logs them, then clicks 
 whether the question says that the phrase ends, the words were still kept until then and are shown
 by no page after it, the page says there is no phrase, and the device is off the list ("lb demo
 sync-remove: PASS …"): `=sync-restore` with those words then has to be refused;
-`=lock`, on a fresh profile, locks the browser and logs whether the lock
+`=sync-notice` with `--lb-sync-answer=mine` or `=remove`, in a user data directory whose group's
+other device has just made a recovery phrase or let a third one in, waits up to 4 minutes for the
+notice, logs its words, presses that button and logs whether it did what it says ("lb demo
+sync-notice: PASS …"); `=lock`, on a fresh profile, locks the browser and logs whether the lock
 screen fills every window with *Unlock* in sight and nothing still names a page, whether commands
 and a link wait, and whether one unlock, by a stand-in for the system's dialog, brings everything
 back, with the keyboard where it was in a dialog and a Peek, and whether locking closes an open menu

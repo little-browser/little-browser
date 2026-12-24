@@ -243,6 +243,12 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_phrase_remove_confirm">It stops working, and losing all your devices would mean losing what you synced.</string>
     <string name="lb_sync_phrase_offer">Sync is on. Without a recovery phrase, losing all your devices means losing what you synced. You can make one later here.</string>
     <string name="lb_sync_phrase_write">Write these 24 words down, in order, and keep them somewhere safe. If you lose all your devices, they get back what you synced on a new one. Anyone who has them can read it, so don\'t share them or keep them on this phone.</string>
+    <string name="lb_sync_phrase_ready_headline">Your recovery phrase is ready.</string>
+    <string name="lb_sync_phrase_ready">Its words haven\'t been shown yet. Write them down now: they are shown once.</string>
+    <string name="lb_sync_phrase_show">Show the words</string>
+    <string name="lb_sync_it_was_me">It was me</string>
+    <string name="lb_sync_notice_remove">Remove…</string>
+    <string name="lb_sync_see_devices">See devices</string>
     <string name="lb_sync_phrase_written">I wrote them down</string>
     <string name="lb_sync_phrase_making">Making a recovery phrase…</string>
     <string name="lb_sync_phrase_failed">No recovery phrase was made. Little Browser\'s servers may be out of reach: try again in a moment.</string>

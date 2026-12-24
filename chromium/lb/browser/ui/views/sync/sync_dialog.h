@@ -5,6 +5,8 @@
 #ifndef LB_BROWSER_UI_VIEWS_SYNC_SYNC_DIALOG_H_
 #define LB_BROWSER_UI_VIEWS_SYNC_SYNC_DIALOG_H_
 
+#include <string>
+
 class BrowserWindowInterface;
 
 namespace lb {
@@ -17,6 +19,9 @@ namespace lb {
 // this device, and the notice of a removed device or one whose group is gone. If it is already
 // open, it comes to the front.
 void ShowSyncDialog(BrowserWindowInterface* browser);
+// The same, at its Devices, saying `note` above them ("" for nothing): after a notice
+// (sync_notice_dialog.h) removed the phrase or a device, or to look at the new ones.
+void ShowSyncDevices(BrowserWindowInterface* browser, const std::u16string& note);
 // Whether the sync dialog is open (the settings-sync demo).
 bool IsSyncDialogOpen();
 

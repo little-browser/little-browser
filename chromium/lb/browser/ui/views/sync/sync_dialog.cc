@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,13 +35,18 @@
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/vector_icons/vector_icons.h"
 #include "lb/browser/demo/demo_report.h"
+#include "lb/browser/demo/demo_unlock.h"
 #include "lb/browser/sync/device_name.h"
 #include "lb/browser/sync/device_platform.h"
 #include "lb/browser/sync/sync_demo.h"
 #include "lb/browser/sync/sync_dialog_rules.h"
+#include "lb/browser/sync/sync_news.h"
 #include "lb/browser/sync/sync_service.h"
 #include "lb/browser/ui/views/browser_modal_dialog.h"
 #include "lb/browser/ui/views/copy_icon.h"
+#include "lb/browser/ui/views/sync/sync_notice_dialog.h"
+#include "lb/browser/unlock/device_unlock.h"
+#include "lb/browser/unlock/system_unlock.h"
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
@@ -122,11 +128,6 @@ constexpr char16_t kRenameAsk[] =
 constexpr char16_t kDeviceName[] = u"Device name";
 constexpr char16_t kSave[] = u"Save";
 constexpr char16_t kTurnOff[] = u"Turn off sync on this device";
-constexpr char16_t kRemoveAskPrefix[] = u"Remove ";
-constexpr char16_t kRemoveAskSuffix[] =
-    u"? It keeps what it already synced but gets nothing new. If it was lost or stolen, erase it "
-    u"with Find My or Find My Device. If you have a recovery phrase, it stops working: make a new "
-    u"one afterwards.";
 constexpr char16_t kCancel[] = u"Cancel";
 constexpr char16_t kAddType[] =
     u"On the device to add, open Settings → Sync, choose Join with another device and type this "
@@ -215,6 +216,10 @@ constexpr char16_t kPhraseWrite[] =
     u"Write these 24 words down, in order, and keep them somewhere safe. If you lose all your "
     u"devices, they get back what you synced on a new one. Anyone who has them can read it, so "
     u"don't share them or keep them on this computer.";
+constexpr char16_t kPhraseReady[] = u"Your recovery phrase is ready.";
+constexpr char16_t kPhraseReadyDetail[] =
+    u"Its words haven't been shown yet. Write them down now: they are shown once.";
+constexpr char16_t kPhraseShow[] = u"Show the words";
 constexpr char16_t kPhraseWritten[] = u"I wrote them down";
 constexpr char16_t kPhraseFailed[] =
     u"No recovery phrase was made. Little Browser's servers may be out of reach: try again in a "
@@ -240,6 +245,8 @@ constexpr std::array<const char16_t*, 7> kDataNames = {
 static_assert(kDataNames.size() == kSyncData.size());
 
 constexpr int kWidth = 440;
+// The place of the Devices tab.
+constexpr size_t kDevicesTab = 1;
 // The Sync tab's cards: their corners, and their icons.
 constexpr int kCardRadius = 10;
 constexpr int kCardIconSize = 20;
@@ -253,8 +260,13 @@ class SyncDialog : public BrowserModalDialog,
                    public SyncObserver,
                    public views::TabbedPaneListener {
  public:
-  SyncDialog() {
+  // `devices_note`: opens at Devices, saying it (after a notice removed the phrase or a device);
+  // "" opens there with nothing said.
+  explicit SyncDialog(std::optional<std::u16string> devices_note = std::nullopt) {
     g_open_dialog = this;
+    if (devices_note) {
+      ShowDevicesTab(*devices_note);
+    }
     SetTitle(kTitle);
     SetModalType(ui::mojom::ModalType::kWindow);
     set_margins(gfx::Insets::TLBR(8, 20, 16, 20));
@@ -283,7 +295,18 @@ class SyncDialog : public BrowserModalDialog,
     }
     if (g_open_dialog == this) {
       g_open_dialog = nullptr;
+      SyncDialogClosed();
     }
+  }
+
+  void ShowDevicesTab(const std::u16string& note) {
+    tab_index_ = kDevicesTab;
+    devices_note_ = note;
+  }
+  // It was open already: the page is drawn again there, unless it is in the middle of something.
+  void GoToDevicesTab(const std::u16string& note) {
+    ShowDevicesTab(note);
+    OnSyncStateChanged();
   }
 
   // Presses "Add a device": 8 digits to type on the new device. With `demo`, the sync-offer demo:
@@ -293,6 +316,7 @@ class SyncDialog : public BrowserModalDialog,
       SyncService::Get().CancelAddingDevice();
     }
     adding_ = true;
+    devices_note_.clear();
     demo_offer_ = demo;
     if (demo) {
       SyncService::Get().Devices(base::BindOnce(
@@ -318,8 +342,20 @@ class SyncDialog : public BrowserModalDialog,
 
 
   // Joins with the code a computer of the group shows, as typed (the sync-type demo, and the
-  // Join button next to the field).
+  // Join button next to the field), once the device was unlocked for it: until then, and without
+  // it, the field stays.
   void JoinWithCode(std::string digits) {
+    AskUnlock(UnlockReason::kJoinGroup,
+              base::BindOnce(
+                  [](SyncDialog* self, std::string digits, std::optional<UnlockProof> proof) {
+                    if (proof) {
+                      self->JoinUnlocked(*std::move(proof), std::move(digits));
+                    }
+                  },
+                  base::Unretained(this), std::move(digits)));
+  }
+
+  void JoinUnlocked(UnlockProof proof, std::string digits) {
     if (joining_) {
       SyncService::Get().CancelJoin();
     }
@@ -331,24 +367,80 @@ class SyncDialog : public BrowserModalDialog,
             /*prominent=*/false);
     Relayout();
     SyncService::Get().SetReplaceOnJoin(replace_own_);
-    SyncService::Get().JoinWithCode(digits, DeviceName(),
+    SyncService::Get().JoinWithCode(std::move(proof), digits, DeviceName(),
                                     base::BindOnce(&SyncDialog::JoinDone, weak_.GetWeakPtr()));
   }
 
-  // Presses "Make a recovery phrase" (the sync-phrase demo): `on_words` also gets the words.
-  void MakePhrase(base::OnceCallback<void(std::vector<std::string>)> on_words) {
+  // Make a recovery phrase, offered or not. Not unlocked, nothing is made and the page is as it was.
+  void PressMakePhrase() {
+    AskUnlock(UnlockReason::kMakePhrase,
+              base::BindOnce(
+                  [](SyncDialog* self, std::optional<UnlockProof> proof) {
+                    if (proof) {
+                      self->MakePhrase(*std::move(proof), base::DoNothing());
+                    } else {
+                      self->EndAsk();
+                    }
+                  },
+                  base::Unretained(this)));
+  }
+
+  // Makes a recovery phrase, once the device was unlocked for it: `on_words` also gets the words.
+  void MakePhrase(UnlockProof proof,
+                  base::OnceCallback<void(std::vector<std::string>)> on_words) {
     asking_ = true;
+    offer_phrase_ = false;
     Clear();
     AddText(kLoading);
     // A moment, with nothing to press: Done would close the dialog before the words show.
     own_way_out_ = true;
     Relayout();
-    SyncService::Get().MakeRecoveryPhrase(base::BindOnce(&SyncDialog::ShowPhrase,
-                                                         weak_.GetWeakPtr(), std::move(on_words)));
+    SyncService::Get().MakeRecoveryPhrase(
+        std::move(proof),
+        base::BindOnce(&SyncDialog::ShowPhrase, weak_.GetWeakPtr(), std::move(on_words)));
   }
 
-  // Restores with the phrase as typed (the sync-restore demo, and the Restore button).
+  // Asks for the device's unlock over the page, which stays as it is meanwhile. `done` runs unless
+  // the page moved on: what it was asked for is gone then, and so is the question. Pressed again
+  // while the question is up, it stays that one.
+  void AskUnlock(UnlockReason reason, DeviceUnlock::Done done) {
+    if (unlock_asked_) {
+      return;
+    }
+    unlock_asked_ = true;
+    AskForUnlock(reason, base::BindOnce(
+                             [](base::WeakPtr<SyncDialog> self, DeviceUnlock::Done done,
+                                std::optional<UnlockProof> proof) {
+                               if (self) {
+                                 self->unlock_asked_ = false;
+                                 std::move(done).Run(std::move(proof));
+                               }
+                             },
+                             unlock_weak_.GetWeakPtr(), std::move(done)));
+  }
+
+  void EndUnlockQuestion() {
+    unlock_weak_.InvalidateWeakPtrs();
+    if (unlock_asked_) {
+      unlock_asked_ = false;
+      CancelUnlockQuestion();
+    }
+  }
+
+  // Restores with the phrase as typed (the sync-restore demo, and the Restore button), once the
+  // device was unlocked for it, as for a code.
   void Restore(std::string words) {
+    AskUnlock(UnlockReason::kJoinGroup,
+              base::BindOnce(
+                  [](SyncDialog* self, std::string words, std::optional<UnlockProof> proof) {
+                    if (proof) {
+                      self->RestoreUnlocked(*std::move(proof), std::move(words));
+                    }
+                  },
+                  base::Unretained(this), std::move(words)));
+  }
+
+  void RestoreUnlocked(UnlockProof proof, std::string words) {
     if (joining_) {
       SyncService::Get().CancelJoin();
     }
@@ -359,7 +451,7 @@ class SyncDialog : public BrowserModalDialog,
             /*prominent=*/false);
     Relayout();
     SyncService::Get().RestoreWithPhrase(
-        words, DeviceName(), base::BindOnce(&SyncDialog::RestoreDone, weak_.GetWeakPtr()));
+        std::move(proof), words, DeviceName(), base::BindOnce(&SyncDialog::RestoreDone, weak_.GetWeakPtr()));
   }
 
   // Clicks `data`'s switch (the sync-data demo): false when the dialog doesn't show it.
@@ -571,6 +663,7 @@ class SyncDialog : public BrowserModalDialog,
       observing_ = false;
     }
     weak_.InvalidateWeakPtrs();
+    EndUnlockQuestion();
   }
 
   // SyncObserver:
@@ -599,7 +692,7 @@ class SyncDialog : public BrowserModalDialog,
   SyncDialogState DialogState() const {
     return {.adding = adding_,
             .joining = joining_,
-            .asking = asking_,
+            .asking = asking_ || unlock_asked_,
             .showing_result = showing_result_,
             .leaving = leaving_};
   }
@@ -712,10 +805,30 @@ class SyncDialog : public BrowserModalDialog,
     }
   }
 
-  // Make a recovery phrase, offered or not.
-  void PressMakePhrase() {
-    offer_phrase_ = false;
-    MakePhrase(base::DoNothing());
+  // The words of a phrase made while no page showed it: none, and the page again, when the phrase
+  // has ended meanwhile.
+  void PressShowPhrase() {
+    AskUnlock(UnlockReason::kShowPhrase,
+              base::BindOnce(
+                  [](SyncDialog* self, std::optional<UnlockProof> proof) {
+                    if (!proof) {
+                      self->EndAsk();
+                      return;
+                    }
+                    self->asking_ = true;
+                    SyncService::Get().PendingRecoveryPhrase(
+                        *std::move(proof),
+                        base::BindOnce(&SyncDialog::ShowPendingPhrase, self->weak_.GetWeakPtr()));
+                  },
+                  base::Unretained(this)));
+  }
+
+  void ShowPendingPhrase(std::vector<std::string> words) {
+    if (words.empty()) {
+      EndAsk();
+    } else {
+      ShowPhrase(base::DoNothing(), std::move(words));
+    }
   }
 
   // The words to write down, or why there are none.
@@ -821,24 +934,16 @@ class SyncDialog : public BrowserModalDialog,
   }
 
   void OnDevices(std::vector<SyncDeviceInfo> devices) {
-    SyncService::Get().HasRecoveryPhrase(
+    SyncService::Get().RecoveryPhrase(
         base::BindOnce(&SyncDialog::ShowOn, weak_.GetWeakPtr(), std::move(devices)));
   }
 
   // With sync on, the page has three tabs: Sync (how it syncs, the recovery phrase, Turn off
   // and Join another group), Devices (the devices and Add a device) and What syncs. The tab shown
   // stays when the page is drawn again (after every check).
-  void ShowOn(std::vector<SyncDeviceInfo> devices, bool has_phrase) {
+  void ShowOn(std::vector<SyncDeviceInfo> devices, std::optional<SyncPhraseInfo> phrase) {
     // Drawn only over the page: what was asked for meanwhile stays (OnSyncDialogChange).
     if (OnSyncDialogChange(DialogState(), /*in_no_group=*/false) != SyncDialogOnChange::kRedraw) {
-      return;
-    }
-    // A phrase made while no page showed it (the dialog closed while it was made): its words
-    // first, since the old phrase stopped working.
-    if (const std::vector<std::string>& pending = SyncService::Get().PendingRecoveryPhrase();
-        !pending.empty()) {
-      asking_ = true;
-      ShowPhrase(base::DoNothing(), pending);
       return;
     }
     Clear();
@@ -852,8 +957,11 @@ class SyncDialog : public BrowserModalDialog,
       return tabs->AddTab(title, std::move(panel));
     };
     into_ = tab(kTitle);
-    ShowSyncTab(has_phrase);
+    ShowSyncTab(phrase);
     into_ = tab(kDevices);
+    if (!devices_note_.empty()) {
+      AddText(devices_note_);
+    }
     for (const SyncDeviceInfo& d : devices) {
       AddDeviceRow(d);
     }
@@ -883,17 +991,17 @@ class SyncDialog : public BrowserModalDialog,
 
   // The Sync tab: the status card (what sync is doing, with its progress while a check runs),
   // the recovery phrase's card, then, apart under a line, the two ways out.
-  void ShowSyncTab(bool has_phrase) {
+  void ShowSyncTab(const std::optional<SyncPhraseInfo>& phrase) {
     // Right after Turn on sync, the tab starts with the recovery phrase, offered: closing the
     // dialog then still leaves sync on and the page seen.
-    const bool offer = offer_phrase_ && !has_phrase;
+    const bool offer = offer_phrase_ && !phrase;
     if (offer) {
-      AddPhraseCard(has_phrase, /*offer=*/true);
+      AddPhraseCard(phrase, /*offer=*/true);
     }
     AddStatusCard();
     if (!offer) {
       AddSectionHeading(kPhraseHeading);
-      AddPhraseCard(has_phrase, /*offer=*/false);
+      AddPhraseCard(phrase, /*offer=*/false);
     }
     Into()->AddChildView(std::make_unique<views::Separator>())
         ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(4, 0, 4, 0));
@@ -1043,16 +1151,30 @@ class SyncDialog : public BrowserModalDialog,
 
   // The recovery phrase's card: a warning sign while the group has none, with Make a recovery
   // phrase (and, right after Turn on sync, why it is worth making now); a tick once it has one,
-  // with Make a new phrase and Remove the phrase.
-  void AddPhraseCard(bool has_phrase, bool offer) {
+  // where and when it was made, with Make a new phrase and Remove the phrase. One whose words no
+  // page has shown yet (it closed while the phrase was made) has Show the words instead.
+  void AddPhraseCard(const std::optional<SyncPhraseInfo>& phrase, bool offer) {
+    const bool has_phrase = phrase.has_value();
+    const bool unseen = has_phrase && SyncService::Get().HasPendingRecoveryPhrase();
     views::View* column =
         AddCard(has_phrase ? CardIcon(vector_icons::kCheckCircleFilledIcon, ui::kColorSysPrimary)
                            : CardIcon(vector_icons::kWarningIcon,
                                       ui::kColorAlertMediumSeverityIcon));
-    AddLine(column, has_phrase ? kPhraseSetHeadline : kPhraseNoneHeadline,
+    AddLine(column,
+            unseen       ? kPhraseReady
+            : has_phrase ? kPhraseSetHeadline
+                         : kPhraseNoneHeadline,
             views::style::STYLE_BODY_3_MEDIUM);
-    AddLine(column, offer ? kPhraseOffer : has_phrase ? kPhraseSet : kPhraseNone,
+    AddLine(column,
+            offer        ? kPhraseOffer
+            : unseen     ? kPhraseReadyDetail
+            : has_phrase ? kPhraseSet
+                         : kPhraseNone,
             views::style::STYLE_SECONDARY);
+    if (const std::u16string made = has_phrase ? PhraseMadeLine(phrase->made) : u"";
+        !made.empty()) {
+      AddLine(column, made, views::style::STYLE_SECONDARY);
+    }
     auto* buttons = column->AddChildView(std::make_unique<views::View>());
     buttons->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal, gfx::Insets::TLBR(6, 0, 0, 0), 8));
@@ -1062,9 +1184,15 @@ class SyncDialog : public BrowserModalDialog,
           ->SetStyle(style);
     };
     if (has_phrase) {
-      button(kPhraseNew,
-             base::BindRepeating(&SyncDialog::AskPhraseChange, base::Unretained(this), false),
-             ui::ButtonStyle::kTonal);
+      if (unseen) {
+        button(kPhraseShow,
+               base::BindRepeating(&SyncDialog::PressShowPhrase, base::Unretained(this)),
+               ui::ButtonStyle::kTonal);
+      } else {
+        button(kPhraseNew,
+               base::BindRepeating(&SyncDialog::AskPhraseChange, base::Unretained(this), false),
+               ui::ButtonStyle::kTonal);
+      }
       button(kPhraseRemove,
              base::BindRepeating(&SyncDialog::AskPhraseChange, base::Unretained(this), true),
              ui::ButtonStyle::kText);
@@ -1110,12 +1238,9 @@ class SyncDialog : public BrowserModalDialog,
       label->SetMultiLine(true);
       label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     };
-    std::u16string name = base::UTF8ToUTF16(d.name.empty() ? PlatformDisplayName(d.platform)
-                                                           : d.name);
-    if (d.this_device) {
-      name += kThisDevice;
-    }
-    line(name, false);
+    const std::u16string name =
+        base::UTF8ToUTF16(d.name.empty() ? PlatformDisplayName(d.platform) : d.name);
+    line(d.this_device ? base::StrCat({name, kThisDevice}) : name, false);
     // Its platform, then when it last synced: "macOS · Last synced …".
     line(DeviceStatusLine(
              d.platform,
@@ -1126,6 +1251,9 @@ class SyncDialog : public BrowserModalDialog,
                             base::Time::FromMillisecondsSinceUnixEpoch(*d.last_synced_ms))})
                  : std::u16string(kNeverSynced)),
          true);
+    if (const std::u16string added = DeviceAddedLine(d.added); !added.empty()) {
+      line(added, true);
+    }
     if (d.inactive) {
       line(kInactive, true);
     }
@@ -1140,8 +1268,8 @@ class SyncDialog : public BrowserModalDialog,
     small(kRename, base::BindRepeating(&SyncDialog::AskRename, base::Unretained(this), d.id,
                                        base::UTF8ToUTF16(d.name)));
     if (!d.this_device) {
-      small(kRemove, base::BindRepeating(&SyncDialog::AskRemove, base::Unretained(this), d.id,
-                                         base::UTF8ToUTF16(d.name)));
+      small(kRemove,
+            base::BindRepeating(&SyncDialog::AskRemove, base::Unretained(this), d.id, name));
     }
   }
 
@@ -1205,13 +1333,14 @@ class SyncDialog : public BrowserModalDialog,
   void AskRemove(std::string id, std::u16string name) {
     asking_ = true;
     Clear();
-    AddText(base::StrCat({kRemoveAskPrefix, name, kRemoveAskSuffix}));
+    AddText(RemoveDeviceQuestion(name));
     AddChoice(kRemove, base::BindRepeating(&SyncDialog::Remove, base::Unretained(this), id),
               kCancel, base::BindRepeating(&SyncDialog::EndAsk, base::Unretained(this)));
     Relayout();
   }
 
   void Remove(std::string id) {
+    devices_note_.clear();  // done, or no longer the question
     SyncService::Get().RemoveDevice(id);
     EndAsk();
   }
@@ -1285,18 +1414,29 @@ class SyncDialog : public BrowserModalDialog,
   void AskToAdd(std::string name, std::string platform) {
     if (demo_offer_) {
       LOG(WARNING) << "lb demo sync-offer: Add " << name << "? Yes";
-      ApproveAdding();
-      LOG(WARNING) << "lb demo sync-offer: adding has no done "
-                   << (DoneShownForDemo() ? "FAIL" : "PASS");
-      return;
     }
     Clear();
     AddText(base::StrCat(
         {kAddAskPrefix, base::UTF8ToUTF16(name.empty() ? PlatformDisplayName(platform) : name),
          kAddAskSuffix}));
-    AddChoice(kAdd, base::BindRepeating(&SyncDialog::ApproveAdding, base::Unretained(this)),
+    AddChoice(kAdd, base::BindRepeating(&SyncDialog::PressAdd, base::Unretained(this)),
               kCancel, base::BindRepeating(&SyncDialog::EndAdding, base::Unretained(this)));
     Relayout();
+    if (demo_offer_) {
+      // Not unlocked, nobody is let in and the question stays; asked again, it is unlocked.
+      DemoUnlock::SetAnswer(false);
+      PressAdd();
+      demo_list_timer_.Start(FROM_HERE, base::Seconds(1),
+                             base::BindOnce(&SyncDialog::AddRefusedForDemo,
+                                            weak_.GetWeakPtr(), TextForDemo()));
+    }
+  }
+
+  void AddRefusedForDemo(std::u16string asked) {
+    LOG(WARNING) << "lb demo sync-offer: adds only once unlocked "
+                 << (TextForDemo() == asked && asked.contains(kAdd) ? "PASS" : "FAIL");
+    DemoUnlock::SetAnswer(true);
+    PressAdd();
   }
 
   // The sync-offer demo, once added: within 20 seconds this device's own list has the new one.
@@ -1319,13 +1459,30 @@ class SyncDialog : public BrowserModalDialog,
         weak_.GetWeakPtr()));
   }
 
-  void ApproveAdding() {
+  // Add: letting the device in takes the unlock. Without it the question stays, until the code
+  // runs out.
+  void PressAdd() {
+    AskUnlock(UnlockReason::kAddDevice,
+              base::BindOnce(
+                  [](SyncDialog* self, std::optional<UnlockProof> proof) {
+                    if (proof) {
+                      self->ApproveAdding(*std::move(proof));
+                    }
+                  },
+                  base::Unretained(this)));
+  }
+
+  void ApproveAdding(UnlockProof proof) {
     Clear();
     AddText(kAdding);
     // A moment, with nothing to press: Done would close the dialog and stop the adding.
     own_way_out_ = true;
     Relayout();
-    SyncService::Get().ApproveAddingDevice();
+    SyncService::Get().ApproveAddingDevice(std::move(proof));
+    if (demo_offer_) {
+      LOG(WARNING) << "lb demo sync-offer: adding has no done "
+                   << (DoneShownForDemo() ? "FAIL" : "PASS");
+    }
   }
 
   void AddingDone(SyncJoinResult result) {
@@ -1404,6 +1561,8 @@ class SyncDialog : public BrowserModalDialog,
   static std::string DeviceName() { return ThisComputerDeviceName(SyncPlatformName()); }
 
   void Clear() {
+    // The page moves on: an unlock asked for what it showed is no longer wanted.
+    EndUnlockQuestion();
     code_field_ = nullptr;
     name_field_ = nullptr;
     rename_save_ = nullptr;
@@ -1550,7 +1709,13 @@ class SyncDialog : public BrowserModalDialog,
   base::flat_set<SyncStatusCard::Line> lines_drawn_for_demo_;
   // Whether it is a SyncService observer (until it closes).
   bool observing_ = false;
+  // Said above the devices (GoToDevicesTab).
+  std::u16string devices_note_;
+  // The system's unlock dialog is up for this page.
+  bool unlock_asked_ = false;
   base::WeakPtrFactory<SyncDialog> weak_{this};
+  // The unlock asked for what the page shows: gone once it shows something else.
+  base::WeakPtrFactory<SyncDialog> unlock_weak_{this};
 };
 
 // The sync-join, sync-type, sync-offer, sync-phrase and sync-restore demos (chromium/lb/README.md),
@@ -1632,19 +1797,19 @@ class DialogDemo : public SyncObserver {
           g_open_dialog->ChooseOwnCopyForDemo(own_copy_ == "replace");
         }
         WatchJoining();
+        // Not unlocked, nothing joins and the page stays; asked again, it is unlocked.
+        before_joining_ = g_open_dialog->TextForDemo();
+        DemoUnlock::SetAnswer(false);
         g_open_dialog->JoinWithCode(code_);
-        // While it waits, it says where to answer, with Cancel and no Done (which would close
-        // the dialog and stop joining).
-        const std::u16string waiting = g_open_dialog->TextForDemo();
-        LOG(WARNING) << "lb demo sync-type: waiting says where to answer "
-                     << (waiting.find(u"On your other device, choose Add") != std::u16string::npos &&
-                                 waiting.find(kCancel) != std::u16string::npos &&
-                                 !g_open_dialog->DoneShownForDemo()
-                             ? "PASS"
-                             : "FAIL");
+        joining_.Start(FROM_HERE, base::Seconds(1),
+                       base::BindOnce(&DialogDemo::JoinRefused, base::Unretained(this)));
       } else if (demo_ == SyncDialogDemo::kRestore) {
         WatchJoining();
+        before_joining_ = g_open_dialog->TextForDemo();
+        DemoUnlock::SetAnswer(false);
         g_open_dialog->Restore(code_);
+        joining_.Start(FROM_HERE, base::Seconds(1),
+                       base::BindOnce(&DialogDemo::RestoreRefused, base::Unretained(this)));
       } else {
         g_open_dialog->Join();
         DemoChecks checks;
@@ -1691,6 +1856,39 @@ class DialogDemo : public SyncObserver {
         base::BindOnce(&DialogDemo::OnJoinEnded, weak_.GetWeakPtr()));
   }
 
+  void JoinRefused() {
+    LOG(WARNING) << "lb demo sync-type: joins only once unlocked "
+                 << (g_open_dialog && g_open_dialog->TextForDemo() == before_joining_ ? "PASS"
+                                                                                      : "FAIL");
+    DemoUnlock::SetAnswer(true);
+    if (g_open_dialog) {
+      g_open_dialog->JoinWithCode(code_);
+    }
+    joining_.Start(FROM_HERE, base::Milliseconds(300),
+                   base::BindOnce(&DialogDemo::CheckWaiting, base::Unretained(this)));
+  }
+
+  void RestoreRefused() {
+    LOG(WARNING) << "lb demo sync-restore: restores only once unlocked "
+                 << (g_open_dialog && g_open_dialog->TextForDemo() == before_joining_ ? "PASS"
+                                                                                      : "FAIL");
+    DemoUnlock::SetAnswer(true);
+    if (g_open_dialog) {
+      g_open_dialog->Restore(code_);
+    }
+  }
+
+  // While it waits, it says where to answer, with Cancel and no Done (which would close the dialog
+  // and stop joining).
+  void CheckWaiting() {
+    const std::u16string waiting = g_open_dialog ? g_open_dialog->TextForDemo() : u"";
+    LOG(WARNING) << "lb demo sync-type: waiting says where to answer "
+                 << (waiting.contains(u"On your other device, choose Add") &&
+                             waiting.contains(kCancel) && !g_open_dialog->DoneShownForDemo()
+                         ? "PASS"
+                         : "FAIL");
+  }
+
   void OnJoinEnded(SyncJoinResult result) {
     if (result == SyncJoinResult::kJoined || result == SyncJoinResult::kAdded) {
       return;  // End, once a check lists the group's other device
@@ -1721,14 +1919,40 @@ class DialogDemo : public SyncObserver {
     }
     pressed_ = true;
     SyncService::Get().RemoveObserver(this);
-    g_open_dialog->MakePhrase(base::BindOnce([](std::vector<std::string> words) {
+    // Not unlocked, none is made and the page still offers it; its status may have changed.
+    DemoUnlock::SetAnswer(false);
+    g_open_dialog->PressMakePhrase();
+    joining_.Start(FROM_HERE, base::Seconds(1),
+                   base::BindOnce(&DialogDemo::MakePhraseRefused, base::Unretained(this)));
+  }
+
+  void MakePhraseRefused() {
+    const std::u16string page = g_open_dialog ? g_open_dialog->TextForDemo() : u"";
+    LOG(WARNING) << "lb demo sync-phrase: made only once unlocked "
+                 << ((page.contains(kPhraseMake) || page.contains(kPhraseNew)) &&
+                             !page.contains(kLoading) &&
+                             !SyncService::Get().HasPendingRecoveryPhrase()
+                         ? "PASS"
+                         : "FAIL");
+    DemoUnlock::SetAnswer(true);
+    AskForUnlock(UnlockReason::kMakePhrase,
+                 base::BindOnce(&DialogDemo::MakePhraseUnlocked, base::Unretained(this)));
+  }
+
+  void MakePhraseUnlocked(std::optional<UnlockProof> proof) {
+    if (!proof || !g_open_dialog) {
+      LOG(WARNING) << "lb demo sync-phrase: FAIL: not unlocked";
+      delete this;
+      return;
+    }
+    g_open_dialog->MakePhrase(*std::move(proof), base::BindOnce([](std::vector<std::string> words) {
       // For the restoring device's demo (--lb-sync-code).
       LOG(WARNING) << "lb demo sync-phrase: "
                    << (words.size() == 24 ? "PASS: words " + base::JoinString(words, " ")
                                           : std::string("FAIL: no phrase"));
       // Shown, so not kept for the page's next opening.
       LOG(WARNING) << "lb demo sync-phrase: shown words not kept "
-                   << (SyncService::Get().PendingRecoveryPhrase().empty() ? "PASS" : "FAIL");
+                   << (SyncService::Get().HasPendingRecoveryPhrase() ? "FAIL" : "PASS");
     }));
     // While it is made, nothing to press: Done would close the dialog before the words show.
     LOG(WARNING) << "lb demo sync-phrase: making has no done "
@@ -1962,26 +2186,37 @@ class DialogDemo : public SyncObserver {
       delete this;
       return;
     }
-    devices_before_ = devices.size();
+    removed_ = other->id;
     g_open_dialog->AskRemoveForDemo(other->id, base::UTF8ToUTF16(other->name));
     checks_.Check(g_open_dialog->TextForDemo().contains(
                       u"If you have a recovery phrase, it stops working"),
                   "says_the_phrase_ends");
     // Made while the question shows: no page shows its words, which wait for the next to open.
-    SyncService::Get().MakeRecoveryPhrase(
-        base::BindOnce(&DialogDemo::LookAtPhrase, base::Unretained(this)));
+    AskForUnlock(UnlockReason::kMakePhrase,
+                 base::BindOnce(
+                     [](DialogDemo* demo, std::optional<UnlockProof> proof) {
+                       if (!proof) {
+                         demo->LookAtPhrase({});
+                         return;
+                       }
+                       SyncService::Get().MakeRecoveryPhrase(
+                           *std::move(proof),
+                           base::BindOnce(&DialogDemo::LookAtPhrase, base::Unretained(demo)));
+                     },
+                     base::Unretained(this)));
   }
 
   void LookAtPhrase(std::vector<std::string> words) {
     // For the restoring device's demo (--lb-sync-code), which has to be refused.
     LOG(WARNING) << "lb demo sync-remove: words " << base::JoinString(words, " ");
     checks_.Check(words.size() == 24, "made_a_phrase");
-    SyncService::Get().HasRecoveryPhrase(
-        base::BindOnce(&DialogDemo::PressRemove, base::Unretained(this), words));
+    SyncService::Get().RecoveryPhrase(
+        base::BindOnce(&DialogDemo::PressRemove, base::Unretained(this)));
   }
 
-  void PressRemove(const std::vector<std::string>& words, bool has_phrase) {
-    checks_.Check(has_phrase && SyncService::Get().PendingRecoveryPhrase() == words,
+  void PressRemove(std::optional<SyncPhraseInfo> phrase) {
+    checks_.Check(phrase && phrase->made.by == SyncCame::By::kThisDevice &&
+                      SyncService::Get().HasPendingRecoveryPhrase(),
                   "unseen_words_kept");
     removed_at_ = base::Time::Now();
     checks_.Check(g_open_dialog && g_open_dialog->ClickButtonForDemo(kRemove), "remove_clicked");
@@ -2000,13 +2235,15 @@ class DialogDemo : public SyncObserver {
     }
     checks_.Check(synced, "synced_after");
     checks_.Check(text.contains(kPhraseNoneHeadline), "says_there_is_no_phrase");
-    checks_.Check(!text.contains(kPhraseWrite) && SyncService::Get().PendingRecoveryPhrase().empty(),
+    checks_.Check(!text.contains(kPhraseWrite) && !SyncService::Get().HasPendingRecoveryPhrase(),
                   "ended_words_not_shown");
     SyncService::Get().Devices(base::BindOnce(&DialogDemo::EndRemoving, base::Unretained(this)));
   }
 
   void EndRemoving(std::vector<SyncDeviceInfo> devices) {
-    checks_.Check(devices.size() + 1 == devices_before_, "one_device_less");
+    // Not by their number: one that joined elsewhere may have come with the same check.
+    checks_.Check(!devices.empty() && !std::ranges::contains(devices, removed_, &SyncDeviceInfo::id),
+                  "device_gone");
     LOG(WARNING) << "lb demo sync-remove: " << (checks_.ok ? "PASS" : "FAIL") << checks_.detail;
     delete this;
   }
@@ -2065,9 +2302,12 @@ class DialogDemo : public SyncObserver {
   bool settled_ = false;
   base::Time until_;
   bool leaving_ok_ = false;
+  // sync-type: the page before the code was entered, and its next step.
+  std::u16string before_joining_;
+  base::OneShotTimer joining_;
   // sync-remove: the checks so far, the devices before and when Remove was pressed.
   DemoChecks checks_;
-  size_t devices_before_ = 0;
+  decltype(SyncDeviceInfo::id) removed_{};
   base::Time removed_at_;
   base::OneShotTimer deadline_;
   base::WeakPtrFactory<DialogDemo> weak_{this};
@@ -2085,11 +2325,22 @@ void ShowSyncDialog(BrowserWindowInterface* browser) {
   BrowserModalDialog::Show(std::make_unique<SyncDialog>(), browser);
 }
 
+void ShowSyncDevices(BrowserWindowInterface* browser, const std::u16string& note) {
+  if (g_open_dialog) {
+    g_open_dialog->GoToDevicesTab(note);
+    ShowSyncDialog(browser);  // to the front
+    return;
+  }
+  BrowserModalDialog::Show(std::make_unique<SyncDialog>(note), browser);
+}
+
 bool IsSyncDialogOpen() {
   return g_open_dialog != nullptr;
 }
 
 void RunSyncDialogDemo(BrowserWindowInterface* browser, SyncDialogDemo demo) {
+  // Nobody is there to answer the system's dialog.
+  SetUnlockSystemForDemo(std::make_unique<DemoUnlock>());
   ShowSyncDialog(browser);
   if (!g_open_dialog) {
     return;

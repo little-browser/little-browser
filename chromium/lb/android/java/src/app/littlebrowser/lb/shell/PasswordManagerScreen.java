@@ -73,6 +73,7 @@ public final class PasswordManagerScreen {
 
     private final Activity mActivity;
     private final PrefService mPrefs;
+    private final Runnable mDone;
     private final FrameLayout mRoot;
     private final OnBackPressedCallback mBack =
             new OnBackPressedCallback(true) {
@@ -110,9 +111,22 @@ public final class PasswordManagerScreen {
 
     /**
      * Shows the question over {@code activity} if lb-core says to offer it, and records the
-     * answer it needs. Returns the screen shown, or null.
+     * answer it needs. Returns the screen shown, or null. {@code done} runs once it closes, or at
+     * once when it isn't shown.
      */
-    static @Nullable PasswordManagerScreen maybeShow(Activity activity, PrefService prefs) {
+    static @Nullable PasswordManagerScreen maybeShow(
+            Activity activity, PrefService prefs, Runnable done) {
+        PasswordManagerScreen screen = create(activity, prefs, done);
+        if (screen == null) {
+            done.run();
+        } else {
+            screen.show();
+        }
+        return screen;
+    }
+
+    private static @Nullable PasswordManagerScreen create(
+            Activity activity, PrefService prefs, Runnable done) {
         List<Manager> managers = PasswordManagers.list();
         String pending = pending();
         if (pending != null) {
@@ -122,12 +136,10 @@ public final class PasswordManagerScreen {
                 // Set again: at startup, Chromium turns the setting off while Android's autofill
                 // service isn't one it can use, as before the picker.
                 prefs.setBoolean(PLATFORM_AUTOFILL_PREF, true);
-                openAutofillPicker(activity);
+                LockCover.waitForUnlock(activity, () -> openAutofillPicker(activity));
                 return null;
             }
-            PasswordManagerScreen screen = new PasswordManagerScreen(activity, prefs, managers);
-            screen.show();
-            return screen;
+            return new PasswordManagerScreen(activity, prefs, managers, done);
         }
         @PasswordManagers.Step
         int step =
@@ -144,13 +156,13 @@ public final class PasswordManagerScreen {
             prefs.setBoolean(PLATFORM_AUTOFILL_PREF, true);
             return null;
         }
-        PasswordManagerScreen screen = new PasswordManagerScreen(activity, prefs, managers);
-        screen.show();
-        return screen;
+        return new PasswordManagerScreen(activity, prefs, managers, done);
     }
 
-    PasswordManagerScreen(Activity activity, PrefService prefs, List<Manager> managers) {
+    PasswordManagerScreen(
+            Activity activity, PrefService prefs, List<Manager> managers, Runnable done) {
         mActivity = activity;
+        mDone = done;
         mPrefs = prefs;
         Context context = activity;
         mRoot =
@@ -225,6 +237,7 @@ public final class PasswordManagerScreen {
         mBack.remove();
         ViewGroup parent = (ViewGroup) mRoot.getParent();
         if (parent != null) parent.removeView(mRoot);
+        mDone.run();
     }
 
     boolean isShown() {
@@ -256,7 +269,12 @@ public final class PasswordManagerScreen {
         if (waitingFor == null || !isInstalled(mActivity.getPackageManager(), waitingFor)) {
             return;
         }
-        openAutofillPicker();
+        // Once, however often the window got the focus while the browser was locked.
+        LockCover.waitForUnlock(
+                mActivity,
+                () -> {
+                    if (mShown) openAutofillPicker();
+                });
     }
 
     private void openAutofillPicker() {

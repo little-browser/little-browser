@@ -1060,8 +1060,10 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   is one. Removing a device ends the phrase too, since whoever has that device could have made it
   (design.md §8.7). While it is made the page says so ("Making a recovery phrase…" on a phone,
   "Loading…" on a computer), with no button. A phrase made while no page showed it (the page was
-  closed or left meanwhile) shows when the page opens again, unless it has ended since; once its
-  words have been drawn they count as shown and aren't kept. When none could be made, it says so
+  closed or left meanwhile) is kept, and the page has *Show the words* when it opens again, unless
+  the phrase has ended since; once its words have been drawn they count as shown and aren't kept.
+  Making one, and showing the words of one made meanwhile, asks for the device's unlock first, and
+  the card says where and when the phrase was made (section 16). When none could be made, it says so
   ("No recovery phrase was made. Little Browser's servers may be out of reach: try again in a
   moment.").
 - **Restoring**: with sync off, Settings → Sync asks "Lost all your devices?" and *Use a recovery
@@ -1215,8 +1217,6 @@ a device to sync" is the reason the Mac's dialog gives.
   up. The new device says "Joining…" meanwhile.
 - Without a password or screen lock it is as for a phrase: the device is added, and the notice
   comes.
-
-**The notice of a new phrase.** When the group gets a new recovery phrase, every other device
 - *Remove* on another device doesn't ask: it takes something away from that device, and gives
   nobody anything. A device added and removed again before the others next sync leaves no notice.
 
@@ -1225,6 +1225,8 @@ has goes to the group it joins, so *Join* and *Restore* ask first too: whoever h
 otherwise send everything in it to a group of their own. "sync this device's data" is the reason
 the Mac's dialog gives. Cancelled or failed, the digits or words typed stay, to try again. Turning
 sync on, which gives nobody else anything, doesn't ask.
+
+**The notice of a new phrase.** When the group gets a new recovery phrase, every other device
 says so, once, in a dialog over the window in use: **"A recovery phrase was made"**, "It was made
 on ‹Pixel 9› on 24 December. Anyone who has its 24 words can read what you sync. If it wasn't
 you, remove it.", with *It was me* and *Remove the phrase*.

@@ -10,10 +10,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/check.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/values.h"
+#include "lb/browser/rust_strings.h"
 #include "lb/core_bridge/lib.rs.h"
 #include "lb/core_bridge/rules.rs.h"
 #include "lb/core_bridge/sync.rs.h"
@@ -914,11 +920,15 @@ rust::Slice<const uint8_t> Bytes(const std::string& s) {
   return rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t*>(s.data()), s.size());
 }
 
+bool HasPhrase(const core::SyncSession& session) {
+  return !session.phrase(1'800'000'000'000).key.empty();
+}
+
 TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
   constexpr uint64_t kNow = 1'800'000'000'000;
   const rust::Vec<core::SyncHeader> no_headers;
   rust::Box<core::SyncSession> session = core::sync_start_group("laptop", "MacBook", "macos", kNow);
-  EXPECT_FALSE(session->has_recovery());
+  EXPECT_FALSE(HasPhrase(*session));
   // An answer with no phrase being made.
   EXPECT_EQ(std::string(session->recovery_added(true, 204, no_headers, {}, kNow).failure),
             "refused");
@@ -942,7 +952,7 @@ TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
                                              Bytes(std::string(R"({"error":"busy"})")), kNow)
                             .failure),
             "unreachable");
-  EXPECT_FALSE(session->has_recovery());
+  EXPECT_FALSE(HasPhrase(*session));
 
   // Let in: 24 words, and the group has a phrase.
   session->recovery_start();
@@ -950,7 +960,7 @@ TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
   EXPECT_EQ(std::string(made.failure), "");
   ASSERT_EQ(made.words.size(), 24u);
   EXPECT_EQ(std::string(made.remove_token.method), "");
-  EXPECT_TRUE(session->has_recovery());
+  EXPECT_TRUE(HasPhrase(*session));
 
   // A new one takes the old one's token off.
   session->recovery_start();
@@ -960,10 +970,10 @@ TEST(CoreBridgeTest, SyncSessionMakesAndRemovesARecoveryPhrase) {
   EXPECT_NE(std::string(again.remove_token.path).find("/tokens/"), std::string::npos);
 
   // Removing it: its token comes off, once.
-  core::SyncRequest removed = session->recovery_remove(kNow + 2);
+  core::SyncRequest removed = session->recovery_remove("", kNow + 2);
   EXPECT_EQ(std::string(removed.method), "DELETE");
-  EXPECT_FALSE(session->has_recovery());
-  EXPECT_EQ(std::string(session->recovery_remove(kNow + 2).method), "");
+  EXPECT_FALSE(HasPhrase(*session));
+  EXPECT_EQ(std::string(session->recovery_remove("", kNow + 2).method), "");
 
   // Restoring from the words: its token in with the phrase's, on the phrase's group.
   std::string words;
@@ -1073,7 +1083,7 @@ TEST(CoreBridgeTest, SyncSessionKnowsWhetherWordsAreStillTheGroupsPhrase) {
   const rust::Vec<rust::String> second = make(kNow + 1);
   EXPECT_FALSE(mac->is_the_groups_phrase(first));
   EXPECT_TRUE(mac->is_the_groups_phrase(second));
-  mac->recovery_remove(kNow + 2);
+  mac->recovery_remove("", kNow + 2);
   EXPECT_FALSE(mac->is_the_groups_phrase(second));
 
   // Removing a device ends the phrase; letting one in doesn't.
@@ -1082,13 +1092,88 @@ TEST(CoreBridgeTest, SyncSessionKnowsWhetherWordsAreStillTheGroupsPhrase) {
   EXPECT_TRUE(mac->is_the_groups_phrase(third));
   EXPECT_NE(std::string(mac->remove_device("laptop", kNow + 5)), "");
   EXPECT_FALSE(mac->is_the_groups_phrase(third));
-  EXPECT_FALSE(mac->has_recovery());
+  EXPECT_FALSE(HasPhrase(*mac));
 
   // Nor is it the phrase of a device that is in no group.
   rust::Box<core::SyncSession> off =
       core::sync_join_typed("1234 5678", "https://sync.example/", "l", "L", "linux", kNow);
   EXPECT_FALSE(off->is_the_groups_phrase(third));
   EXPECT_FALSE(off->is_leaving());
+}
+
+// `saved`, a session's state, as if its user had been told of nothing and nothing was made there.
+std::string ToldNothing(const std::string& saved) {
+  // Without it, a large whole number would come back with a fraction.
+  constexpr int kWhole = base::OPTIONS_OMIT_DOUBLE_TYPE_PRESERVATION;
+  std::optional<base::DictValue> state = base::JSONReader::ReadDict(saved, base::JSON_PARSE_RFC);
+  CHECK(state);
+  std::optional<base::DictValue> engine =
+      base::JSONReader::ReadDict(*state->FindString("engine"), base::JSON_PARSE_RFC);
+  CHECK(engine);
+  for (const char* field : {"told", "made_here"}) {
+    CHECK(engine->contains(field));
+    engine->Set(field, base::DictValue()
+                           .Set("devices", base::ListValue())
+                           .Set("phrase", base::Value()));
+  }
+  state->Set("engine", base::WriteJsonWithOptions(*engine, kWhole).value());
+  return base::WriteJsonWithOptions(*state, kWhole).value();
+}
+
+// Where the phrase and the devices came from, and what this device's user hasn't been told of.
+TEST(CoreBridgeTest, SyncSessionSaysWhereThingsCameFrom) {
+  constexpr uint64_t kNow = 1'800'000'000'000;
+  rust::Box<core::SyncSession> mac = core::sync_start_group("mac", "MacBook", "macos", kNow);
+  EXPECT_TRUE(mac->phrase(kNow).key.empty());
+  EXPECT_EQ(mac->phrase(kNow).came.at, -1);
+  mac->recovery_start();
+  mac->recovery_added(true, 204, rust::Vec<core::SyncHeader>(), {}, kNow);
+  const std::string key(mac->phrase(kNow).key);
+  EXPECT_FALSE(key.empty());
+  EXPECT_EQ(mac->phrase(kNow).came.at, static_cast<int64_t>(kNow));
+
+  rust::Box<core::SyncSession> laptop = LetIn(*mac, "laptop", kNow + 1);
+  for (const core::SyncDevice& device : mac->devices(kNow + 2)) {
+    if (!device.this_device) {
+      EXPECT_EQ(device.added.by, core::SyncMaker::ThisDevice);
+      EXPECT_EQ(device.added.at, static_cast<int64_t>(kNow + 1));
+    }
+  }
+  // Made and let in here: nothing to tell, and telling changes nothing.
+  const core::SyncNews news = mac->news(kNow + 2);
+  EXPECT_TRUE(news.phrase.key.empty());
+  EXPECT_TRUE(news.devices.empty());
+  EXPECT_FALSE(mac->tell_phrase("another"));
+  EXPECT_FALSE(mac->tell_devices(ToRustStrings({"nobody"})));
+
+  // With none of that known here, both are news until the user is told, which is saved.
+  const std::string saved = ToldNothing(std::string(mac->save()));
+  rust::Box<core::SyncSession> other = core::sync_load(saved, mac->secrets());
+  ASSERT_EQ(std::string(other->load_error()), "");
+  const core::SyncNews due = other->news(kNow + 2);
+  EXPECT_EQ(std::string(due.phrase.key), key);
+  ASSERT_EQ(due.devices.size(), 1u);
+  EXPECT_EQ(std::string(due.devices[0].id), "laptop");
+  other->take_changed();
+  EXPECT_FALSE(other->tell_phrase("another"));
+  EXPECT_FALSE(other->take_changed());
+  EXPECT_TRUE(other->tell_phrase(key));
+  EXPECT_TRUE(other->tell_devices(ToRustStrings({"laptop"})));
+  other = core::sync_load(other->save(), other->secrets());
+  EXPECT_TRUE(other->news(kNow + 2).phrase.key.empty());
+  EXPECT_TRUE(other->news(kNow + 2).devices.empty());
+
+  // Removing a phrase by name: only that one.
+  EXPECT_EQ(std::string(mac->recovery_remove("another", kNow + 3).method), "");
+  EXPECT_FALSE(mac->phrase(kNow + 3).key.empty());
+  EXPECT_EQ(std::string(mac->recovery_remove(key, kNow + 3).method), "DELETE");
+  EXPECT_TRUE(mac->phrase(kNow + 3).key.empty());
+
+  rust::Box<core::SyncSession> off =
+      core::sync_join_typed("1234 5678", "https://sync.example/", "l", "L", "linux", kNow);
+  EXPECT_TRUE(off->phrase(kNow).key.empty());
+  EXPECT_TRUE(off->news(kNow).devices.empty());
+  EXPECT_FALSE(off->tell_phrase(key));
 }
 
 // The browser lock's rule: its values, and which way it answers.

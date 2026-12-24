@@ -6,12 +6,15 @@ package app.littlebrowser.lb.shell;
 
 import android.content.Context;
 
+import org.chromium.base.Callback;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.ui.modaldialog.DialogDismissalCause;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogManager.ModalDialogType;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modelutil.PropertyModel;
+
+import app.littlebrowser.lb.lock.BrowserLock;
 
 /**
  * A question before something that can't be undone (deleting a space or a profile), in Chromium's
@@ -51,6 +54,68 @@ final class ConfirmPrompt {
                 declined);
     }
 
+    /** What takes the device's unlock: {@code done} gets whether the user unlocked. */
+    interface Attempt {
+        void run(Callback<Boolean> done);
+    }
+
+    /**
+     * A question whose action takes the device's unlock: it stays until the user unlocks, to be
+     * answered again if that is closed or fails. {@code declined} runs when it closes any other
+     * way.
+     */
+    static PropertyModel showUntilUnlocked(
+            Context context,
+            ModalDialogManager dialogs,
+            String title,
+            String message,
+            String action,
+            Attempt attempt,
+            Runnable declined) {
+        return show(
+                dialogs,
+                untilUnlocked(dialogs, attempt, declined),
+                title,
+                message,
+                action,
+                context.getString(R.string.lb_cancel));
+    }
+
+    /**
+     * What the buttons of such a dialog do. The unlock's own question goes with it: what it was
+     * asked for is gone.
+     */
+    static ModalDialogProperties.Controller untilUnlocked(
+            ModalDialogManager dialogs, Attempt attempt, Runnable declined) {
+        return new ModalDialogProperties.Controller() {
+            private boolean mAsking;
+            private boolean mDone;
+
+            @Override
+            public void onClick(PropertyModel m, int buttonType) {
+                if (buttonType != ModalDialogProperties.ButtonType.POSITIVE) {
+                    dialogs.dismissDialog(m, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+                    return;
+                }
+                if (mAsking) return;
+                mAsking = true;
+                attempt.run(
+                        unlocked -> {
+                            mAsking = false;
+                            if (!unlocked) return;
+                            mDone = true;
+                            dialogs.dismissDialog(m, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
+                        });
+            }
+
+            @Override
+            public void onDismiss(PropertyModel m, int dismissalCause) {
+                if (mAsking) BrowserLock.cancelQuestion();
+                if (!mDone) declined.run();
+            }
+        };
+    }
+
     /**
      * As above, with {@code decline} for the other button's word in place of Cancel: Back, for a
      * question that returns to the one before it.
@@ -85,6 +150,16 @@ final class ConfirmPrompt {
                         if (!mConfirmed) declined.run();
                     }
                 };
+        return show(dialogs, controller, title, message, action, decline);
+    }
+
+    private static PropertyModel show(
+            ModalDialogManager dialogs,
+            ModalDialogProperties.Controller controller,
+            String title,
+            String message,
+            String action,
+            String decline) {
         PropertyModel model =
                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
                         .with(ModalDialogProperties.CONTROLLER, controller)

@@ -1232,7 +1232,7 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   put on the store off again. Making a new phrase, or removing it, starts a new epoch and takes the
   old token off the store, so the old phrase opens nothing newer; removing it sets the group's
   recovery fields to null (`core/lb-core/src/sync/recovery.rs`).
-  *Not built yet:* **who made it, and telling the other devices.** Making a phrase takes the
+  **Who made it, and telling the other devices.** Making a phrase takes the
   device's unlock (§7.14), so a stolen device isn't enough on its own. A version changed to skip
   that, or a device with no screen lock, still makes one, and can then leave the group with its
   phrase still good; so the other devices tell their user (ux.md, "Device unlock").
@@ -1249,7 +1249,7 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
     then. It is `remove_recovery`: a new epoch, which goes neither to the phrase nor to a device
     that left.
 
-  *Not built yet:* **telling the other devices of a new one.** Letting a device in takes the unlock
+- **Telling the other devices of a new one.** Letting a device in takes the unlock
   too, at the yes that sends the welcome (§8.6); without it, a stolen device could let another in
   instead of making a phrase, and that one would stay after the stolen one's removal. The other
   devices tell their user of it for the same reason as of a phrase, and by the same rules:
@@ -1265,8 +1265,11 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
     one it let in. Without the field (the group's first device, or one let in by an older version)
     the notice says neither. Both are what a device says, as with a phrase: a hint to the user, by
     which the notice decides nothing.
-  - Its removal is `remove`, as from the list, so it ends the phrase and takes its token off the
-    store.
+  - Its removal is as from the list, so it ends the phrase and takes its token off the store. But
+    for a device that left or was removed meanwhile it does nothing (`remove_told_of`), so an old
+    notice ends no newer phrase.
+- **Joining takes the unlock too** (§7.14), and so does restoring: what the device has goes to the
+  group, which could be one of whoever holds the device.
 - **Losing devices.** Losing some devices loses nothing: each device holds the full data and the
   keys. Losing every device without a phrase loses the synced data; that's the price of us
   holding nothing readable, and the UI says so plainly.
@@ -1435,7 +1438,7 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Android | Chromium with our privacy patches and app ID: build scripts, a patch check and build jobs in CI for arm64 (merge requests that touch the browser) and x64 (manual; Intel and AMD Chromebooks), on the `lb-linux-build` runner. It links our C++ tree, applies the engine patches every Chromium platform shares (`chromium/`), and has the engine's features: the ad blocker with element hiding and its per-site Ads switch, tracking parameters, Safe Browsing (standard, on the desktop's local database) and the shared privacy defaults. `android-arm64` and `android-x64` build it and run its Robolectric tests, and the engine features work on a phone emulator. The shell has spaces, the bottom bar, search, the home, Peek, the little window, first run's password-manager question, a window per profile (reopened with its tabs, one entry in Recents), the tablet sidebar on vertical tabs, bookmarks file import, auto-archive, auto-PiP for any playing video, sync and Send to device; what is left of parity with macOS is in [android-ui.md](android-ui.md), in the order it is built |
 | Sync store (`server/sync-store/`) | Built and tested: the protocol over a storage trait, the standalone store on disk, and the AWS storage with its Lambda functions; CI deploys it. Little Browser's dev and prod stores run on AWS |
 | Sync in the browser | lb-core has all of it (records, files and keys, the engine, the sync store's client and checks, pairing by a typed code, the recovery phrase and restoring from it, mirrors); the shared Chromium layer has the session over BoringSSL, the service with its files and checks, and profiles, bookmarks, spaces and each space's pinned tabs, pinned groups, today tabs and today groups, the archive, pages sent to a device, each profile's search engine, ads and auto-PiP settings, the auto-archive setting, addresses, history and (desktop only) the extensions list mirrored, run on macOS against a local store (`--lb-sidebar-demo=sync`, and `=sync-pins`, `=sync-profiles`, `=sync-settings`, `=sync-tabs`, `=sync-send` and `=sync-kinds` with two Macs). On macOS, Settings → Sync (from Sync in Settings' menu or the command bar's "Sync"); on Android, Settings → Sync: on both, turning sync on and off, the devices, renaming and removing one, adding a device with an 8-digit code and joining a group by typing one, when this device last synced and a switch for each kind of data (`=sync-data`), the recovery phrase (made, replaced or removed, and offered after Turn on sync) and restoring a group from it (`=sync-phrase` and `=sync-restore` with two Macs), and Send to device. Not yet: own storage |
-| Device unlock, the notices of a new recovery phrase or device, and the browser lock (§7.14, §8.7) | Specified, not built on any platform |
+| Device unlock, the notices of a new recovery phrase or device, and the browser lock (§7.14, §8.7) | On macOS and Android: lb-core has when the browser is locked and which notices are due, the shared Chromium layer the unlock (Chromium's authenticator on Android, Local Authentication on macOS), and each shell its lock screen, notices, setting and first-run question |
 | iOS | Not started |
 
 The order of work is desktop, then Android (android-ui.md, "Order of work"), then iOS.

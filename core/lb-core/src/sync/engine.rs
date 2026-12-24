@@ -69,6 +69,7 @@ use super::pairing::{GroupKey, Hello, KnownDevice, WELCOME_KEYS_MAX};
 use super::profiles;
 use super::records::{is_expired, Kind, Record, RecordSet, TOMBSTONE_MILLIS, VALUE};
 use super::store::{b64, key_from, new_file_name, FileEntry};
+use super::told::{Came, Maker, News, PhraseInfo, Told, LET_IN_BY_PHRASE};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 /// A device that hasn't synced for this long is inactive: the files of older epochs stop waiting
@@ -165,8 +166,9 @@ pub const DEVICE_PUBLIC_KEY: &str = "public_key";
 pub const DEVICE_TOKEN_HASH: &str = "token_hash";
 /// `true` once the device turned sync off.
 pub const DEVICE_LEFT: &str = "left";
-/// The id of the device that let this one in; missing on a group's first device and on one let
-/// in by a device from before it was written. Only that device seals it the key of an epoch that
+/// The id of the device that let this one in, or [`LET_IN_BY_PHRASE`] on one restored from the
+/// recovery phrase; missing on a group's first device and on one let in by a device from before it
+/// was written. Only that device seals it the key of an epoch that
 /// began while it was being let in ([`Engine::give_again`]).
 pub const DEVICE_LET_IN_BY: &str = "let_in_by";
 /// The newest sync file format version the device reads (file.rs); missing on a device from
@@ -320,6 +322,8 @@ pub struct DeviceInfo {
     pub inactive: bool,
     /// Its clock runs more than a day ahead, as its newest read marker says.
     pub wrong_clock: bool,
+    /// Who let it in, and when.
+    pub added: Came,
 }
 
 /// Why saved state couldn't be loaded.
@@ -494,6 +498,12 @@ pub struct Engine {
     settling: Bases,
     /// The mirrors that reported a change since this session began.
     reported: BTreeSet<String>,
+    /// The phrase and devices this device's user knows of ([`Engine::news`]); `None` until this
+    /// device has read the group once: what is there then is no news.
+    told: Option<Told>,
+    /// The phrase made on this device last, and the devices it let in, as it knows itself: the
+    /// group's records only say so ([`Engine::came`]).
+    made_here: Told,
 }
 
 impl Engine {
@@ -550,6 +560,8 @@ impl Engine {
             settled: Bases::new(),
             settling: Bases::new(),
             reported: BTreeSet::new(),
+            told: None,
+            made_here: Told::default(),
         }
     }
 
@@ -1578,6 +1590,8 @@ impl Engine {
         self.count_member(&hello.device, now);
         self.note_device(&hello.device);
         self.vouched.insert(hello.device.clone());
+        self.made_here.devices.insert(hello.device.clone());
+        self.tell_devices(std::slice::from_ref(&hello.device));
     }
 
     /// Notes the public key and the store token's hash of the device whose record is `id`, each
@@ -1745,6 +1759,7 @@ impl Engine {
                     last_synced,
                     inactive: last_synced.is_some_and(|t| t.saturating_add(INACTIVE_MILLIS) < now),
                     wrong_clock: self.clock_ahead(&r.id, now),
+                    added: self.device_came(r, now),
                 }
             })
             .collect();
@@ -1772,8 +1787,10 @@ impl Engine {
     /// new epoch without it. The group's recovery phrase ends with it: any device can make one, and
     /// write its record under any device's name, so whoever has a stolen one could have made it
     /// there, to read the group with it after this. Answers the device's store token's hash, for
-    /// the shell to take off the sync store (`Group::remove_token`); `None` when there is no such
-    /// device, or it is this one.
+    /// the shell to take off the sync store (`Group::remove_token`); `None`, and nothing changes,
+    /// when there is no such device, it was removed already (the phrase the group has since is a
+    /// newer one), or it is this one. One that left by itself is removed all the same: it may have
+    /// made the phrase before.
     ///
     /// A device can write anything as the hash into its own record, another device's among it:
     /// what isn't a hash, or is another's, isn't answered (an empty one is). Its real token goes
@@ -1785,13 +1802,172 @@ impl Engine {
         let record = self
             .records
             .get(device)
-            .filter(|r| r.kind == Kind::Device)?;
+            .filter(|r| r.kind == Kind::Device && !r.is_deleted())?;
         let token_hash = self.token_hash_of(record).unwrap_or_default().to_string();
         self.delete(device, Kind::Device, now);
         self.end_phrase();
         self.removal = Some(Removal::default());
         let gone = self.is_gone_token(&token_hash, now);
         Some(if gone { token_hash } else { String::new() })
+    }
+
+    /// [`Engine::remove`] for a device a notice is about: `None`, and nothing changes, also when it
+    /// left by itself meanwhile, as the notice may be older than the phrase the group has.
+    pub fn remove_told_of(&mut self, device: &str, now: u64) -> Option<String> {
+        self.records.get(device).filter(|r| !self.has_left(r))?;
+        self.remove(device, now)
+    }
+
+    // ------------------------------------------------------------------- what the user knows
+
+    /// What the group has now, as a device whose user knows of all of it.
+    fn all_there_is(&self) -> Told {
+        Told {
+            phrase: self.recovery_public_key().map(str::to_string),
+            devices: self.other_devices(),
+        }
+    }
+
+    fn other_devices(&self) -> BTreeSet<String> {
+        let others = self.records.live().filter(|r| r.id != self.device());
+        others
+            .filter(|r| r.kind == Kind::Device && !self.has_left(r))
+            .map(|r| r.id.clone())
+            .collect()
+    }
+
+    /// After reading the group whole: the first time, everything there is known; later, a device
+    /// that is gone is known no more, so one that comes back is news.
+    fn settle_told(&mut self, now: u64) {
+        if !self.has_read_all() {
+            return;
+        }
+        let there = self.other_devices();
+        self.made_here.devices.retain(|id| there.contains(id));
+        if let Some(told) = &mut self.told {
+            told.devices.retain(|id| there.contains(id));
+        } else if !self.awaits_group(now) {
+            self.told = Some(self.all_there_is());
+        }
+    }
+
+    /// Whether this device was let in while the one that let it in is still uploading the group: it
+    /// finds nobody there, or only others let in then. Not for longer than a day after the group
+    /// knew of it: that device's record may have gone for good.
+    fn awaits_group(&self, now: u64) -> bool {
+        let long_known = self
+            .known()
+            .is_some_and(|at| self.age_from(now) >= at.saturating_add(DAY));
+        self.was_let_in()
+            && (self.other_devices().is_empty()
+                || (!long_known && self.admitter_records().next().is_none()))
+    }
+
+    /// The recovery phrase made and the devices let in elsewhere that this device's user hasn't
+    /// been told of ([`Engine::tell_phrase`], [`Engine::tell_devices`]). Of a phrase, only one that
+    /// counts here ([`Engine::has_recovery`]): another opens nothing newer. None once this device
+    /// is out of the group or on its way.
+    pub fn news(&self, now: u64) -> News {
+        let Some(told) = self.told.as_ref().filter(|_| !self.leaving) else {
+            return News::default();
+        };
+        if self.is_removed() {
+            return News::default();
+        }
+        let phrase = self.phrase_info(now);
+        let mut devices = self.devices(now);
+        devices.retain(|d| !d.this_device && !told.devices.contains(&d.id));
+        devices.sort_by_key(|d| d.added.at.unwrap_or(u64::MAX));
+        News {
+            phrase: phrase.filter(|p| told.phrase.as_ref() != Some(&p.key)),
+            devices,
+        }
+    }
+
+    /// The user knows of the phrase whose public key is `key`, base64url. Nothing changes if the
+    /// group has another by now, whose own notice is due. Returns whether anything did.
+    pub fn tell_phrase(&mut self, key: &str) -> bool {
+        let is_it = self.recovery_public_key() == Some(key);
+        let key = Some(key.to_string());
+        match &mut self.told {
+            Some(told) if is_it && told.phrase != key => {
+                told.phrase = key;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The user knows of the devices with these ids. Returns whether anything changed.
+    pub fn tell_devices(&mut self, ids: &[String]) -> bool {
+        let there = self.other_devices();
+        let Some(told) = &mut self.told else {
+            return false;
+        };
+        let known = ids.iter().filter(|id| there.contains(*id)).cloned();
+        let before = told.devices.len();
+        told.devices.extend(known);
+        told.devices.len() != before
+    }
+
+    /// The group's recovery phrase, if it has one ([`Engine::has_recovery`]), with where and when
+    /// it was made: by the stamp of its key, which only the device that made it writes.
+    pub fn phrase_info(&self, now: u64) -> Option<PhraseInfo> {
+        let key = self.recovery_public_key().filter(|_| self.has_recovery())?;
+        let stamp = &self
+            .recovery_record()?
+            .fields
+            .get(RECOVERY_PUBLIC_KEY)?
+            .stamp;
+        let here = self.made_here.phrase.as_deref() == Some(key);
+        Some(PhraseInfo {
+            key: key.to_string(),
+            came: self.came(&stamp.device, stamp, here, now),
+        })
+    }
+
+    /// Who let in the device whose record is `r`, and when.
+    fn device_came(&self, r: &Record, now: u64) -> Came {
+        let Some(field) = r.fields.get(DEVICE_LET_IN_BY) else {
+            return Came::default();
+        };
+        let Some(by) = field.value.as_str() else {
+            return Came::default();
+        };
+        let here = self.made_here.devices.contains(&r.id);
+        self.came(by, &field.stamp, here, now)
+    }
+
+    /// Something that the device `by`, or one restored from the phrase ([`LET_IN_BY_PHRASE`]), did
+    /// at `stamp`, as its record says. Any device can say that it was this one: only what was made
+    /// `here` is ([`Engine::made_here`]). Nor does a time that is still to come say when.
+    fn came(&self, by: &str, stamp: &Stamp, here: bool, now: u64) -> Came {
+        let device = |r: &Record| {
+            Some(Maker::Device {
+                name: clean_device_name(r.text(DEVICE_NAME)?)?,
+                here: !r.is_deleted() && !self.has_left(r),
+            })
+        };
+        let record = self.records.get(by).filter(|r| r.kind == Kind::Device);
+        let maker = if by == LET_IN_BY_PHRASE {
+            Maker::Phrase
+        } else if by != self.device() {
+            record.and_then(device).unwrap_or_default()
+        } else if here {
+            Maker::ThisDevice
+        } else {
+            Maker::Unknown
+        };
+        let at = Some(stamp.millis).filter(|at| *at <= now.saturating_add(clock::MAX_AHEAD_MILLIS));
+        Came { by: maker, at }
+    }
+
+    /// This device was restored from the recovery phrase: its record says so, in place of a device
+    /// that let it in.
+    pub fn say_restored(&mut self, now: u64) {
+        let id = self.device().to_string();
+        let by = json!(LET_IN_BY_PHRASE);
+        self.edit(&id, Kind::Device, DEVICE_LET_IN_BY, by, now);
     }
 
     /// Whether `hash`, which the record of a device or phrase that was just removed gave, is one
@@ -1942,6 +2118,8 @@ impl Engine {
         self.phrase_tokens
             .insert(b64(&recovery.public), token_hash.to_string());
         self.keep_phrase(recovery);
+        self.made_here.phrase = Some(b64(&recovery.public));
+        self.tell_phrase(&b64(&recovery.public));
         self.phrase_made = Some(now);
         let old = old.filter(|old| old != token_hash);
         self.gone_phrase_token(had, old, now)
@@ -2810,13 +2988,20 @@ impl Engine {
         if self.admitter.is_none() {
             return false;
         }
-        // Its record may have given another key first, which another device wrote over its own.
-        let theirs = |r: &&Record| {
-            let said = r.text(DEVICE_PUBLIC_KEY).and_then(key_from);
-            r.kind == Kind::Device && [self.public_key_of(r), said].contains(&self.admitter)
-        };
-        let mut known = self.records.records().filter(theirs).peekable();
+        let mut known = self.admitter_records().peekable();
         known.peek().is_none() || known.any(|r| !r.is_deleted() && !self.has_left(r))
+    }
+
+    /// The records of the device that let this one in: one, or more if another device claims its
+    /// key.
+    fn admitter_records(&self) -> impl Iterator<Item = &Record> {
+        // Its record may have given another key first, which another device wrote over its own.
+        self.records.records().filter(|r| {
+            let said = r.text(DEVICE_PUBLIC_KEY).and_then(key_from);
+            self.admitter.is_some()
+                && r.kind == Kind::Device
+                && [self.public_key_of(r), said].contains(&self.admitter)
+        })
     }
 
     /// Merges a file's records, sealed under a key of `epoch`, and what it says about change files.
@@ -3039,6 +3224,7 @@ impl Engine {
             let now = self.age_from(now);
             self.read_at = Some(self.read_at.map_or(now, |at| at.max(now)));
         }
+        self.settle_told(now);
         changed
     }
 
@@ -3817,7 +4003,7 @@ impl Engine {
             .iter()
             .map(|(device, missed)| (device.clone(), json!(missed)))
             .collect();
-        json!({
+        let mut saved = json!({
             "version": 1,
             "device": self.device(),
             "clock": stamp_json(&self.clock.last()),
@@ -3858,8 +4044,10 @@ impl Engine {
             "sweep_after": self.sweep_after,
             "bases": bases_json(&self.settled),
             "mirrors": bases_json(&self.sent),
-        })
-        .to_string()
+            "told": self.told.as_ref().map(Told::save),
+        });
+        saved["made_here"] = self.made_here.save();
+        saved.to_string()
     }
 
     /// An engine from [`Engine::save`]'s state and the keys from the keychain.
@@ -4011,6 +4199,15 @@ impl Engine {
             mirrors,
             sent,
             reported: BTreeSet::new(),
+            told: match v.get("told") {
+                None | Some(Value::Null) => None,
+                Some(told) => Some(Told::load(told).ok_or_else(|| bad("told"))?),
+            },
+            // State saved before the engine kept it doesn't say.
+            made_here: match v.get("made_here") {
+                None => Told::default(),
+                Some(made) => Told::load(made).ok_or_else(|| bad("made_here"))?,
+            },
         };
         // Missing in state saved before the engine kept it: when it last wrote a snapshot or a
         // read marker, which it does after reading, so a device away for over a year when it
@@ -4030,6 +4227,10 @@ impl Engine {
         // State saved before the engine kept them: it goes on with the devices it knew.
         if v.get("vouched").is_none() {
             engine.vouched = engine.device_keys.keys().cloned().collect();
+        }
+        // State saved before the engine kept it: what the group had by then is no news.
+        if v.get("told").is_none() && engine.read_at.is_some() {
+            engine.told = Some(engine.all_there_is());
         }
         Ok(engine)
     }
@@ -13017,5 +13218,556 @@ mod tests {
             route.sync(&c, &mut a, T0 + 2 * HOUR + check * MIN);
         }
         assert_eq!(a.junk(), ["large"]);
+    }
+
+    // ------------------------------------------------------------------- what the user knows
+
+    /// Whom `e` has news of: whether of a phrase, and of which devices.
+    fn news_of(e: &Engine, now: u64) -> (bool, Vec<String>) {
+        let news = e.news(now);
+        let devices = news.devices.into_iter().map(|d| d.id).collect();
+        (news.phrase.is_some(), devices)
+    }
+
+    /// The device a, as another device says where something came from.
+    fn from_a(here: bool) -> Maker {
+        let name = "a's device".to_string();
+        Maker::Device { name, here }
+    }
+
+    const NO_NEWS: (bool, Vec<String>) = (false, Vec::new());
+
+    /// Devices a, b and c of one group, whose users know of all three.
+    fn three_told(c: &FakeCrypto, route: &mut Route) -> [Engine; 3] {
+        let mut all = synced(c, route, ["a", "b", "c"]);
+        for e in &mut all {
+            e.tell_devices(&["a", "b", "c"].map(str::to_string));
+            assert_eq!(news_of(e, T0 + HOUR), NO_NEWS, "{}", e.device());
+        }
+        all
+    }
+
+    fn sync_all(c: &FakeCrypto, route: &mut Route, all: &mut [Engine], now: u64) {
+        let mut each: Vec<&mut Engine> = all.iter_mut().collect();
+        settle(c, route, &mut each, now, 3);
+    }
+
+    fn reloaded(e: &Engine) -> Engine {
+        Engine::load(&e.save(), e.device_key().clone(), e.all_keys()).unwrap()
+    }
+
+    #[test]
+    fn a_phrase_made_elsewhere_is_news_until_the_user_answered() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        assert_eq!(news_of(&all[0], T0 + HOUR), NO_NEWS, "made here");
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let now = T0 + 2 * HOUR;
+        assert_eq!(news_of(&all[0], now), NO_NEWS, "made here");
+        for e in &all[1..] {
+            let news = e.news(now).phrase.unwrap();
+            assert_eq!(news.key, b64(&phrase.public));
+            assert_eq!(news.came.by, from_a(true));
+            assert_eq!(news.came.at, Some(T0 + HOUR));
+        }
+        let own = all[0].phrase_info(now).unwrap();
+        assert_eq!(own.came.by, Maker::ThisDevice);
+
+        // Each device asks its own user, after a restart too.
+        assert!(!all[1].tell_phrase("another"));
+        assert!(all[1].tell_phrase(&b64(&phrase.public)));
+        assert!(!all[1].tell_phrase(&b64(&phrase.public)), "once");
+        sync_all(&c, &mut route, &mut all, now);
+        assert_eq!(news_of(&reloaded(&all[1]), now), NO_NEWS);
+        assert!(news_of(&reloaded(&all[2]), now).0);
+        // The card still says where it is from.
+        let info = all[1].phrase_info(now).unwrap();
+        assert_eq!(info.came.by, from_a(true));
+
+        // A newer phrase is news again, and an answer to the old one isn't one to it.
+        let newer = DeviceKey::generate(&c);
+        all[0].set_recovery(&newer, &hash("r2"), T0 + 5 * HOUR);
+        sync_all(&c, &mut route, &mut all, T0 + 5 * HOUR);
+        assert!(!all[2].tell_phrase(&b64(&phrase.public)));
+        for e in &all[1..] {
+            let key = e.news(T0 + 6 * HOUR).phrase.unwrap().key;
+            assert_eq!(key, b64(&newer.public));
+        }
+        // Removed, it is no news any more, anywhere.
+        all[1].remove_recovery(T0 + 7 * HOUR);
+        sync_all(&c, &mut route, &mut all, T0 + 7 * HOUR);
+        for e in &all {
+            assert_eq!(news_of(e, T0 + 8 * HOUR), NO_NEWS);
+            assert_eq!(e.phrase_info(T0 + 8 * HOUR), None);
+        }
+    }
+
+    // The device that a thief has: it makes a phrase, then turns sync off to be out of the list.
+    #[test]
+    fn a_phrase_is_news_once_its_maker_left() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        route.sync(&c, &mut all[0], T0 + HOUR);
+        all[0].leave(T0 + HOUR + MIN);
+        route.sync(&c, &mut all[0], T0 + HOUR + MIN);
+        let [mut lost, b, e] = all;
+        let mut rest = [b, e];
+        sync_all(&c, &mut route, &mut rest, T0 + 2 * HOUR);
+        let now = T0 + 3 * HOUR;
+        assert_eq!(rest[0].devices(now).len(), 2);
+        for e in &rest {
+            let news = e.news(now).phrase.unwrap();
+            assert_eq!(news.came.by, from_a(false));
+        }
+        assert_eq!(news_of(&lost, now), NO_NEWS);
+        // Removing it leaves both the phrase and the device that left without the next key.
+        rest[0].remove_recovery(now);
+        sync_all(&c, &mut route, &mut rest, now);
+        let epoch = epoch_of(&rest[0]);
+        for key in [&phrase, &lost.device_key().clone()] {
+            assert!(keys_for(&c, &route, key).iter().all(|k| k.epoch < epoch));
+        }
+        route.sync(&c, &mut lost, now + HOUR);
+        assert_eq!(news_of(&lost, now + HOUR), NO_NEWS);
+    }
+
+    #[test]
+    fn a_phrase_that_does_not_count_here_is_no_news() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        // Only written into the record, with no epoch that goes to it.
+        let planted = DeviceKey::generate(&c);
+        let file = phrase_change(&c, &planted, T0 + HOUR);
+        route.put("planted", file);
+        sync_all(&c, &mut route, &mut all[1..], T0 + HOUR);
+        assert_eq!(all[1].recovery_key(), Some(planted.public));
+        assert_eq!(all[1].phrase_info(T0 + 2 * HOUR), None);
+        assert_eq!(news_of(&all[1], T0 + 2 * HOUR), NO_NEWS);
+    }
+
+    #[test]
+    fn a_device_let_in_elsewhere_is_news_until_the_user_answered() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let new = let_in(&c, &mut all[0], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let now = T0 + 2 * HOUR;
+        assert_eq!(news_of(&all[0], now), NO_NEWS, "let in here");
+        assert_eq!(news_of(&all[3], now), NO_NEWS, "the new one itself");
+        let of_new = (false, vec!["new".to_string()]);
+        for e in &all[1..3] {
+            assert_eq!(news_of(e, now), of_new);
+            let added = &e.news(now).devices[0].added;
+            assert_eq!(added.by, from_a(true));
+            assert_eq!(added.at, Some(T0 + HOUR));
+        }
+        let listed = |e: &Engine, id: &str| {
+            let devices = e.devices(now);
+            devices.into_iter().find(|d| d.id == id).unwrap().added
+        };
+        assert_eq!(listed(&all[0], "new").by, Maker::ThisDevice);
+        assert_eq!(listed(&all[0], "b"), Came::default(), "it doesn't say");
+
+        // One device's answer is its own, after a restart too; an unknown id is none.
+        assert!(!all[1].tell_devices(&["nobody".to_string()]));
+        assert!(all[1].tell_devices(&["new".to_string()]));
+        assert!(!all[1].tell_devices(&["new".to_string()]), "once");
+        sync_all(&c, &mut route, &mut all, now);
+        assert_eq!(news_of(&reloaded(&all[1]), now), NO_NEWS);
+        assert_eq!(news_of(&reloaded(&all[2]), now), of_new);
+
+        // Removed, it is no news any more.
+        all[1].remove("new", T0 + 4 * HOUR);
+        sync_all(&c, &mut route, &mut all[..3], T0 + 4 * HOUR);
+        assert_eq!(news_of(&all[2], T0 + 5 * HOUR), NO_NEWS);
+    }
+
+    /// `e` as it is once its user has been told of nothing, and nothing was made there.
+    fn told_nothing(e: &Engine) -> Engine {
+        let mut saved: Value = serde_json::from_str(&e.save()).unwrap();
+        for field in ["told", "made_here"] {
+            saved[field] = Told::default().save();
+        }
+        Engine::load(&saved.to_string(), e.device_key().clone(), e.all_keys()).unwrap()
+    }
+
+    #[test]
+    fn devices_are_news_in_the_order_they_came_with_those_of_unknown_date_last() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        for (n, id) in ["z", "m"].into_iter().enumerate() {
+            let now = T0 + (n as u64 + 1) * HOUR;
+            let new = let_in(&c, &mut all[0], id, now);
+            all.push(new);
+            sync_all(&c, &mut route, &mut all, now);
+        }
+        // How b and c came isn't known.
+        let devices = news_of(&told_nothing(&all[0]), T0 + 9 * HOUR).1;
+        assert_eq!(devices[..2], ["z", "m"]);
+        assert_eq!(devices.len(), 4);
+    }
+
+    #[test]
+    fn a_device_that_left_is_news_when_it_is_back() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        all[2].leave(T0 + HOUR);
+        route.sync(&c, &mut all[2], T0 + HOUR);
+        sync_all(&c, &mut route, &mut all[..2], T0 + 2 * HOUR);
+        assert_eq!(all[0].devices(T0 + 3 * HOUR).len(), 2);
+        assert_eq!(news_of(&all[0], T0 + 3 * HOUR), NO_NEWS);
+        // Whoever has b says that c never left.
+        let at = T0 + 4 * HOUR;
+        all[1].edit("c", Kind::Device, DEVICE_LEFT, json!(false), at);
+        route.sync(&c, &mut all[1], at);
+        route.sync(&c, &mut all[0], at);
+        assert_eq!(news_of(&all[0], at), (false, vec!["c".to_string()]));
+    }
+
+    #[test]
+    fn a_device_that_joins_has_no_news_of_what_is_there() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let phrase = DeviceKey::generate(&c);
+        all[1].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let new = let_in(&c, &mut all[0], "new", T0 + 2 * HOUR);
+        assert_eq!(news_of(&new, T0 + 2 * HOUR), NO_NEWS, "nothing read yet");
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + 2 * HOUR);
+        assert!(all[3].has_recovery());
+        assert_eq!(all[3].devices(T0 + 3 * HOUR).len(), 4);
+        assert_eq!(news_of(&all[3], T0 + 3 * HOUR), NO_NEWS);
+    }
+
+    #[test]
+    fn state_from_before_it_was_kept_has_no_news_of_what_is_there() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        let new = let_in(&c, &mut all[0], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let old = |e: &Engine| {
+            let mut saved: Value = serde_json::from_str(&e.save()).unwrap();
+            saved.as_object_mut().unwrap().remove("told");
+            saved.as_object_mut().unwrap().remove("made_here");
+            let saved = saved.to_string();
+            Engine::load(&saved, e.device_key().clone(), e.all_keys()).unwrap()
+        };
+        assert_eq!(news_of(&all[1], T0 + 2 * HOUR), (true, vec!["new".into()]));
+        let mut updated = old(&all[1]);
+        assert_eq!(news_of(&updated, T0 + 2 * HOUR), NO_NEWS);
+        // What comes from then on is, before its first check too.
+        let newer = let_in(&c, &mut all[0], "newer", T0 + 3 * HOUR);
+        route.sync(&c, &mut all[0], T0 + 3 * HOUR);
+        route.sync(&c, &mut updated, T0 + 3 * HOUR);
+        let of_newer = (false, vec!["newer".to_string()]);
+        assert_eq!(news_of(&updated, T0 + 4 * HOUR), of_newer);
+        // One that had never read the group takes what its first check brings.
+        assert_eq!(old(&newer).told, None);
+        for field in ["told", "made_here"] {
+            for broken in [json!(1), json!({"phrase": 2, "devices": []})] {
+                let mut saved: Value = serde_json::from_str(&all[1].save()).unwrap();
+                saved[field] = broken;
+                let e = &all[1];
+                let loaded = Engine::load(&saved.to_string(), e.device_key().clone(), e.all_keys());
+                assert_eq!(loaded.unwrap_err(), LoadError(field.to_string()));
+            }
+        }
+    }
+
+    // Every device can write any record, so what one says of another may be made up.
+    #[test]
+    fn where_a_device_came_from_is_only_what_its_record_says() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        let now = T0 + HOUR;
+        let late = now + clock::MAX_AHEAD_MILLIS + 1;
+        for (by, stamp, expected) in [
+            (json!("a"), now, (from_a(true), Some(now))),
+            (json!("b"), now, (Maker::Unknown, Some(now))),
+            (json!("nobody"), now, (Maker::Unknown, Some(now))),
+            (json!(LET_IN_BY_PHRASE), now, (Maker::Phrase, Some(now))),
+            (json!("a"), late, (from_a(true), None)),
+            (Value::Null, now, (Maker::Unknown, None)),
+        ] {
+            let mut b = all[1].clone();
+            let id = "ghost";
+            let at = Stamp::new(stamp, 0, "c");
+            let key = json!(b64(&DeviceKey::generate(&c).public));
+            for (field, value) in [(DEVICE_PUBLIC_KEY, key), (DEVICE_LET_IN_BY, by.clone())] {
+                b.records.set(id, Kind::Device, field, value, at.clone());
+            }
+            let news = b.news(now);
+            assert_eq!(news.devices.len(), 1, "{by}");
+            let added = news.devices[0].added.clone();
+            assert_eq!((added.by, added.at), expected, "{by}");
+        }
+        // A phrase stamped as this device's, which it never made.
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), now);
+        sync_all(&c, &mut route, &mut all, now);
+        let b = &mut all[1];
+        let field = b.records.get(RECOVERY_RECORD).unwrap().fields[RECOVERY_PUBLIC_KEY].clone();
+        let theirs = Stamp::new(field.stamp.millis + 1, 0, "b");
+        let id = RECOVERY_RECORD;
+        b.records
+            .set(id, Kind::Recovery, RECOVERY_PUBLIC_KEY, field.value, theirs);
+        assert_eq!(b.news(now + HOUR).phrase.unwrap().came.by, Maker::Unknown);
+    }
+
+    #[test]
+    fn several_new_devices_come_in_order() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        for (name, at) in [("z", T0 + HOUR), ("y", T0 + 2 * HOUR), ("x", T0 + 3 * HOUR)] {
+            let new = let_in(&c, &mut all[0], name, at);
+            all.push(new);
+        }
+        sync_all(&c, &mut route, &mut all, T0 + 3 * HOUR);
+        let expected = ["z", "y", "x"].map(str::to_string).to_vec();
+        assert_eq!(news_of(&all[1], T0 + 4 * HOUR), (false, expected.clone()));
+        assert!(all[1].tell_devices(&expected[..2]));
+        assert_eq!(news_of(&all[1], T0 + 4 * HOUR), (false, vec!["x".into()]));
+    }
+
+    // The notice of a device can be open while another device removes it and makes a new phrase.
+    #[test]
+    fn removing_a_device_already_removed_changes_nothing() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let new = let_in(&c, &mut all[0], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        all[0].remove("new", T0 + 2 * HOUR);
+        sync_all(&c, &mut route, &mut all[..3], T0 + 2 * HOUR);
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + 3 * HOUR);
+        sync_all(&c, &mut route, &mut all[..3], T0 + 3 * HOUR);
+        let epoch = epoch_of(&all[1]);
+        assert_eq!(all[1].remove("new", T0 + 4 * HOUR), None);
+        sync_all(&c, &mut route, &mut all[..3], T0 + 4 * HOUR);
+        for e in &all[..3] {
+            assert!(e.has_recovery(), "{}", e.device());
+            assert_eq!(epoch_of(e), epoch, "{}", e.device());
+        }
+    }
+
+    // It may have made the phrase before it left, and removing it says that the phrase ends.
+    #[test]
+    fn removing_a_device_that_left_still_ends_the_phrase() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        let phrase = DeviceKey::generate(&c);
+        all[2].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        route.sync(&c, &mut all[2], T0 + HOUR);
+        all[2].leave(T0 + 2 * HOUR);
+        route.sync(&c, &mut all[2], T0 + 2 * HOUR);
+        sync_all(&c, &mut route, &mut all[..2], T0 + 2 * HOUR);
+        assert!(all[1].has_recovery());
+        assert!(all[1].remove("c", T0 + 3 * HOUR).is_some());
+        sync_all(&c, &mut route, &mut all[..2], T0 + 3 * HOUR);
+        assert!(!all[0].has_recovery() && !all[1].has_recovery());
+    }
+
+    #[test]
+    fn an_old_notice_of_a_device_that_left_ends_no_newer_phrase() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        all[2].leave(T0 + HOUR);
+        route.sync(&c, &mut all[2], T0 + HOUR);
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + 2 * HOUR);
+        sync_all(&c, &mut route, &mut all[..2], T0 + 2 * HOUR);
+        assert_eq!(all[1].remove_told_of("c", T0 + 3 * HOUR), None);
+        assert_eq!(all[1].remove_told_of("nobody", T0 + 3 * HOUR), None);
+        sync_all(&c, &mut route, &mut all[..2], T0 + 3 * HOUR);
+        assert!(all[0].has_recovery() && all[1].has_recovery());
+        // One still there goes, and the phrase with it.
+        assert!(all[1].remove_told_of("a", T0 + 4 * HOUR).is_some());
+        assert!(!all[1].has_recovery());
+    }
+
+    // Two let in while the first device is still uploading: one reads the other's record first.
+    #[test]
+    fn a_device_let_in_beside_another_waits_for_the_one_that_let_it_in() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut new = let_in(&c, &mut a, "new", T0 + MIN);
+        let mut other = let_in(&c, &mut a, "other", T0 + MIN);
+        route.sync(&c, &mut other, T0 + 2 * MIN);
+        route.sync(&c, &mut new, T0 + 2 * MIN);
+        assert_eq!(new.other_devices(), BTreeSet::from(["other".to_string()]));
+        assert_eq!(new.told, None);
+        // Its record never comes: a day after the group knew of it, what is there is known.
+        let mut alone = new.clone();
+        alone.known_at = Some(T0 + 2 * MIN);
+        alone.settle_told(T0 + 2 * MIN + DAY - 1);
+        assert_eq!(alone.told, None);
+        alone.settle_told(T0 + 2 * MIN + DAY);
+        assert_eq!(alone.told, Some(alone.all_there_is()));
+        let all = &mut [&mut a, &mut new, &mut other];
+        settle(&c, &mut route, all, T0 + 3 * MIN, 3);
+        assert_eq!(new.other_devices().len(), 2);
+        assert_eq!(news_of(&new, T0 + HOUR), NO_NEWS);
+        assert_eq!(news_of(&other, T0 + HOUR), NO_NEWS);
+    }
+
+    // The first device's own records are still on their way up when the second one reads.
+    #[test]
+    fn the_device_that_let_this_one_in_is_no_news_however_late_its_records_come() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut new = let_in(&c, &mut a, "new", T0 + MIN);
+        route.sync(&c, &mut new, T0 + 2 * MIN);
+        assert_eq!(news_of(&new, T0 + 2 * MIN), NO_NEWS);
+        settle(&c, &mut route, &mut [&mut a, &mut new], T0 + 3 * MIN, 3);
+        assert_eq!(new.devices(T0 + HOUR).len(), 2);
+        assert_eq!(news_of(&new, T0 + HOUR), NO_NEWS);
+        // One let in after that is news.
+        let mut later = let_in(&c, &mut a, "later", T0 + HOUR);
+        let all = &mut [&mut a, &mut new, &mut later];
+        settle(&c, &mut route, all, T0 + HOUR, 3);
+        assert_eq!(news_of(&new, T0 + 2 * HOUR), (false, vec!["later".into()]));
+    }
+
+    // The answer to a notice isn't the making of what it is about, whatever a record says.
+    #[test]
+    fn only_what_was_made_here_is_said_to_be() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let phrase = DeviceKey::generate(&c);
+        all[0].set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        let new = let_in(&c, &mut all[0], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let now = T0 + 2 * HOUR;
+        // Both are said to be b's work, whose user knows of them and was told by a welcome too.
+        let b = &mut all[1];
+        assert!(b.tell_phrase(&b64(&phrase.public)));
+        assert!(b.tell_devices(&["new".to_string()]));
+        b.vouched.insert("new".into());
+        let at = Stamp::new(now, 0, "b");
+        let key = json!(b64(&phrase.public));
+        let (id, kind) = (RECOVERY_RECORD, Kind::Recovery);
+        b.records
+            .set(id, kind, RECOVERY_PUBLIC_KEY, key, at.clone());
+        b.records
+            .set("new", Kind::Device, DEVICE_LET_IN_BY, json!("b"), at);
+        let added = |e: &Engine| {
+            let mut devices = e.devices(now + HOUR).into_iter();
+            devices.find(|d| d.id == "new").unwrap().added.by
+        };
+        assert_eq!(b.phrase_info(now + HOUR).unwrap().came.by, Maker::Unknown);
+        assert_eq!(added(b), Maker::Unknown);
+        // The one that made and let them in still knows after a restart.
+        let a = reloaded(&all[0]);
+        assert_eq!(a.phrase_info(now).unwrap().came.by, Maker::ThisDevice);
+        assert_eq!(added(&a), Maker::ThisDevice);
+    }
+
+    #[test]
+    fn a_device_that_does_not_say_when_it_came_is_last() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route);
+        let b = &mut all[1];
+        for (id, at) in [
+            ("1", None),
+            ("2", Some(T0 + 2 * HOUR)),
+            ("3", Some(T0 + HOUR)),
+        ] {
+            let key = json!(b64(&DeviceKey::generate(&c).public));
+            let stamp = Stamp::new(T0 + HOUR, 0, "a");
+            b.records
+                .set(id, Kind::Device, DEVICE_PUBLIC_KEY, key, stamp);
+            if let Some(at) = at {
+                let stamp = Stamp::new(at, 0, "a");
+                b.records
+                    .set(id, Kind::Device, DEVICE_LET_IN_BY, json!("a"), stamp);
+            }
+        }
+        let expected = ["3", "2", "1"].map(str::to_string).to_vec();
+        assert_eq!(news_of(b, T0 + 3 * HOUR), (false, expected));
+    }
+
+    // Who let a device in: its name as a typed one is cleaned, gone once it was removed, and never
+    // the name of a record of another kind.
+    #[test]
+    fn a_makers_name_is_cleaned_and_says_whether_it_is_still_there() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let new = let_in(&c, &mut all[2], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let now = T0 + 2 * HOUR;
+        let by = |e: &Engine| e.news(now).devices[0].added.by.clone();
+        let b = &mut all[1];
+        let name = |name: &str, here| Maker::Device {
+            name: name.to_string(),
+            here,
+        };
+        assert_eq!(by(b), name("c's device", true));
+        b.edit("c", Kind::Device, DEVICE_NAME, json!("  Pixel\n9 "), now);
+        assert_eq!(by(b), name("Pixel 9", true));
+        b.edit("c", Kind::Device, DEVICE_NAME, json!("\n"), now);
+        assert_eq!(by(b), Maker::Unknown);
+        b.edit("c", Kind::Device, DEVICE_NAME, json!("Pixel"), now);
+        b.delete("c", Kind::Device, now);
+        assert_eq!(by(b), name("Pixel", false));
+        let folder = json!("folder");
+        b.edit("folder", Kind::Setting, DEVICE_NAME, folder.clone(), now);
+        b.edit("new", Kind::Device, DEVICE_LET_IN_BY, folder, now);
+        assert_eq!(by(b), Maker::Unknown);
+        // Nor is a record that isn't a device's a new device.
+        assert_eq!(news_of(b, now).1, ["new"]);
+        // A clock a little ahead still says when.
+        let at = now + clock::MAX_AHEAD_MILLIS;
+        let stamp = Stamp::new(at, 0, "c");
+        b.records
+            .set("new", Kind::Device, DEVICE_LET_IN_BY, json!("c"), stamp);
+        assert_eq!(b.news(now).devices[0].added.at, Some(at));
+    }
+
+    #[test]
+    fn a_device_out_of_the_group_has_no_news() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut all = three_told(&c, &mut route).to_vec();
+        let new = let_in(&c, &mut all[0], "new", T0 + HOUR);
+        all.push(new);
+        sync_all(&c, &mut route, &mut all, T0 + HOUR);
+        let (now, of_new) = (T0 + 2 * HOUR, (false, vec!["new".to_string()]));
+        assert_eq!(news_of(&all[1], now), of_new);
+        all[1].leave(now);
+        assert_eq!(news_of(&all[1], now), NO_NEWS);
+        assert_eq!(news_of(&all[2], now), of_new);
+        all[2].delete("c", Kind::Device, now);
+        assert!(all[2].is_removed());
+        assert_eq!(news_of(&all[2], now), NO_NEWS);
     }
 }

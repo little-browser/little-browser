@@ -32,7 +32,9 @@
 #include "lb/browser/sync/send_to_device.h"
 #include "lb/browser/sync/sent_tabs.h"
 #include "lb/browser/sync/sync_data.h"
+#include "lb/browser/sync/sync_news.h"
 #include "lb/browser/sync/sync_service.h"
+#include "lb/browser/unlock/system_unlock.h"
 #include "url/gurl.h"
 
 namespace lb {
@@ -85,6 +87,56 @@ class JavaSentTabsShell : public SentTabsShell {
                           tab.tab);
   }
 };
+
+// The notice up now, or last up: Java has its text, and answers it here.
+SyncNotice& ShownNotice() {
+  static base::NoDestructor<SyncNotice> notice;
+  return *notice;
+}
+
+// Gives a Callback<Boolean> the answer.
+base::OnceCallback<void(bool)> GiveAnswer(const JavaRef<jobject>& done) {
+  return base::BindOnce(
+      [](const ScopedJavaGlobalRef<jobject>& done, bool answer) {
+        base::android::RunBooleanCallbackAndroid(done, answer);
+      },
+      ScopedJavaGlobalRef<jobject>(done));
+}
+
+// Asks for the unlock over `activity` before this device joins a group, then tells `unlocked`
+// whether it came, and goes on with `join`.
+void JoinOnceUnlocked(const JavaRef<jobject>& activity,
+                      const JavaRef<jobject>& unlocked,
+                      base::OnceCallback<void(UnlockProof)> join) {
+  AskForUnlock(activity, UnlockReason::kJoinGroup,
+               base::BindOnce(
+                   [](const ScopedJavaGlobalRef<jobject>& unlocked,
+                      base::OnceCallback<void(UnlockProof)> join,
+                      std::optional<UnlockProof> proof) {
+                     base::android::RunBooleanCallbackAndroid(unlocked, proof.has_value());
+                     if (proof) {
+                       std::move(join).Run(*std::move(proof));
+                     }
+                   },
+                   ScopedJavaGlobalRef<jobject>(unlocked), std::move(join)));
+}
+
+// Gives a Callback<Integer> how joining ended.
+base::OnceCallback<void(SyncJoinResult)> GiveResult(const JavaRef<jobject>& done) {
+  return base::BindOnce(
+      [](const ScopedJavaGlobalRef<jobject>& done, SyncJoinResult result) {
+        base::android::RunIntCallbackAndroid(done, static_cast<int>(result));
+      },
+      ScopedJavaGlobalRef<jobject>(done));
+}
+
+// Gives a Callback<String[]> the phrase's words; null when the unlock was refused.
+void GiveWords(const JavaRef<jobject>& done, const std::optional<std::vector<std::string>>& words) {
+  JNIEnv* env = jni_zero::AttachCurrentThread();
+  base::android::RunObjectCallbackAndroid(
+      done, words ? ScopedJavaLocalRef<jobject>(base::android::ToJavaArrayOfStrings(env, *words))
+                  : ScopedJavaLocalRef<jobject>());
+}
 
 }  // namespace
 
@@ -222,12 +274,7 @@ static void JNI_Sync_RenameDevice(JNIEnv* env,
                                   const std::string& id,
                                   const std::string& name,
                                   const JavaRef<jobject>& done) {
-  SyncService::Get().RenameDevice(id, name,
-                                  base::BindOnce(
-                                      [](const ScopedJavaGlobalRef<jobject>& done, bool renamed) {
-                                        base::android::RunBooleanCallbackAndroid(done, renamed);
-                                      },
-                                      ScopedJavaGlobalRef<jobject>(done)));
+  SyncService::Get().RenameDevice(id, name, GiveAnswer(done));
 }
 
 static void JNI_Sync_Devices(JNIEnv* env, const JavaRef<jobject>& callback) {
@@ -237,6 +284,7 @@ static void JNI_Sync_Devices(JNIEnv* env, const JavaRef<jobject>& callback) {
         std::vector<std::string> ids, names, platforms;
         std::vector<int64_t> last_synced;
         std::vector<int> flags;
+        std::vector<std::u16string> added;
         for (const SyncDeviceInfo& d : devices) {
           ids.push_back(d.id);
           names.push_back(d.name);
@@ -244,12 +292,14 @@ static void JNI_Sync_Devices(JNIEnv* env, const JavaRef<jobject>& callback) {
           last_synced.push_back(d.last_synced_ms.value_or(-1));
           flags.push_back((d.this_device ? 1 : 0) | (d.inactive ? 2 : 0) |
                           (d.wrong_clock ? 4 : 0));
+          added.push_back(DeviceAddedLine(d.added));
         }
         Java_Sync_onDevices(env, callback, base::android::ToJavaArrayOfStrings(env, ids),
                             base::android::ToJavaArrayOfStrings(env, names),
                             base::android::ToJavaArrayOfStrings(env, platforms),
                             base::android::ToJavaLongArray(env, last_synced),
-                            base::android::ToJavaIntArray(env, flags));
+                            base::android::ToJavaIntArray(env, flags),
+                            base::android::ToJavaArrayOfStrings(env, added));
       },
       ScopedJavaGlobalRef<jobject>(callback)));
 }
@@ -280,8 +330,19 @@ static void JNI_Sync_StartAddingDevice(JNIEnv* env,
           ScopedJavaGlobalRef<jobject>(done)));
 }
 
-static void JNI_Sync_ApproveAddingDevice(JNIEnv* env) {
-  SyncService::Get().ApproveAddingDevice();
+static void JNI_Sync_ApproveAddingDevice(JNIEnv* env,
+                                         const JavaRef<jobject>& activity,
+                                         const JavaRef<jobject>& done) {
+  AskForUnlock(activity, UnlockReason::kAddDevice,
+               base::BindOnce(
+                   [](const ScopedJavaGlobalRef<jobject>& done, std::optional<UnlockProof> proof) {
+                     const bool unlocked = proof.has_value();
+                     if (proof) {
+                       SyncService::Get().ApproveAddingDevice(*std::move(proof));
+                     }
+                     base::android::RunBooleanCallbackAndroid(done, unlocked);
+                   },
+                   ScopedJavaGlobalRef<jobject>(done)));
 }
 
 static void JNI_Sync_CancelAddingDevice(JNIEnv* env) {
@@ -289,16 +350,19 @@ static void JNI_Sync_CancelAddingDevice(JNIEnv* env) {
 }
 
 static void JNI_Sync_JoinWithCode(JNIEnv* env,
+                                  const JavaRef<jobject>& activity,
                                   const std::string& digits,
                                   const std::string& device_name,
+                                  const JavaRef<jobject>& unlocked,
                                   const JavaRef<jobject>& done) {
-  SyncService::Get().JoinWithCode(
-      digits, device_name,
-      base::BindOnce(
-          [](const ScopedJavaGlobalRef<jobject>& done, SyncJoinResult result) {
-            base::android::RunIntCallbackAndroid(done, static_cast<int>(result));
-          },
-          ScopedJavaGlobalRef<jobject>(done)));
+  JoinOnceUnlocked(activity, unlocked,
+                   base::BindOnce(
+                       [](const std::string& digits, const std::string& device_name,
+                          base::OnceCallback<void(SyncJoinResult)> done, UnlockProof proof) {
+                         SyncService::Get().JoinWithCode(std::move(proof), digits, device_name,
+                                                         std::move(done));
+                       },
+                       digits, device_name, GiveResult(done)));
 }
 
 static void JNI_Sync_CheckNow(JNIEnv* env) {
@@ -322,38 +386,77 @@ static void JNI_Sync_CancelJoin(JNIEnv* env) {
 }
 
 static void JNI_Sync_Restore(JNIEnv* env,
+                             const JavaRef<jobject>& activity,
                              const std::string& words,
                              const std::string& device_name,
+                             const JavaRef<jobject>& unlocked,
                              const JavaRef<jobject>& done) {
-  SyncService::Get().RestoreWithPhrase(
-      words, device_name,
+  JoinOnceUnlocked(activity, unlocked,
+                   base::BindOnce(
+                       [](const std::string& words, const std::string& device_name,
+                          base::OnceCallback<void(SyncJoinResult)> done, UnlockProof proof) {
+                         SyncService::Get().RestoreWithPhrase(std::move(proof), words,
+                                                              device_name, std::move(done));
+                       },
+                       words, device_name, GiveResult(done)));
+}
+
+// Gives a Callback<String> the line under the phrase's card, "" when its record says nothing of
+// where it came from, or null for no phrase.
+static void JNI_Sync_RecoveryPhrase(JNIEnv* env, const JavaRef<jobject>& done) {
+  SyncService::Get().RecoveryPhrase(base::BindOnce(
+      [](const ScopedJavaGlobalRef<jobject>& done, std::optional<SyncPhraseInfo> phrase) {
+        JNIEnv* env = jni_zero::AttachCurrentThread();
+        base::android::RunObjectCallbackAndroid(
+            done, phrase ? ScopedJavaLocalRef<jobject>(base::android::ConvertUTF16ToJavaString(
+                               env, PhraseMadeLine(phrase->made)))
+                         : ScopedJavaLocalRef<jobject>());
+      },
+      ScopedJavaGlobalRef<jobject>(done)));
+}
+
+static void JNI_Sync_MakeRecoveryPhrase(JNIEnv* env,
+                                        const JavaRef<jobject>& activity,
+                                        const JavaRef<jobject>& done) {
+  AskForUnlock(
+      activity, UnlockReason::kMakePhrase,
       base::BindOnce(
-          [](const ScopedJavaGlobalRef<jobject>& done, SyncJoinResult result) {
-            base::android::RunIntCallbackAndroid(done, static_cast<int>(result));
+          [](const ScopedJavaGlobalRef<jobject>& done, std::optional<UnlockProof> proof) {
+            if (!proof) {
+              GiveWords(done, std::nullopt);
+              return;
+            }
+            SyncService::Get().MakeRecoveryPhrase(
+                *std::move(proof),
+                base::BindOnce([](const ScopedJavaGlobalRef<jobject>& done,
+                                  std::vector<std::string> words) { GiveWords(done, words); },
+                               done));
           },
           ScopedJavaGlobalRef<jobject>(done)));
 }
 
-static void JNI_Sync_HasRecoveryPhrase(JNIEnv* env, const JavaRef<jobject>& done) {
-  SyncService::Get().HasRecoveryPhrase(base::BindOnce(
-      [](const ScopedJavaGlobalRef<jobject>& done, bool has) {
-        base::android::RunBooleanCallbackAndroid(done, has);
-      },
-      ScopedJavaGlobalRef<jobject>(done)));
+static jboolean JNI_Sync_HasPendingRecoveryPhrase(JNIEnv* env) {
+  return SyncService::Get().HasPendingRecoveryPhrase();
 }
 
-static void JNI_Sync_MakeRecoveryPhrase(JNIEnv* env, const JavaRef<jobject>& done) {
-  SyncService::Get().MakeRecoveryPhrase(base::BindOnce(
-      [](const ScopedJavaGlobalRef<jobject>& done, std::vector<std::string> words) {
-        JNIEnv* env = jni_zero::AttachCurrentThread();
-        base::android::RunObjectCallbackAndroid(
-            done, base::android::ToJavaArrayOfStrings(env, words));
-      },
-      ScopedJavaGlobalRef<jobject>(done)));
-}
-
-static std::vector<std::string> JNI_Sync_PendingRecoveryPhrase(JNIEnv* env) {
-  return SyncService::Get().PendingRecoveryPhrase();
+static void JNI_Sync_ShowRecoveryPhrase(JNIEnv* env,
+                                        const JavaRef<jobject>& activity,
+                                        const JavaRef<jobject>& done) {
+  AskForUnlock(
+      activity, UnlockReason::kShowPhrase,
+      base::BindOnce(
+          [](const ScopedJavaGlobalRef<jobject>& done, std::optional<UnlockProof> proof) {
+            if (!proof) {
+              GiveWords(done, std::nullopt);
+              return;
+            }
+            SyncService::Get().PendingRecoveryPhrase(
+                *std::move(proof),
+                base::BindOnce([](const ScopedJavaGlobalRef<jobject>& done,
+                                  std::vector<std::string> words) { GiveWords(done, words); },
+                               done));
+          },
+          ScopedJavaGlobalRef<jobject>(done)));
 }
 
 static void JNI_Sync_RecoveryPhraseShown(JNIEnv* env) {
@@ -372,6 +475,57 @@ static std::u16string JNI_Sync_DeviceStatusLine(JNIEnv* env,
 
 static void JNI_Sync_RemoveRecoveryPhrase(JNIEnv* env) {
   SyncService::Get().RemoveRecoveryPhrase();
+}
+
+// Sync.java's NOTICE_ numbers.
+static_assert(static_cast<int>(SyncNotice::Kind::kNone) == 0 &&
+                  static_cast<int>(SyncNotice::Kind::kPhrase) == 1 &&
+                  static_cast<int>(SyncNotice::Kind::kDevice) == 2 &&
+                  static_cast<int>(SyncNotice::Kind::kDevices) == 3,
+              "Sync.java's notice numbers");
+static void JNI_Sync_NextNotice(JNIEnv* env, const JavaRef<jobject>& done) {
+  SyncService::Get().NextNotice(base::BindOnce(
+      [](const ScopedJavaGlobalRef<jobject>& done, SyncNotice notice) {
+        std::vector<std::u16string> rows;
+        for (const auto& [name, added] : notice.rows) {
+          rows.push_back(name);
+          rows.push_back(added);
+        }
+        // Java shows one at a time: while one is up, it asks for no other.
+        ShownNotice() = notice;
+        Java_Sync_onNotice(jni_zero::AttachCurrentThread(), done, static_cast<int>(notice.kind),
+                           notice.name, notice.title, notice.text, rows, notice.removed);
+      },
+      ScopedJavaGlobalRef<jobject>(done)));
+}
+
+static void JNI_Sync_NoticeAnswered(JNIEnv* env) {
+  SyncService::Get().NoticeAnswered(ShownNotice());
+}
+
+static void JNI_Sync_NoticePutOff(JNIEnv* env) {
+  SyncService::Get().NoticePutOff(ShownNotice());
+}
+
+// Whether what the notice shown is about is still there.
+static void JNI_Sync_IsNoticeDue(JNIEnv* env, const JavaRef<jobject>& done) {
+  SyncService::Get().IsNoticeDue(ShownNotice(), GiveAnswer(done));
+}
+
+// Removes what the notice shown is about: the phrase, if it is still that one, or the device.
+// `done` gets whether something was removed.
+static void JNI_Sync_NoticeRemove(JNIEnv* env, const JavaRef<jobject>& done) {
+  const SyncNotice notice = ShownNotice();
+  // It is on its way out: no look before then brings the notice back.
+  SyncService::Get().NoticePutOff(notice);
+  if (notice.kind == SyncNotice::Kind::kPhrase) {
+    SyncService::Get().RemoveRecoveryPhrase(notice.phrase, GiveAnswer(done));
+    return;
+  }
+  if (notice.kind == SyncNotice::Kind::kDevice) {
+    SyncService::Get().RemoveToldDevice(notice.devices.front());
+  }
+  GiveAnswer(done).Run(notice.kind == SyncNotice::Kind::kDevice);
 }
 
 }  // namespace lb

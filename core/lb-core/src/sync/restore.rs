@@ -298,6 +298,7 @@ impl Restoring {
         }
         engine.use_device_key(self.device_key.clone());
         engine.register(&self.name, &self.platform, &self.token.1, now);
+        engine.say_restored(now);
         Ok(Driver::new(engine, self.own(), true))
     }
 }
@@ -326,6 +327,7 @@ mod tests {
     use super::super::records::{Kind, RecordSet};
     use super::super::recovery;
     use super::super::schedule::Outcome;
+    use super::super::told::{Maker, News};
     use super::*;
 
     const T0: u64 = 1_700_000_000_000;
@@ -472,7 +474,7 @@ mod tests {
         assert!(!recovery::is_the_groups(&c, &a, &second));
         let third = make_phrase(&c, &mut store, &mut a, T0 + 3 * HOUR);
         assert!(recovery::is_the_groups(&c, &a, &third));
-        recovery::remove_phrase(&mut a, T0 + 4 * HOUR);
+        recovery::remove_phrase(&mut a, None, T0 + 4 * HOUR);
         assert!(!recovery::is_the_groups(&c, &a, &third));
     }
 
@@ -826,15 +828,46 @@ mod tests {
             JoinStep::Joined(_)
         ));
 
-        let remove = recovery::remove_phrase(&mut a, T0 + 3).unwrap();
+        // By name, only the one the group has: the other was replaced meanwhile.
+        let key = |phrase: &RecoveryPhrase| store::b64(&phrase.key(&c).public);
+        let had = a.engine().phrase_info(T0 + 3).unwrap().key;
+        assert_eq!(had, key(&newer));
+        assert_eq!(
+            recovery::remove_phrase(&mut a, Some(&key(&old)), T0 + 3),
+            None
+        );
+        assert_eq!(a.engine().phrase_info(T0 + 3).unwrap().key, had);
+
+        let remove = recovery::remove_phrase(&mut a, Some(&had), T0 + 3).unwrap();
         assert_eq!(store.answer(&remove).status, 204);
-        assert_eq!(recovery::remove_phrase(&mut a, T0 + 3), None);
+        assert_eq!(recovery::remove_phrase(&mut a, None, T0 + 3), None);
         assert!(!a.engine().has_recovery());
         check(&c, &mut store, &mut a, T0 + 3);
         assert!(matches!(
             restore(&c, &mut store, &words(&c, &newer), T0 + HOUR),
             JoinStep::Failed(JoinFailure::Refused)
         ));
+    }
+
+    // The others are told that it came with the phrase; its own user knows what is there.
+    #[test]
+    fn a_restored_device_says_so() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        let now = T0 + HOUR;
+        let JoinStep::Joined(mut new) = restore(&c, &mut store, &words(&c, &phrase), now) else {
+            panic!("refused");
+        };
+        check(&c, &mut store, &mut new, now);
+        check(&c, &mut store, &mut a, now);
+        check(&c, &mut store, &mut new, now);
+        assert_eq!(new.engine().devices(now).len(), 2);
+        assert_eq!(new.engine().news(now), News::default());
+        let news = a.engine().news(now);
+        let added: Vec<_> = news.devices.iter().map(|d| d.added.by.clone()).collect();
+        assert_eq!((news.phrase, added), (None, vec![Maker::Phrase]));
     }
 
     #[test]
@@ -844,7 +877,7 @@ mod tests {
         let mut store = FakeStore::default();
         let mut a = group(&c, &mut store);
         let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
-        assert!(recovery::remove_phrase(&mut a, T0 + 2).is_some());
+        assert!(recovery::remove_phrase(&mut a, None, T0 + 2).is_some());
         check(&c, &mut store, &mut a, T0 + 2);
         assert!(matches!(
             restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR),

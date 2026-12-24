@@ -143,6 +143,7 @@
 #include "lb/browser/ui/views/sidebar/sidebar_header_view.h"
 #include "lb/browser/ui/views/sidebar/tab_search_demo.h"
 #include "lb/browser/ui/views/sync/sync_dialog.h"
+#include "lb/browser/ui/views/sync/sync_notice_dialog.h"
 #include "lb/browser/ui/webui/spaces_settings_handler.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/accelerators/accelerator.h"
@@ -166,7 +167,7 @@ namespace {
 
 // First run's questions after the import offer, each once the one before is answered: the search
 // engine, how long unused tabs stay, auto-PiP, the browser lock, then the password manager (which
-// may end in Chromium's install prompt, so it is last).
+// may end in Chromium's install prompt, so it is last). Sync's notices may show after them.
 void AskFirstRunQuestions(base::WeakPtr<BrowserWindowInterface> browser, size_t next) {
   using Question = void (*)(BrowserWindowInterface*, base::OnceClosure);
   static constexpr auto kQuestions = std::to_array<Question>(
@@ -181,6 +182,7 @@ void AskFirstRunQuestions(base::WeakPtr<BrowserWindowInterface> browser, size_t 
     return;
   }
   if (next == kQuestions.size()) {
+    StartSyncNotices(browser.get());
     return;
   }
   kQuestions[next](browser.get(), base::BindOnce(&AskFirstRunQuestions, browser, next + 1));
@@ -2860,6 +2862,10 @@ void SidebarController::SeedDemoData() {
             }
             if (demo == "lock" || demo == "lock-start") {
               RunLockDemo(self->browser(), /*locked_at_start=*/demo == "lock-start");
+              return;
+            }
+            if (demo == "sync-notice") {
+              RunSyncNoticeDemo(self->browser());
               return;
             }
             if (demo == "sync-pins") {

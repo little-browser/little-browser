@@ -94,7 +94,8 @@ build is in `../../desktop/AGENTS.md`.
   (`browser/spaces/archive_rules.*`), the sync service's decisions (`browser/sync/sync_rules.*`),
   what the mirrors of kinds kept by key keep around their models (`browser/sync/mirror_rules.*`),
   a device's platform as people say it and its row's line (`browser/sync/device_platform.*`),
-  the device's unlock and the browser's lock on it (`browser/unlock/device_unlock.*`, `browser_lock.*`,
+  sync's notices of a new recovery phrase or device (`browser/sync/sync_news.*`), the device's
+  unlock and the browser's lock on it (`browser/unlock/device_unlock.*`, `browser_lock.*`,
   `boot_clock.*`), auto-PiP's question and its setting (`browser/media/auto_pip.*`) and command
   matching (`browser/command_bar/command_matching.*`).
 - **`//lb:media_rules`**, auto-PiP's rules over Chromium's media session and content setting

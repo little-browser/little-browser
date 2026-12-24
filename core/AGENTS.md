@@ -52,7 +52,8 @@ scripts/coverage.sh       # CI gate: line coverage of at least 95% (LB_MIN_LINE_
     messages, the hello and the welcome, with letting the new device in (`pairing.rs`, `LettingIn`).
   - The recovery phrase (§8.7: `recovery.rs`, on the BIP-39 English word list in
     `bip39_english.txt`, which the `lb_core` target lists as an input) and restoring a group from it
-    (`restore.rs`).
+    (`restore.rs`); which phrase and devices the user knows of, and so which notices are due
+    (`told.rs`).
 
   Unit tests use a stand-in `Crypto` that protects nothing, since the Chromium build compiles them
   without RustCrypto; the real primitives and the format's own vectors are in `tests/crypto.rs`. A

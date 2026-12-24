@@ -29,6 +29,7 @@
 #include "base/command_line.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/threading/sequence_bound.h"
@@ -100,6 +101,8 @@ constexpr base::TimeDelta kCheckAfterChange = base::Seconds(3);
 // Engine::settle_bases): well after Chromium's longest wait before it writes one (prefs and
 // history, 10 seconds).
 constexpr base::TimeDelta kSettleBasesAfter = base::Seconds(30);
+// While the user is asked whether to let a device in: how often to look whether its code ran out.
+constexpr base::TimeDelta kOfferPoll = base::Seconds(2);
 // How often a running request is checked for having stalled (RequestProgress).
 constexpr base::TimeDelta kStallCheckEvery = base::Seconds(10);
 // A whole snapshot within the store's 200 MB per group, and then some.
@@ -157,13 +160,58 @@ bool InUse() {
 #endif
 }
 
+std::string ToString(const rust::String& s) {
+  return std::string(s);
+}
+
+SyncCame ToCame(const core::SyncCame& came) {
+  SyncCame out;
+  switch (came.by) {
+    case core::SyncMaker::ThisDevice:
+      out.by = SyncCame::By::kThisDevice;
+      break;
+    case core::SyncMaker::Device:
+      out.by = SyncCame::By::kDevice;
+      break;
+    case core::SyncMaker::Phrase:
+      out.by = SyncCame::By::kPhrase;
+      break;
+    case core::SyncMaker::Unknown:
+      break;
+  }
+  out.device = base::UTF8ToUTF16(ToString(came.name));
+  out.still_here = came.here;
+  if (came.at >= 0) {
+    out.at_ms = came.at;
+  }
+  return out;
+}
+
+std::optional<SyncPhraseInfo> ToPhrase(const core::SyncPhrase& phrase) {
+  if (phrase.key.empty()) {
+    return std::nullopt;
+  }
+  return SyncPhraseInfo{ToString(phrase.key), ToCame(phrase.came)};
+}
+
+SyncDeviceInfo ToDevice(const core::SyncDevice& d) {
+  SyncDeviceInfo info;
+  info.id = ToString(d.id);
+  info.name = ToString(d.name);
+  info.platform = ToString(d.platform);
+  info.this_device = d.this_device;
+  if (d.last_synced >= 0) {
+    info.last_synced_ms = d.last_synced;
+  }
+  info.inactive = d.inactive;
+  info.wrong_clock = d.wrong_clock;
+  info.added = ToCame(d.added);
+  return info;
+}
+
 // A random id for this device's records.
 std::string NewDeviceId() {
   return base::HexEncodeLower(base::RandBytesAsVector(16));
-}
-
-std::string ToString(const rust::String& s) {
-  return std::string(s);
 }
 
 // lb-core's strings are UTF-8: a header that isn't is left out (a cxx string would abort).
@@ -317,11 +365,13 @@ class SyncWorker {
     base::DeletePathRecursively(dir_);
   }
 
-  std::string RemoveDevice(const std::string& id) {
+  // `told`: from the notice about it (SyncService::RemoveToldDevice).
+  std::string RemoveDevice(const std::string& id, bool told) {
     if (!session_) {
       return std::string();
     }
-    const std::string hash = ToString((*session_)->remove_device(id, NowMs()));
+    const std::string hash = ToString(told ? (*session_)->remove_told_of(id, NowMs())
+                                           : (*session_)->remove_device(id, NowMs()));
     Save();
     return hash;
   }
@@ -367,10 +417,10 @@ class SyncWorker {
     return error;
   }
 
-  // Whether the group has a recovery phrase, and whether `made`, the words of one made here, are
+  // The group's recovery phrase, and whether `made`, the words of one made here, are
   // still its.
   struct Phrase {
-    bool has = false;
+    std::optional<SyncPhraseInfo> info;
     bool made_is_the_groups = false;
   };
 
@@ -378,8 +428,32 @@ class SyncWorker {
     if (!session_) {
       return {};
     }
-    return {(*session_)->has_recovery(),
+    return {ToPhrase((*session_)->phrase(NowMs())),
             (*session_)->is_the_groups_phrase(ToRustStrings(made))};
+  }
+
+  SyncNews News() {
+    SyncNews out;
+    if (session_) {
+      core::SyncNews news = (*session_)->news(NowMs());
+      out.phrase = ToPhrase(news.phrase);
+      for (const core::SyncDevice& device : news.devices) {
+        out.devices.push_back(ToDevice(device));
+      }
+    }
+    return out;
+  }
+
+  // The user knows of the phrase ("" for none) and the devices.
+  void Tell(const std::string& phrase, const std::vector<std::string>& devices) {
+    if (!session_) {
+      return;
+    }
+    const bool phrase_told = !phrase.empty() && (*session_)->tell_phrase(phrase);
+    const bool devices_told = (*session_)->tell_devices(ToRustStrings(devices));
+    if (phrase_told || devices_told) {
+      Save();
+    }
   }
 
   // Making a recovery phrase: what lets its token in on the store.
@@ -403,14 +477,15 @@ class SyncWorker {
     return made;
   }
 
-  // Removing the group's phrase: what takes its token off the store.
-  core::SyncRequest RecoveryRemove() {
+  // Removing the group's phrase: whether that ended one, and what takes its token off the store.
+  std::pair<bool, core::SyncRequest> RecoveryRemove(const std::string& key) {
     if (!session_) {
-      return core::SyncRequest{};
+      return {false, core::SyncRequest{}};
     }
-    core::SyncRequest remove = (*session_)->recovery_remove(NowMs());
+    const bool had = !(*session_)->phrase(NowMs()).key.empty();
+    core::SyncRequest remove = (*session_)->recovery_remove(key, NowMs());
     Save();
-    return remove;
+    return {had && (*session_)->phrase(NowMs()).key.empty(), std::move(remove)};
   }
 
   // The next step of joining. Once joined, the joining session is this device's sync session.
@@ -693,17 +768,7 @@ class SyncWorker {
       return out;
     }
     for (const core::SyncDevice& d : (*session_)->devices(NowMs())) {
-      SyncDeviceInfo info;
-      info.id = ToString(d.id);
-      info.name = ToString(d.name);
-      info.platform = ToString(d.platform);
-      info.this_device = d.this_device;
-      if (d.last_synced >= 0) {
-        info.last_synced_ms = d.last_synced;
-      }
-      info.inactive = d.inactive;
-      info.wrong_clock = d.wrong_clock;
-      out.push_back(std::move(info));
+      out.push_back(ToDevice(d));
     }
     return out;
   }
@@ -845,9 +910,9 @@ class SyncService::Impl {
             weak_.GetWeakPtr(), std::move(done)));
   }
 
-  void RemoveDevice(const std::string& id) {
+  void RemoveDevice(const std::string& id, bool told) {
     worker_.AsyncCall(&SyncWorker::RemoveDevice)
-        .WithArgs(id)
+        .WithArgs(id, told)
         .Then(base::BindOnce(&Impl::OnDeviceRemoved, weak_.GetWeakPtr()));
   }
 
@@ -891,7 +956,7 @@ class SyncService::Impl {
         .Then(base::BindOnce(&Impl::OnJoinTypedStarted, weak_.GetWeakPtr(), flow));
   }
 
-  void HasRecoveryPhrase(base::OnceCallback<void(bool)> done) {
+  void RecoveryPhrase(base::OnceCallback<void(std::optional<SyncPhraseInfo>)> done) {
     const std::vector<std::string>& made = pending_phrase_.words();
     worker_.AsyncCall(&SyncWorker::LookAtPhrase)
         .WithArgs(made)
@@ -915,11 +980,22 @@ class SyncService::Impl {
     StartPhrase();
   }
 
-  void RemoveRecoveryPhrase() {
-    pending_phrase_.Clear();
+  void PendingRecoveryPhrase(base::OnceCallback<void(std::vector<std::string>)> done) {
+    RecoveryPhrase(base::BindOnce(
+        [](base::WeakPtr<Impl> self, base::OnceCallback<void(std::vector<std::string>)> done,
+           std::optional<SyncPhraseInfo>) {
+          std::move(done).Run(self ? self->pending_phrase_.words() : std::vector<std::string>());
+        },
+        weak_.GetWeakPtr(), std::move(done)));
+  }
+
+  void RemoveRecoveryPhrase(const std::string& key, base::OnceCallback<void(bool)> done) {
+    if (key.empty()) {
+      pending_phrase_.Clear();
+    }
     worker_.AsyncCall(&SyncWorker::RecoveryRemove)
-        .Then(base::BindOnce(&Impl::SendThen, weak_.GetWeakPtr(),
-                             base::BindOnce(&Impl::CheckNow, weak_.GetWeakPtr())));
+        .WithArgs(key)
+        .Then(base::BindOnce(&Impl::OnPhraseRemoved, weak_.GetWeakPtr(), std::move(done)));
   }
 
   void CancelJoin() {
@@ -962,8 +1038,11 @@ class SyncService::Impl {
     if (offer_done_.is_null() || !offer_flow_.running()) {
       return;
     }
+    // A flow of its own from here: an answer still to come to a step that waited for the yes would
+    // feed the steps that let the device in.
+    offer_timer_.Stop();
     worker_.AsyncCall(&SyncWorker::OfferApprove)
-        .Then(base::BindOnce(&Impl::OfferNext, weak_.GetWeakPtr(), offer_flow_.id(), false, 0,
+        .Then(base::BindOnce(&Impl::OfferNext, weak_.GetWeakPtr(), offer_flow_.Start(), false, 0,
                              std::vector<std::pair<std::string, std::string>>(), std::string()));
   }
 
@@ -1016,9 +1095,12 @@ class SyncService::Impl {
     }
   }
 
+  bool NoticesMayCome() const { return owner_->state_ == SyncState::kOn && read_this_run_; }
+
   base::ObserverList<SyncObserver> observers_;
   MirrorTargets mirror_targets_;
   PendingPhrase pending_phrase_;
+  SyncNotices notices_;
 
  private:
   void SettleBases(bool written) {
@@ -1102,6 +1184,7 @@ class SyncService::Impl {
       owner_->has_read_ = false;
       owner_->profiles_matched_ = false;
       owner_->stage_ = 0;
+      read_this_run_ = false;
       FinishPhrase({});
       pending_phrase_.Clear();
     }
@@ -1203,6 +1286,7 @@ class SyncService::Impl {
     // otherwise put off until `next`.
     timer_.Start(FROM_HERE, next, base::BindOnce(&Impl::CheckNow, base::Unretained(this)));
     if (checks_.last() != SyncCheckNote::kUnreachable) {
+      read_this_run_ = true;
       SetLastSynced(*g_browser_process->local_state(), base::Time::Now());
     }
     if (end.replaced) {
@@ -1245,12 +1329,18 @@ class SyncService::Impl {
   }
 
   void OnPhraseLookedAt(const std::vector<std::string>& made,
-                        base::OnceCallback<void(bool)> done,
+                        base::OnceCallback<void(std::optional<SyncPhraseInfo>)> done,
                         SyncWorker::Phrase phrase) {
     if (!phrase.made_is_the_groups) {
       pending_phrase_.Ended(made);
     }
-    std::move(done).Run(phrase.has);
+    std::move(done).Run(std::move(phrase.info));
+  }
+
+  void OnPhraseRemoved(base::OnceCallback<void(bool)> done,
+                       std::pair<bool, core::SyncRequest> removed) {
+    SendThen(base::BindOnce(&Impl::CheckNow, weak_.GetWeakPtr()), std::move(removed.second));
+    std::move(done).Run(removed.first);
   }
 
   void StartPhrase() {
@@ -1399,10 +1489,7 @@ class SyncService::Impl {
         on_offer_code_.Run(ToString(step.code));
         [[fallthrough]];
       case core::SyncJoinKind::Wait:
-        offer_timer_.Start(FROM_HERE, base::Milliseconds(step.wait_ms),
-                           base::BindOnce(&Impl::OfferNext, weak_.GetWeakPtr(), flow, false, 0,
-                                          std::vector<std::pair<std::string, std::string>>(),
-                                          std::string()));
+        OfferNextIn(base::Milliseconds(step.wait_ms), flow);
         return;
       case core::SyncJoinKind::Ask:
         worker_.AsyncCall(&SyncWorker::OfferHello)
@@ -1414,6 +1501,8 @@ class SyncService::Impl {
                   }
                 },
                 weak_.GetWeakPtr()));
+        // The code still runs out while the user is asked: the steps go on, to say so then.
+        OfferNextIn(kOfferPoll, flow);
         return;
       case core::SyncJoinKind::Joined:
         // Its place in the epoch goes up, and the other devices learn of it.
@@ -1425,6 +1514,13 @@ class SyncService::Impl {
         FinishOffer(JoinResult(ToString(step.failure)));
         return;
     }
+  }
+
+  void OfferNextIn(base::TimeDelta wait, int flow) {
+    offer_timer_.Start(FROM_HERE, wait,
+                       base::BindOnce(&Impl::OfferNext, weak_.GetWeakPtr(), flow, false, 0,
+                                      std::vector<std::pair<std::string, std::string>>(),
+                                      std::string()));
   }
 
   void FinishOffer(SyncJoinResult result) {
@@ -1683,6 +1779,9 @@ class SyncService::Impl {
   // When the last check ended (Unix ms), 0 if none has since the browser opened: see
   // CameToFront().
   uint64_t last_check_ended_ms_ = 0;
+  // Whether a check got through since the browser started, in the group it is in: until then the
+  // records are those of the last time it ran.
+  bool read_this_run_ = false;
   // A recovery phrase being made, and whether it waits for a check to put the group on the store.
   base::OnceCallback<void(std::vector<std::string>)> phrase_done_;
   bool phrase_after_check_ = false;
@@ -1845,7 +1944,11 @@ void SyncService::TurnOff() {
 }
 
 void SyncService::RemoveDevice(const std::string& id) {
-  impl().RemoveDevice(id);
+  impl().RemoveDevice(id, /*told=*/false);
+}
+
+void SyncService::RemoveToldDevice(const std::string& id) {
+  impl().RemoveDevice(id, /*told=*/true);
 }
 
 void SyncService::RenameDevice(const std::string& id,
@@ -1865,7 +1968,7 @@ void SyncService::StartAddingDevice(base::RepeatingCallback<void(std::string)> o
   impl().StartAddingDevice(std::move(on_code), std::move(on_hello), std::move(done));
 }
 
-void SyncService::ApproveAddingDevice() {
+void SyncService::ApproveAddingDevice(UnlockProof proof) {
   impl().ApproveAddingDevice();
 }
 
@@ -1873,36 +1976,83 @@ void SyncService::CancelAddingDevice() {
   impl().CancelAddingDevice();
 }
 
-void SyncService::JoinWithCode(const std::string& digits,
+void SyncService::JoinWithCode(UnlockProof proof,
+                               const std::string& digits,
                                const std::string& device_name,
                                base::OnceCallback<void(SyncJoinResult)> done) {
   impl().JoinWithCode(digits, device_name, SyncPlatformName(), std::move(done));
 }
 
-void SyncService::RestoreWithPhrase(const std::string& words,
+void SyncService::RestoreWithPhrase(UnlockProof proof,
+                                    const std::string& words,
                                     const std::string& device_name,
                                     base::OnceCallback<void(SyncJoinResult)> done) {
   impl().RestoreWithPhrase(words, device_name, SyncPlatformName(), std::move(done));
 }
 
-void SyncService::HasRecoveryPhrase(base::OnceCallback<void(bool)> done) {
-  impl().HasRecoveryPhrase(std::move(done));
+void SyncService::RecoveryPhrase(
+    base::OnceCallback<void(std::optional<SyncPhraseInfo>)> done) {
+  impl().RecoveryPhrase(std::move(done));
 }
 
-void SyncService::MakeRecoveryPhrase(base::OnceCallback<void(std::vector<std::string>)> done) {
+void SyncService::MakeRecoveryPhrase(
+    UnlockProof proof,
+    base::OnceCallback<void(std::vector<std::string>)> done) {
   impl().MakeRecoveryPhrase(std::move(done));
 }
 
-const std::vector<std::string>& SyncService::PendingRecoveryPhrase() const {
-  return const_cast<SyncService*>(this)->impl().pending_phrase_.words();
+bool SyncService::HasPendingRecoveryPhrase() const {
+  return !const_cast<SyncService*>(this)->impl().pending_phrase_.words().empty();
+}
+
+void SyncService::PendingRecoveryPhrase(
+    UnlockProof proof,
+    base::OnceCallback<void(std::vector<std::string>)> done) {
+  impl().PendingRecoveryPhrase(std::move(done));
 }
 
 void SyncService::RecoveryPhraseShown() {
   impl().pending_phrase_.Clear();
 }
 
-void SyncService::RemoveRecoveryPhrase() {
-  impl().RemoveRecoveryPhrase();
+void SyncService::RemoveRecoveryPhrase(const std::string& key,
+                                       base::OnceCallback<void(bool)> done) {
+  impl().RemoveRecoveryPhrase(key, std::move(done));
+}
+
+void SyncService::NextNotice(base::OnceCallback<void(SyncNotice)> done) {
+  if (!impl().NoticesMayCome()) {
+    std::move(done).Run(SyncNotice());
+    return;
+  }
+  impl().worker().AsyncCall(&SyncWorker::News)
+      .Then(base::BindOnce(
+          [](base::OnceCallback<void(SyncNotice)> done, SyncNews news) {
+            // Sync may have gone off meanwhile.
+            Impl& impl = SyncService::Get().impl();
+            std::move(done).Run(impl.NoticesMayCome() ? impl.notices_.Next(news) : SyncNotice());
+          },
+          std::move(done)));
+}
+
+void SyncService::IsNoticeDue(const SyncNotice& notice, base::OnceCallback<void(bool)> done) {
+  impl().worker().AsyncCall(&SyncWorker::News)
+      .Then(base::BindOnce(
+          [](const SyncNotice& notice, base::OnceCallback<void(bool)> done, SyncNews news) {
+            std::move(done).Run(SyncService::Get().impl().NoticesMayCome() &&
+                                IsStillNews(notice, news));
+          },
+          notice, std::move(done)));
+}
+
+void SyncService::NoticeAnswered(const SyncNotice& notice) {
+  // At once here too, so a look before the worker has noted it doesn't bring it back.
+  impl().notices_.PutOff(notice);
+  impl().worker().AsyncCall(&SyncWorker::Tell).WithArgs(notice.phrase, notice.devices);
+}
+
+void SyncService::NoticePutOff(const SyncNotice& notice) {
+  impl().notices_.PutOff(notice);
 }
 
 void SyncService::CancelJoin() {

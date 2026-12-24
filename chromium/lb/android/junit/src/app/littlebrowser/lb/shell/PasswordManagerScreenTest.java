@@ -33,11 +33,14 @@ import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
 import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
 
 import org.chromium.base.ContextUtils;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.components.prefs.PrefService;
 
+import app.littlebrowser.lb.lock.BrowserLock;
+import app.littlebrowser.lb.lock.BrowserLockTest.FakeLock;
 import app.littlebrowser.lb.password.PasswordManagers;
 
 /**
@@ -52,6 +55,8 @@ public class PasswordManagerScreenTest {
     @Mock private PrefService mPrefs;
 
     private ComponentActivity mActivity;
+
+    private int mDone;
 
     @Before
     public void setUp() {
@@ -100,7 +105,7 @@ public class PasswordManagerScreenTest {
         doReturn(PasswordManagers.Step.SKIP)
                 .when(mNatives)
                 .nextStep(anyBoolean(), anyBoolean(), any());
-        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++));
         verify(mPrefs, never()).setBoolean(PasswordManagerScreen.SHOWN_PREF, true);
     }
 
@@ -109,7 +114,7 @@ public class PasswordManagerScreenTest {
         doReturn(PasswordManagers.Step.SETTLED)
                 .when(mNatives)
                 .nextStep(anyBoolean(), anyBoolean(), any());
-        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++));
         verify(mPrefs).setBoolean(PasswordManagerScreen.SHOWN_PREF, true);
         // The installed one fills forms: Chromium hands them to Android's autofill service.
         verify(mPrefs).setBoolean(PasswordManagerScreen.PLATFORM_AUTOFILL_PREF, true);
@@ -120,7 +125,7 @@ public class PasswordManagerScreenTest {
         doReturn(PasswordManagers.Step.OFFER)
                 .when(mNatives)
                 .nextStep(anyBoolean(), anyBoolean(), any());
-        PasswordManagerScreen screen = PasswordManagerScreen.maybeShow(mActivity, mPrefs);
+        PasswordManagerScreen screen = PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++);
         assertNotNull(screen);
         assertTrue(screen.isShown());
         ViewGroup content = mActivity.findViewById(android.R.id.content);
@@ -136,7 +141,7 @@ public class PasswordManagerScreenTest {
     public void anInstalledPickOpensTheAutofillPicker() {
         install("a.app");
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         screen.pick("a.app");
         verify(mPrefs).setBoolean(PasswordManagerScreen.PLATFORM_AUTOFILL_PREF, true);
@@ -146,10 +151,38 @@ public class PasswordManagerScreenTest {
         assertFalse(screen.isShown());
     }
 
+    // Installed while the browser was locked meanwhile: Android's picker waits for the unlock.
+    @Test
+    @Config(sdk = 33)
+    public void thePickerWaitsForTheUnlock() {
+        FakeLock lock = new FakeLock();
+        BrowserLock.setNativesForTesting(lock);
+        BrowserLock.resetObserversForTesting();
+        LockCover cover = new LockCover(() -> {});
+        LockCover.setInstanceForTesting(cover);
+        cover.onNativeReady();
+        PasswordManagerScreen screen =
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
+        screen.show();
+        screen.pick("b.app");
+        assertEquals(Intent.ACTION_VIEW, nextStarted().getAction());
+        lock.lock(1);
+        install("b.app");
+        screen.viewForTesting().onWindowFocusChanged(true);
+        screen.viewForTesting().onWindowFocusChanged(true);
+        assertNull(nextStarted());
+        lock.unlock(mActivity, unlocked -> {});
+        lock.answer(true);
+        assertEquals(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, nextStarted().getAction());
+        assertNull(nextStarted());
+        LockCover.setInstanceForTesting(null);
+        BrowserLock.resetObserversForTesting();
+    }
+
     @Test
     public void aMissingPickOpensTheStoreThenThePickerOnceInstalled() {
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         screen.pick("b.app");
         Intent store = nextStarted();
@@ -169,7 +202,7 @@ public class PasswordManagerScreenTest {
     @Test
     public void backClosesIt() {
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         assertTrue(mActivity.getOnBackPressedDispatcher().hasEnabledCallbacks());
         mActivity.getOnBackPressedDispatcher().onBackPressed();
@@ -188,7 +221,7 @@ public class PasswordManagerScreenTest {
     @Test
     public void aPickTheWindowDidntOutliveOpensThePickerNextTime() {
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         screen.pick("b.app");
         assertEquals(Intent.ACTION_VIEW, nextStarted().getAction());
@@ -197,23 +230,23 @@ public class PasswordManagerScreenTest {
         askedBefore();
         // Chromium turned the setting off at the new start, Android's service not being usable.
         clearInvocations(mPrefs);
-        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++));
         verify(mPrefs).setBoolean(PasswordManagerScreen.PLATFORM_AUTOFILL_PREF, true);
         assertEquals(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, nextStarted().getAction());
         // Only once.
-        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++));
         assertNull(nextStarted());
     }
 
     @Test
     public void aPickTheWindowDidntOutliveAsksAgainIfTheAppIsntThere() {
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         screen.pick("b.app");
         nextStarted();
         askedBefore();
-        PasswordManagerScreen again = PasswordManagerScreen.maybeShow(mActivity, mPrefs);
+        PasswordManagerScreen again = PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++);
         assertNotNull(again);
         assertTrue(again.isShown());
         assertNull(nextStarted());
@@ -222,14 +255,28 @@ public class PasswordManagerScreenTest {
     @Test
     public void notNowAfterTheStoreDropsThePick() {
         PasswordManagerScreen screen =
-                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list());
+                new PasswordManagerScreen(mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
         screen.show();
         screen.pick("b.app");
         nextStarted();
         screen.dismiss();
         install("b.app");
         askedBefore();
-        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs));
+        assertNull(PasswordManagerScreen.maybeShow(mActivity, mPrefs, () -> mDone++));
         assertNull(nextStarted());
+    }
+
+    // Sync's notices wait for the question: what comes next runs once it closes, or at once when
+    // it isn't asked.
+    @Test
+    public void whatComesNextRunsOnceItCloses() {
+        PasswordManagerScreen screen =
+                new PasswordManagerScreen(
+                        mActivity, mPrefs, PasswordManagers.list(), () -> mDone++);
+        screen.show();
+        assertEquals(0, mDone);
+        screen.dismiss();
+        screen.dismiss();
+        assertEquals(1, mDone);
     }
 }

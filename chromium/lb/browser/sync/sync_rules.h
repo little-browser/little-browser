@@ -227,8 +227,9 @@ class JoinReplace {
   bool replace_ = false;
 };
 
-// The words of a recovery phrase just made, kept until a page shows them: a page closed while it
-// was being made gets them when it opens again, since the old phrase stopped working.
+// The words of a recovery phrase just made, kept until a page shows them, since the old phrase
+// stopped working: when the page that made it closed meanwhile, the next one offers them, for the
+// device's unlock.
 class PendingPhrase {
  public:
   PendingPhrase();

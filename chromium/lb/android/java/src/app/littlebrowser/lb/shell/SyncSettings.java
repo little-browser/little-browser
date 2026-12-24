@@ -13,6 +13,7 @@ import android.text.InputType;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -25,6 +26,8 @@ import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SwitchPreferenceCompat;
 
+import org.chromium.base.Callback;
+import org.chromium.base.ThreadUtils;
 import org.chromium.base.supplier.MonotonicObservableSupplier;
 import org.chromium.base.supplier.ObservableSuppliers;
 import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
@@ -59,6 +62,9 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
      */
     static final String EXTRA_SECTION = "app.littlebrowser.lb.sync.SECTION";
 
+    /** With {@link #SECTION_DEVICES}: what is said above the devices. */
+    static final String EXTRA_NOTE = "app.littlebrowser.lb.sync.NOTE";
+
     static final String SECTION_DEVICES = "devices";
     static final String SECTION_DATA = "data";
 
@@ -82,8 +88,18 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     /** A recovery phrase is being made: the page says so, and another tap does nothing. */
     private static boolean sMakingPhrase;
 
+    /** Show the words asks for the unlock: another tap does nothing. */
+    private static boolean sUnlockingWords;
+
     /** Making a recovery phrase failed, and no page has said so yet. */
     private static boolean sPhraseFailed;
+
+    /**
+     * The words the user has just unlocked, for the page showing to take, or for the one that is
+     * back in a moment, made again as the phone turned. After that they
+     * are the service's to keep, behind an unlock of their own.
+     */
+    private static String @Nullable [] sMadeWords;
 
     /**
      * What happens to this phone's own data on the next join (asked first when it has some):
@@ -101,10 +117,14 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     private boolean mAdding;
     /** Which Add a device the callbacks are for: a cancelled one's come to nothing. */
     private int mAddAttempt;
+    /** Add a device's question, once a device typed the code; gone once answered or the code ends. */
+    private @Nullable PropertyModel mAddQuestion;
     /** Add a device's code, while it shows. */
     private @Nullable PropertyModel mCodeDialog;
     private @Nullable TextView mDigits;
     private @Nullable ImageButton mCopy;
+    /** Said above the devices: what a notice's Remove did ({@link #EXTRA_NOTE}). */
+    private @Nullable String mNote;
     /** The section this sub-page shows ({@link #SECTION_DEVICES}, {@link #SECTION_DATA}), or none. */
     private @Nullable String mSection;
 
@@ -124,10 +144,18 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         return args;
     }
 
+    /** The devices, with {@code note} said above them: where a notice's Remove leads. */
+    static Bundle argsForDevices(String note) {
+        Bundle args = argsForSection(SECTION_DEVICES);
+        args.putString(EXTRA_NOTE, note);
+        return args;
+    }
+
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
         Bundle args = getArguments();
         mSection = args == null ? null : args.getString(EXTRA_SECTION);
+        mNote = args == null ? null : args.getString(EXTRA_NOTE);
         mPageTitle.set(getString(sectionTitle(mSection)));
         setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
         show();
@@ -171,13 +199,12 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * Sync changed, or the page shows: the rows, then a made phrase's words to show. The service
-     * looks at the group's phrase first, and forgets words that aren't its any more: a device
-     * removed since they were made ended it.
+     * Sync changed, or the page shows: the rows, then the words of the phrase just made, or that
+     * none was.
      */
     private void changed() {
         show();
-        if (hasPhraseWords()) Sync.hasRecoveryPhrase(has -> showMadePhrase());
+        if (sPhraseFailed || sMadeWords != null) showMadePhrase();
     }
 
     @Override
@@ -219,6 +246,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                                         device.lastSynced, now, DateUtils.MINUTE_IN_MILLIS));
         // The desktop's line too: "macOS · Last synced …".
         StringBuilder line = new StringBuilder(Sync.deviceStatusLine(device.platform, synced));
+        if (!device.added.isEmpty()) line.append('\n').append(device.added);
         if (device.inactive) line.append('\n').append(context.getString(R.string.lb_sync_inactive));
         if (device.wrongClock) {
             line.append('\n').append(context.getString(R.string.lb_sync_wrong_clock));
@@ -302,17 +330,29 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
 
     /**
      * Joins with the 8 digits a device of the group shows, as typed, unless joining already, while
-     * sync is off (the service refuses it while sync is on). Its end goes to Sync's observers: the
+     * sync is off (the service refuses it while sync is on), once the device was unlocked over
+     * {@code activity}: {@code unlocked} gets whether it was. The end goes to Sync's observers: the
      * page showing then, whichever it is.
      */
-    static void joinWithCode(String digits, String deviceName) {
-        if (sJoin == JOIN_WAITING || sRestore == JOIN_WAITING) return;
-        sRestore = JOIN_NONE;
-        sJoin = JOIN_WAITING;
-        Sync.setReplaceOnJoin(sReplace);
+    static void joinWithCode(
+            Activity activity, String digits, String deviceName, Callback<Boolean> unlocked) {
+        if (sJoin == JOIN_WAITING || sRestore == JOIN_WAITING) {
+            unlocked.onResult(false);
+            return;
+        }
         Sync.joinWithCode(
+                activity,
                 digits,
                 deviceName,
+                yes -> {
+                    if (yes) {
+                        sRestore = JOIN_NONE;
+                        sJoin = JOIN_WAITING;
+                        // Before the service joins, which takes the answer.
+                        Sync.setReplaceOnJoin(sReplace);
+                    }
+                    unlocked.onResult(yes);
+                },
                 // Typed digits that aren't a code are a code typed wrong.
                 result -> joinEnded(result == Sync.NOT_A_CODE ? Sync.WRONG_CODE : result));
     }
@@ -361,7 +401,9 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         sOfferPhrase = false;
         sReplace = false;
         sMakingPhrase = false;
+        sUnlockingWords = false;
         sPhraseFailed = false;
+        sMadeWords = null;
     }
 
     /** What restoring's end says, or 0 when there is nothing to say. */
@@ -382,18 +424,29 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * Restores the group of a recovery phrase as typed, unless restoring or joining already. It
-     * keeps this phone's data and adds it, as a join with nothing asked does; its end goes to
-     * Sync's observers.
+     * Restores the group of a recovery phrase as typed, unless restoring or joining already, once
+     * the device was unlocked over {@code activity}: {@code unlocked} gets whether it was. It keeps
+     * this phone's data and adds it, as a join with nothing asked does; its end goes to Sync's
+     * observers.
      */
-    static void restore(String words, String deviceName) {
-        if (sRestore == JOIN_WAITING || sJoin == JOIN_WAITING) return;
-        sJoin = JOIN_NONE;
-        sRestore = JOIN_WAITING;
-        Sync.setReplaceOnJoin(false);
+    static void restore(
+            Activity activity, String words, String deviceName, Callback<Boolean> unlocked) {
+        if (sRestore == JOIN_WAITING || sJoin == JOIN_WAITING) {
+            unlocked.onResult(false);
+            return;
+        }
         Sync.restore(
+                activity,
                 words,
                 deviceName,
+                yes -> {
+                    if (yes) {
+                        sJoin = JOIN_NONE;
+                        sRestore = JOIN_WAITING;
+                        Sync.setReplaceOnJoin(false);
+                    }
+                    unlocked.onResult(yes);
+                },
                 result -> {
                     if (sRestore != JOIN_WAITING) return;
                     sRestore = result == Sync.JOINED ? JOIN_NONE : result;
@@ -442,38 +495,64 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * Makes the group's recovery phrase, or a new one, unless one is being made: the service keeps
-     * its words until a page shows them, whichever page shows when they come.
+     * Makes the group's recovery phrase, or a new one, unless one is being made, once the device
+     * was unlocked over {@code activity}; if it wasn't, nothing changed and nothing is said. The
+     * page showing when the words come shows them; with none, the service keeps them.
      */
-    static void makePhrase() {
+    static void makePhrase(Activity activity) {
         if (sMakingPhrase) return;
         sMakingPhrase = true;
         Sync.makeRecoveryPhrase(
+                activity,
                 words -> {
                     sMakingPhrase = false;
-                    sPhraseFailed = words.length == 0;
+                    sPhraseFailed = words != null && words.length == 0;
+                    offerWords(words);
                     Sync.notifyObservers();
                 });
+    }
+
+    /** Show the words: of a phrase made while no page showed, once the device was unlocked. */
+    private static void showKeptPhrase(Activity activity) {
+        if (sUnlockingWords) return;
+        sUnlockingWords = true;
+        Sync.showRecoveryPhrase(
+                activity,
+                words -> {
+                    sUnlockingWords = false;
+                    offerWords(words);
+                    // The page showing by now shows them; with none, the phrase ended meanwhile,
+                    // which it then says.
+                    Sync.notifyObservers();
+                });
+    }
+
+    private static void offerWords(String @Nullable [] words) {
+        if (words == null || words.length == 0) return;
+        sMadeWords = words;
+        ThreadUtils.postOnUiThreadDelayed(
+                () -> {
+                    if (sMadeWords == words) sMadeWords = null;
+                },
+                LockCover.BACK_WITHIN_MS);
     }
 
     static boolean makingPhrase() {
         return sMakingPhrase;
     }
 
-    /** Whether a page has a made phrase's words to show, or that making it failed. */
-    static boolean hasPhraseWords() {
-        return sPhraseFailed || Sync.pendingRecoveryPhrase().length > 0;
-    }
-
     /**
-     * The words of a phrase made and not yet shown, taking them: the service then forgets them. An
-     * empty list when making it failed; null when there are none.
+     * The words of the phrase just made, taking them: the service then forgets them. An empty list
+     * when making it failed; null when there are none.
      */
     static String @Nullable [] takePhraseWords() {
-        if (!hasPhraseWords()) return null;
-        sPhraseFailed = false;
-        String[] words = Sync.pendingRecoveryPhrase();
-        if (words.length > 0) Sync.recoveryPhraseShown();
+        if (sPhraseFailed) {
+            sPhraseFailed = false;
+            return new String[0];
+        }
+        String[] words = sMadeWords;
+        sMadeWords = null;
+        if (words != null) Sync.recoveryPhraseShown();
         return words;
     }
 
@@ -618,7 +697,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         phrase.setKey("phrase");
         phrase.setTitle(R.string.lb_sync_phrase);
         screen.addPreference(phrase);
-        Sync.hasRecoveryPhrase(has -> showPhrase(phrase, has));
+        Sync.recoveryPhrase(made -> showPhrase(phrase, made));
         // The ways out, rare and apart: under their own heading, each saying what it does.
         PreferenceCategory thisDevice = new PreferenceCategory(context);
         thisDevice.setKey("this_device");
@@ -688,6 +767,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         if (SECTION_DEVICES.equals(section)) {
             int added = addMessage(sAdd);
             if (added != 0) screen.addPreference(note("add_result", context.getString(added)));
+            if (mNote != null && !mNote.isEmpty()) screen.addPreference(note("note", mNote));
             PreferenceCategory devices = new PreferenceCategory(context);
             devices.setKey("devices");
             screen.addPreference(devices);
@@ -743,10 +823,17 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         notifyPreferencesUpdated();
     }
 
-    /** The recovery phrase's rows: make one, or make a new one and remove it. */
-    private void showPhrase(PreferenceCategory category, boolean has) {
+    /**
+     * The recovery phrase's rows: make one, or make a new one and remove it, with where and when it
+     * was {@code made} (null: there is none). One whose words no page has shown yet has Show the
+     * words instead.
+     */
+    private void showPhrase(PreferenceCategory category, @Nullable String made) {
         Context context = getContext();
-        if (context == null) return;
+        Activity activity = getActivity();
+        if (context == null || activity == null) return;
+        boolean has = made != null;
+        boolean unseen = has && Sync.hasPendingRecoveryPhrase();
         category.removeAll();
         if (makingPhrase()) {
             category.addPreference(
@@ -759,20 +846,39 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                 row(
                         "phrase_state",
                         context.getString(
-                                has
-                                        ? R.string.lb_sync_phrase_set_headline
-                                        : R.string.lb_sync_phrase_none_headline),
+                                unseen
+                                        ? R.string.lb_sync_phrase_ready_headline
+                                        : has
+                                                ? R.string.lb_sync_phrase_set_headline
+                                                : R.string.lb_sync_phrase_none_headline),
                         context.getString(
-                                has
-                                        ? R.string.lb_sync_phrase_set
-                                        : mOfferPhrase
-                                                ? R.string.lb_sync_phrase_offer
-                                                : R.string.lb_sync_phrase_none));
+                                        unseen
+                                                ? R.string.lb_sync_phrase_ready
+                                                : has
+                                                        ? R.string.lb_sync_phrase_set
+                                                        : mOfferPhrase
+                                                                ? R.string.lb_sync_phrase_offer
+                                                                : R.string.lb_sync_phrase_none)
+                                + (made == null || made.isEmpty() ? "" : "\n" + made));
         state.setSelectable(false);
         state.setIcon(has ? R.drawable.lb_check_circle : R.drawable.lb_warning);
         category.addPreference(state);
         ModalDialogManager dialogs = dialogs();
-        if (has) {
+        if (unseen) {
+            Preference words =
+                    new SyncCards.ButtonPreference(
+                            context,
+                            "phrase_show",
+                            context.getString(R.string.lb_sync_phrase_show),
+                            true);
+            words.setOnPreferenceClickListener(
+                    p -> {
+                        showKeptPhrase(activity);
+                        return true;
+                    });
+            category.addPreference(words);
+            category.addPreference(removePhraseButton(context, dialogs));
+        } else if (has) {
             Preference renew =
                     new SyncCards.ButtonPreference(
                             context,
@@ -789,34 +895,13 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                                 context.getString(R.string.lb_sync_phrase_new_confirm),
                                 context.getString(R.string.lb_sync_phrase_new),
                                 () -> {
-                                    makePhrase();
+                                    makePhrase(activity);
                                     show();
                                 });
                         return true;
                     });
             category.addPreference(renew);
-            Preference remove =
-                    new SyncCards.ButtonPreference(
-                            context,
-                            "phrase_remove",
-                            context.getString(R.string.lb_sync_phrase_remove),
-                            false);
-            remove.setOnPreferenceClickListener(
-                    p -> {
-                        if (dialogs == null) return true;
-                        ConfirmPrompt.show(
-                                context,
-                                dialogs,
-                                context.getString(R.string.lb_sync_phrase_remove_title),
-                                context.getString(R.string.lb_sync_phrase_remove_confirm),
-                                context.getString(R.string.lb_sync_remove),
-                                () -> {
-                                    Sync.removeRecoveryPhrase();
-                                    show();
-                                });
-                        return true;
-                    });
-            category.addPreference(remove);
+            category.addPreference(removePhraseButton(context, dialogs));
         } else {
             Preference make =
                     new SyncCards.ButtonPreference(
@@ -826,7 +911,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                             true);
             make.setOnPreferenceClickListener(
                     p -> {
-                        makePhrase();
+                        makePhrase(activity);
                         show();
                         return true;
                     });
@@ -835,7 +920,32 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         notifyPreferencesUpdated();
     }
 
-    /** A made phrase's words, or why there are none, once they came and this page shows. */
+    private Preference removePhraseButton(Context context, @Nullable ModalDialogManager dialogs) {
+        Preference remove =
+                new SyncCards.ButtonPreference(
+                        context,
+                        "phrase_remove",
+                        context.getString(R.string.lb_sync_phrase_remove),
+                        false);
+        remove.setOnPreferenceClickListener(
+                p -> {
+                    if (dialogs == null) return true;
+                    ConfirmPrompt.show(
+                            context,
+                            dialogs,
+                            context.getString(R.string.lb_sync_phrase_remove_title),
+                            context.getString(R.string.lb_sync_phrase_remove_confirm),
+                            context.getString(R.string.lb_sync_remove),
+                            () -> {
+                                Sync.removeRecoveryPhrase();
+                                show();
+                            });
+                    return true;
+                });
+        return remove;
+    }
+
+    /** The words of the phrase just made, or that none was, if this page shows. */
     private void showMadePhrase() {
         if (!mStarted || !isAdded()) return;
         ModalDialogManager dialogs = dialogs();
@@ -882,6 +992,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
             list.setTextSize(16);
             list.setPadding(0, pad / 2, 0, 0);
             body.addView(list);
+            keepOffScreenshots(body);
         }
         ModalDialogProperties.Controller controller =
                 new ModalDialogProperties.Controller() {
@@ -906,6 +1017,28 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                 ModalDialogType.APP);
     }
 
+    /** The dialog {@code body} shows in is in no screenshot, nor in Recents' picture. */
+    static void keepOffScreenshots(View body) {
+        body.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View view) {
+                        View window = view.getRootView();
+                        // A dialog's window is its topmost view, with the window's own settings.
+                        if (window.getLayoutParams()
+                                instanceof WindowManager.LayoutParams settings) {
+                            settings.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+                            view.getContext()
+                                    .getSystemService(WindowManager.class)
+                                    .updateViewLayout(window, settings);
+                        }
+                    }
+
+                    @Override
+                    public void onViewDetachedFromWindow(View view) {}
+                });
+    }
+
     /** Use a recovery phrase: a field for its 24 words, and Restore. */
     private void askPhrase() {
         ModalDialogManager dialogs = dialogs();
@@ -928,22 +1061,20 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         field.setGravity(Gravity.TOP | Gravity.START);
         field.setContentDescription(context.getString(R.string.lb_sync_phrase));
         body.addView(field);
+        Activity activity = requireActivity();
         ModalDialogProperties.Controller controller =
-                new ModalDialogProperties.Controller() {
-                    @Override
-                    public void onClick(PropertyModel m, int buttonType) {
-                        if (buttonType == ModalDialogProperties.ButtonType.POSITIVE) {
-                            restore(field.getText().toString(), deviceName(context));
-                            dialogs.dismissDialog(m, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
-                            show();
-                        } else {
-                            dialogs.dismissDialog(m, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
-                        }
-                    }
-
-                    @Override
-                    public void onDismiss(PropertyModel m, int dismissalCause) {}
-                };
+                ConfirmPrompt.untilUnlocked(
+                        dialogs,
+                        unlocked ->
+                                restore(
+                                        activity,
+                                        field.getText().toString(),
+                                        deviceName(context),
+                                        yes -> {
+                                            unlocked.onResult(yes);
+                                            if (yes) Sync.notifyObservers();
+                                        }),
+                        () -> {});
         dialogs.showDialog(
                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
                         .with(ModalDialogProperties.CONTROLLER, controller)
@@ -1083,22 +1214,20 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         field.setHint("1234 5678");
         field.setContentDescription(context.getString(R.string.lb_sync_code));
         body.addView(field);
+        Activity activity = requireActivity();
         ModalDialogProperties.Controller controller =
-                new ModalDialogProperties.Controller() {
-                    @Override
-                    public void onClick(PropertyModel m, int buttonType) {
-                        if (buttonType == ModalDialogProperties.ButtonType.POSITIVE) {
-                            joinWithCode(field.getText().toString(), deviceName(context));
-                            dialogs.dismissDialog(m, DialogDismissalCause.POSITIVE_BUTTON_CLICKED);
-                            show();
-                        } else {
-                            dialogs.dismissDialog(m, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
-                        }
-                    }
-
-                    @Override
-                    public void onDismiss(PropertyModel m, int dismissalCause) {}
-                };
+                ConfirmPrompt.untilUnlocked(
+                        dialogs,
+                        unlocked ->
+                                joinWithCode(
+                                        activity,
+                                        field.getText().toString(),
+                                        deviceName(context),
+                                        yes -> {
+                                            unlocked.onResult(yes);
+                                            if (yes) Sync.notifyObservers();
+                                        }),
+                        () -> {});
         dialogs.showDialog(
                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
                         .with(ModalDialogProperties.CONTROLLER, controller)
@@ -1206,7 +1335,10 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                 context.getString(R.string.lb_sync_remove_title, device.name),
                 context.getString(R.string.lb_sync_remove_confirm),
                 context.getString(R.string.lb_sync_remove),
-                () -> Sync.removeDevice(device.id));
+                () -> {
+                    mNote = null; // done, or no longer the question
+                    Sync.removeDevice(device.id);
+                });
     }
 
     /**
@@ -1221,6 +1353,7 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
         mAdding = true;
         int attempt = ++mAddAttempt;
         sAdd = JOIN_NONE;
+        mNote = null;
         show();
         showCode(context, dialogs);
         Sync.startAddingDevice(
@@ -1231,22 +1364,27 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                     if (!isAttempt(attempt)) return;
                     closeCode(dialogs);
                     String name = hello[0].isEmpty() ? platformName(hello[1]) : hello[0];
-                    ConfirmPrompt.show(
-                            context,
-                            dialogs,
-                            context.getString(R.string.lb_sync_add_title, name),
-                            hello[1].isEmpty() ? "" : platformName(hello[1]),
-                            context.getString(R.string.lb_sync_add),
-                            Sync::approveAddingDevice,
-                            () -> {
-                                if (isAttempt(attempt)) stopAdding();
-                            });
+                    Activity activity = requireActivity();
+                    // Add lets it in once the device was unlocked; until then, or the code's end,
+                    // the question stays.
+                    mAddQuestion =
+                            ConfirmPrompt.showUntilUnlocked(
+                                    context,
+                                    dialogs,
+                                    context.getString(R.string.lb_sync_add_title, name),
+                                    hello[1].isEmpty() ? "" : platformName(hello[1]),
+                                    context.getString(R.string.lb_sync_add),
+                                    unlocked -> Sync.approveAddingDevice(activity, unlocked),
+                                    () -> {
+                                        if (isAttempt(attempt)) stopAdding();
+                                    });
                 },
                 result -> {
                     addEnded(result);
                     if (!isAttempt(attempt)) return;
                     mAdding = false;
                     closeCode(dialogs);
+                    closeAddQuestion(dialogs);
                     show();
                 });
     }
@@ -1254,6 +1392,15 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
     /** Whether callbacks of Add a device {@code attempt} still count: it is this page's latest. */
     private boolean isAttempt(int attempt) {
         return mAdding && attempt == mAddAttempt && isAdded();
+    }
+
+    /** "Add ‹device›?" goes with its code: there is nothing left to say yes to. */
+    private void closeAddQuestion(ModalDialogManager dialogs) {
+        PropertyModel question = mAddQuestion;
+        mAddQuestion = null;
+        if (question != null) {
+            dialogs.dismissDialog(question, DialogDismissalCause.DISMISSED_BY_NATIVE);
+        }
     }
 
     /** Stops adding: its callbacks come to nothing, and the service stops showing the code. */

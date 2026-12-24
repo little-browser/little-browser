@@ -4,15 +4,17 @@
 
 package app.littlebrowser.lb.sync;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+
+import android.app.Activity;
 
 import org.junit.After;
 import org.junit.Before;
@@ -22,6 +24,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
+import org.robolectric.Robolectric;
 
 import org.chromium.base.Callback;
 import org.chromium.base.test.BaseRobolectricTestRunner;
@@ -113,7 +116,8 @@ public class SyncTest {
                         new String[] {"Mac", "Pixel"},
                         new String[] {"macos", "android"},
                         new long[] {1000, -1},
-                        new int[] {1, 2 | 4});
+                        new int[] {1, 2 | 4},
+                        new String[] {"", "Added on Mac, 24 December 2026"});
         assertEquals(2, devices.size());
         Device mac = devices.get(0);
         assertEquals("a", mac.id);
@@ -128,6 +132,8 @@ public class SyncTest {
         assertFalse(pixel.thisDevice);
         assertTrue(pixel.inactive);
         assertTrue(pixel.wrongClock);
+        assertEquals("", mac.added);
+        assertEquals("Added on Mac, 24 December 2026", pixel.added);
     }
 
     @Test
@@ -140,7 +146,8 @@ public class SyncTest {
                 new String[] {"Mac"},
                 new String[] {"macos"},
                 new long[] {5},
-                new int[] {0});
+                new int[] {0},
+                new String[] {""});
         assertEquals(1, got.size());
         assertEquals("Mac", got.get(0).get(0).name);
     }
@@ -202,12 +209,14 @@ public class SyncTest {
         verify(mNatives).setReplaceOnJoin(true);
         Sync.cancelAddingDevice();
         verify(mNatives).cancelAddingDevice();
-        Sync.approveAddingDevice();
-        verify(mNatives).approveAddingDevice();
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        Callback<Boolean> unlocked = ok -> {};
+        Sync.approveAddingDevice(activity, unlocked);
+        verify(mNatives).approveAddingDevice(activity, unlocked);
         Sync.startAddingDevice(digits -> {}, hello -> {}, result -> {});
         verify(mNatives).startAddingDevice(any(), any(), any());
-        Sync.joinWithCode("1234 5678", "Pixel", done);
-        verify(mNatives).joinWithCode("1234 5678", "Pixel", done);
+        Sync.joinWithCode(activity, "1234 5678", "Pixel", unlocked, done);
+        verify(mNatives).joinWithCode(activity, "1234 5678", "Pixel", unlocked, done);
         Callback<List<Device>> devices = list -> {};
         Sync.devices(devices);
         verify(mNatives).devices(devices);
@@ -223,14 +232,18 @@ public class SyncTest {
         assertTrue(status.first);
         assertEquals(12, status.done);
         assertEquals(40, status.total);
-        Sync.restore("words", "Pixel", done);
-        verify(mNatives).restore("words", "Pixel", done);
-        Callback<Boolean> has = h -> {};
-        Sync.hasRecoveryPhrase(has);
-        verify(mNatives).hasRecoveryPhrase(has);
+        Sync.restore(activity, "words", "Pixel", unlocked, done);
+        verify(mNatives).restore(activity, "words", "Pixel", unlocked, done);
+        Callback<String> phrase = p -> {};
+        Sync.recoveryPhrase(phrase);
+        verify(mNatives).recoveryPhrase(phrase);
         Callback<String[]> words = w -> {};
-        Sync.makeRecoveryPhrase(words);
-        verify(mNatives).makeRecoveryPhrase(words);
+        Sync.makeRecoveryPhrase(activity, words);
+        verify(mNatives).makeRecoveryPhrase(activity, words);
+        Sync.showRecoveryPhrase(activity, words);
+        verify(mNatives).showRecoveryPhrase(activity, words);
+        doReturn(true).when(mNatives).hasPendingRecoveryPhrase();
+        assertTrue(Sync.hasPendingRecoveryPhrase());
         Sync.removeRecoveryPhrase();
         verify(mNatives).removeRecoveryPhrase();
         Sync.recoveryPhraseShown();
@@ -239,9 +252,18 @@ public class SyncTest {
         assertEquals("macOS", Sync.platformDisplayName("macos"));
         doReturn("macOS · Never").when(mNatives).deviceStatusLine("macos", "Never");
         assertEquals("macOS · Never", Sync.deviceStatusLine("macos", "Never"));
-        assertEquals(0, Sync.pendingRecoveryPhrase().length); // none from native: empty
-        doReturn(new String[] {"a"}).when(mNatives).pendingRecoveryPhrase();
-        assertArrayEquals(new String[] {"a"}, Sync.pendingRecoveryPhrase());
+        Callback<Sync.Notice> notice = n -> {};
+        Sync.nextNotice(notice);
+        verify(mNatives).nextNotice(notice);
+        Sync.noticeAnswered();
+        verify(mNatives).noticeAnswered();
+        Sync.noticePutOff();
+        verify(mNatives).noticePutOff();
+        Callback<Boolean> answer = yes -> {};
+        Sync.isNoticeDue(answer);
+        verify(mNatives).isNoticeDue(answer);
+        Sync.noticeRemove(answer);
+        verify(mNatives).noticeRemove(answer);
         Sync.syncs(Sync.DATA_OPEN_TABS);
         verify(mNatives).syncs(Sync.DATA_OPEN_TABS);
         Sync.setSyncs(Sync.DATA_SETTINGS, false);
@@ -341,5 +363,26 @@ public class SyncTest {
         assertTrue(Sync.deleteProfile("Profile 1"));
         assertEquals(List.of("create Work", "delete Profile 1"), calls);
         Sync.setProfilesShell(null);
+    }
+
+    @Test
+    public void aNoticeComesWithItsWordsAndNoneAsNull() {
+        List<Sync.Notice> notices = new ArrayList<>();
+        Sync.onNotice(notices::add, Sync.NOTICE_NONE, "", "", "", new String[0], "");
+        assertNull(notices.get(0));
+        Sync.onNotice(
+                notices::add,
+                Sync.NOTICE_DEVICE,
+                "Pixel",
+                "Pixel was added to sync",
+                "It gets everything you sync.",
+                new String[0],
+                "Pixel is removed.");
+        Sync.Notice notice = notices.get(1);
+        assertEquals(Sync.NOTICE_DEVICE, notice.kind);
+        assertEquals("Pixel", notice.name);
+        assertEquals("Pixel was added to sync", notice.title);
+        assertEquals("It gets everything you sync.", notice.text);
+        assertEquals("Pixel is removed.", notice.removed);
     }
 }
