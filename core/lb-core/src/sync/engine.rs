@@ -3376,7 +3376,8 @@ impl Engine {
     /// though they have the one before: another device started the epoch before it knew of them,
     /// or replaced the key their welcome brought. They take it from this device only
     /// ([`Engine::welcomed`]). Not before the epoch's record came, right after its key file: a
-    /// device it wasn't sealed to may just have been removed.
+    /// device it wasn't sealed to may just have been removed. If none came for a while, the device
+    /// that started the epoch stopped before it told, and starts another when it is back.
     fn give_again(&self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
         let mut devices = self.remaining_devices();
         devices.retain(|(id, _)| {
@@ -3384,7 +3385,8 @@ impl Engine {
             by == Some(self.device())
         });
         let public_keys: Vec<Key> = devices.iter().map(|(_, key)| *key).collect();
-        let begun = |epoch: u32, id: &Key| self.is_told(epoch, id);
+        let abandoned = self.abandoned(now);
+        let begun = |epoch: u32, id: &Key| abandoned || self.is_told(epoch, id);
         let lacked = self.keys.lacked_by(&public_keys, begun)?;
         let (before, keys) = (lacked.before, lacked.keys);
         devices.retain(|(_, key)| lacked.by.contains(key));
@@ -13915,5 +13917,31 @@ mod tests {
         settle(&c, &mut route, all, T0 + DAY + MIN, 5);
         assert_eq!(b.current_keys(), a.current_keys());
         assert!(!b.devices(T0 + DAY + HOUR).iter().any(|d| d.id == "lost"));
+    }
+
+    // The device that starts an epoch stops right after its key file, and never tells that it began.
+    #[test]
+    fn a_device_let_in_as_an_epoch_began_gets_its_key_though_nobody_tells_of_it() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut d, _x] = synced(&c, &mut route, ["a", "b", "d", "x"]);
+        let mut new = let_in(&c, &mut a, "new", T0 + HOUR);
+        // b hasn't read of the new device.
+        b.remove("x", T0 + HOUR);
+        route.read(&c, &mut b, T0 + HOUR);
+        let key_file = b.next_upload(&c, T0 + HOUR).unwrap();
+        assert_eq!(key_file.kind, UploadKind::Keys);
+        route.put(&key_file.name, key_file.bytes);
+        drop(b);
+        // Not at once: the new device may just have been removed, and the record still to come.
+        for e in [&mut a, &mut d, &mut new] {
+            route.sync(&c, e, T0 + HOUR + MIN);
+        }
+        assert!(new.keys.lacking().is_some());
+        let all = &mut [&mut a, &mut d, &mut new];
+        settle(&c, &mut route, all, T0 + 2 * HOUR, 4);
+        assert!(new.keys.lacking().is_none());
+        assert_eq!(new.current_keys(), a.current_keys());
+        assert_eq!(d.current_keys(), a.current_keys());
     }
 }
