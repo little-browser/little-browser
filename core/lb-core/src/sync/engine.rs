@@ -13770,4 +13770,77 @@ mod tests {
         assert!(all[2].is_removed());
         assert_eq!(news_of(&all[2], now), NO_NEWS);
     }
+
+    /// A key file of epoch `keys.epoch` by `lost`, sealed to it alone, that calls its key by the
+    /// id of `named`.
+    fn named_after(
+        c: &FakeCrypto,
+        before: &EpochKeys,
+        keys: EpochKeys,
+        named: &EpochKeys,
+        lost: &Engine,
+    ) -> Vec<u8> {
+        let keys = EpochKeys {
+            id: named.id,
+            ..keys
+        };
+        let by = lost.device_key();
+        keys::key_file(c, before, &keys, by, &[by.public], 0)
+    }
+
+    // Each device would go on with a key that is over, and refuse what the others write with it.
+    #[test]
+    fn an_epoch_named_after_an_older_key_doesnt_stop_the_group_unseen() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, lost] = synced(&c, &mut route, ["a", "b", "lost"]);
+        let one = group(&c);
+        let theirs = named_after(&c, &one, EpochKeys::generate(&c, 2), &one, &lost);
+        route.put("theirs", theirs);
+        for e in [&mut a, &mut b] {
+            let read = route.read(&c, e, T0 + HOUR);
+            assert!(read.contains(&Received::Removed), "{read:?}");
+            assert!(e.is_left_out(T0 + HOUR));
+        }
+    }
+
+    // The refused key file has the id of a key the group goes by, which a device that lets
+    // another in gave it already.
+    #[test]
+    fn a_refused_key_file_named_after_a_newer_key_starts_no_uploads_without_end() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut lost] = synced(&c, &mut route, ["a", "b", "lost"]);
+        for (hour, name) in [(1, "x"), (2, "y")] {
+            let at = T0 + hour * HOUR;
+            let mut gone = let_in(&c, &mut a, name, at);
+            settle(&c, &mut route, &mut [&mut a, &mut gone, &mut b], at, 2);
+            a.remove(name, at + 10 * MIN);
+            settle(
+                &c,
+                &mut route,
+                &mut [&mut a, &mut b, &mut lost],
+                at + 10 * MIN,
+                2,
+            );
+        }
+        let three = a.current_keys().clone();
+        assert_eq!(three.epoch, 3);
+        let two = EpochKeys::generate(&c, 2);
+        route.put("theirs", named_after(&c, &group(&c), two, &three, &lost));
+        let at = T0 + 3 * HOUR;
+        settle(&c, &mut route, &mut [&mut a, &mut b], at, 2);
+        a.remove("lost", at + MIN);
+        settle(&c, &mut route, &mut [&mut a, &mut b], at + MIN, 2);
+        let mut new = let_in(&c, &mut a, "new", at + 20 * MIN);
+        settle(
+            &c,
+            &mut route,
+            &mut [&mut a, &mut new, &mut b],
+            at + 20 * MIN,
+            2,
+        );
+        assert_eq!(new.current_keys(), a.current_keys());
+        assert_eq!(b.current_keys(), a.current_keys());
+    }
 }

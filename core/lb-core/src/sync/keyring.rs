@@ -43,6 +43,7 @@ pub(super) fn seals_again(file: &KeyFile) -> bool {
 /// What this device knows of one key of an epoch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Entry {
+    epoch: u32,
     /// Names the key ([`EpochKeys::id`]), which this device may not have. `None` from a key file
     /// from before version 4 that isn't sealed to this device.
     pub id: Option<Key>,
@@ -76,8 +77,9 @@ pub(super) struct Entry {
 
 impl Entry {
     /// An earlier key: `ended` says where it was replaced.
-    fn earlier(id: Key, ended: Option<u64>) -> Self {
+    fn earlier(epoch: u32, id: Key, ended: Option<u64>) -> Self {
         Entry {
+            epoch,
             id: Some(id),
             earlier: true,
             ended,
@@ -153,7 +155,7 @@ impl KeyRing {
         for GroupKey { keys, retired, to } in keys {
             let entry = Entry {
                 recipients: to,
-                ..Entry::earlier(keys.id, retired)
+                ..Entry::earlier(keys.epoch, keys.id, retired)
             };
             ring.known.entry(keys.epoch).or_default().push(entry);
             ring.keys.insert(keys.id, keys);
@@ -183,12 +185,21 @@ impl KeyRing {
         self.known.get(&epoch).map_or(&[], Vec::as_slice)
     }
 
+    /// The key of `entry`, if this device has it. What a key file calls its key is only what its
+    /// writer says, so it may be the id of another epoch's: that is then not the key.
     fn key_of(&self, entry: &Entry) -> Option<&EpochKeys> {
-        self.keys.get(entry.id.as_ref()?)
+        let keys = self.keys.get(entry.id.as_ref()?)?;
+        (keys.epoch == entry.epoch).then_some(keys)
     }
 
-    fn entry(&self, id: &Key) -> Option<&Entry> {
-        self.known.values().flatten().find(|e| e.id == Some(*id))
+    /// What is known of the key `id` of `epoch`.
+    fn entry(&self, epoch: u32, id: &Key) -> Option<&Entry> {
+        self.entries(epoch).iter().find(|e| e.id == Some(*id))
+    }
+
+    /// What is known of the key `id`, which this device has.
+    fn held(&self, id: &Key) -> Option<&Entry> {
+        self.entry(self.keys.get(id)?.epoch, id)
     }
 
     /// The keys this device has of `epoch`, each with where files under it are refused from.
@@ -219,7 +230,8 @@ impl KeyRing {
             .filter(|next| self.known.contains_key(next));
         let next = next.and_then(|next| self.in_use(next));
         let good = |e: &&Entry| e.counts && !e.refused;
-        let rests_on = next.and_then(|e| self.entry(&e.parent?)).filter(good);
+        let rests_on = next.and_then(|e| self.entry(epoch, &e.parent?));
+        let rests_on = rests_on.filter(good);
         rests_on.or_else(|| {
             let counts = self.entries(epoch).iter().filter(good);
             counts.max_by_key(|e| (e.ended.is_none(), self.order(e)))
@@ -269,20 +281,20 @@ impl KeyRing {
         })
     }
 
-    /// Where files under the key `id` are refused from.
+    /// Where files under the key `id`, which this device has, are refused from.
     pub fn retired(&self, id: &Key) -> Option<u64> {
-        self.entry(id)?.retired
+        self.held(id)?.retired
     }
 
-    /// Whether the group goes by the key `id` in its epoch.
+    /// Whether the group goes by the key `id`, which this device has, in its epoch.
     pub fn goes_by(&self, id: &Key) -> bool {
-        let mut in_use = self.known.keys().filter_map(|&epoch| self.in_use(epoch));
-        in_use.any(|e| e.id == Some(*id))
+        let in_use = self.held(id).and_then(|e| self.in_use(e.epoch));
+        in_use.is_some_and(|e| e.id == Some(*id))
     }
 
-    /// Where on the route the key file of the key `id` is.
+    /// Where on the route the key file of the key `id`, which this device has, is.
     pub fn place(&self, id: &Key) -> Option<u64> {
-        self.entry(id)?.cursor
+        self.held(id)?.cursor
     }
 
     /// The epochs whose key in use came in a key file whose writer `by` says yes to, each with the
@@ -340,7 +352,10 @@ impl KeyRing {
         let index = match entries.iter().position(same) {
             Some(index) => index,
             None => {
-                entries.push(Entry::default());
+                entries.push(Entry {
+                    epoch: file.epoch,
+                    ..Entry::default()
+                });
                 entries.len() - 1
             }
         };
@@ -379,6 +394,7 @@ impl KeyRing {
             match unnamed.max_by_key(|e| e.cursor) {
                 Some(entry) => entry.id = Some(keys.id),
                 None => entries.push(Entry {
+                    epoch: file.epoch,
                     id: Some(keys.id),
                     parent,
                     ..Entry::default()
@@ -491,9 +507,12 @@ impl KeyRing {
         }
     }
 
-    /// Notes that the key `id` was given to the devices with public keys `to`.
+    /// Notes that the key `id`, which this device has, was given to the devices with public keys
+    /// `to`.
     pub fn gave(&mut self, id: &Key, to: impl IntoIterator<Item = Key>) {
-        let mut entries = self.known.values_mut().flatten();
+        let epoch = self.keys.get(id).map(|keys| keys.epoch);
+        let entries = epoch.and_then(|epoch| self.known.get_mut(&epoch));
+        let mut entries = entries.into_iter().flatten();
         if let Some(entry) = entries.find(|e| e.id == Some(*id)) {
             entry.given.extend(to);
         }
@@ -613,7 +632,9 @@ impl KeyRing {
     pub fn load(saved: &Value, keys: Vec<EpochKeys>) -> Option<KeyRing> {
         let mut ring = KeyRing::empty();
         for o in saved["known"].as_array()? {
+            let epoch = u32::try_from(o["epoch"].as_u64()?).ok()?;
             let entry = Entry {
+                epoch,
                 id: optional(&o["id"], key)?,
                 cursor: o["cursor"].as_u64(),
                 writer: optional(&o["writer"], key)?,
@@ -626,10 +647,10 @@ impl KeyRing {
                 on_route: o["on_route"].as_bool()?,
                 ..Entry::default()
             };
-            let epoch = u32::try_from(o["epoch"].as_u64()?).ok()?;
             ring.known.entry(epoch).or_default().push(entry);
         }
-        let named = keys.into_iter().filter(|k| ring.entry(&k.id).is_some());
+        let named = keys.into_iter();
+        let named = named.filter(|k| ring.entry(k.epoch, &k.id).is_some());
         ring.keys = named.map(|k| (k.id, k)).collect();
         ring.settle();
         (!ring.keys.is_empty()).then_some(ring)
@@ -865,6 +886,41 @@ mod tests {
         let narrower = epoch_key(2, 2);
         assert!(ring.take(file(&narrower, A, &[ME, A]), Some(first.id), 6, None));
         assert_eq!(ring.current_keys(), &narrower);
+    }
+
+    // The id is only what the writer calls the key: every device of the epoch before can read it,
+    // and has the older key it may name.
+    #[test]
+    fn a_key_file_that_calls_its_key_by_an_older_ones_id_brings_no_key() {
+        let (mut ring, first) = ring();
+        let named_wrong = KeyFile {
+            id: Some(first.id),
+            ..file(&epoch_key(2, 1), GONE, &[GONE])
+        };
+        assert!(ring.take(named_wrong, Some(first.id), 5, None));
+        assert_eq!(ring.of(2), []);
+        assert_eq!(ring.lacking().map(|(epoch, _)| epoch), Some(2));
+        assert_eq!(ring.retired(&first.id), Some(5));
+    }
+
+    #[test]
+    fn a_refused_key_file_that_calls_its_key_by_a_newer_ones_id_changes_nothing_of_that() {
+        let (mut ring, first) = ring();
+        let (two, three) = (epoch_key(2, 1), epoch_key(3, 1));
+        assert!(ring.take(file(&two, A, &[ME, A, GONE]), Some(first.id), 5, None));
+        assert!(ring.take(file(&three, A, &[ME, A]), Some(two.id), 6, None));
+        let named_wrong = KeyFile {
+            id: Some(three.id),
+            ..file(&epoch_key(2, 2), GONE, &[GONE])
+        };
+        assert!(!ring.take(named_wrong, Some(first.id), 7, None));
+        assert_eq!(ring.retired(&three.id), None);
+        assert_eq!(ring.place(&three.id), Some(6));
+        assert!(ring.goes_by(&three.id));
+        ring.gave(&three.id, [B]);
+        assert!(ring.current().went_to(&B));
+        let keys = ring.all().into_iter().cloned().collect();
+        assert_eq!(KeyRing::load(&ring.save(), keys), Some(ring));
     }
 
     // N3, N5: only the device that let this one in seals it a key again.
