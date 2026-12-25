@@ -1655,7 +1655,9 @@ impl Engine {
     /// Goes by what the device that let this one in knows of the group's devices
     /// ([`Engine::known_devices`]), whatever their records say.
     pub(super) fn take_known_devices(&mut self, devices: &[KnownDevice]) {
-        for known in devices {
+        // Never of this one: it knows its own.
+        let own = self.device().to_string();
+        for known in devices.iter().filter(|known| known.id != own) {
             let key = b64(&known.public_key);
             self.device_keys.insert(known.id.clone(), key);
             if let Some(hash) = &known.token_hash {
@@ -1673,11 +1675,37 @@ impl Engine {
     /// it in, which knows, gives it that ([`Engine::give_again`]). It is sure once the group's
     /// current key went to it from a device that is still in the group.
     fn is_unsure(&self, r: &Record) -> bool {
-        let last = |f: &super::records::Field| f.stamp.next(self.device()) <= f.stamp;
         r.id != self.device()
             && !self.vouched.contains(&r.id)
             && !self.has_current_key(r)
-            && (self.unsure.contains(&r.id) || r.fields.get(DEVICE_PUBLIC_KEY).is_some_and(last))
+            && (self.unsure.contains(&r.id) || self.has_last_stamp(r, DEVICE_PUBLIC_KEY))
+    }
+
+    /// Whether `field` of `r` has the last stamp there is: no device gives one, and none can write
+    /// over it.
+    fn has_last_stamp(&self, r: &Record, field: &str) -> bool {
+        let last = |f: &super::records::Field| f.stamp.next(self.device()) <= f.stamp;
+        r.fields.get(field).is_some_and(last)
+    }
+
+    /// Whether another device may have made up the token hash that this one has for the device whose
+    /// record is `r`. Its record gives another by now: either may be the device's own, which it puts
+    /// back ([`Engine::keep_token_hash`]).
+    fn has_two_tokens(&self, r: &Record) -> bool {
+        r.id != self.device()
+            && !self.vouched.contains(&r.id)
+            && self.token_hash_of(r).is_some()
+            && r.text(DEVICE_TOKEN_HASH) != self.token_hash_of(r)
+            && !self.has_last_stamp(r, DEVICE_TOKEN_HASH)
+    }
+
+    /// Whether what this device has for the token hash of the device whose record is `r` is surely
+    /// made up, so that it doesn't know that one's own.
+    fn lacks_its_token(&self, r: &Record) -> bool {
+        r.id != self.device()
+            && !self.vouched.contains(&r.id)
+            && r.text(DEVICE_TOKEN_HASH) == self.token_hash_of(r)
+            && self.has_last_stamp(r, DEVICE_TOKEN_HASH)
     }
 
     /// Notes every device ([`Engine::note_device`]), the removed ones first: which of two had a key
@@ -1721,10 +1749,10 @@ impl Engine {
     /// The hash of the store token of the device whose record is `r`, in the same way: another
     /// device could write its own there, to keep it on the store when it is removed.
     fn token_hash_of<'a>(&'a self, r: &'a Record) -> Option<&'a str> {
-        if r.id == self.device() {
-            return r.text(DEVICE_TOKEN_HASH);
-        }
-        self.device_tokens.get(&r.id).map(String::as_str)
+        let known = self.device_tokens.get(&r.id).map(String::as_str);
+        // This device's is known from its first check on.
+        let own = r.id == self.device();
+        known.or_else(|| r.text(DEVICE_TOKEN_HASH).filter(|_| own))
     }
 
     /// Counts `device` among the current epoch's devices.
@@ -2000,12 +2028,13 @@ impl Engine {
             .recovery_token_hash()
             .filter(|_| self.phrase_key().is_some());
         let devices = self.by_last_synced(now);
-        // Of a device that this one isn't sure of, the one its record gives now as well, unless
-        // another device had it: it would lose the group with its token.
+        // Of a device that this one isn't sure of, or whose record gave two, the one it gives now
+        // as well, unless another device had it: it would lose the group with its token.
         let said = |r: &Record| {
             let hash = r.text(DEVICE_TOKEN_HASH)?;
             let had = self.device_tokens.values().any(|known| known == hash);
-            (self.is_unsure(r) && !had).then(|| hash.to_string())
+            let in_doubt = self.is_unsure(r) || self.has_two_tokens(r);
+            (in_doubt && !had).then(|| hash.to_string())
         };
         let hashes = devices.iter().flat_map(|r| {
             let known = self.token_hash_of(r).map(str::to_string);
@@ -2070,6 +2099,11 @@ impl Engine {
         if !self.has_read_all() || !(whole || self.removal_open()) {
             return None;
         }
+        // It would take the token off of a device that stays: the others know better.
+        let devices = self.by_last_synced(now);
+        if devices.into_iter().any(|r| self.lacks_its_token(r)) {
+            return None;
+        }
         let gone = self.gone_devices();
         // One may come back, and leave again.
         self.swept.retain(|id| gone.contains(id));
@@ -2084,6 +2118,11 @@ impl Engine {
     /// `again_after_ms`, when keeping them again later would take more off. Also on a store
     /// that can't (`None`): then only removing by hash shuts a device out.
     pub fn tokens_kept(&mut self, again_after_ms: Option<u64>, now: u64) {
+        // Of a device whose record gave two tokens both are there: once more when it had the time
+        // to put its own back.
+        let first = !self.sweeping.is_subset(&self.swept);
+        let doubt = first && self.records.live().any(|r| self.has_two_tokens(r));
+        let again_after_ms = again_after_ms.into_iter().chain(doubt.then_some(DAY)).min();
         self.swept = std::mem::take(&mut self.sweeping);
         self.sweep_after = again_after_ms.map(|ms| now.saturating_add(ms));
     }
@@ -2092,6 +2131,8 @@ impl Engine {
     /// device wrote over it), so that keeping the group's tokens keeps this device's.
     pub fn keep_token_hash(&mut self, token_hash: &str, now: u64) {
         let id = self.device().to_string();
+        self.device_tokens
+            .insert(id.clone(), token_hash.to_string());
         let wrong = self.records.get(&id).is_some_and(|r| {
             r.kind == Kind::Device
                 && !r.is_deleted()
@@ -14196,5 +14237,83 @@ mod tests {
         assert_eq!(epoch_of(&a), 3);
         assert!(!b.is_removed() && b.keys.lacking().is_none());
         assert_eq!(b.current_keys(), a.current_keys());
+    }
+
+    /// The hash of the token that [`let_in`] gives a device.
+    fn let_in_hash(c: &FakeCrypto) -> String {
+        super::super::store::token_hash(c, &[7; 32])
+    }
+
+    /// `a` first reads of "b" what the stolen device wrote into its record, `at` being the stamp.
+    fn read_with_theirs_as_bs_token(c: &FakeCrypto, route: &mut Route, at: Stamp) -> [Engine; 3] {
+        let [a, mut lost, _x] = synced(c, route, ["a", "lost", "x"]);
+        let mut b = let_in(c, &mut lost, "b", T0 + HOUR);
+        b.keep_token_hash(&let_in_hash(c), T0 + HOUR);
+        let mut records = RecordSet::new();
+        let theirs = json!(hash("theirs"));
+        records.set("b", Kind::Device, DEVICE_TOKEN_HASH, theirs, at);
+        route.put("theirs", change_from_lost(c, &group(c), T0 + HOUR, records));
+        [a, b, lost]
+    }
+
+    #[test]
+    fn a_device_whose_token_hash_was_written_over_keeps_its_token() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let at = Stamp::new(T0 + HOUR, 0, "lost");
+        let [mut a, mut b, mut lost] = read_with_theirs_as_bs_token(&c, &mut route, at);
+        route.read(&c, &mut a, T0 + HOUR);
+        settle(&c, &mut route, &mut [&mut lost], T0 + HOUR, 1);
+        // b puts its own hash back.
+        route.read(&c, &mut b, T0 + HOUR);
+        let own = let_in_hash(&c);
+        b.keep_token_hash(&own, T0 + HOUR);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + HOUR, 3);
+        a.remove("lost", T0 + 2 * HOUR);
+        settle(&c, &mut route, &mut [&mut a], T0 + 2 * HOUR, 1);
+        let kept = a.tokens_to_keep(T0 + 2 * HOUR).unwrap();
+        assert!(kept.contains(&own), "{kept:?}");
+        // Either may be b's: which one is, may be known in a day.
+        a.tokens_kept(None, T0 + 2 * HOUR);
+        assert_eq!(a.tokens_to_keep(T0 + DAY), None);
+        assert!(a.tokens_to_keep(T0 + 2 * HOUR + DAY).is_some());
+        // Not one that is known from before, or from the device that let it in.
+        let mut known = a.clone();
+        known.vouched.insert("b".into());
+        let kept = known.tokens_to_keep(T0 + 2 * HOUR + DAY).unwrap();
+        assert!(!kept.contains(&own), "{kept:?}");
+    }
+
+    #[test]
+    fn a_device_that_knows_only_a_made_up_token_hash_takes_no_tokens_off() {
+        let c = FakeCrypto::default();
+        let last = Stamp::new(u64::MAX, u32::MAX, "lost");
+        for known_before in [false, true] {
+            let mut route = Route::default();
+            let [mut a, mut b, mut lost] =
+                read_with_theirs_as_bs_token(&c, &mut route, last.clone());
+            if known_before {
+                route.files.retain(|(e, _)| e.name != "theirs");
+                let all = &mut [&mut lost, &mut b, &mut a];
+                settle(&c, &mut route, all, T0 + HOUR, 1);
+                let mut records = RecordSet::new();
+                let theirs = json!(hash("theirs"));
+                records.set("b", Kind::Device, DEVICE_TOKEN_HASH, theirs, last.clone());
+                let bytes = change_from_lost(&c, &group(&c), T0 + 90 * MIN, records);
+                route.put("later", bytes);
+            }
+            let all = &mut [&mut a, &mut lost, &mut b];
+            settle(&c, &mut route, all, T0 + 100 * MIN, 2);
+            a.remove("lost", T0 + 2 * HOUR);
+            settle(&c, &mut route, &mut [&mut a], T0 + 2 * HOUR, 1);
+            let kept = a.tokens_to_keep(T0 + 2 * HOUR);
+            let group = [hash("a"), let_in_hash(&c), hash("x")];
+            let group = known_before.then(|| BTreeSet::from(group));
+            assert_eq!(kept.map(BTreeSet::from_iter), group);
+            // b knows its own.
+            settle(&c, &mut route, &mut [&mut b], T0 + 2 * HOUR, 1);
+            let kept = b.tokens_to_keep(T0 + 2 * HOUR).unwrap();
+            assert!(kept.contains(&let_in_hash(&c)) && !kept.contains(&hash("theirs")));
+        }
     }
 }
