@@ -155,8 +155,8 @@ class SyncService {
   // on: `on_code` gets the 8 digits for the new device's user to type ("1234 5678"; a later call
   // replaces them), and `on_hello` the new device's name and platform once it typed them.
   // ApproveAddingDevice lets it in, once this device was unlocked. `done` gets how adding ended:
-  // kAdded, or kWrongCode, kExpired (10 minutes), kUnreachable, kRefused. CancelAddingDevice stops
-  // it (`done` isn't called); starting again replaces it with a new code.
+  // kAdded, or kWrongCode, kExpired (10 minutes), kUnreachable, kRefused, kOutdated.
+  // CancelAddingDevice stops it (`done` isn't called); starting again replaces it with a new code.
   void StartAddingDevice(base::RepeatingCallback<void(std::string)> on_code,
                          base::OnceCallback<void(std::string, std::string)> on_hello,
                          base::OnceCallback<void(SyncJoinResult)> done);

@@ -310,6 +310,8 @@ public class SyncSettings extends ChromeBaseSettingsFragment {
                 return R.string.lb_sync_add_expired;
             case Sync.UNREACHABLE:
                 return R.string.lb_sync_add_unreachable;
+            case Sync.OUTDATED:
+                return R.string.lb_sync_add_outdated;
             case JOIN_NONE:
             case Sync.ADDED:
             case Sync.JOINED:

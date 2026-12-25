@@ -2754,8 +2754,8 @@ mod tests {
         assert!(!a.engine().removal_open());
     }
 
-    // Its welcome says from where on the old one each older key is refused; on the new one, a device
-    // that hadn't heard of the removal let the removed one in again.
+    // Its welcome says from where on the old one each older key is refused; on the new one, a
+    // device that hadn't heard of the removal let the removed one in again.
     #[test]
     fn a_new_device_whose_group_was_made_again_before_its_first_check_takes_no_older_keys_file() {
         let c = FakeCrypto::default();

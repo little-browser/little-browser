@@ -1170,4 +1170,86 @@ mod tests {
             assert_eq!(others(&d), usize::from(!refused));
         }
     }
+
+    /// The device that founds a group, whose key files are of version 5 from the first.
+    fn founder(c: &FakeCrypto) -> Driver {
+        let first = EpochKeys::derive(c, 1, [1; 32]);
+        let mut engine = Engine::new("mac", DeviceKey::generate(c), first);
+        engine.register("MacBook", "macos", "hash", NOW);
+        let group = Group {
+            id: GROUP,
+            token: [3; 32],
+        };
+        Driver::new(engine, group, true)
+    }
+
+    #[test]
+    fn a_device_that_cant_read_the_groups_key_files_is_told_to_update_first() {
+        let c = FakeCrypto::default();
+        for (reads, outdated) in [(None, true), (Some(4), true), (Some(5), false)] {
+            let mut d = founder(&c);
+            let mut o = Offering::new(&c, STORE, NOW).unwrap();
+            let (digits, offer) = shown(&c, &mut o, &mut d);
+            let hello = Hello {
+                device: "pad".into(),
+                name: "ThinkPad".into(),
+                platform: "linux".into(),
+                public_key: DeviceKey::generate(&c).public,
+                token: Some([7; 32]),
+                reads,
+            };
+            sent(o.next(&c, &mut d, None, NOW));
+            let typed = answer_with(&c, &digits, &offer, &hello);
+            assert_eq!(
+                o.next(&c, &mut d, Some(answer(200, typed)), NOW),
+                OfferStep::Ask
+            );
+            o.approve();
+            let step = o.next(&c, &mut d, None, NOW);
+            if outdated {
+                // Before its token is on the store, and without counting it in.
+                assert_eq!(step, OfferStep::Failed(JoinFailure::Outdated), "{reads:?}");
+                assert!(!counted_in(&d));
+            } else {
+                assert_eq!(sent(step).method, Method::Post);
+            }
+        }
+    }
+
+    #[test]
+    fn a_group_that_goes_over_meanwhile_takes_the_token_off_again() {
+        let c = FakeCrypto::default();
+        for answered in [false, true] {
+            let mut d = mac(&c);
+            let mut o = Offering::new(&c, STORE, NOW).unwrap();
+            let (digits, offer) = shown(&c, &mut o, &mut d);
+            let hello = Hello {
+                device: "pad".into(),
+                name: "ThinkPad".into(),
+                platform: "linux".into(),
+                public_key: DeviceKey::generate(&c).public,
+                token: Some([7; 32]),
+                reads: Some(4),
+            };
+            sent(o.next(&c, &mut d, None, NOW));
+            let typed = answer_with(&c, &digits, &offer, &hello);
+            o.next(&c, &mut d, Some(answer(200, typed)), NOW);
+            o.approve();
+            assert_eq!(sent(o.next(&c, &mut d, None, NOW)).method, Method::Post);
+            // The store may have taken the token, whether or not its answer came.
+            let mut over = founder(&c);
+            let answer = if answered { done() } else { answer(0, vec![]) };
+            let mut step = o.next(&c, &mut over, Some(answer), NOW);
+            if !answered {
+                assert_eq!(step, OfferStep::Wait(POLL_MS));
+                step = o.next(&c, &mut over, None, NOW);
+            }
+            assert_eq!(sent(step).method, Method::Delete, "{answered}");
+            assert_eq!(
+                o.next(&c, &mut over, Some(done()), NOW),
+                OfferStep::Failed(JoinFailure::Outdated)
+            );
+            assert!(!counted_in(&over));
+        }
+    }
 }

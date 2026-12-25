@@ -154,6 +154,9 @@ constexpr char16_t kAddWrongCode[] =
     u"again.";
 constexpr char16_t kAddExpired[] =
     u"The code stopped working before a device used it. Show a new one to try again.";
+constexpr char16_t kAddOutdated[] =
+    u"The other device has an older Little Browser, which can't sync with your devices. Update it "
+    u"there, then show a new code to try again.";
 constexpr char16_t kAddFailed[] = u"Adding didn't work. Show a new code to try again.";
 constexpr char16_t kJoinType[] =
     u"On the device that syncs, open Settings → Sync and choose Add a device. Type the code it "
@@ -916,6 +919,7 @@ class SyncDialog : public BrowserModalDialog,
         why = kJoinWrongCode;
         break;
       case SyncJoinResult::kRefused:
+      case SyncJoinResult::kOutdated:
         why = kJoinRefused;
         break;
     }
@@ -1508,6 +1512,9 @@ class SyncDialog : public BrowserModalDialog,
         break;
       case SyncJoinResult::kExpired:
         why = kAddExpired;
+        break;
+      case SyncJoinResult::kOutdated:
+        why = kAddOutdated;
         break;
       case SyncJoinResult::kUnreachable:
         why = kJoinUnreachable;

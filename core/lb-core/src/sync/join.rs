@@ -64,6 +64,9 @@ pub enum JoinFailure {
     Refused,
     /// A typed code that no device shows, or that isn't the one it shows.
     WrongCode,
+    /// The new device's version can't read the group's key files (`Engine::can_let_in`): it must
+    /// be updated first. Only the group's device says this.
+    Outdated,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

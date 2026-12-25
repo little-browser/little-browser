@@ -998,10 +998,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   is the sending device's id and sequence number and the records as JSON, compressed with
   deflate in format version 2, padded to the next size bucket (powers of two from 4 KB), so
   compression only moves a file down whole buckets. Each device's record says the newest format
-  version it reads (`reads`: 2, compressed files; 3, those and key files of version 3; 4, key
-  files of version 4 too); a device
-  writes a version only while every device of the group says it reads it, since an older one
-  can't read it and would move past it. A device from before version 2 has no `reads` and keeps
+  version it reads (`reads`: 2, compressed files; 3, 4 and 5, those and key files up to that
+  version); a device writes a version only while every device of the group says it reads it,
+  since an older one can't read it and would move past it. A device from before version 2 has no `reads` and keeps
   the group on version 1 until it is updated, and an updated device raises `reads` in its record
   with its next upload.
 - **Device keys.** Each device has an X25519 key pair; the public half is in its device record.
@@ -1010,36 +1009,54 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   characters out, spaces collapsed and trimmed, at most 40 characters (lb-core's
   `engine::clean_device_name`).
 - **Key files.** Epochs from 2 on have a key file each; a group's first epoch has none: its founder
-  makes the key, and other devices get it from a welcome (§8.6). A key file (format version 4) names
+  makes the key, and other devices get it from a welcome (§8.6). A key file (format version 5) names
   in its header the device that wrote it (its public key) and the route's cursor up to which that
   device had read when it chose the recipients. It holds:
-  - The epoch's sync key, sealed to each remaining device and to the recovery key if there is one.
-    Each entry is sealed with X25519 twice, an ephemeral key's and the writer's own device key's
-    with the recipient's, then HKDF ("little-browser sync key file entry") and ChaCha20-Poly1305,
-    the header as associated data: only the writer could have sealed it. Entries don't say whom they
-    are for, so a device tries each.
+  - The epoch's sync key, sealed to each remaining device and to the recovery key if there is one,
+    in the order of the list below: X25519 of an ephemeral key with the recipient's, then HKDF
+    ("little-browser sync key file entry") and ChaCha20-Poly1305, the header as associated data.
+    The ephemeral key derives from the sync key, the header (with its random salt) and the
+    recipient, so whoever has the key can make every entry again and see whether it is right.
   - The key's id (derived from the sync key and its epoch, so the same bytes in another epoch are
     another key) and the list of every recipient's public key, both sealed so that every device of
     the epoch before can read them, and nobody else. So a device the file doesn't go to still knows
     which key the group goes by, and who has it.
+  - For each recipient, a tag over the rest, under a key derived from X25519 of the writer's device
+    key and the recipient's: it shows that recipient who wrote the file.
   - A MAC over everything before it: HMAC-SHA256 (HKDF with the MAC key as salt) under a key HKDF
     derives from the previous epoch's sync key ("little-browser sync key file mac"). So only a
     device holding a key of epoch N−1 can write epoch N's key file.
 
-  A key file sealed to no one is malformed. Key files stay on the route, so a device that was away
-  for long still finds the chain to the current epoch.
+  Only what every device of the epoch before finds wrong alike makes a key file malformed, such as a
+  list that doesn't open, or a file as large as the smallest sync file (about 4 KB), which the key
+  file of the largest group (16 tokens, §8.8) stays well below. Key files stay on the route, so a
+  device that was away for long still finds the chain to the current epoch.
 - **Which key counts.** The MAC doesn't keep out the device being removed, which holds epoch N−1's
   key, and two devices may start an epoch at once. So the order of an epoch's key files on the route
   decides, by a rule that gives every device the same answer whatever it learned first
-  (`core/lb-core/src/sync/keyring.rs`): the first counts, and a later one replaces it only when its
-  writer was a recipient of the key in use and it goes to no one that key left out. A key file of an
+  (`core/lb-core/src/sync/keyring.rs`): the first counts. A later one replaces it only when the
+  first names its writer and didn't give it the key (*Cheated devices*), and it goes to no one that
+  the first left out. After a key from a key file of version 5, or the first key of a group that
+  began with that version, only one of version 5 starts an epoch. A key file of an
   epoch that is over never counts, and an epoch started on a key that doesn't count, or that another
   had replaced before, doesn't either. A device whose own key loses writes again, under the group's,
   what it had written. A key file that isn't authentic is left alone, never taken as removal, so
   whoever can upload a file (another token, the store) can neither hand a device a key of their own
   nor make the group think it was removed. A device also never writes with a key a removed or
-  departed device wrote or received, nor, for long, with one whose writer no device record names: it
-  starts the next epoch first.
+  departed device wrote or received, nor with one whose key file names a writer that didn't write
+  it, nor, for long, with one whose writer no device record names: it starts the next epoch first.
+- **Cheated devices.** A stolen device can start an epoch whose key file names a device and gives it
+  something other than the key. The cheated device sees that, since the file says which key it
+  carries, and waits: it isn't removed, and writes nothing meanwhile. Every device that has the key
+  sees whom the file cheated, and gives them the key, the recovery phrase too, in a key file of its
+  own; also when another key has replaced that one since, as they can't tell without it whether that
+  one may. The cheated device takes it from any of them, as it knows the key's id. If nobody has
+  given it after 10 minutes, the file cheated them all, or the rest are off: the cheated device
+  writes another key file for the epoch, which replaces the first. Devices that have the first key
+  check that its writer was cheated; one that was cheated as well takes the replacement, and checks
+  once it gets the first key. So a stolen device can neither split the group nor stop it this way.
+  What it can still do until it is removed is what any device can: remove the others, delete files
+  from the route, and start one epoch after another.
 - **Being left out.** A device that an epoch's key file doesn't go to was removed if the file's
   writer knew of it: it had read another device's file with its record (its own files don't count,
   since the group may refuse them). If not, the device was being let in as the epoch began. Its
@@ -1047,22 +1064,41 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   key, writes a key file of the epoch that seals the same key again, to such devices alone, once the
   device that started the epoch told of it (§8.7): the new device may just have been removed. The
   new device takes the key only from the device that let it in, which its welcome named, and only
-  the key the group goes by. Until then it reads on as far as it can and writes nothing; it stops,
-  saying it was removed, once the device that let it in is no longer in the group, or after a week.
-  One let in by a version that names nobody has nobody to wait for, so it was removed.
+  the key the group goes by. When an epoch has more than one key file, a new device that none of
+  them names can't tell which one counts, so it goes by the word of the device that let it in: the
+  welcome, and each key file that seals a key again, says how far that device had read, and that
+  decides between the key files up to there. The newest word counts, so an older one put up again
+  changes nothing, and it never makes an older version's key count. Until then it reads on as far as
+  it can and writes nothing; it stops, saying it was removed, once the device that let it in is no
+  longer in the group, or after a week by the sync store's time, so that a clock set right meanwhile
+  ends nothing. One let in by a version that names nobody has nobody to wait for, so it was removed.
 - **Going on alone.** Which key counts depends on the order of the key files on the route, and a
   stolen device can delete one, or put it back in another place, before another device has read it.
   The two then go by different keys, and neither can use what the other writes. So a device counts
-  others' files of its epoch or a later one that it can't take, whether it lacks their key or saw it
-  replaced: once they have kept coming for more than a week, never more than 4 days apart, it stops
-  and says that it was removed, and can be let in again (`Engine::is_left_out`). One that is
-  damaged, or that a removed device left behind, doesn't do that.
-- **Older key files.** Version 3 has no cursor, and tells the key's recipients only whom it went to;
-  it is written while a device of the group doesn't read version 4, and read always. Version 2 has
-  no writer and no list, its entries sealed by an ephemeral key only; it is written while a device
-  doesn't read version 3, and read only until the group's key files have gone to version 3: until
-  then a removed device could still hand the others a key of its own. A new device says in its hello
-  what it reads (§8.6), so an epoch that starts before its record arrives has a key file it can read
+  the files that came after its key's own key file and that it can't take, whatever epoch they are
+  of, whether it lacks their key or saw it replaced. Once they have kept coming, never more than 4
+  days apart, for more than a week if it hears from none of the others, or two weeks if it hears
+  from some, it stops and says that it was removed, and can be let in again (`Engine::is_left_out`).
+  A device that hears from at least half of the other active ones goes on: they are the group, and
+  whoever puts up files that open for nobody can't end it. One that never heard from the device that
+  let it in needs more than half, since those it hears may be only the ones it let in itself. One
+  that is damaged, or that a removed device left behind, doesn't do that. While a stolen device is
+  still in the group and keeps this up, a device that is let in just then may have to be let in
+  again.
+- **Older key files.** In version 4 the writer's device key seals each entry too, and there is no
+  tag: only the recipient itself can tell that it was cheated, and takes the file as malformed while
+  the others go by it. So a later key file replaces it when its writer was a recipient of the key in
+  use and it goes to no one that key left out. A group goes over to version 5 with a new epoch, by
+  itself, once every device of it reads that version and none's public key is unsure (§8.7); it
+  never goes back. A device that doesn't read version 5 can't be let in from then on: the one that
+  shows the code says that the other has to be updated first. One let in just as the group goes over
+  gets each key in a version 4 key file from the device that let it in, until it is updated. Version
+  3 has no cursor, and tells the key's recipients only whom it went to; it is written while a device
+  of the group doesn't read version 4, and read always. Version 2 has no writer and no list, its
+  entries sealed by an ephemeral key only; it is written while a device doesn't read version 3, and
+  read only until the group's key files have gone to version 3: until then a removed device could
+  still hand the others a key of its own. A new device says in its hello what it reads (§8.6), so an
+  epoch that starts before its record arrives has a key file it can read
   (`core/lb-core/src/sync/keys.rs`, `engine.rs`).
 - **Replaced keys.** A sync file under a key that a key file before it on the route replaced (a
   newer epoch's, or a later one of its epoch), or under a key that never counted, is refused,
@@ -1227,33 +1263,37 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 
   On any device but its maker, a phrase counts only once the current key went to it: the epoch's
   record says so, which only a device with that key can write, and so does its key file, if that
-  says whom the key went to. One whose key is a device's never counts. Its token's hash is the one
-  written together with its key, whatever is written over it, and its maker writes that back. So
-  nothing that a removed device writes about a phrase brings it one that opens what comes after. A
-  phrase that still lacks the key a day after it was made (its maker was away) ends in a group that
-  ever removed a device, since its token may be off the store by then.
+  says whom the key went to. A version 5 key file from a device still in the group is enough alone:
+  the record may never come, and a device that lost a race for the epoch writes its own there. One
+  whose key is a device's never counts. Its token's hash is the one written together with its key,
+  whatever is written over it, and its maker writes that back. So nothing that a removed device
+  writes about a phrase brings it one that opens what comes after. A phrase that still lacks the key
+  a day after it was made (its maker was away) ends in a group that a device was ever removed from
+  or left, since its token may be off the store by then.
 
   The device that makes the phrase writes the key file of the epoch the phrase starts with the
-  recovery key as its writer (§8.5), which nobody without the phrase could. It keeps the recovery
-  key's private half with its own secrets, and starts an epoch so again, for as long as an epoch
-  another device started meanwhile might not go to the phrase: until a copy of everything is up
-  under a key the phrase opens and every active device writes with it. Restoring reads the group's
-  files as a device holding the recovery key would, by the rules every device reads key files by
-  (§8.5), from that epoch on; the phrase counts as replaced or removed when an authentic key file of
-  a newer epoch isn't sealed to it. A phrase whose epoch has no such key file (made while a device
-  of the group read only version 2 key files, or by an earlier version) is restored from the oldest
-  epoch sealed to the recovery key, which a device that once held the group's keys could fake:
-  making a new phrase gives it one. Restoring adds the new device to the group and never replaces
-  its own data: what it has meets the group's as when joining (§8.3). A phrase that opens the keys
-  of a group with no records to read restores nothing: it fails, saying the servers couldn't be
-  reached, rather than join an empty group. A restore that fails or is cancelled takes the token it
-  put on the store off again. Making a new phrase, or removing it, starts a new epoch and takes the
-  old token off the store, so the old phrase opens nothing newer; removing it sets the group's
-  recovery fields to null (`core/lb-core/src/sync/recovery.rs`).
-  **Who made it, and telling the other devices.** Making a phrase takes the
-  device's unlock (§7.14), so a stolen device isn't enough on its own. A version changed to skip
-  that, or a device with no screen lock, still makes one, and can then leave the group with its
-  phrase still good; so the other devices tell their user (ux.md, "Device unlock").
+  recovery key as its writer (§8.5), with the tag that proves it, which nobody without the phrase
+  could: its public key alone, which every device has, isn't enough. It keeps the recovery key's
+  private half with its own secrets, and starts an epoch so again, for as long as an epoch another
+  device started meanwhile might not go to the phrase: until a copy of everything is up under a key
+  the phrase opens and every active device writes with it. Restoring reads the group's files as a
+  device holding the recovery key would, by the rules every device reads key files by (§8.5), from
+  that epoch on; the phrase counts as replaced or removed when an authentic key file of a newer
+  epoch isn't sealed to it. A phrase whose epoch has no such key file (made while a device of the
+  group read only version 2 key files, or by an earlier version) is restored from the oldest epoch
+  sealed to the recovery key, which a device that once held the group's keys could fake: making a
+  new phrase gives it one. Restoring adds the new device to the group and never replaces its own
+  data: what it has meets the group's as when joining (§8.3). A phrase that opens the keys of a
+  group with no records to read restores nothing: it fails, saying the servers couldn't be reached,
+  rather than join an empty group. A restore that fails or is cancelled takes the token it put on
+  the store off again. Making a new phrase, or removing it, starts a new epoch and takes the old
+  token off the store, so the old phrase opens nothing newer; removing it sets the group's recovery
+  fields to null (`core/lb-core/src/sync/recovery.rs`).
+
+  **Who made it, and telling the other devices.** Making a phrase takes the device's unlock (§7.14),
+  so a stolen device isn't enough on its own. A version changed to skip that, or a device with no
+  screen lock, still makes one, and can then leave the group with its phrase still good; so the
+  other devices tell their user (ux.md, "Device unlock").
   - Each device keeps, with its state, the public key of the last phrase its user knows of: one made
     here, one there when it joined, restored or first ran a version that keeps this, or one
     answered in the notice. The notice is due while the group's phrase (`Engine::has_recovery`) has

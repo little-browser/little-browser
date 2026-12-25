@@ -252,8 +252,8 @@ pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
     use super::clock::Stamp;
     use super::file::{seal_file, Content, SyncFile};
     use super::keys::{
-        key_file, key_file_authentic, key_file_v3, legacy_key_file, open_key_file, read_key_file,
-        DeviceKey, EpochKeys,
+        key_file, key_file_authentic, key_file_v3, key_file_v4, legacy_key_file, open_key_file,
+        read_key_file, DeviceKey, EpochKeys,
     };
     use super::records::{Kind, RecordSet};
     use serde_json::json;
@@ -323,28 +323,36 @@ pub fn format_vectors(crypto: &dyn Crypto) -> Result<(), String> {
     {
         return Err("key file v3: doesn't open or authenticate".into());
     }
-    // And in version 4, with what its writer had read.
-    let bytes = key_file(
-        &c,
-        &keys,
-        &next,
-        &writer,
-        &[writer.public, device.public],
-        42,
-    );
-    expect(
-        "key file v4",
-        &c.sha256(&bytes),
-        &hex("6112f3ddec0bd2c025850bfbd29a86cb1b5d9b7520a2b78b04a85cd14fc0590b"),
-    )?;
-    let read =
-        read_key_file(&c, &device, None, &bytes).map_err(|e| format!("key file v4: {e:?}"))?;
-    if !key_file_authentic(&c, &keys, &bytes)
-        || read.keys.as_ref() != Some(&next)
-        || read.writer != Some(writer.public)
-        || read.read_to != Some(42)
-    {
-        return Err("key file v4: doesn't open or authenticate".into());
+    // And in versions 4 and 5, with what its writer had read; in version 5 the device sees, too,
+    // that the writer wrote it.
+    let to = [writer.public, device.public];
+    let v4 = key_file_v4(&c, &keys, &next, &writer, &to, 42);
+    let v5 = key_file(&c, &keys, &next, &writer, &to, 42);
+    for (what, bytes, hash, firm) in [
+        (
+            "key file v4",
+            v4,
+            "6112f3ddec0bd2c025850bfbd29a86cb1b5d9b7520a2b78b04a85cd14fc0590b",
+            false,
+        ),
+        (
+            "key file v5",
+            v5,
+            "a4b4ea24ad0c27e74d4d365aabf364b80554944e5b9d68fcad15a1d70d1c684e",
+            true,
+        ),
+    ] {
+        expect(what, &c.sha256(&bytes), &hex(hash))?;
+        let read = read_key_file(&c, &device, Some(&keys), &bytes)
+            .map_err(|e| format!("{what}: {e:?}"))?;
+        if !key_file_authentic(&c, &keys, &bytes)
+            || read.keys.as_ref() != Some(&next)
+            || read.writer != Some(writer.public)
+            || read.recipients.as_deref() != Some(&to[..])
+            || (read.firm, read.proven) != (firm, true)
+        {
+            return Err(format!("{what}: doesn't open or authenticate"));
+        }
     }
     Ok(())
 }

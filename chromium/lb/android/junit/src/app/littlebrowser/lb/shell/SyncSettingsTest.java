@@ -315,6 +315,7 @@ public class SyncSettingsTest {
         assertEquals(R.string.lb_sync_add_wrong_code, SyncSettings.addMessage(Sync.WRONG_CODE));
         assertEquals(R.string.lb_sync_add_expired, SyncSettings.addMessage(Sync.EXPIRED));
         assertEquals(R.string.lb_sync_add_unreachable, SyncSettings.addMessage(Sync.UNREACHABLE));
+        assertEquals(R.string.lb_sync_add_outdated, SyncSettings.addMessage(Sync.OUTDATED));
         assertEquals(R.string.lb_sync_add_failed, SyncSettings.addMessage(Sync.REFUSED));
         assertEquals(0, SyncSettings.addMessage(Sync.ADDED));
         assertEquals(0, SyncSettings.addMessage(SyncSettings.JOIN_NONE));

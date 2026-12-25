@@ -242,6 +242,9 @@ SyncJoinResult JoinResult(const std::string& failure) {
   if (failure == "wrong_code") {
     return SyncJoinResult::kWrongCode;
   }
+  if (failure == "outdated") {
+    return SyncJoinResult::kOutdated;
+  }
   return SyncJoinResult::kRefused;
 }
 

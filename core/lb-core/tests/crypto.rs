@@ -15,8 +15,8 @@ use lb_core::sync::clock::Stamp;
 use lb_core::sync::crypto::{format_vectors, hex, known_answers, Crypto, Key};
 use lb_core::sync::file::{open_file, seal_file, Content, FileError, SyncFile, HEADER_LEN};
 use lb_core::sync::keys::{
-    key_file, key_file_authentic, key_file_read_to, key_file_v3, legacy_key_file, open,
-    open_key_file, read_key_file, seal, DeviceKey, EpochKeys, KeyFileError,
+    key_file, key_file_authentic, key_file_read_to, key_file_v3, key_file_v4, legacy_key_file,
+    open, open_key_file, read_key_file, seal, DeviceKey, EpochKeys, KeyFileError,
 };
 use lb_core::sync::records::{Kind, RecordSet};
 use serde_json::json;
@@ -210,7 +210,7 @@ fn the_format_vectors() {
         "cdd8436085599224f42f56ed08bd6685a2b5ef893615ce06a32752c47f36e711",
         "key file v3"
     );
-    let v4 = key_file(
+    let v4 = key_file_v4(
         &c,
         &keys,
         &next,
@@ -222,6 +222,19 @@ fn the_format_vectors() {
         hex_of(&c.sha256(&v4)),
         "6112f3ddec0bd2c025850bfbd29a86cb1b5d9b7520a2b78b04a85cd14fc0590b",
         "key file v4"
+    );
+    let v5 = key_file(
+        &c,
+        &keys,
+        &next,
+        &writer,
+        &[writer.public, device.public],
+        42,
+    );
+    assert_eq!(
+        hex_of(&c.sha256(&v5)),
+        "a4b4ea24ad0c27e74d4d365aabf364b80554944e5b9d68fcad15a1d70d1c684e",
+        "key file v5"
     );
     assert_eq!(format_vectors(&RustCrypto::default()), Ok(()));
     let err = format_vectors(&EmptySaltSlip(RustCrypto::default())).unwrap_err();
@@ -257,7 +270,7 @@ fn sealing_and_key_files_work_with_real_x25519() {
 
     let previous = EpochKeys::generate(&c, 3);
     let keys = EpochKeys::generate(&c, 4);
-    let file = key_file(
+    let file = key_file_v4(
         &c,
         &previous,
         &keys,
@@ -294,6 +307,38 @@ fn sealing_and_key_files_work_with_real_x25519() {
         open_key_file(&c, &removed, &file),
         Err(KeyFileError::NotSealedToThisDevice)
     );
+}
+
+/// Version 5: every holder of the key checks each entry, and each recipient who wrote the file.
+#[test]
+fn version_5_key_files_work_with_real_x25519() {
+    let c = RustCrypto::default();
+    let (laptop, phone, removed) = (
+        DeviceKey::generate(&c),
+        DeviceKey::generate(&c),
+        DeviceKey::generate(&c),
+    );
+    let previous = EpochKeys::generate(&c, 3);
+    let keys = EpochKeys::generate(&c, 4);
+    let to = [laptop.public, phone.public];
+    let file = key_file(&c, &previous, &keys, &laptop, &to, 7);
+    assert_eq!(key_file_read_to(&file), Ok(Some(7)));
+    assert!(key_file_authentic(&c, &previous, &file));
+    assert_eq!(open_key_file(&c, &phone, &file), Ok(keys.clone()));
+    let read = read_key_file(&c, &phone, Some(&previous), &file).unwrap();
+    assert!(read.firm && read.proven);
+    assert_eq!(read.writer, Some(laptop.public));
+    assert_eq!(read.recipients, Some(to.to_vec()));
+    assert_eq!(
+        open_key_file(&c, &removed, &file),
+        Err(KeyFileError::NotSealedToThisDevice)
+    );
+    // Any changed byte shows, whoever reads it.
+    for at in 0..file.len() {
+        let mut changed = file.clone();
+        changed[at] ^= 1;
+        assert!(!key_file_authentic(&c, &previous, &changed), "byte {at}");
+    }
 }
 
 #[test]

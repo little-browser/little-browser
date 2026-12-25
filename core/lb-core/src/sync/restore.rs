@@ -272,7 +272,7 @@ impl Restoring {
             .collect();
         let oldest = opened.iter().map(|(file, _)| file.epoch).min();
         let oldest = oldest.ok_or(JoinFailure::Refused)?;
-        let own = |file: &KeyFile| file.writer == Some(recovery.public);
+        let own = |file: &KeyFile| file.proven && file.writer == Some(recovery.public);
         let anchored = opened.iter().any(|(file, _)| own(file));
         let trusted = |(file, at): &&(KeyFile, u64)| {
             let after_own = opened
@@ -302,7 +302,8 @@ impl Restoring {
         if removed {
             return Err(JoinFailure::Refused);
         }
-        if engine.records().records().next().is_none() {
+        // The newest key file names the phrase and doesn't give it the key: another device does.
+        if engine.lacks_a_key() || engine.records().records().next().is_none() {
             return Err(JoinFailure::Unreachable);
         }
         engine.use_device_key(self.device_key.clone());
@@ -1084,5 +1085,76 @@ mod tests {
             check(&c, &mut store, &mut a, T0 + HOUR + u64::from(i));
         }
         assert_eq!(names(&a.engine().devices(T0 + HOUR)), ["Laptop", "Phone"]);
+    }
+
+    #[test]
+    fn a_phrase_given_a_wrong_key_restores_once_a_device_gives_it_the_right_one() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let lost = DeviceKey::generate(&c);
+        let hello = crate::sync::pairing::Hello {
+            device: "lost".into(),
+            name: "Lost".into(),
+            platform: "macos".into(),
+            public_key: lost.public,
+            token: None,
+            reads: Some(keys::KEY_FILE_VERSION),
+        };
+        a.engine_mut().admit(&c, &hello, T0 + 1);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        // The stolen device starts the next epoch, and seals another key to the phrase.
+        let before = a.engine().current_keys().clone();
+        let next = EpochKeys::generate(&c, before.epoch + 1);
+        let other = EpochKeys::generate(&c, next.epoch);
+        let recovery = phrase.key(&c).public;
+        let to = [a.engine().device_key().public, lost.public, recovery];
+        let cursor = store.groups.values().next().unwrap().cursor;
+        let file = keys::key_file_with(&c, &before, &next, &lost, &to, cursor, |header, to| {
+            let keys = if *to == recovery { &other } else { &next };
+            keys::entry_for(&c, keys, header, to)
+        });
+        upload(&mut store, "theirs", file);
+        assert!(matches!(
+            restore(&c, &mut store, &words(&c, &phrase), T0 + 2),
+            JoinStep::Failed(JoinFailure::Unreachable)
+        ));
+
+        // The other device sees that the phrase was cheated, and gives it the key.
+        check(&c, &mut store, &mut a, T0 + 3);
+        assert_eq!(a.engine().current_keys(), &next);
+        let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR) else {
+            panic!("not restored");
+        };
+        assert_eq!(back.engine().current_keys(), &next);
+        assert_eq!(title(&back, "b1").as_deref(), Some("Kept"));
+    }
+
+    /// Anyone in the group can name the phrase as the writer of a key file: its public key is in
+    /// the records. Only the phrase's own private key proves it.
+    #[test]
+    fn a_key_file_that_only_claims_to_be_the_phrases_isnt_trusted() {
+        for epoch in [3, 50, u32::MAX] {
+            let c = FakeCrypto::default();
+            let mut store = FakeStore::default();
+            let mut a = group(&c, &mut store);
+            let phrase = make_phrase(&c, &mut store, &mut a, T0 + 2);
+            let public = phrase.key(&c).public;
+            let private = DeviceKey::generate(&c).private;
+            let theirs = EpochKeys::generate(&c, epoch);
+            let before = EpochKeys::generate(&c, epoch - 1);
+            let claims = DeviceKey { public, private };
+            let forged = keys::key_file(&c, &before, &theirs, &claims, &[public], 0);
+            upload(&mut store, "theirs", forged);
+            let JoinStep::Joined(back) = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR)
+            else {
+                panic!("not restored");
+            };
+            assert_eq!(
+                back.engine().current_keys(),
+                a.engine().current_keys(),
+                "{epoch}"
+            );
+        }
     }
 }

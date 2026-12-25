@@ -185,6 +185,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_sync_add_wrong_code">The code was typed wrong on the other device, so it stopped working. Choose Add a device to show a new one.</string>
     <string name="lb_sync_add_expired">The code stopped working before a device used it. Choose Add a device to show a new one.</string>
     <string name="lb_sync_add_unreachable">Little Browser\'s servers can\'t be reached right now. Try again in a moment.</string>
+    <string name="lb_sync_add_outdated">The other device has an older Little Browser, which can\'t sync with your devices. Update it there, then choose Add a device to show a new code.</string>
     <string name="lb_sync_add_failed">Adding didn\'t work. Choose Add a device to show a new code.</string>
     <string name="lb_sync_add_title">Add %1$s to sync?</string>
     <string name="lb_sync_add">Add</string>

@@ -99,6 +99,8 @@ public final class Sync {
     public static final int ADDED = 5;
     /** A typed code that no device shows, or not the one it shows. */
     public static final int WRONG_CODE = 7;
+    /** The device to let in has a version that can't sync with this group's. */
+    public static final int OUTDATED = 8;
 
     /**
      * The kinds of data this device syncs or not, as the service's {@code SyncData}

@@ -47,6 +47,13 @@
 //! device, whether or not a key file goes to it, then knows which one the group goes by
 //! (`keyring` module). A version 3 file tells only those it goes to.
 //!
+//! **Every device of the epoch before finds the same in a key file (version 5).** In version 4 only
+//! the recipient of an entry can tell that it doesn't hold the key, so a stolen device could give
+//! some devices a key and others rubbish, and they would go by different keys. In version 5 each
+//! entry derives from the key itself, so every device that has the key can tell whom the file
+//! cheats ([`cheated_in`]), and the file is malformed only by what all of them see. The writer
+//! shows who it is by a tag for each recipient instead ([`KeyFile::proven`]).
+//!
 //! The labels below are part of the format: changing one makes every existing group unreadable.
 
 use super::crypto::{Crypto, Key};
@@ -58,6 +65,8 @@ const KEY_FILE_MAC_INFO: &[u8] = b"little-browser sync key file mac";
 const ENTRY_INFO: &[u8] = b"little-browser sync key file entry";
 const LIST_INFO: &[u8] = b"little-browser sync key file recipients";
 const NAMED_INFO: &[u8] = b"little-browser sync key file key id";
+const EPHEMERAL_INFO: &[u8] = b"little-browser sync key file ephemeral key";
+const WRITER_INFO: &[u8] = b"little-browser sync key file writer";
 
 /// Every message is under a key of its own, so the nonce can always be zero.
 pub(crate) const ZERO_NONCE: [u8; 12] = [0; 12];
@@ -172,16 +181,22 @@ pub fn open(crypto: &dyn Crypto, device: &DeviceKey, aad: &[u8], sealed: &[u8]) 
     crypto.aead_open(&key, &ZERO_NONCE, aad, body)
 }
 
-/// The key file's format version: version 3, with the route's cursor up to which its writer had
+/// The key file's format version: version 4 with a random salt in the header, entries that every
+/// device with the key can check, and a tag for each recipient that shows it who wrote the file.
+pub const KEY_FILE_VERSION: u8 = 5;
+/// The version before: version 3, with the route's cursor up to which its writer had
 /// read when it chose the recipients in the header too, so a device left out can tell whether
 /// the writer knew of it (removed) or not yet (let in meanwhile, its key to come). The key's id
 /// is in it as well, sealed under the epoch before, and the list of recipients opens with that.
-pub const KEY_FILE_VERSION: u8 = 4;
-/// The version before: the writer's public key in the header, each entry sealed by the writer's
-/// device key as well as an ephemeral one, and the list of recipients. Written while a device of
-/// the group doesn't read version 4, and read always.
+/// Written while a device of the group doesn't read version 5, and always to seal a key again to
+/// single devices; read until the group's key files go to version 5.
+pub const KEY_FILE_V4: u8 = 4;
+/// The version before that: the writer's public key in the header, each entry sealed by the
+/// writer's device key as well as an ephemeral one, and the list of recipients. Written while a
+/// device of the group doesn't read version 4, and read until the group's key files go to version
+/// 5.
 pub const KEY_FILE_V3: u8 = 3;
-/// The version before that: entries sealed by an ephemeral key only, no writer and no list.
+/// The oldest version: entries sealed by an ephemeral key only, no writer and no list.
 /// Written while a device of the group doesn't read version 3, and read until the group's key
 /// files go to version 3.
 pub const LEGACY_KEY_FILE_VERSION: u8 = 2;
@@ -190,12 +205,16 @@ pub const KEY_FILE_MARK: u8 = b'K';
 const KEY_FILE_HEADER: usize = 1 + 1 + 4;
 const KEY_FILE_HEADER_V3: usize = KEY_FILE_HEADER + 32;
 const KEY_FILE_HEADER_V4: usize = KEY_FILE_HEADER_V3 + 8;
+/// With the salt.
+const KEY_FILE_HEADER_V5: usize = KEY_FILE_HEADER_V4 + 32;
 const KEY_FILE_ENTRY: usize = 32 + SEAL_OVERHEAD;
 /// Each recipient's public key in the list, and the list's tag once.
 const KEY_FILE_LISTED: usize = 32;
 const KEY_FILE_LIST_TAG: usize = 16;
 /// The key's id, sealed, from version 4.
 const KEY_FILE_NAMED: usize = 32 + 16;
+/// Each recipient's tag, from version 5.
+const KEY_FILE_WRITER_TAG: usize = 32;
 const KEY_FILE_MAC: usize = 32;
 
 /// Why a key file gave no keys.
@@ -226,6 +245,12 @@ pub struct KeyFile {
     /// From version 4: the cursor up to which its writer had read the route
     /// ([`key_file_read_to`]).
     pub read_to: Option<u64>,
+    /// It is of version 5 or later: whether it counts, every device of the epoch before finds out
+    /// alike (`keyring` module). It may name this device among its recipients and not give it the
+    /// key.
+    pub firm: bool,
+    /// Whether the device it names as its writer wrote it, as far as a recipient can tell.
+    pub proven: bool,
 }
 
 /// The MAC of a key file's header and entries (`signed`), under a key HKDF derives from the
@@ -276,13 +301,249 @@ fn file_key(crypto: &dyn Crypto, from: &Key, entries: &[u8], info: &[u8]) -> Key
     key
 }
 
-/// Epoch `keys.epoch`'s key file of version 4, written by `writer` once it had read the route up
-/// to cursor `read_to`: its sync key sealed to each recipient (the group's devices and the
-/// recovery key) by an ephemeral key and the writer's own, the key's id sealed under `previous`,
-/// the epoch before it, whose keys the writer holds, the list of recipients sealed under the id,
-/// then the MAC under `previous`, which covers `read_to` with the rest of the header. Entries carry no recipient's name; a
-/// device tries each. Recipients whose public key is unusable are left out of both.
+/// An entry of a version 5 file whose header is `header`: `keys`' sync key sealed to `recipient` by
+/// an ephemeral key that comes from both and the header, so every device with the key makes the
+/// same one. `None` when `recipient` isn't a usable public key.
+pub(super) fn entry_for(
+    crypto: &dyn Crypto,
+    keys: &EpochKeys,
+    header: &[u8],
+    recipient: &Key,
+) -> Option<Vec<u8>> {
+    let mut private = [0; 32];
+    let of = [header, &recipient[..]].concat();
+    crypto.hkdf_sha256(&keys.sync_key, &of, EPHEMERAL_INFO, &mut private);
+    let shared = crypto.x25519(&private, recipient)?;
+    let ephemeral = crypto.x25519_public(&private);
+    let key = seal_key(crypto, &shared, &ephemeral, recipient);
+    let mut out = ephemeral.to_vec();
+    out.extend(crypto.aead_seal(&key, &ZERO_NONCE, header, &keys.sync_key));
+    Some(out)
+}
+
+/// The tag in a version 5 file that shows `recipient` that `writer` wrote `body`, everything in the
+/// file before the tags: only the two of them can make it, `shared` being the X25519 of one's
+/// private key and the other's public one.
+fn writer_tag(
+    crypto: &dyn Crypto,
+    shared: &Key,
+    writer: &Key,
+    recipient: &Key,
+    body: &[u8],
+) -> Key {
+    let (mut key, mut tag) = ([0; 32], [0; 32]);
+    let both = [&writer[..], &recipient[..]].concat();
+    crypto.hkdf_sha256(shared, &both, WRITER_INFO, &mut key);
+    crypto.hkdf_sha256(body, &key, WRITER_INFO, &mut tag);
+    tag
+}
+
+/// Epoch `keys.epoch`'s key file, written by `writer` once it had read the route up to cursor
+/// `read_to`: its sync key sealed to each recipient (the group's devices and the recovery key), the
+/// key's id sealed under `previous`, the epoch before it, whose keys the writer holds, the list of
+/// recipients sealed under the id, in the order of the entries, a tag for each of them that shows
+/// who wrote it, then the MAC under `previous`. Recipients whose public key is unusable are left
+/// out.
 pub fn key_file(
+    crypto: &dyn Crypto,
+    previous: &EpochKeys,
+    keys: &EpochKeys,
+    writer: &DeviceKey,
+    recipients: &[Key],
+    read_to: u64,
+) -> Vec<u8> {
+    let entry = |header: &[u8], to: &Key| entry_for(crypto, keys, header, to);
+    key_file_with(crypto, previous, keys, writer, recipients, read_to, entry)
+}
+
+/// [`key_file`] with the entries that `entry` makes.
+pub(super) fn key_file_with(
+    crypto: &dyn Crypto,
+    previous: &EpochKeys,
+    keys: &EpochKeys,
+    writer: &DeviceKey,
+    recipients: &[Key],
+    read_to: u64,
+    entry: impl Fn(&[u8], &Key) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    debug_assert_eq!(previous.epoch.checked_add(1), Some(keys.epoch));
+    let mut out = vec![KEY_FILE_MARK, KEY_FILE_VERSION];
+    out.extend(keys.epoch.to_be_bytes());
+    out.extend(writer.public);
+    out.extend(read_to.to_be_bytes());
+    // Two files of one key would otherwise seal their lists alike.
+    let mut salt = [0; 32];
+    crypto.random(&mut salt);
+    out.extend(salt);
+    let header = out.clone();
+    let mut listed: Vec<(Key, Key)> = Vec::new();
+    for to in recipients {
+        let again = listed.iter().any(|(listed, _)| listed == to);
+        let sealed = crypto
+            .x25519(&writer.private, to)
+            .and_then(|shared| Some((entry(&header, to)?, shared)));
+        if let Some((sealed, shared)) = sealed.filter(|_| !again) {
+            out.extend(sealed);
+            listed.push((*to, shared));
+        }
+    }
+    let entries = out[header.len()..].to_vec();
+    let named = file_key(crypto, &previous.sync_key, &entries, NAMED_INFO);
+    out.extend(crypto.aead_seal(&named, &ZERO_NONCE, &header, &keys.id));
+    let list: Vec<u8> = listed.iter().flat_map(|(to, _)| *to).collect();
+    let list_key = file_key(crypto, &keys.id, &entries, LIST_INFO);
+    out.extend(crypto.aead_seal(&list_key, &ZERO_NONCE, &header, &list));
+    let body = out.clone();
+    for (to, shared) in &listed {
+        out.extend(writer_tag(crypto, shared, &writer.public, to, &body));
+    }
+    let mac = key_file_mac(crypto, previous, &out);
+    out.extend(mac);
+    out
+}
+
+/// The parts of a version 5 file.
+struct Parts<'a> {
+    header: &'a [u8],
+    entries: &'a [u8],
+    named: &'a [u8],
+    list: &'a [u8],
+    /// Everything before the tags.
+    body: &'a [u8],
+    tags: &'a [u8],
+}
+
+/// `None` when `bytes` aren't a file of version 5.
+fn parts(bytes: &[u8]) -> Option<Parts<'_>> {
+    let (version, header, count) = shape(bytes).ok()?;
+    if version != KEY_FILE_VERSION {
+        return None;
+    }
+    let tagged = bytes.len() - KEY_FILE_MAC;
+    let (body, tags) = bytes[..tagged].split_at(tagged - count * KEY_FILE_WRITER_TAG);
+    let (header, rest) = body.split_at(header);
+    let (entries, rest) = rest.split_at(count * KEY_FILE_ENTRY);
+    let (named, list) = rest.split_at(KEY_FILE_NAMED);
+    Some(Parts {
+        header,
+        entries,
+        named,
+        list,
+        body,
+        tags,
+    })
+}
+
+impl Parts<'_> {
+    /// Whom the file goes to, as every device that knows the key's `id` reads it. `None` when it
+    /// lists another number of devices than it has entries, or one twice.
+    fn recipients(&self, crypto: &dyn Crypto, id: &Key) -> Option<Vec<Key>> {
+        let key = file_key(crypto, id, self.entries, LIST_INFO);
+        let listed = crypto.aead_open(&key, &ZERO_NONCE, self.header, self.list)?;
+        let to: Vec<Key> = listed
+            .chunks(KEY_FILE_LISTED)
+            .map(|k| k.try_into().expect("32 bytes each"))
+            .collect();
+        let each: std::collections::BTreeSet<&Key> = to.iter().collect();
+        (each.len() == to.len()).then_some(to)
+    }
+
+    /// The keys in the entry at `index`, which is sealed to `device`.
+    fn open(
+        &self,
+        crypto: &dyn Crypto,
+        device: &DeviceKey,
+        epoch: u32,
+        index: usize,
+    ) -> Option<EpochKeys> {
+        let entry = self.entries.chunks(KEY_FILE_ENTRY).nth(index)?;
+        let opened = open(crypto, device, self.header, entry)?;
+        Some(EpochKeys::derive(crypto, epoch, opened.try_into().ok()?))
+    }
+}
+
+/// The recipients that a key file of version 5 doesn't give the key, though it says that it went to
+/// them: by `keys`, the key it carries, of which every entry can be made again. None in a file of
+/// another version, which only the recipient itself can tell.
+pub fn cheated_in(crypto: &dyn Crypto, keys: &EpochKeys, bytes: &[u8]) -> Vec<Key> {
+    let Some(parts) = parts(bytes) else {
+        return Vec::new();
+    };
+    let to = parts.recipients(crypto, &keys.id).unwrap_or_default();
+    let entries = parts.entries.chunks(KEY_FILE_ENTRY);
+    let wrong = to.iter().zip(entries).filter(|(to, entry)| {
+        let right = entry_for(crypto, keys, parts.header, to);
+        right.as_deref() != Some(*entry)
+    });
+    wrong.map(|(to, _)| *to).collect()
+}
+
+/// [`read_key_file`] for one of version 5. Only what every device of the epoch before finds alike
+/// makes it malformed: never what is sealed to `device`.
+fn read_firm(
+    crypto: &dyn Crypto,
+    device: &DeviceKey,
+    previous: Option<&EpochKeys>,
+    bytes: &[u8],
+) -> Result<KeyFile, KeyFileError> {
+    let epoch = key_file_epoch(bytes)?;
+    let parts = parts(bytes).ok_or(KeyFileError::Malformed)?;
+    let writer = parts.header[KEY_FILE_HEADER..KEY_FILE_HEADER_V3]
+        .try_into()
+        .expect("32 bytes");
+    let mut file = KeyFile {
+        epoch,
+        keys: None,
+        id: None,
+        writer: Some(writer),
+        recipients: None,
+        read_to: key_file_read_to(bytes)?,
+        firm: true,
+        proven: true,
+    };
+    let id = match previous {
+        Some(previous) => {
+            let key = file_key(crypto, &previous.sync_key, parts.entries, NAMED_INFO);
+            let id = crypto.aead_open(&key, &ZERO_NONCE, parts.header, parts.named);
+            let id = id.and_then(|id| Key::try_from(id).ok());
+            id.ok_or(KeyFileError::Malformed)?
+        }
+        // Without the epoch before, by the key itself.
+        None => {
+            let count = parts.entries.len() / KEY_FILE_ENTRY;
+            let mut opened = (0..count).filter_map(|i| parts.open(crypto, device, epoch, i));
+            // The one the list opens with: the writer may have sealed others to it.
+            match opened.find(|keys| parts.recipients(crypto, &keys.id).is_some()) {
+                Some(keys) => keys.id,
+                None => return Ok(file),
+            }
+        }
+    };
+    let to = parts
+        .recipients(crypto, &id)
+        .filter(|to| to.contains(&writer))
+        .ok_or(KeyFileError::Malformed)?;
+    if let Some(index) = to.iter().position(|to| *to == device.public) {
+        let keys = parts.open(crypto, device, epoch, index);
+        file.keys = keys.filter(|keys| keys.id == id);
+        let shared = crypto.x25519(&device.private, &writer);
+        let tag = shared.map(|s| writer_tag(crypto, &s, &writer, &device.public, parts.body));
+        let theirs = parts.tags.chunks(KEY_FILE_WRITER_TAG).nth(index);
+        file.proven = tag.as_ref().map(|tag| &tag[..]) == theirs;
+    }
+    file.id = Some(id);
+    file.recipients = Some(to);
+    Ok(file)
+}
+
+/// Epoch `keys.epoch`'s key file of version 4 ([`KEY_FILE_V4`]), written by `writer` once it had
+/// read the route up to cursor `read_to`: its sync key sealed to each recipient (the group's
+/// devices and the recovery key) by an ephemeral key and the writer's own, the key's id sealed
+/// under `previous`, the epoch before it, whose keys the writer holds, the list of recipients
+/// sealed under the id, then the MAC under `previous`, which covers `read_to` with the rest of the
+/// header. Entries carry no recipient's name; a device tries each. Recipients whose public key is
+/// unusable are left out of both.
+pub fn key_file_v4(
     crypto: &dyn Crypto,
     previous: &EpochKeys,
     keys: &EpochKeys,
@@ -293,7 +554,7 @@ pub fn key_file(
     write_key_file(crypto, previous, keys, writer, recipients, Some(read_to))
 }
 
-/// [`key_file`] in version 3 ([`KEY_FILE_V3`]), without `read_to`, for a group with a device
+/// [`key_file_v4`] in version 3 ([`KEY_FILE_V3`]), without `read_to`, for a group with a device
 /// that doesn't read version 4.
 pub fn key_file_v3(
     crypto: &dyn Crypto,
@@ -315,7 +576,7 @@ fn write_key_file(
 ) -> Vec<u8> {
     debug_assert_eq!(previous.epoch.checked_add(1), Some(keys.epoch));
     let version = if read_to.is_some() {
-        KEY_FILE_VERSION
+        KEY_FILE_V4
     } else {
         KEY_FILE_V3
     };
@@ -404,9 +665,14 @@ fn shape(bytes: &[u8]) -> Result<(u8, usize, usize), KeyFileError> {
             KEY_FILE_ENTRY + KEY_FILE_LISTED,
             KEY_FILE_LIST_TAG + KEY_FILE_MAC,
         ),
-        KEY_FILE_VERSION => (
+        KEY_FILE_V4 => (
             KEY_FILE_HEADER_V4,
             KEY_FILE_ENTRY + KEY_FILE_LISTED,
+            KEY_FILE_NAMED + KEY_FILE_LIST_TAG + KEY_FILE_MAC,
+        ),
+        KEY_FILE_VERSION => (
+            KEY_FILE_HEADER_V5,
+            KEY_FILE_ENTRY + KEY_FILE_LISTED + KEY_FILE_WRITER_TAG,
             KEY_FILE_NAMED + KEY_FILE_LIST_TAG + KEY_FILE_MAC,
         ),
         other => return Err(KeyFileError::Version(other)),
@@ -432,14 +698,15 @@ pub fn key_file_version(bytes: &[u8]) -> Result<u8, KeyFileError> {
     shape(bytes).map(|(version, _, _)| version)
 }
 
-/// From a key file of version 4, the route's cursor up to which its writer had read when it wrote
-/// it: every device whose record came up to there was known to it. `None` for an earlier version.
-/// Readable by every device, recipient or not; check [`key_file_authentic`] before trusting it.
+/// From a key file of version 4 or later, the route's cursor up to which its writer had read when
+/// it wrote it: every device whose record came up to there was known to it. `None` for an earlier
+/// version. Readable by every device, recipient or not; check [`key_file_authentic`] before
+/// trusting it.
 pub fn key_file_read_to(bytes: &[u8]) -> Result<Option<u64>, KeyFileError> {
-    let (version, header, _) = shape(bytes)?;
-    Ok((version == KEY_FILE_VERSION).then(|| {
+    let (version, _, _) = shape(bytes)?;
+    Ok((version >= KEY_FILE_V4).then(|| {
         u64::from_be_bytes(
-            bytes[KEY_FILE_HEADER_V3..header]
+            bytes[KEY_FILE_HEADER_V3..KEY_FILE_HEADER_V4]
                 .try_into()
                 .expect("8 bytes"),
         )
@@ -486,6 +753,9 @@ pub fn read_key_file(
 ) -> Result<KeyFile, KeyFileError> {
     let epoch = key_file_epoch(bytes)?;
     let (version, header, count) = shape(bytes)?;
+    if version == KEY_FILE_VERSION {
+        return read_firm(crypto, device, previous, bytes);
+    }
     let (aad, rest) = bytes.split_at(header);
     let (entries, after) = rest[..rest.len() - KEY_FILE_MAC].split_at(count * KEY_FILE_ENTRY);
     let derive = |opened: Vec<u8>| Some(EpochKeys::derive(crypto, epoch, opened.try_into().ok()?));
@@ -499,6 +769,8 @@ pub fn read_key_file(
             writer: None,
             recipients: None,
             read_to: None,
+            firm: false,
+            proven: true,
         });
     }
     let writer: Key = aad[KEY_FILE_HEADER..KEY_FILE_HEADER_V3]
@@ -569,6 +841,8 @@ pub fn read_key_file(
         writer: Some(writer),
         recipients,
         read_to: key_file_read_to(bytes)?,
+        firm: false,
+        proven: true,
     })
 }
 
@@ -687,7 +961,9 @@ mod tests {
                 keys: Some(keys),
                 writer: None,
                 recipients: None,
-                read_to: None
+                read_to: None,
+                firm: false,
+                proven: true,
             })
         );
         assert_eq!(
@@ -726,7 +1002,7 @@ mod tests {
         let keys = EpochKeys::generate(&c, 4);
         let previous = EpochKeys::generate(&c, 3);
         let (writer, phone) = (DeviceKey::generate(&c), DeviceKey::generate(&c));
-        let file = key_file(
+        let file = key_file_v4(
             &c,
             &previous,
             &keys,
@@ -734,7 +1010,7 @@ mod tests {
             &[writer.public, phone.public],
             1234,
         );
-        assert_eq!(key_file_version(&file), Ok(KEY_FILE_VERSION));
+        assert_eq!(key_file_version(&file), Ok(KEY_FILE_V4));
         assert_eq!(
             file.len(),
             KEY_FILE_HEADER_V4 + 2 * V3_ENTRY + KEY_FILE_NAMED + KEY_FILE_LIST_TAG + KEY_FILE_MAC
@@ -850,7 +1126,7 @@ mod tests {
         let previous = EpochKeys::generate(&c, 3);
         let (writer, phone) = (DeviceKey::generate(&c), DeviceKey::generate(&c));
         let other = DeviceKey::generate(&c);
-        let file = key_file(&c, &previous, &keys, &writer, &[phone.public], 9);
+        let file = key_file_v4(&c, &previous, &keys, &writer, &[phone.public], 9);
         let read = |who: &DeviceKey, bytes: &[u8]| read_key_file(&c, who, Some(&previous), bytes);
         let named_at = KEY_FILE_HEADER_V4 + KEY_FILE_ENTRY;
         let mut broken_entry = file.clone();
@@ -879,7 +1155,7 @@ mod tests {
         let keys = EpochKeys::generate(&c, 4);
         let previous = EpochKeys::generate(&c, 3);
         let (writer, phone) = (DeviceKey::generate(&c), DeviceKey::generate(&c));
-        let file = |to: &[Key]| key_file(&c, &previous, &keys, &writer, to, 9);
+        let file = |to: &[Key]| key_file_v4(&c, &previous, &keys, &writer, to, 9);
         let (one, two) = (file(&[phone.public]), file(&[phone.public]));
         let after = KEY_FILE_HEADER_V4 + KEY_FILE_ENTRY;
         let named = |f: &[u8]| f[after..after + KEY_FILE_NAMED].to_vec();
@@ -995,8 +1271,8 @@ mod tests {
             Err(KeyFileError::Version(1))
         );
         assert_eq!(
-            key_file_version(&with_mac(&[b'K', 5, 0, 0, 0, 1], 1)),
-            Err(KeyFileError::Version(5))
+            key_file_version(&with_mac(&[b'K', 6, 0, 0, 0, 1], 1)),
+            Err(KeyFileError::Version(6))
         );
         // Version 4's header has what the writer had read, 8 bytes more than version 3's.
         let mut v4 = vec![b'K', 4, 0, 0, 0, 1];
@@ -1036,5 +1312,209 @@ mod tests {
         assert_eq!(key_file_epoch(&none), Err(KeyFileError::Malformed));
         let (_, none) = legacy_of(&c, &EpochKeys::generate(&c, 9), &[[0; 32]]);
         assert_eq!(key_file_epoch(&none), Err(KeyFileError::Malformed));
+    }
+
+    /// A version 5 file from `writer` whose entry for each of `cheated` gives another key.
+    fn cheating_file(
+        c: &FakeCrypto,
+        previous: &EpochKeys,
+        keys: &EpochKeys,
+        writer: &DeviceKey,
+        to: &[Key],
+        cheated: &[Key],
+    ) -> Vec<u8> {
+        let other = EpochKeys::generate(c, keys.epoch);
+        key_file_with(c, previous, keys, writer, to, 9, |header, to| {
+            let keys = if cheated.contains(to) { &other } else { keys };
+            entry_for(c, keys, header, to)
+        })
+    }
+
+    #[test]
+    fn every_device_of_the_epoch_before_reads_a_key_file_of_version_5_alike() {
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let [writer, phone, left_out] = [0; 3].map(|_| DeviceKey::generate(&c));
+        let to = [writer.public, [0; 32], phone.public, phone.public];
+        let file = key_file(&c, &previous, &keys, &writer, &to, 1234);
+        assert_eq!(key_file_version(&file), Ok(KEY_FILE_VERSION));
+        assert!(key_file_authentic(&c, &previous, &file));
+        let read = |who: &DeviceKey| read_key_file(&c, who, Some(&previous), &file).unwrap();
+        let expected = KeyFile {
+            epoch: 4,
+            keys: Some(keys.clone()),
+            id: Some(keys.id),
+            writer: Some(writer.public),
+            // Neither an unusable key nor one twice.
+            recipients: Some(vec![writer.public, phone.public]),
+            read_to: Some(1234),
+            firm: true,
+            proven: true,
+        };
+        assert_eq!(read(&writer), expected);
+        assert_eq!(read(&phone), expected);
+        assert_eq!(
+            read(&left_out),
+            KeyFile {
+                keys: None,
+                ..expected.clone()
+            }
+        );
+        assert_eq!(cheated_in(&c, &keys, &file), Vec::<Key>::new());
+        // Without the epoch before: all of it with the key, else only what is in clear.
+        assert_eq!(read_key_file(&c, &phone, None, &file), Ok(expected.clone()));
+        let clear = KeyFile {
+            keys: None,
+            id: None,
+            recipients: None,
+            ..expected
+        };
+        assert_eq!(read_key_file(&c, &left_out, None, &file), Ok(clear));
+    }
+
+    #[test]
+    fn a_device_that_a_key_file_cheats_knows_it_and_so_does_everyone_with_the_key() {
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let [writer, phone, tv] = [0; 3].map(|_| DeviceKey::generate(&c));
+        let to = [writer.public, phone.public, tv.public];
+        let file = cheating_file(&c, &previous, &keys, &writer, &to, &[phone.public]);
+        for who in [&phone, &tv, &writer] {
+            let read = read_key_file(&c, who, Some(&previous), &file).unwrap();
+            assert_eq!(read.keys.is_some(), who != &phone);
+            assert_eq!(read.id, Some(keys.id));
+            assert_eq!(read.recipients.as_deref(), Some(&to[..]));
+            assert!(read.proven);
+        }
+        assert_eq!(cheated_in(&c, &keys, &file), [phone.public]);
+        // Restoring, which starts without the epoch before, isn't taken in by the wrong key.
+        let alone = read_key_file(&c, &phone, None, &file).unwrap();
+        assert_eq!((alone.keys, alone.id), (None, None));
+        // An entry that only its recipient would open: it isn't as every device would make it.
+        let sealed = key_file_with(&c, &previous, &keys, &writer, &to, 9, |header, to| {
+            match *to == phone.public {
+                true => seal(&c, to, header, &keys.sync_key),
+                false => entry_for(&c, &keys, header, to),
+            }
+        });
+        assert_eq!(cheated_in(&c, &keys, &sealed), [phone.public]);
+    }
+
+    #[test]
+    fn a_wrong_entry_that_opens_first_doesnt_hide_the_right_one() {
+        // Restoring reads a phrase's key file without the epoch before.
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let [writer, decoy, phrase] = [0; 3].map(|_| DeviceKey::generate(&c));
+        let other = EpochKeys::generate(&c, 4);
+        let to = [writer.public, decoy.public, phrase.public];
+        let file = key_file_with(&c, &previous, &keys, &writer, &to, 9, |header, to| {
+            match *to == decoy.public {
+                true => entry_for(&c, &other, header, &phrase.public),
+                false => entry_for(&c, &keys, header, to),
+            }
+        });
+        let read = read_key_file(&c, &phrase, None, &file).unwrap();
+        assert_eq!(read.keys, Some(keys));
+    }
+
+    #[test]
+    fn a_key_file_of_version_5_in_another_devices_name_is_found_out() {
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let [writer, phone, thief] = [0; 3].map(|_| DeviceKey::generate(&c));
+        let named = DeviceKey {
+            public: writer.public,
+            private: thief.private,
+        };
+        let to = [writer.public, phone.public, thief.public];
+        let file = key_file(&c, &previous, &keys, &named, &to, 9);
+        // By every device it goes to, the one it names too; the key itself is good.
+        for who in [&writer, &phone] {
+            let read = read_key_file(&c, who, Some(&previous), &file).unwrap();
+            assert!(!read.proven);
+            assert_eq!(read.keys.as_ref(), Some(&keys));
+        }
+        // Tags copied from a file it did write are of that file only.
+        let honest = key_file(&c, &previous, &keys, &writer, &to, 9);
+        let tags = |f: &[u8]| f.len() - KEY_FILE_MAC - to.len() * KEY_FILE_WRITER_TAG;
+        let mut mixed = file[..tags(&file)].to_vec();
+        mixed.extend(&honest[tags(&honest)..honest.len() - KEY_FILE_MAC]);
+        let mac = key_file_mac(&c, &previous, &mixed);
+        mixed.extend(mac);
+        let read = read_key_file(&c, &phone, Some(&previous), &mixed).unwrap();
+        assert!(!read.proven);
+    }
+
+    #[test]
+    fn what_every_device_finds_wrong_in_a_key_file_of_version_5_makes_it_malformed() {
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let [writer, phone, left_out] = [0; 3].map(|_| DeviceKey::generate(&c));
+        let file = key_file(
+            &c,
+            &previous,
+            &keys,
+            &writer,
+            &[writer.public, phone.public],
+            9,
+        );
+        let named_at = KEY_FILE_HEADER_V5 + 2 * KEY_FILE_ENTRY;
+        let all_say_malformed = |bytes: &[u8]| {
+            for who in [&writer, &phone, &left_out] {
+                let read = read_key_file(&c, who, Some(&previous), bytes);
+                assert_eq!(read, Err(KeyFileError::Malformed));
+            }
+        };
+        // The salt, the entries, the id and the list, each changed by a holder of the MAC's key.
+        for at in [
+            KEY_FILE_HEADER_V4,
+            KEY_FILE_HEADER_V5,
+            named_at,
+            named_at + KEY_FILE_NAMED,
+        ] {
+            let mut changed = file.clone();
+            changed[at] ^= 1;
+            all_say_malformed(&changed);
+        }
+        // One that isn't among those it goes to wrote it.
+        all_say_malformed(&key_file(&c, &previous, &keys, &writer, &[phone.public], 9));
+        // A list with a device twice, sealed as it should be.
+        let entries = &file[KEY_FILE_HEADER_V5..named_at];
+        let twice = [phone.public, phone.public].concat();
+        let key = file_key(&c, &keys.id, entries, LIST_INFO);
+        let list = c.aead_seal(&key, &ZERO_NONCE, &file[..KEY_FILE_HEADER_V5], &twice);
+        let mut changed = file.clone();
+        let list_at = named_at + KEY_FILE_NAMED;
+        changed.splice(list_at..list_at + list.len(), list);
+        all_say_malformed(&changed);
+    }
+
+    #[test]
+    fn no_byte_of_a_key_file_of_version_5_can_change() {
+        let c = FakeCrypto::default();
+        let (keys, previous) = (EpochKeys::generate(&c, 4), EpochKeys::generate(&c, 3));
+        let writer = DeviceKey::generate(&c);
+        let file = key_file(&c, &previous, &keys, &writer, &[writer.public], 9);
+        for at in 0..file.len() {
+            let mut tampered = file.clone();
+            tampered[at] ^= 1;
+            assert!(!key_file_authentic(&c, &previous, &tampered), "byte {at}");
+        }
+        assert_eq!(
+            key_file_epoch(&file[..file.len() - 1]),
+            Err(KeyFileError::Malformed)
+        );
+        assert_eq!(cheated_in(&c, &keys, &file[1..]), Vec::<Key>::new());
+        // Nothing in two files of one key, to the same device, is alike but what is in clear.
+        let again = key_file(&c, &previous, &keys, &writer, &[writer.public], 9);
+        assert_eq!(file[..KEY_FILE_HEADER_V4], again[..KEY_FILE_HEADER_V4]);
+        let parts = |f: &[u8]| -> Vec<Vec<u8>> {
+            f[KEY_FILE_HEADER_V4..]
+                .chunks(16)
+                .map(<[u8]>::to_vec)
+                .collect()
+        };
+        assert!(parts(&file).iter().zip(parts(&again)).all(|(a, b)| *a != b));
     }
 }

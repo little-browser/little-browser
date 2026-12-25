@@ -53,6 +53,8 @@ enum class SyncJoinResult {
   kAdded = 5,
   // A typed code that no device shows, or not the one it shows.
   kWrongCode = 7,
+  // The device to let in has a version that can't sync with this group's: it must be updated first.
+  kOutdated = 8,
 };
 
 // What a request to the sync store does with a header lb-core gives it.

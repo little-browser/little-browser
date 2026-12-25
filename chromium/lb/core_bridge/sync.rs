@@ -213,8 +213,8 @@ mod ffi {
         Wait,
         /// In the group: save, and check. Letting a device in: it is in (save).
         Joined,
-        /// Joining is over: `failure` says why ("expired", "unreachable", "refused" or
-        /// "wrong_code").
+        /// Joining is over: `failure` says why ("expired", "unreachable", "refused", "wrong_code"
+        /// or, letting a device in, "outdated").
         Failed,
         /// Showing a typed code: show `code` (a new one replaces the last), then call
         /// `offer_step` again after `wait_ms`.
@@ -1278,6 +1278,7 @@ fn failure_name(why: JoinFailure) -> &'static str {
         JoinFailure::Unreachable => "unreachable",
         JoinFailure::Refused => "refused",
         JoinFailure::WrongCode => "wrong_code",
+        JoinFailure::Outdated => "outdated",
     }
 }
 

@@ -1081,8 +1081,10 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   the clipboard ("Copied"). "The code works once, for 10 minutes." When a device answers the
   code, this one asks "Add ‹device› to sync?"; *Cancel*, or saying no, stops it. Digits typed
   wrong stop the code ("The code was typed wrong on the other device…"), and so does running out
-  ("The code stopped working before a device used it…"); each says so, with *Show a new code* on
-  a computer (on a phone, *Add a device* again).
+  ("The code stopped working before a device used it…"). A device whose Little Browser is too old
+  to sync with the group isn't added ("The other device has an older Little Browser, which can't
+  sync with your devices. Update it there…"). Each says so, with *Show a new code* on a computer
+  (on a phone, *Add a device* again).
 - **Settings → Sync** once it's on comes in three parts, so a long list of devices stays easy to
   read. On a computer they are tabs along the top of the page: *Sync* (shown first), *Devices*
   and *What syncs*; the tab chosen stays chosen while the page is open. On a phone the page is

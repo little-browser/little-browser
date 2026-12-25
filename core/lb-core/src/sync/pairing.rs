@@ -90,6 +90,11 @@ pub struct GroupKey {
     /// file of its epoch counts only from one of them, and only when it goes to no other
     /// (`keyring` module). A new device can't tell that from a route that lost the key file.
     pub to: Option<Vec<Key>>,
+    /// Of the key in use: how far the device that gives it had read the route, to go by it. The
+    /// new device goes by that too (`keyring` module). `None` from a version that doesn't say.
+    pub read: Option<u64>,
+    /// The group's key files are of version 5 from it on (`keyring` module).
+    pub firm: bool,
 }
 
 impl GroupKey {
@@ -99,6 +104,8 @@ impl GroupKey {
             keys,
             retired: None,
             to: None,
+            read: None,
+            firm: false,
         }
     }
 }
@@ -227,6 +234,15 @@ impl Pairing {
             })
             .collect();
         let mut v = json!({"group": b64(&welcome.group), "route": welcome.route, "keys": keys});
+        // The group never goes back.
+        let firm = welcome.keys.iter().filter(|k| k.firm);
+        if let Some(epoch) = firm.map(|k| k.keys.epoch).min() {
+            v["firm"] = json!(epoch);
+        }
+        // Of the last one, the key in use.
+        if let Some(read) = welcome.keys.last().and_then(|k| k.read) {
+            v["read"] = json!(read);
+        }
         if let Some(incarnation) = &welcome.incarnation {
             v["incarnation"] = json!(incarnation);
         }
@@ -258,7 +274,7 @@ impl Pairing {
         }
         let key = derive(crypto, &self.secret, WELCOME_INFO);
         let parse = |v: Value| -> Option<Welcome> {
-            let keys = v["keys"]
+            let mut keys = v["keys"]
                 .as_array()?
                 .iter()
                 .map(|k| {
@@ -267,18 +283,18 @@ impl Pairing {
                         keys: EpochKeys::derive(crypto, epoch, key_from(k[1].as_str()?)?),
                         retired: k[2].as_u64(),
                         to: match k.get(3) {
-                            None => None,
+                            None | Some(Value::Null) => None,
                             Some(to) => {
                                 let to = to.as_array()?.iter().map(|key| key_from(key.as_str()?));
                                 Some(to.collect::<Option<Vec<_>>>()?)
                             }
                         },
+                        firm: v["firm"].as_u64().is_some_and(|from| from <= epoch.into()),
+                        read: None,
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
-            if keys.is_empty() {
-                return None;
-            }
+            keys.last_mut()?.read = v["read"].as_u64();
             Some(Welcome {
                 group: unb64(v["group"].as_str()?)?.try_into().ok()?,
                 route: v["route"].as_str()?.to_string(),
@@ -434,7 +450,11 @@ impl LettingIn {
         AdmitStep::Wait(POLL_MS)
     }
 
-    fn add_token(&mut self, crypto: &dyn Crypto, driver: &Driver) -> AdmitStep {
+    fn add_token(&mut self, crypto: &dyn Crypto, driver: &mut Driver) -> AdmitStep {
+        if !driver.engine().can_let_in(&self.hello) {
+            // The answer to adding its token may have been lost.
+            return self.give_up(driver, JoinFailure::Outdated);
+        }
         let Some(token) = self.hello.token else {
             return AdmitStep::Failed(JoinFailure::Refused);
         };
@@ -444,6 +464,10 @@ impl LettingIn {
 
     fn put_welcome(&mut self, crypto: &dyn Crypto, driver: &mut Driver, now: u64) -> AdmitStep {
         if self.welcome.is_none() {
+            // The group may have gone over since the token was sent.
+            if !driver.engine().can_let_in(&self.hello) {
+                return self.give_up(driver, JoinFailure::Outdated);
+            }
             let welcome = Welcome {
                 group: driver.group().id,
                 route: self.route.clone(),
@@ -594,11 +618,13 @@ mod tests {
         let phone_key = DeviceKey::generate(&c);
         let key = |n: usize| GroupKey {
             retired: Some(u64::from(u32::MAX)),
+            firm: true,
             ..GroupKey::new(EpochKeys::derive(&c, u32::MAX - n as u32, [1; 32]))
         };
         let current = GroupKey {
             retired: None,
             to: Some(vec![[2; 32]; 17]),
+            read: Some(u64::from(u32::MAX)),
             ..key(0)
         };
         let device = KnownDevice {
