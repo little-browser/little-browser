@@ -1129,7 +1129,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   it also deletes the group from the sync store. That it is leaving is saved with its state, so one
   whose browser quits meanwhile goes on with it at the next start. Before it forgets the group it
   reads the route once more: if another device's new epoch came just before what says that it left,
-  it says so again under the new key.
+  it says so again under the new key. The others also keep only the group's tokens on the sync store
+  (below): a stolen device could say that it left to be gone from the list, where it can be removed,
+  and keep its token.
 - **Removing.** Any device in the group can remove another (a lost, stolen or sold one). The device
   that does starts a new epoch: a new sync key sealed to the remaining devices, but not to the
   recovery phrase, which ends (*Recovery phrase* below), and a new snapshot under the new key; files
@@ -1139,18 +1141,20 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
 - **Shutting it out of the sync store.** The device that removes it takes its token off the sync
   store, and keeps only the group's tokens, as below, before it writes the new epoch's key file,
   then reads what came until then: the removed device can neither put a key file of its own just
-  before that one nor delete it. If the store can't do that, the epoch doesn't wait for it. Every
-  device of the group, at its first check after reading the removal, also keeps only the group's
-  tokens: its devices' and its recovery phrase's (`POST …/tokens/keep`, §8.8). That takes off every
-  token the removed device let in for no device, and every one those let in, which no record names;
-  and since every device does it, a removal made by a version that doesn't still shuts the device
-  out. A device that finds another hash than its own token's in its device record writes its own
-  back. A device let in by one that stays has a day for its own record to reach the route before
-  keeping the group's tokens would take it off: until then the store keeps it, and devices keep the
-  group's tokens again when that day is up. A device may still reach the route after its removal
-  (own storage, a store without `tokens/keep`, or for that day when it was let in less than a day
-  before its removal); what keeps it out then is the new epoch's key, which it can't replace with
-  one of its own, and the old key, under which nothing it writes counts any more (§8.5).
+  before that one nor delete it. That doesn't wait for the current epoch's record, nor until it
+  knows every device that epoch's key went to: the removed device could have started the epoch, and
+  withhold the one or make up the other. If the store can't do that, the epoch doesn't wait for it.
+  Every device of the group, at its first check after reading the removal, also keeps only the
+  group's tokens: its devices' and its recovery phrase's (`POST …/tokens/keep`, §8.8). That takes
+  off every token the removed device let in for no device, and every one those let in, which no
+  record names; and since every device does it, a removal made by a version that doesn't still shuts
+  the device out. A device that finds another hash than its own token's in its device record writes
+  its own back. A device let in by one that stays has a day for its own record to reach the route
+  before keeping the group's tokens would take it off: until then the store keeps it, and devices
+  keep the group's tokens again when that day is up. A device may still reach the route after its
+  removal (own storage, a store without `tokens/keep`, or for that day when it was let in less than
+  a day before its removal); what keeps it out then is the new epoch's key, which it can't replace
+  with one of its own, and the old key, under which nothing it writes counts any more (§8.5).
 - **Whose key is whose.** Every device can write every record, so a stolen one could put its own key
   into another's device record, to get the next epoch's key, or its own token's hash, to stay on the
   sync store; or make up a device with another's key. A device therefore goes by the public key and

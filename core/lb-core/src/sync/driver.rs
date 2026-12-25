@@ -846,7 +846,7 @@ mod tests {
 
     use super::super::crypto::fake::FakeCrypto;
     use super::super::fake_store::{json_answer, refuse, FakeStore};
-    use super::super::keys::{DeviceKey, EpochKeys};
+    use super::super::keys::{self, DeviceKey, EpochKeys};
     use super::super::records::Kind;
     use super::super::store::{b64, Method};
     use super::*;
@@ -2648,5 +2648,93 @@ mod tests {
         // Read in this very check.
         assert_eq!((at, value(&a, "y")), (Some(1), Some(json!(7))));
         assert_eq!(a.engine().current_keys().epoch, 2);
+    }
+
+    fn put(store: &mut FakeStore, name: &str, bytes: Vec<u8>) {
+        let g = store.groups.values_mut().next().unwrap();
+        g.cursor += 1;
+        g.files.push((name.into(), g.cursor, bytes));
+    }
+
+    // It would be gone from the list, so that nobody can remove it, and keep its place there.
+    #[test]
+    fn a_device_that_says_it_left_loses_its_tokens() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, mut b, mut third] = three_with_a_hidden_token(&c, &mut store);
+        // It doesn't take its token off itself.
+        b.engine_mut().leave(T0 + 10);
+        check(&c, &mut store, &mut b, T0 + 10);
+        assert!(store.has_token(a.group(), &[2; 32]));
+        let from = store.requests.len();
+        check(&c, &mut store, &mut a, T0 + 11);
+        check(&c, &mut store, &mut third, T0 + 12);
+        assert_eq!(a.engine().devices(T0 + 12).len(), 2);
+        for (token, kept) in [(1, true), (3, true), (2, false), (8, false)] {
+            assert_eq!(store.has_token(a.group(), &[token; 32]), kept, "{token}");
+        }
+        // Once each.
+        assert_eq!(keeps(&store, from), 2);
+        check(&c, &mut store, &mut a, T0 + DAY);
+        assert_eq!(keeps(&store, from), 2);
+    }
+
+    // The stolen device starts an epoch just before its removal and never tells of it, or names a
+    // device in it that nobody knows.
+    #[test]
+    fn a_removal_takes_the_tokens_off_before_its_epoch_whatever_the_current_one_lacks() {
+        for made_up in [false, true] {
+            let c = FakeCrypto::default();
+            let mut store = FakeStore::default();
+            let [mut a, b, third] = three_with_a_hidden_token(&c, &mut store);
+            let by = b.engine().device_key().clone();
+            let current = a.engine().current_keys().clone();
+            let next = EpochKeys::generate(&c, current.epoch + 1);
+            let mut to = vec![by.public];
+            to.extend([&a, &third].map(|d| d.engine().device_key().public));
+            to.extend(made_up.then_some([77; 32]));
+            put(
+                &mut store,
+                "theirs",
+                keys::key_file(&c, &current, &next, &by, &to, 100),
+            );
+            check(&c, &mut store, &mut a, T0 + 9);
+            assert_eq!(a.engine().current_keys(), &next);
+            a.engine_mut().remove("b", T0 + 10);
+            let from = store.requests.len();
+            check(&c, &mut store, &mut a, T0 + 10);
+            assert!(!store.has_token(a.group(), &[8; 32]));
+            let place = |what: &dyn Fn(&str) -> bool| {
+                store.requests[from..].iter().position(|r| what(r)).unwrap()
+            };
+            let swept = place(&|r| r.ends_with("/tokens/keep"));
+            assert!(swept < place(&|r| r.starts_with("PUT")), "{made_up}");
+        }
+    }
+
+    // Each check finds another key file that may still open in a later one.
+    #[test]
+    fn files_that_dont_open_cant_hold_a_removal_up() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, b, _third] = three_with_a_hidden_token(&c, &mut store);
+        a.engine_mut().remove("b", T0 + 10);
+        let by = b.engine().device_key().clone();
+        let mut checks = 0;
+        // For as long as one of its tokens is there.
+        while store.has_token(a.group(), &[2; 32]) || store.has_token(a.group(), &[8; 32]) {
+            let epoch = a.engine().current_keys().epoch;
+            let [before, next] = [epoch, epoch + 1].map(|e| EpochKeys::generate(&c, e));
+            let junk = keys::key_file(&c, &before, &next, &by, &[by.public], 0);
+            put(&mut store, &format!("junk{checks}"), junk);
+            checks += 1;
+            check(&c, &mut store, &mut a, T0 + 10 + checks * 600_000);
+            assert!(checks < 10, "its removal never ends");
+        }
+        for i in 1..5 {
+            check(&c, &mut store, &mut a, T0 + 10 + (checks + i) * 600_000);
+        }
+        assert_eq!(a.engine().current_keys().epoch, 2);
+        assert!(!a.engine().removal_open());
     }
 }

@@ -485,10 +485,10 @@ pub struct Engine {
     leaving: bool,
     /// Upload a snapshot before anything else: the route lost its data, or a new epoch began.
     snapshot_first: bool,
-    /// The removed devices whose store tokens are known to be gone: the store kept only the
-    /// group's after they were removed ([`Engine::tokens_to_keep`]).
+    /// The devices removed or left whose store tokens are known to be gone: the store kept only the
+    /// group's since ([`Engine::tokens_to_keep`]).
     swept: BTreeSet<String>,
-    /// The removed devices whose tokens the store is asked to take off now.
+    /// Those whose tokens the store is asked to take off now.
     sweeping: BTreeSet<String>,
     /// When keeping the group's tokens again would take more off: a token the store kept for
     /// being new (wall-clock milliseconds).
@@ -2036,6 +2036,13 @@ impl Engine {
         out.into_iter().map(|(r, _)| r).collect()
     }
 
+    /// The devices that were removed or left, by id.
+    fn gone_devices(&self) -> BTreeSet<String> {
+        let left = self.records.live().filter(|r| r.kind == Kind::Device);
+        let left = left.filter(|r| self.has_left(r)).map(|r| r.id.clone());
+        self.removed_devices().into_iter().chain(left).collect()
+    }
+
     /// The removed devices, by id.
     fn removed_devices(&self) -> BTreeSet<String> {
         self.records
@@ -2046,22 +2053,28 @@ impl Engine {
     }
 
     /// The store token hashes to keep (`Group::keep_tokens`) at wall-clock `now`, once this
-    /// device has read the group: when a device was removed since the store last kept only the
-    /// group's, or a token the store kept then for being new may have grown old. A removed
+    /// device has read the group: when a device was removed or left since the store last kept only
+    /// the group's, or a token the store kept then for being new may have grown old. A removed
     /// device may have let in tokens that no record names, or written another's hash into its
-    /// record: those go only this way. Every device of the group asks this after reading, so a
-    /// device removed by one that doesn't is shut out all the same.
+    /// record: those go only this way. One that left takes its own off, unless it only says that it
+    /// did, to be gone from the list and stay on the store. Every device of the group asks this
+    /// after reading, so a device removed by one that doesn't is shut out all the same.
     pub fn tokens_to_keep(&mut self, now: u64) -> Option<Vec<String>> {
         // Not before this device has read the whole group: its records may lack devices, or not say
-        // yet that one was removed.
+        // yet that one was removed. For its own removal it doesn't wait: the removed device could
+        // have started an epoch and told nobody, or named one that isn't there. The store keeps the
+        // tokens let in lately.
         let knows = self.knows_the_group() || self.abandoned(now);
-        if !self.has_read_all() || !knows || self.epoch_untold() {
+        let whole = knows && !self.epoch_untold();
+        if !self.has_read_all() || !(whole || self.removal_open()) {
             return None;
         }
-        let removed = self.removed_devices();
-        let due = !removed.is_subset(&self.swept) || self.sweep_after.is_some_and(|t| now >= t);
+        let gone = self.gone_devices();
+        // One may come back, and leave again.
+        self.swept.retain(|id| gone.contains(id));
+        let due = !gone.is_subset(&self.swept) || self.sweep_after.is_some_and(|t| now >= t);
         due.then(|| {
-            self.sweeping = removed;
+            self.sweeping = gone;
             self.group_token_hashes(KEEP_TOKENS_MAX, now)
         })
     }
@@ -9402,7 +9415,13 @@ mod tests {
             T0 + MIN,
             2,
         );
-        // No device was removed yet: nothing to keep.
+        // One left: only the others' stay, and the phrase's. Asked once.
+        let mut kept = b.tokens_to_keep(T0 + HOUR).unwrap();
+        kept.sort();
+        let mut group = ["a", "b", "c", "r"].map(hash).to_vec();
+        group.sort();
+        assert_eq!(kept, group);
+        b.tokens_kept(None, T0 + HOUR);
         assert_eq!(b.tokens_to_keep(T0 + HOUR), None);
 
         // The phrase goes with c.
