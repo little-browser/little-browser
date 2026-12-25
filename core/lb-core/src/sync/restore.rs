@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use super::crypto::{Crypto, Key};
 use super::driver::{self, Driver};
-use super::engine::{Engine, Received};
+use super::engine::{Engine, Received, READ_TRIES};
 use super::join::{JoinFailure, JoinStep};
 use super::keys::{self, DeviceKey, KeyFile};
 use super::recovery::{PhraseError, RecoveryPhrase};
@@ -284,10 +284,19 @@ impl Restoring {
         let mut engine =
             Engine::restored(&self.device, recovery.clone(), start).ok_or(JoinFailure::Refused)?;
         let mut removed = false;
-        for (entry, bytes) in &self.fetched {
-            if engine.listed(entry) {
-                // A newer epoch isn't sealed to the phrase: it was replaced, or removed.
-                removed |= engine.received(crypto, entry, bytes, now) == Received::Removed;
+        // A key file that doesn't open may do so in a later check, and what comes after it waits
+        // for that: here the later checks are the same files again.
+        for _ in 0..READ_TRIES {
+            engine.start_reading();
+            let after = engine.cursor();
+            for (entry, bytes) in self.fetched.iter().filter(|(e, _)| e.cursor > after) {
+                if engine.listed(entry) {
+                    // A newer epoch isn't sealed to the phrase: it was replaced, or removed.
+                    removed |= engine.received(crypto, entry, bytes, now) == Received::Removed;
+                }
+            }
+            if engine.has_read_all() {
+                break;
             }
         }
         if removed {
@@ -1033,5 +1042,47 @@ mod tests {
         assert!(!group.files.is_empty());
         let end = restore(&c, &mut store, &words(&c, &phrase), T0 + 2 * HOUR);
         assert!(matches!(end, JoinStep::Failed(JoinFailure::Unreachable)));
+    }
+
+    // Which a device of the group reads again in the next checks, in case it opens then.
+    #[test]
+    fn a_key_file_that_says_nothing_doesnt_keep_the_phrase_from_restoring() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let mut a = group(&c, &mut store);
+        let phrase = make_phrase(&c, &mut store, &mut a, T0 + 1);
+        let current = a.engine().current_keys().clone();
+        let by = DeviceKey::generate(&c);
+        let mut junk = Vec::new();
+        for (i, ahead) in [1, 1, 2].into_iter().enumerate() {
+            // On a key that nobody has.
+            let before = EpochKeys::generate(&c, current.epoch + ahead - 1);
+            let next = EpochKeys::generate(&c, current.epoch + ahead);
+            junk.push((
+                format!("junk{i}"),
+                keys::key_file(&c, &before, &next, &by, &[by.public], 0),
+            ));
+        }
+        // Before everything else and after it.
+        let files = &mut store.groups.values_mut().next().unwrap().files;
+        for (_, cursor, _) in files.iter_mut() {
+            *cursor += 1;
+        }
+        files.insert(0, (junk[0].0.clone(), 1, junk[0].1.clone()));
+        store.groups.values_mut().next().unwrap().cursor += 1;
+        for (name, bytes) in &junk[1..] {
+            upload(&mut store, name, bytes.clone());
+        }
+        let back = restore(&c, &mut store, &words(&c, &phrase), T0 + HOUR);
+        let JoinStep::Joined(mut back) = back else {
+            panic!("not restored");
+        };
+        assert_eq!(title(&back, "b1").as_deref(), Some("Kept"));
+        check(&c, &mut store, &mut back, T0 + HOUR);
+        // The laptop reads those that came since in as many checks.
+        for i in 0..READ_TRIES {
+            check(&c, &mut store, &mut a, T0 + HOUR + u64::from(i));
+        }
+        assert_eq!(names(&a.engine().devices(T0 + HOUR)), ["Laptop", "Phone"]);
     }
 }
