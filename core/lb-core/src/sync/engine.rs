@@ -594,7 +594,7 @@ pub struct Engine {
     /// ([`Engine::welcoming`]).
     letting_in: Option<Admitted>,
     /// The same from the saved state: this device quit before it heard.
-    quit_letting_in: Option<Admitted>,
+    quit_letting_in: Vec<Admitted>,
 }
 
 impl Engine {
@@ -660,7 +660,7 @@ impl Engine {
             told: None,
             made_here: Told::default(),
             letting_in: None,
-            quit_letting_in: None,
+            quit_letting_in: Vec::new(),
         }
     }
 
@@ -3599,7 +3599,7 @@ impl Engine {
         if changed {
             self.note_devices();
         }
-        if let Some(new) = self.quit_letting_in.take() {
+        for new in std::mem::take(&mut self.quit_letting_in) {
             self.may_be_in(new, now);
         }
         // Once everything up to its key file was read, so that no other can come before it.
@@ -4526,13 +4526,14 @@ impl Engine {
         });
         saved["under"] = keys_json(&self.under);
         saved["made_here"] = self.made_here.save();
-        let letting_in = self.letting_in.as_ref().or(self.quit_letting_in.as_ref());
+        let letting_in = self.quit_letting_in.iter().chain(&self.letting_in);
+        let letting_in: Vec<Value> = letting_in.map(Admitted::save).collect();
         let strange = self.strange.map(|s| [s.since, s.last, s.cursor]);
         saved["strange"] = json!(strange);
         saved["heard"] = json!(self.heard);
         saved["known_since"] = json!(self.known_since);
         saved["reads"] = json!(self.reads());
-        saved["letting_in"] = json!(letting_in.map(Admitted::save));
+        saved["letting_in"] = json!(letting_in);
         saved.to_string()
     }
 
@@ -4711,8 +4712,13 @@ impl Engine {
             reads: v["reads"].as_u64().map_or(READS_FILE_VERSION, |v| v as u8),
             letting_in: None,
             quit_letting_in: match v.get("letting_in") {
-                None | Some(Value::Null) => None,
-                Some(new) => Some(Admitted::load(new).ok_or_else(|| bad("letting_in"))?),
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(all)) => {
+                    let all = all.iter().map(Admitted::load).collect::<Option<_>>();
+                    all.ok_or_else(|| bad("letting_in"))?
+                }
+                // One, in state saved before it kept them all.
+                Some(new) => vec![Admitted::load(new).ok_or_else(|| bad("letting_in"))?],
             },
             made_here: match v.get("made_here") {
                 None => Told::default(),
@@ -14776,7 +14782,7 @@ mod tests {
             assert_eq!(came.added.by, Maker::ThisDevice);
             let news = news_of(&a, T0 + 3 * HOUR).1;
             assert!(!news.contains(&"new".to_string()), "{news:?}");
-            assert_eq!(restarted(&a).quit_letting_in, None);
+            assert_eq!(restarted(&a).quit_letting_in, []);
         }
     }
 
@@ -14785,7 +14791,8 @@ mod tests {
         let c = FakeCrypto::default();
         let mut a = registered(&c, "a", T0);
         a.welcoming(&c, &hello("new", &DeviceKey::generate(&c)));
-        let new = a.letting_in.clone();
+        let new: Vec<Admitted> = a.letting_in.iter().cloned().collect();
+        assert_eq!(new.len(), 1);
         assert_eq!(restarted(&a).quit_letting_in, new);
         assert_eq!(restarted(&restarted(&a)).quit_letting_in, new);
         let saved: Value = serde_json::from_str(&a.save()).unwrap();
@@ -14800,17 +14807,25 @@ mod tests {
             "reads",
         ] {
             let mut bad = saved.clone();
-            bad["letting_in"][field] = json!([1]);
+            bad["letting_in"][0][field] = json!([1]);
             assert!(load(&bad).is_err(), "{field}");
         }
         let mut old = saved.clone();
+        old["letting_in"] = old["letting_in"][0].take();
+        assert_eq!(load(&old).unwrap().quit_letting_in, new);
         old["letting_in"]["reads"] = Value::Null;
-        assert_eq!(load(&old).unwrap().quit_letting_in.unwrap().reads, None);
+        assert_eq!(load(&old).unwrap().quit_letting_in[0].reads, None);
         old.as_object_mut().unwrap().remove("letting_in");
-        assert_eq!(load(&old).unwrap().quit_letting_in, None);
+        assert_eq!(load(&old).unwrap().quit_letting_in, []);
+        // One before it has read the group again after quitting as it let another one in.
+        let mut back = restarted(&a);
+        back.welcoming(&c, &hello("other", &DeviceKey::generate(&c)));
+        let both = restarted(&back).quit_letting_in;
+        let names: Vec<&str> = both.iter().map(|new| new.device.as_str()).collect();
+        assert_eq!(names, ["new", "other"]);
         a.welcomed_nobody();
         assert!(!a.is_letting_in());
-        assert_eq!(restarted(&a).quit_letting_in, None);
+        assert_eq!(restarted(&a).quit_letting_in, []);
     }
 
     #[test]
