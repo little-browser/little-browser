@@ -367,14 +367,9 @@ impl Joining {
         let mut engine = Engine::welcomed(device, key, welcome.keys, welcome.by)?;
         engine.take_known_devices(&welcome.devices);
         engine.register(&self.hello.name, &self.hello.platform, &token_hash, now);
-        Some(Driver::new(
-            engine,
-            Group {
-                id: self.group?,
-                token,
-            },
-            true,
-        ))
+        let id = self.group?;
+        let group = Group { id, token };
+        Some(Driver::let_in(engine, group, welcome.incarnation))
     }
 }
 
@@ -440,6 +435,7 @@ mod tests {
         Welcome {
             group,
             route: STORE.into(),
+            incarnation: Some("AAEC".into()),
             keys: vec![
                 GroupKey::new(EpochKeys::derive(c, 1, [1; 32])),
                 GroupKey::new(EpochKeys::derive(c, 2, [2; 32])),
@@ -669,6 +665,7 @@ mod tests {
         assert_eq!(driver.group().id, GROUP);
         assert_eq!(driver.group().token, j.token.0);
         assert_eq!(driver.engine().device(), "linux");
+        assert_eq!(driver.incarnation(), Some("AAEC".into()));
     }
 
     #[test]

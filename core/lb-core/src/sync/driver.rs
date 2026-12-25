@@ -163,6 +163,20 @@ pub struct Driver {
 }
 
 impl Driver {
+    /// A device that another let in, whose welcome said that the group was in its making
+    /// `incarnation` ([`Driver::incarnation`]).
+    pub(super) fn let_in(engine: Engine, group: Group, incarnation: Option<String>) -> Self {
+        Driver {
+            incarnation: incarnation.map(Some),
+            ..Driver::new(engine, group, true)
+        }
+    }
+
+    /// The group's incarnation that this device read, if it knows and the store has them.
+    pub(super) fn incarnation(&self) -> Option<String> {
+        self.incarnation.clone().flatten()
+    }
+
     /// `exists`: whether the group is on the store already (false only on the device starting
     /// it, until its first check).
     pub fn new(engine: Engine, group: Group, exists: bool) -> Self {
@@ -844,10 +858,12 @@ pub fn new_device_token(crypto: &dyn Crypto) -> (Key, String) {
 mod tests {
     use serde_json::{json, Value};
 
+    use super::super::clock::Stamp;
     use super::super::crypto::fake::FakeCrypto;
     use super::super::fake_store::{json_answer, refuse, FakeStore};
+    use super::super::file::{self, Content, SyncFile};
     use super::super::keys::{self, DeviceKey, EpochKeys};
-    use super::super::records::Kind;
+    use super::super::records::{Kind, RecordSet};
     use super::super::store::{b64, Method};
     use super::*;
 
@@ -2201,7 +2217,7 @@ mod tests {
             id: [9; 16],
             token: [5; 32],
         };
-        Driver::new(engine, group, true)
+        Driver::let_in(engine, group, by.incarnation())
     }
 
     // Made again by it, the group would let in none of the devices it never heard of.
@@ -2736,5 +2752,46 @@ mod tests {
         }
         assert_eq!(a.engine().current_keys().epoch, 2);
         assert!(!a.engine().removal_open());
+    }
+
+    // Its welcome says from where on the old one each older key is refused; on the new one, a device
+    // that hadn't heard of the removal let the removed one in again.
+    #[test]
+    fn a_new_device_whose_group_was_made_again_before_its_first_check_takes_no_older_keys_file() {
+        let c = FakeCrypto::default();
+        let mut store = FakeStore::default();
+        let [mut a, mut b, _third] = three_with_a_hidden_token(&c, &mut store);
+        let older = a.engine().current_keys().clone();
+        for n in 0..20 {
+            edit(&mut a, "x", n, T0 + 10 + n as u64);
+            check(&c, &mut store, &mut a, T0 + 10 + n as u64);
+        }
+        a.engine_mut().remove("c", T0 + 40);
+        check(&c, &mut store, &mut a, T0 + 41);
+        assert_ne!(a.engine().current_keys(), &older);
+        let mut new = let_in(&c, &mut store, &mut a, T0 + 42);
+        store.groups.clear();
+        for now in [T0 + 43, T0 + 44] {
+            check(&c, &mut store, &mut b, now);
+        }
+        store.add_token(new.group(), &[5; 32]);
+        let mut records = RecordSet::new();
+        let stamp = Stamp::new(T0 + 45, 0, "c");
+        records.set("y", Kind::Setting, "value", json!(1), stamp);
+        let file = SyncFile {
+            device: "c".into(),
+            seq: 1000,
+            time: T0 + 45,
+            content: Content::Change,
+            records,
+        };
+        put(&mut store, "older", file::seal_file(&c, &older, &file));
+        store.add_token(a.group(), &[1; 32]);
+        for d in [&mut new, &mut a] {
+            check(&c, &mut store, d, T0 + 46);
+            assert_eq!(value(d, "y"), None);
+        }
+        check(&c, &mut store, &mut new, T0 + 47);
+        assert_eq!(value(&new, "x"), Some(json!(19)));
     }
 }

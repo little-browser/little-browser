@@ -108,6 +108,10 @@ impl GroupKey {
 pub struct Welcome {
     pub group: GroupId,
     pub route: String,
+    /// Which making of the group on the store the keys' cursors are of (`store::Head`): the store
+    /// may have lost the group, and a device made it again, by the time the new device reads it.
+    /// `None` when the group's device doesn't know, and from a version that doesn't say.
+    pub incarnation: Option<String>,
     /// The keys the group's device has, so the new one can read what is on the route.
     pub keys: Vec<GroupKey>,
     /// The public key of the group's device that wrote it: the one whose key file the new
@@ -223,6 +227,9 @@ impl Pairing {
             })
             .collect();
         let mut v = json!({"group": b64(&welcome.group), "route": welcome.route, "keys": keys});
+        if let Some(incarnation) = &welcome.incarnation {
+            v["incarnation"] = json!(incarnation);
+        }
         if let Some(by) = welcome.by {
             v["by"] = json!(b64(&by));
         }
@@ -275,6 +282,10 @@ impl Pairing {
             Some(Welcome {
                 group: unb64(v["group"].as_str()?)?.try_into().ok()?,
                 route: v["route"].as_str()?.to_string(),
+                incarnation: match v.get("incarnation") {
+                    None => None,
+                    Some(incarnation) => Some(incarnation.as_str()?.to_string()),
+                },
                 keys,
                 by: match v.get("by") {
                     None => None,
@@ -436,6 +447,7 @@ impl LettingIn {
             let welcome = Welcome {
                 group: driver.group().id,
                 route: self.route.clone(),
+                incarnation: driver.incarnation(),
                 keys: driver.engine_mut().give_keys(&self.hello.public_key),
                 by: Some(driver.engine().device_key().public),
                 devices: driver.engine().known_devices(WELCOME_DEVICES_MAX, now),
@@ -511,6 +523,7 @@ mod tests {
         Welcome {
             group: [4; 16],
             route: STORE.into(),
+            incarnation: Some(b64(&[3; 16])),
             keys: vec![
                 GroupKey {
                     retired: Some(7),

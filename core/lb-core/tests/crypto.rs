@@ -351,6 +351,7 @@ fn pairing_works_with_real_primitives() {
     let welcome = Welcome {
         group: [3; 16],
         route: "https://sync.littlebrowser.app".into(),
+        incarnation: None,
         keys: vec![
             GroupKey {
                 retired: Some(8),

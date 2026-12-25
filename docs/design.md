@@ -1095,27 +1095,27 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   3. On yes, it lets the new device's write token in on the sync store and writes the welcome (the
      group, its route, its own public key, what it knows of up to 8 of the group's devices (§8.7,
      *Whose key is whose*), and the group's keys, the newest 28 at most, with where on the route
-     each was replaced and whom the current one went to; the keys are also sealed to the new
-     device's public key) into the slot. The new device reads it and clears the slot, and the code
-     is used up. Until then it checks the slot every 2 seconds, and gives up when the code expires
-     (`core/lb-core/src/sync/join.rs`); the group's device's side is `typed.rs`, with the steps
-     after yes (the token, the welcome) in `pairing.rs`'s `LettingIn`. The new device's answer and
-     the welcome are each sealed once, and a retry sends the same bytes again. After a write whose
-     answer was lost, the new device reads the slot again before writing; the group's device,
-     finding the slot gone when it writes a welcome again whose answer was lost, takes it that the
-     new device read it and counts it in, unless that is in the code's last minute, when the slot
-     may have run out unread: it takes the new device's token off again instead. It saves the new
-     device before it sends the welcome, so one that quits, or whose user stops, before the answer
-     comes counts it in as well (at its next check, unless the new device left or was removed
-     since), and gives it the keys it lacks. Either that, or a slot lost another way (a standalone
-     store that restarted), may leave a device in the list that never syncs, which any device can
-     remove. A wrong code gives the two devices different keys: the hello doesn't open, the group's
-     device says so in the slot and the code is spent, so each code allows one guess. CPace protects
-     the code: someone who watches the slot can't get the key or test a guess against its messages,
-     only take part in an exchange, which ends it; the welcome's keys are sealed to the new device
-     as well (`pairing.rs`). The group's device picks other digits when their slot is in use. A
-     device that already syncs refuses a code: it says it already syncs. iOS's CryptoKit has no
-     CPace, so an iPhone or iPad needs one of its own to pair.
+     each was replaced, in which incarnation of the group, and whom the current one went to; the
+     keys are also sealed to the new device's public key) into the slot. The new device reads it and
+     clears the slot, and the code is used up. Until then it checks the slot every 2 seconds, and
+     gives up when the code expires (`core/lb-core/src/sync/join.rs`); the group's device's side is
+     `typed.rs`, with the steps after yes (the token, the welcome) in `pairing.rs`'s `LettingIn`.
+     The new device's answer and the welcome are each sealed once, and a retry sends the same bytes
+     again. After a write whose answer was lost, the new device reads the slot again before writing;
+     the group's device, finding the slot gone when it writes a welcome again whose answer was lost,
+     takes it that the new device read it and counts it in, unless that is in the code's last
+     minute, when the slot may have run out unread: it takes the new device's token off again
+     instead. It saves the new device before it sends the welcome, so one that quits, or whose user
+     stops, before the answer comes counts it in as well (at its next check, unless the new device
+     left or was removed since), and gives it the keys it lacks. Either that, or a slot lost another
+     way (a standalone store that restarted), may leave a device in the list that never syncs, which
+     any device can remove. A wrong code gives the two devices different keys: the hello doesn't
+     open, the group's device says so in the slot and the code is spent, so each code allows one
+     guess. CPace protects the code: someone who watches the slot can't get the key or test a guess
+     against its messages, only take part in an exchange, which ends it; the welcome's keys are
+     sealed to the new device as well (`pairing.rs`). The group's device picks other digits when
+     their slot is in use. A device that already syncs refuses a code: it says it already syncs.
+     iOS's CryptoKit has no CPace, so an iPhone or iPad needs one of its own to pair.
 - **Where the pairing slot is.** With Little Browser's servers, on the sync store (§8.8), which
   deletes it when pairing finishes. With own storage, a file in the shared folder by default, so the
   group never touches our servers. The new device first asks for the folder. Each step then takes as
