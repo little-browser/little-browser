@@ -1237,7 +1237,7 @@ TEST(CoreBridgeTest, SyncSessionLetsInADeviceThatTypedItsCode) {
   rust::Box<core::SyncSession> off = core::sync_join_typed("1234 5678", kStore, "l", "L", "linux",
                                                            kNow);
   EXPECT_FALSE(off->offer_start(kStore, kNow));
-  EXPECT_EQ(std::string(off->offer_cancel().method), "");
+  EXPECT_EQ(std::string(off->offer_cancel(kNow).method), "");
 
   // The Mac finds a free slot, makes it with its CPace message and shows the code.
   ASSERT_TRUE(mac->offer_start(kStore, kNow));
@@ -1283,7 +1283,10 @@ TEST(CoreBridgeTest, SyncSessionLetsInADeviceThatTypedItsCode) {
   ASSERT_EQ(step.kind, core::SyncJoinKind::Send);
   EXPECT_EQ(std::string(step.request.path), slot);
   const std::string welcome(step.request.body.begin(), step.request.body.end());
+  // To save before the welcome goes out: quitting then doesn't lose the laptop.
+  EXPECT_TRUE(mac->is_letting_in());
   EXPECT_EQ(mac->offer_step(true, 204, no_headers, {}, kNow).kind, core::SyncJoinKind::Joined);
+  EXPECT_FALSE(mac->is_letting_in());
 
   // The laptop reads the welcome, clears the slot and is in the group.
   ASSERT_EQ(laptop->join_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Send);
@@ -1331,7 +1334,7 @@ TEST(CoreBridgeTest, SyncSessionLetsInADeviceThatTypedItsCode) {
   mac->offer_step(true, 200, no_headers, Bytes(challenge), kNow);
   ASSERT_EQ(mac->offer_step(true, 201, no_headers, Bytes(done), kNow).kind,
             core::SyncJoinKind::Show);
-  EXPECT_EQ(std::string(mac->offer_cancel().method), "DELETE");
+  EXPECT_EQ(std::string(mac->offer_cancel(kNow).method), "DELETE");
   EXPECT_EQ(mac->offer_step(false, 0, no_headers, {}, kNow).kind, core::SyncJoinKind::Failed);
 }
 

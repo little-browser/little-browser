@@ -252,8 +252,9 @@ impl Offering {
 
     /// Stopping: clears the slot this device made, so its digits are free again. The shell
     /// sends it and drops this, whatever the answer. A token this device sent stays: the new
-    /// device has it and joins anyway, as when [`OfferStep::Admitted`] was missed.
-    pub fn cancel(&self, crypto: &dyn Crypto) -> Option<Request> {
+    /// device has it and joins anyway, so once the welcome was sent, it is counted in.
+    pub fn cancel(&self, crypto: &dyn Crypto, driver: &mut Driver, now: u64) -> Option<Request> {
+        driver.engine_mut().stop_letting_in(now);
         self.slot_made
             .then(|| store::delete_slot(&self.code.slot(crypto)))
     }
@@ -1073,12 +1074,12 @@ mod tests {
         let c = FakeCrypto::default();
         let mut d = mac(&c);
         let mut o = Offering::new(&c, STORE, NOW).unwrap();
-        assert_eq!(o.cancel(&c), None);
+        assert_eq!(o.cancel(&c, &mut d, NOW), None);
         sent(o.next(&c, &mut d, None, NOW));
-        assert_eq!(o.cancel(&c), None);
+        assert_eq!(o.cancel(&c, &mut d, NOW), None);
         let mut o = Offering::new(&c, STORE, NOW).unwrap();
         shown(&c, &mut o, &mut d);
-        let clear = o.cancel(&c).unwrap();
+        let clear = o.cancel(&c, &mut d, NOW).unwrap();
         assert_eq!(clear.method, Method::Delete);
         assert_eq!(clear.path, format!("v1/pairing/{}", b64(&o.code.slot(&c))));
     }
@@ -1137,5 +1138,36 @@ mod tests {
             assert_eq!(read_pake_message(bad), None, "{bad:?}");
         }
         assert_eq!(format!("{:?}", pake.as_ref()), "Pake");
+    }
+
+    #[test]
+    fn a_device_whose_welcome_was_sent_is_counted_in_unless_the_store_refused_it() {
+        let c = FakeCrypto::default();
+        let others = |d: &Driver| {
+            d.engine()
+                .devices(NOW)
+                .iter()
+                .filter(|o| o.id != "mac")
+                .count()
+        };
+        let letting_in = |d: &Driver| d.engine().is_letting_in();
+        for refused in [false, true] {
+            let mut d = mac(&c);
+            let mut o = Offering::new(&c, STORE, NOW).unwrap();
+            approved(&c, &mut o, &mut d);
+            // Its token alone lets nobody in.
+            sent(o.next(&c, &mut d, None, NOW));
+            assert!(!letting_in(&d));
+            sent(o.next(&c, &mut d, Some(done()), NOW));
+            assert!(letting_in(&d));
+            if refused {
+                sent(o.next(&c, &mut d, Some(refusal(403, "forbidden")), NOW));
+                assert!(!letting_in(&d));
+            }
+            assert_eq!(others(&d), 0);
+            assert!(o.cancel(&c, &mut d, NOW).is_some());
+            assert!(!letting_in(&d));
+            assert_eq!(others(&d), usize::from(!refused));
+        }
     }
 }

@@ -443,6 +443,7 @@ impl LettingIn {
             self.welcome = self
                 .pairing
                 .seal_welcome(crypto, &self.hello.public_key, &welcome);
+            driver.engine_mut().welcoming(crypto, &self.hello);
         }
         let Some(sealed) = self.welcome.clone() else {
             return self.give_up(driver, JoinFailure::Refused);
@@ -453,7 +454,7 @@ impl LettingIn {
 
     /// The store's refusal ends it, but for one that only time fixes; anything else means it
     /// can't be reached right now.
-    fn failed(&mut self, driver: &Driver, waiting: Letting, e: StoreError) -> AdmitStep {
+    fn failed(&mut self, driver: &mut Driver, waiting: Letting, e: StoreError) -> AdmitStep {
         match e {
             StoreError::Refused { code, .. }
                 if code.is_temporary() || code.needs_new_challenge() =>
@@ -472,7 +473,8 @@ impl LettingIn {
     }
 
     /// Fails, first taking the new device's token off the store if it may have gone in.
-    pub(super) fn give_up(&mut self, driver: &Driver, why: JoinFailure) -> AdmitStep {
+    pub(super) fn give_up(&mut self, driver: &mut Driver, why: JoinFailure) -> AdmitStep {
+        driver.engine_mut().welcomed_nobody();
         match self.token_sent.take() {
             Some(hash) => self.send(Letting::Revoke(why), driver.group().remove_token(&hash)),
             None => AdmitStep::Failed(why),

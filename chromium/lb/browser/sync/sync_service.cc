@@ -529,8 +529,8 @@ class SyncWorker {
     return session_ && (*session_)->offer_start(store_url, NowMs());
   }
 
-  // The next step of showing it and letting the device that types it in; once it is in, the
-  // session is saved.
+  // The next step of showing it and letting the device that types it in. The session is saved
+  // before the step that lets it in goes out, and once it is known whether it is in.
   core::SyncJoinStep OfferStep(bool has_answer,
                                uint16_t status,
                                std::vector<std::pair<std::string, std::string>> headers,
@@ -540,10 +540,12 @@ class SyncWorker {
                                 rust::String("refused"), rust::String()};
     }
     rust::Vec<core::SyncHeader> rust_headers = ToRustHeaders(std::move(headers));
+    const bool was_letting_in = (*session_)->is_letting_in();
     core::SyncJoinStep step = (*session_)->offer_step(has_answer, status,
                                                       std::move(rust_headers),
                                                       ToBytes(body), NowMs());
-    if (step.kind == core::SyncJoinKind::Joined) {
+    if (step.kind == core::SyncJoinKind::Joined || was_letting_in ||
+        (*session_)->is_letting_in()) {
       Save();
     }
     return step;
@@ -565,7 +567,15 @@ class SyncWorker {
 
   // Stops showing it: what clears its slot (an empty method for nothing).
   core::SyncRequest OfferCancel() {
-    return session_ ? (*session_)->offer_cancel() : core::SyncRequest{};
+    if (!session_) {
+      return core::SyncRequest{};
+    }
+    const bool was_letting_in = (*session_)->is_letting_in();
+    core::SyncRequest clear = (*session_)->offer_cancel(NowMs());
+    if (was_letting_in) {
+      Save();
+    }
+    return clear;
   }
 
   void Edit(const std::string& id,

@@ -360,6 +360,53 @@ pub enum Report {
     Items,
 }
 
+/// A device to let in, as its hello says: what its record gets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Admitted {
+    device: String,
+    name: String,
+    platform: String,
+    public_key: Key,
+    /// Its store token's hash; empty for own storage.
+    token_hash: String,
+    reads: Option<u8>,
+}
+
+impl Admitted {
+    fn new(crypto: &dyn Crypto, hello: &Hello) -> Self {
+        let token_hash = hello.token.map(|t| super::store::token_hash(crypto, &t));
+        Admitted {
+            device: hello.device.clone(),
+            name: clean_device_name(&hello.name).unwrap_or_default(),
+            platform: clean_device_platform(&hello.platform).to_string(),
+            public_key: hello.public_key,
+            token_hash: token_hash.unwrap_or_default(),
+            reads: hello.reads,
+        }
+    }
+
+    fn save(&self) -> Value {
+        json!({"device": self.device, "name": self.name, "platform": self.platform,
+               "public_key": b64(&self.public_key), "token_hash": self.token_hash,
+               "reads": self.reads})
+    }
+
+    fn load(v: &Value) -> Option<Self> {
+        let text = |name: &str| v[name].as_str().map(str::to_string);
+        Some(Admitted {
+            device: text("device")?,
+            name: text("name")?,
+            platform: text("platform")?,
+            public_key: key_from(v["public_key"].as_str()?)?,
+            token_hash: text("token_hash")?,
+            reads: match &v["reads"] {
+                Value::Null => None,
+                reads => Some(u8::try_from(reads.as_u64()?).ok()?),
+            },
+        })
+    }
+}
+
 /// The epoch that has to follow a removal made here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Removal {
@@ -509,6 +556,11 @@ pub struct Engine {
     /// The phrase made on this device last, and the devices it let in, as it knows itself: the
     /// group's records only say so ([`Engine::came`]).
     made_here: Told,
+    /// The device that a welcome went out to, until it is known to have read it
+    /// ([`Engine::welcoming`]).
+    letting_in: Option<Admitted>,
+    /// The same from the saved state: this device quit before it heard.
+    quit_letting_in: Option<Admitted>,
 }
 
 impl Engine {
@@ -568,6 +620,8 @@ impl Engine {
             reported: BTreeSet::new(),
             told: None,
             made_here: Told::default(),
+            letting_in: None,
+            quit_letting_in: None,
         }
     }
 
@@ -1572,32 +1626,69 @@ impl Engine {
     /// among the current epoch's devices, so a new epoch started before its own record arrives is
     /// sealed to it, and removing it starts a new epoch and takes its token off the store.
     pub fn admit(&mut self, crypto: &dyn Crypto, hello: &Hello, now: u64) {
-        let token_hash = hello
-            .token
-            .map(|t| super::store::token_hash(crypto, &t))
-            .unwrap_or_default();
-        let name = clean_device_name(&hello.name).unwrap_or_default();
-        for (field, value) in [
-            (DEVICE_NAME, json!(name)),
-            (
-                DEVICE_PLATFORM,
-                json!(clean_device_platform(&hello.platform)),
-            ),
-            (DEVICE_PUBLIC_KEY, json!(b64(&hello.public_key))),
-            (DEVICE_TOKEN_HASH, json!(token_hash)),
+        self.admitted(Admitted::new(crypto, hello), now);
+    }
+
+    fn admitted(&mut self, new: Admitted, now: u64) {
+        let reads = new.reads.map(|reads| (DEVICE_READS, json!(reads)));
+        let fields = [
+            (DEVICE_NAME, json!(new.name)),
+            (DEVICE_PLATFORM, json!(new.platform)),
+            (DEVICE_PUBLIC_KEY, json!(b64(&new.public_key))),
+            (DEVICE_TOKEN_HASH, json!(new.token_hash)),
             (DEVICE_LEFT, json!(false)),
             (DEVICE_LET_IN_BY, json!(self.device())),
-        ] {
-            self.edit(&hello.device, Kind::Device, field, value, now);
+        ];
+        for (field, value) in fields.into_iter().chain(reads) {
+            self.edit(&new.device, Kind::Device, field, value, now);
         }
-        if let Some(reads) = hello.reads {
-            self.edit(&hello.device, Kind::Device, DEVICE_READS, json!(reads), now);
+        self.count_member(&new.device, now);
+        self.note_device(&new.device);
+        self.letting_in = None;
+        self.vouched.insert(new.device.clone());
+        self.made_here.devices.insert(new.device.clone());
+        self.tell_devices(std::slice::from_ref(&new.device));
+    }
+
+    /// The welcome for the device that said `hello` is about to go out: once it reads that, it is in
+    /// the group. The state is to be saved first: a device that quits before it hears of that lets
+    /// the new one in when it is back, as if the answer said so. One that never read it is then in
+    /// the list, and never syncs.
+    pub(super) fn welcoming(&mut self, crypto: &dyn Crypto, hello: &Hello) {
+        self.letting_in = Some(Admitted::new(crypto, hello));
+    }
+
+    /// The welcome came to nothing: the new device's token is taken off again.
+    pub(super) fn welcomed_nobody(&mut self) {
+        self.letting_in = None;
+    }
+
+    /// Nobody waits any more to hear whether the new device read its welcome: it may have.
+    pub(super) fn stop_letting_in(&mut self, now: u64) {
+        if let Some(new) = self.letting_in.take() {
+            self.may_be_in(new, now);
         }
-        self.count_member(&hello.device, now);
-        self.note_device(&hello.device);
-        self.vouched.insert(hello.device.clone());
-        self.made_here.devices.insert(hello.device.clone());
-        self.tell_devices(std::slice::from_ref(&hello.device));
+    }
+
+    /// Counts a device in that has had its welcome sent. It may have written its record, and left
+    /// or been removed, since: what that says of it stays.
+    fn may_be_in(&mut self, mut new: Admitted, now: u64) {
+        if let Some(r) = self.records.get(&new.device) {
+            if r.kind != Kind::Device || r.is_deleted() || self.has_left(r) {
+                return;
+            }
+            let said = |field: &str, ours: String| r.text(field).map_or(ours, str::to_string);
+            new.name = said(DEVICE_NAME, new.name);
+            new.platform = said(DEVICE_PLATFORM, new.platform);
+            let reads = r.value(DEVICE_READS).and_then(Value::as_u64);
+            new.reads = reads.and_then(|v| u8::try_from(v).ok()).or(new.reads);
+        }
+        self.admitted(new, now);
+    }
+
+    /// Whether a welcome went out, and it isn't known yet that the new device read it.
+    pub fn is_letting_in(&self) -> bool {
+        self.letting_in.is_some()
     }
 
     /// Notes the public key and the store token's hash of the device whose record is `id`, each
@@ -3284,6 +3375,9 @@ impl Engine {
         if changed {
             self.note_devices();
         }
+        if let Some(new) = self.quit_letting_in.take() {
+            self.may_be_in(new, now);
+        }
         // Once everything up to its key file was read, so that no other can come before it.
         let key = self.removal.as_ref().and_then(|removal| removal.key);
         let place = key.and_then(|key| self.keys.place(&key));
@@ -4147,6 +4241,8 @@ impl Engine {
         });
         saved["under"] = keys_json(&self.under);
         saved["made_here"] = self.made_here.save();
+        let letting_in = self.letting_in.as_ref().or(self.quit_letting_in.as_ref());
+        saved["letting_in"] = json!(letting_in.map(Admitted::save));
         saved.to_string()
     }
 
@@ -4308,6 +4404,11 @@ impl Engine {
                 Some(told) => Some(Told::load(told).ok_or_else(|| bad("told"))?),
             },
             // State saved before the engine kept it doesn't say.
+            letting_in: None,
+            quit_letting_in: match v.get("letting_in") {
+                None | Some(Value::Null) => None,
+                Some(new) => Some(Admitted::load(new).ok_or_else(|| bad("letting_in"))?),
+            },
             made_here: match v.get("made_here") {
                 None => Told::default(),
                 Some(made) => Told::load(made).ok_or_else(|| bad("made_here"))?,
@@ -14314,6 +14415,114 @@ mod tests {
             settle(&c, &mut route, &mut [&mut b], T0 + 2 * HOUR, 1);
             let kept = b.tokens_to_keep(T0 + 2 * HOUR).unwrap();
             assert!(kept.contains(&let_in_hash(&c)) && !kept.contains(&hash("theirs")));
+        }
+    }
+
+    // It is in the group with the welcome, whether or not the other ever hears that it read it.
+    #[test]
+    fn a_device_let_in_as_the_other_quits_is_in_the_group() {
+        let c = FakeCrypto::default();
+        for epoch_first in [false, true] {
+            let mut route = Route::default();
+            let [mut a, mut b, _x] = synced(&c, &mut route, ["a", "b", "x"]);
+            let key = DeviceKey::generate(&c);
+            let by = Some(a.device_key().public);
+            let given = a.give_keys(&key.public);
+            let mut new = Engine::welcomed("new", key.clone(), given, by).unwrap();
+            new.take_known_devices(&a.known_devices(8, T0 + HOUR));
+            new.register("Phone", "android", &hash("new"), T0 + HOUR);
+            a.welcoming(&c, &hello("new", &key));
+            assert!(a.is_letting_in());
+            // Not before it is known to be in, or this device is back.
+            settle(&c, &mut route, &mut [&mut a], T0 + HOUR, 1);
+            assert_eq!(a.other_devices().len(), 2);
+            let mut a = restarted(&a);
+            if epoch_first {
+                // b starts an epoch before it knows of the new device.
+                b.remove("x", T0 + HOUR);
+                settle(&c, &mut route, &mut [&mut b], T0 + HOUR, 1);
+            }
+            let all = &mut [&mut new, &mut a, &mut b];
+            settle(&c, &mut route, all, T0 + 2 * HOUR, 4);
+            for e in [&a, &b] {
+                assert_eq!(e.current_keys(), new.current_keys(), "{epoch_first}");
+                assert!(e.is_member("new"));
+            }
+            let there = a.devices(T0 + 3 * HOUR);
+            let came = there.iter().find(|d| d.id == "new").unwrap();
+            assert_eq!(came.added.by, Maker::ThisDevice);
+            let news = news_of(&a, T0 + 3 * HOUR).1;
+            assert!(!news.contains(&"new".to_string()), "{news:?}");
+            assert_eq!(restarted(&a).quit_letting_in, None);
+        }
+    }
+
+    #[test]
+    fn who_was_being_let_in_is_saved_and_state_from_before_loads() {
+        let c = FakeCrypto::default();
+        let mut a = registered(&c, "a", T0);
+        a.welcoming(&c, &hello("new", &DeviceKey::generate(&c)));
+        let new = a.letting_in.clone();
+        assert_eq!(restarted(&a).quit_letting_in, new);
+        assert_eq!(restarted(&restarted(&a)).quit_letting_in, new);
+        let saved: Value = serde_json::from_str(&a.save()).unwrap();
+        let load =
+            |saved: &Value| Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys());
+        for field in [
+            "device",
+            "name",
+            "platform",
+            "public_key",
+            "token_hash",
+            "reads",
+        ] {
+            let mut bad = saved.clone();
+            bad["letting_in"][field] = json!([1]);
+            assert!(load(&bad).is_err(), "{field}");
+        }
+        let mut old = saved.clone();
+        old["letting_in"]["reads"] = Value::Null;
+        assert_eq!(load(&old).unwrap().quit_letting_in.unwrap().reads, None);
+        old.as_object_mut().unwrap().remove("letting_in");
+        assert_eq!(load(&old).unwrap().quit_letting_in, None);
+        a.welcomed_nobody();
+        assert!(!a.is_letting_in());
+        assert_eq!(restarted(&a).quit_letting_in, None);
+    }
+
+    #[test]
+    fn a_device_that_may_be_in_keeps_what_its_own_record_says() {
+        let c = FakeCrypto::default();
+        for gone in ["", "left", "removed"] {
+            let mut route = Route::default();
+            let [mut a, mut b] = synced(&c, &mut route, ["a", "b"]);
+            a.welcoming(&c, &hello("new", &DeviceKey::generate(&c)));
+            let new = a.letting_in.take().unwrap();
+            a.admitted(new.clone(), T0 + HOUR);
+            a.edit("new", Kind::Device, DEVICE_NAME, json!("Mine"), T0 + HOUR);
+            a.edit("new", Kind::Device, DEVICE_READS, json!(9), T0 + HOUR);
+            match gone {
+                "left" => {
+                    a.edit("new", Kind::Device, DEVICE_LEFT, json!(true), T0 + HOUR);
+                }
+                "removed" => {
+                    settle(&c, &mut route, &mut [&mut a, &mut b], T0 + HOUR, 2);
+                    b.remove("new", T0 + HOUR);
+                    settle(&c, &mut route, &mut [&mut b, &mut a], T0 + HOUR, 1);
+                }
+                _ => {}
+            }
+            let before = a.records().get("new").cloned();
+            a.may_be_in(new, T0 + 2 * HOUR);
+            let after = a.records().get("new").cloned();
+            if !gone.is_empty() {
+                assert_eq!(before, after, "{gone}");
+            }
+            let r = after.unwrap();
+            assert_eq!(r.text(DEVICE_NAME).unwrap_or("Mine"), "Mine");
+            assert_eq!(r.value(DEVICE_READS).unwrap_or(&json!(9)), &json!(9));
+            let there = a.other_devices().contains("new");
+            assert_eq!(there, gone.is_empty(), "{gone}");
         }
     }
 }

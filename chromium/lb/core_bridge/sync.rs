@@ -717,6 +717,10 @@ mod ffi {
             body: &[u8],
             now_ms: u64,
         ) -> SyncJoinStep;
+        /// Whether the step to send now lets the new device in, or one before it may have: the
+        /// session is to be saved before it goes out, so that quitting meanwhile doesn't lose the
+        /// device, and again when it no longer is.
+        fn is_letting_in(self: &SyncSession) -> bool;
         /// The name of the device that typed the code.
         fn offer_name(self: &SyncSession) -> String;
         /// Its platform ("macos", "android", …).
@@ -725,7 +729,7 @@ mod ffi {
         fn offer_approve(self: &mut SyncSession);
         /// Stops showing the code: what clears its slot, to send whatever the answer (an empty
         /// method for nothing).
-        fn offer_cancel(self: &mut SyncSession) -> SyncRequest;
+        fn offer_cancel(self: &mut SyncSession, now_ms: u64) -> SyncRequest;
     }
 
     /// tabs::mirror_tabs's answer: each part's tabs with their ids (pinned::tabs_to_json's
@@ -1970,7 +1974,7 @@ impl SyncSession {
     }
 
     fn offer_start(&mut self, store_url: &str, now_ms: u64) -> bool {
-        self.offering = None;
+        self.offer_cancel(now_ms);
         if self.driver.is_none() {
             return false;
         }
@@ -2009,6 +2013,12 @@ impl SyncSession {
         }
     }
 
+    fn is_letting_in(&self) -> bool {
+        self.driver
+            .as_ref()
+            .is_some_and(|d| d.engine().is_letting_in())
+    }
+
     fn offer_name(&self) -> String {
         self.offering
             .as_ref()
@@ -2029,10 +2039,11 @@ impl SyncSession {
         }
     }
 
-    fn offer_cancel(&mut self) -> SyncRequest {
-        self.offering
-            .take()
-            .and_then(|o| o.cancel(B))
+    fn offer_cancel(&mut self, now_ms: u64) -> SyncRequest {
+        let (Some(o), Some(d)) = (self.offering.take(), &mut self.driver) else {
+            return empty_request();
+        };
+        o.cancel(B, d, now_ms)
             .map_or_else(empty_request, to_request)
     }
 }
