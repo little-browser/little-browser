@@ -1227,17 +1227,19 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   once, the epoch gets two keys, of which every device goes by the same one (§8.5), and the device
   whose key it isn't writes again what the others refused. A device decides this only once it has
   read everything on the route and, unless it removed one itself, knows every device the current key
-  went to. The epoch's record goes up right after its key file, and names the key, so that neither a
-  device let in meanwhile nor another attempt at the same epoch passes for it. Until it has come the
-  others start no epoch: it may say that a device they still list was removed. They wait for either
-  10 minutes at most, counted from when they first had the key: the device that started the epoch
-  may have stopped in between, and a removed one may have named a device that isn't there. Then they
-  go by whom the key file says the key went to, and start another epoch when it doesn't say (version
-  2). No epoch's key ever goes to a device that the one before didn't go to and its record doesn't
-  list, and the key file then doesn't say that such a device was removed. A device that stopped
-  before it told of an epoch does so with the next one it starts. The device that started an epoch
-  puts a copy of everything up under its key at once. Epochs are numbered up to `u32::MAX`, and none
-  comes after it.
+  went to. One that doesn't know them, as after restoring from the phrase, waits a week before it
+  starts an epoch that its key's file doesn't name it for: the others may only be off, and it would
+  shut them out. The epoch's record goes up right after its key file, and names the key, so that
+  neither a device let in meanwhile nor another attempt at the same epoch passes for it. Until it
+  has come the others start no epoch: it may say that a device they still list was removed. They
+  wait for either 10 minutes at most, counted from when they first had the key: the device that
+  started the epoch may have stopped in between, and a removed one may have named a device that
+  isn't there. Then they go by whom the key file says the key went to, and start another epoch when
+  it doesn't say (version 2). No epoch's key ever goes to a device that the one before didn't go to
+  and its record doesn't list, and the key file then doesn't say that such a device was removed. A
+  device that stopped before it told of an epoch does so with the next one it starts. The device
+  that started an epoch puts a copy of everything up under its key at once. Epochs are numbered up
+  to `u32::MAX`, and none comes after it.
 - **Letting a device in** (§8.6) writes the new device's device record, from its hello, along
   with its place in the epoch record, so the others list it before it has synced.
 - **A removed device coming back** finds the sync store refusing its token, or a key file that

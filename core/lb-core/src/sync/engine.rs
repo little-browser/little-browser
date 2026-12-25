@@ -2753,8 +2753,16 @@ impl Engine {
             return true;
         }
         let abandoned = self.abandoned(now);
-        if !self.knows_the_group() && !abandoned {
-            return false;
+        if !self.knows_the_group() {
+            // Restored from the phrase, or let in: it would shut out the devices that the key went
+            // to and that it hasn't heard of yet, which may only be off.
+            let held_for = self
+                .in_use_since
+                .map_or(0, |(_, since)| now.saturating_sub(since));
+            let named = held.went_to(&self.device_key.public);
+            if !abandoned || (!named && held_for <= KEY_WAIT_MILLIS) {
+                return false;
+            }
         }
         let own = self.device_key.public;
         if self.epoch_untold() {
@@ -15911,6 +15919,46 @@ mod tests {
         assert_eq!(a.tokens_to_keep(T0 + 3 * HOUR), None);
         route.read(&c, &mut a, T0 + 3 * HOUR + MIN);
         assert!(a.tokens_to_keep(T0 + 3 * HOUR + MIN).is_some());
+    }
+
+    /// Restored from the phrase, or let in: the devices that the key went to may only be off.
+    #[test]
+    fn a_device_that_knows_none_of_the_others_starts_no_epoch_without_them() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, b] = firm(&c, &mut route, ["a", "b"]);
+        let phrase = DeviceKey::generate(&c);
+        a.set_recovery(&phrase, &hash("phrase"), T0 + HOUR);
+        upload_epoch(&c, &mut route, &mut a, T0 + HOUR);
+        // It quits before the epoch's record and its copy of the group.
+        let _ = (a, b);
+        let own = DeviceKey::generate(&c);
+        let mut back = Engine::new("back", own.clone(), group(&c));
+        back.known_at = Some(0);
+        back.register("Back", "macos", &hash("back"), T0 + 2 * HOUR);
+        let files: Vec<_> = route
+            .files
+            .iter()
+            .filter(|(_, b)| keys::is_key_file(b))
+            .collect();
+        let (entry, bytes) = files.last().unwrap();
+        let file = keys::read_key_file(&c, &phrase, None, bytes).unwrap();
+        back.keys = KeyRing::from_files(vec![(file, entry.cursor)]).unwrap();
+        assert_eq!(epoch_of(&back), 2);
+        for (after, starts) in [
+            (0, false),
+            (20 * MIN, false),
+            (6 * DAY, false),
+            (8 * DAY, true),
+        ] {
+            back.read_through(T0 + 2 * HOUR + after);
+            assert!(!back.knows_the_group());
+            back.phrase = Some(phrase.clone());
+            assert_eq!(back.rotation_due(T0 + 2 * HOUR + after), starts, "{after}");
+        }
+        // One removed here doesn't wait.
+        back.removal = Some(Removal::default());
+        assert!(back.rotation_due(T0 + 2 * HOUR));
     }
 
     /// An older version let in just as the group went over can't read the key file that names it.
