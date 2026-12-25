@@ -13,10 +13,13 @@
 //! - A key that counts replaces its epoch's key from its key file on, and every older epoch's.
 //!   A key file of an epoch that is over never counts.
 //! - A key the group refuses stays, marked so: a file under it is then known for what it is, and
-//!   an epoch started on it is refused with it.
+//!   an epoch started on it is refused with it. The same key sent again on a key the group goes by
+//!   is told apart from it, by the key each key file rests on: only a device that has the refused
+//!   one can tell what the other rests on, and the devices would go by different files.
 //! - A device let in while an epoch began isn't among the epoch's devices. It sees which key the
 //!   group goes by, and waits for it: it comes in a file sealed to it alone, by the device that
-//!   let it in ([`seals_again`]).
+//!   let it in ([`seals_again`]). A key that came only so, whose key file isn't on the route, gives
+//!   way to one of its epoch that is: the others know nothing of the first.
 //!
 //! What this device knows of each key is kept as it learned it, and [`KeyRing::settle`] works out
 //! the rest from all of it again whenever something is added.
@@ -192,9 +195,11 @@ impl KeyRing {
         (keys.epoch == entry.epoch).then_some(keys)
     }
 
-    /// What is known of the key `id` of `epoch`.
+    /// What is known of the key `id` of `epoch`: from the key file the group goes by, if it came in
+    /// more than one ([`KeyRing::take`]).
     fn entry(&self, epoch: u32, id: &Key) -> Option<&Entry> {
-        self.entries(epoch).iter().find(|e| e.id == Some(*id))
+        let with_id = self.entries(epoch).iter().filter(|e| e.id == Some(*id));
+        with_id.min_by_key(|e| e.refused)
     }
 
     /// What is known of the key `id`, which this device has.
@@ -204,8 +209,10 @@ impl KeyRing {
 
     /// The keys this device has of `epoch`, each with where files under it are refused from.
     pub fn of(&self, epoch: u32) -> Vec<(&EpochKeys, Option<u64>)> {
+        let ids: BTreeSet<Key> = self.entries(epoch).iter().filter_map(|e| e.id).collect();
+        let known = ids.iter().filter_map(|id| self.entry(epoch, id));
         let held = |e| Some((self.key_of(e)?, e.retired));
-        self.entries(epoch).iter().filter_map(held).collect()
+        known.filter_map(held).collect()
     }
 
     /// The order in which an epoch's keys came into use: the earlier ones first, whose place on
@@ -345,8 +352,10 @@ impl KeyRing {
             return self.take_again(file, parent, admitter);
         }
         let entries = self.known.entry(file.epoch).or_default();
+        let rests_on = |e: &Entry| e.parent.is_none() || parent.is_none() || e.parent == parent;
         let same = |e: &Entry| match file.id {
-            Some(id) => e.id == Some(id) || (e.id.is_none() && e.cursor == Some(at)),
+            Some(id) if e.id == Some(id) => rests_on(e),
+            Some(_) => e.id.is_none() && e.cursor == Some(at),
             None => e.cursor == Some(at),
         };
         let index = match entries.iter().position(same) {
@@ -430,22 +439,29 @@ impl KeyRing {
             // A key file of version 3 went to others: whom it went to only they know, but not to
             // this device, so they refuse a later one that does.
             let mut without_us = false;
+            // A key that only came sealed again ([`KeyRing::take_again`]), until a key file counts.
+            let mut only_given: Vec<usize> = Vec::new();
             for i in order {
                 let entry = self.entries(epoch)[i].clone();
+                let on = |parent: Key| self.entry(epoch.saturating_sub(1), &parent);
+                let rests_on_refused = entry.parent.and_then(on).is_some_and(|e| e.refused);
                 let Some(at) = entry.cursor else {
+                    if !entry.earlier && rests_on_refused {
+                        self.at(epoch, i).refuse();
+                        continue;
+                    }
+                    if !entry.earlier {
+                        only_given.push(i);
+                    }
                     line = Some(i);
                     self.at(epoch, i).counts = true;
                     continue;
                 };
-                let rests_on_refused = entry.parent.is_some_and(|parent| {
-                    let before = self.entries(epoch.saturating_sub(1)).iter();
-                    before.filter(|e| e.refused).any(|e| e.id == Some(parent))
-                });
                 // Nor may it rest on a key that another of its epoch replaced before: a device
                 // which that one left out still has it.
                 let rests_on_replaced = entry.parent.is_some_and(|parent| {
                     let before = self.entries(epoch.saturating_sub(1));
-                    let on = before.iter().find(|e| e.id == Some(parent));
+                    let on = self.entry(epoch.saturating_sub(1), &parent);
                     let good = before.iter().filter(|e| e.counts && !e.refused);
                     let mut by_then = good.filter(|e| e.cursor.is_none_or(|c| c < at));
                     on.is_some_and(|on| by_then.any(|e| self.order(e) > self.order(on)))
@@ -474,6 +490,9 @@ impl KeyRing {
                         continue;
                     }
                     self.at(epoch, line).retire(at);
+                    for given in only_given.drain(..) {
+                        self.at(epoch, given).refuse();
+                    }
                 }
                 without_us |= unnamed;
                 line = Some(i);
@@ -510,11 +529,13 @@ impl KeyRing {
     /// Notes that the key `id`, which this device has, was given to the devices with public keys
     /// `to`.
     pub fn gave(&mut self, id: &Key, to: impl IntoIterator<Item = Key>) {
+        let to: Vec<Key> = to.into_iter().collect();
         let epoch = self.keys.get(id).map(|keys| keys.epoch);
         let entries = epoch.and_then(|epoch| self.known.get_mut(&epoch));
-        let mut entries = entries.into_iter().flatten();
-        if let Some(entry) = entries.find(|e| e.id == Some(*id)) {
-            entry.given.extend(to);
+        for entry in entries.into_iter().flatten() {
+            if entry.id == Some(*id) {
+                entry.given.extend(&to);
+            }
         }
     }
 
@@ -921,6 +942,63 @@ mod tests {
         assert!(ring.current().went_to(&B));
         let keys = ring.all().into_iter().cloned().collect();
         assert_eq!(KeyRing::load(&ring.save(), keys), Some(ring));
+    }
+
+    // The admitter seals this device keys that no key file started, and an epoch rests on them.
+    #[test]
+    fn a_key_that_only_came_sealed_again_gives_way_to_a_key_file_of_its_epoch() {
+        let first = epoch_key(1, 1);
+        let (given, three, four) = (epoch_key(2, 7), epoch_key(3, 7), epoch_key(4, 7));
+        let ours = epoch_key(2, 1);
+        let files = [
+            (file(&given, GONE, &[ME]), first.id, 5),
+            (file(&three, GONE, &[ME]), given.id, 6),
+            (file(&four, GONE, &[ME, A, GONE]), three.id, 7),
+            (file(&ours, A, &[ME, A]), first.id, 8),
+        ];
+        let read = |order: &[usize]| {
+            let mut ring = KeyRing::new(first.clone());
+            for i in order {
+                let (file, parent, at) = files[*i].clone();
+                ring.take(file, Some(parent), at, Some(GONE));
+            }
+            ring
+        };
+        // Without one it goes by them: the key file may have been on an older route.
+        assert_eq!(read(&[0, 1, 2]).current_keys(), &four);
+        for order in [[0, 1, 2, 3], [0, 1, 3, 2], [3, 0, 1, 2]] {
+            let ring = read(&order);
+            assert_eq!(ring.current_keys(), &ours, "{order:?}");
+            for key in [&given, &three, &four] {
+                assert_eq!(ring.retired(&key.id), Some(0), "{order:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_sent_on_two_keys_counts_by_the_one_the_group_goes_by() {
+        let (two, refused, three) = (epoch_key(2, 1), epoch_key(2, 2), epoch_key(3, 1));
+        let first = epoch_key(1, 1);
+        let files = [
+            (file(&two, A, &[ME, A, GONE]), first.id, 5),
+            (file(&refused, GONE, &[ME, B, GONE]), first.id, 6),
+            (file(&three, GONE, &[ME, A, GONE]), refused.id, 7),
+            (file(&three, GONE, &[ME, A, GONE]), two.id, 8),
+        ];
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]] {
+            let mut ring = KeyRing::new(first.clone());
+            for i in order {
+                let (file, parent, at) = files[i].clone();
+                ring.take(file, Some(parent), at, None);
+            }
+            assert_eq!(ring.current_keys(), &three, "{order:?}");
+            assert_eq!(ring.place(&three.id), Some(8), "{order:?}");
+            assert_eq!(ring.of(3), [(&three, None)], "{order:?}");
+            assert_eq!(ring.retired(&two.id), Some(8), "{order:?}");
+            assert_eq!(ring.retired(&refused.id), Some(0), "{order:?}");
+            let keys = ring.all().into_iter().cloned().collect();
+            assert_eq!(KeyRing::load(&ring.save(), keys), Some(ring));
+        }
     }
 
     // N3, N5: only the device that let this one in seals it a key again.

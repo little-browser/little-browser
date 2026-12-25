@@ -13843,4 +13843,77 @@ mod tests {
         assert_eq!(new.current_keys(), a.current_keys());
         assert_eq!(b.current_keys(), a.current_keys());
     }
+
+    /// The public keys of `of`.
+    fn keys_of(of: &[&Engine]) -> Vec<Key> {
+        of.iter().map(|e| e.device_key().public).collect()
+    }
+
+    // The device that let one in seals it keys of its own, which no key file started for the
+    // others, and starts an epoch on them that goes to everybody.
+    #[test]
+    fn a_device_let_in_by_a_stolen_one_comes_back_to_the_group_after_the_removal() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut lost] = synced(&c, &mut route, ["a", "b", "lost"]);
+        let mut n = let_in(&c, &mut lost, "n", T0 + HOUR);
+        let all = &mut [&mut n, &mut lost, &mut a, &mut b];
+        settle(&c, &mut route, all, T0 + HOUR, 3);
+        let [two, three, four] = [2, 3, 4].map(|epoch| EpochKeys::generate(&c, epoch));
+        let (by, to_n) = (lost.device_key(), keys_of(&[&n]));
+        let everybody = keys_of(&[&a, &b, &n, &lost]);
+        let on = [group(&c), two.clone(), three.clone()];
+        let theirs = [(&two, &to_n), (&three, &to_n), (&four, &everybody)];
+        for (before, (keys, to)) in on.iter().zip(theirs) {
+            let name = format!("theirs-{}", keys.epoch);
+            route.put(
+                &name,
+                keys::key_file(&c, before, keys, by, to, route.cursor),
+            );
+        }
+        // The removal is on the route before the device reads any of it.
+        a.remove("lost", T0 + DAY);
+        route.sync(&c, &mut a, T0 + DAY);
+        let all = &mut [&mut n, &mut b, &mut a];
+        settle(&c, &mut route, all, T0 + DAY, 5);
+        assert_eq!(b.current_keys(), a.current_keys());
+        assert_eq!(n.current_keys(), a.current_keys());
+        assert!(!n.devices(T0 + DAY + HOUR).iter().any(|d| d.id == "lost"));
+    }
+
+    // One device has a key that all refuse, so only it can tell what the first of two key files
+    // for the next epoch rests on.
+    #[test]
+    fn a_key_sent_first_on_a_refused_key_still_counts_on_the_groups_own() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut lost, _x] = synced(&c, &mut route, ["a", "b", "lost", "x"]);
+        a.remove("x", T0 + HOUR);
+        let all = &mut [&mut a, &mut b, &mut lost];
+        settle(&c, &mut route, all, T0 + HOUR, 3);
+        let two = a.current_keys().clone();
+        assert_eq!(two.epoch, 2);
+        let (refused, three) = (EpochKeys::generate(&c, 2), EpochKeys::generate(&c, 3));
+        let by = lost.device_key();
+        let mut made_up = keys_of(&[&lost, &b]);
+        made_up.push([77; 32]);
+        let everybody = keys_of(&[&a, &b, &lost]);
+        let at = route.cursor;
+        for (name, before, keys, to) in [
+            ("refused", &group(&c), &refused, &made_up),
+            ("on-refused", &refused, &three, &everybody),
+            ("on-ours", &two, &three, &everybody),
+        ] {
+            route.put(name, keys::key_file(&c, before, keys, by, to, at));
+        }
+        for e in [&mut a, &mut b] {
+            route.sync(&c, e, T0 + DAY);
+            assert_eq!(e.current_keys(), &three);
+        }
+        a.remove("lost", T0 + DAY + MIN);
+        let all = &mut [&mut a, &mut b];
+        settle(&c, &mut route, all, T0 + DAY + MIN, 5);
+        assert_eq!(b.current_keys(), a.current_keys());
+        assert!(!b.devices(T0 + DAY + HOUR).iter().any(|d| d.id == "lost"));
+    }
 }
