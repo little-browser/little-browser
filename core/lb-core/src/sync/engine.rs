@@ -386,6 +386,11 @@ pub struct Engine {
     /// The size on the route of each change file and snapshot in `files` whose size this device
     /// has seen: what the snapshot rule weighs ([`Engine::snapshot_due`]).
     sizes: BTreeMap<String, u64>,
+    /// The id of the key that each change file and snapshot in `files` is under, as far as this
+    /// device has seen: when two started an epoch at once, a device let in meanwhile only gets the
+    /// key in use, so what is under the other is as good as of an older epoch
+    /// ([`Engine::is_behind`]).
+    under: BTreeMap<String, Key>,
     /// Files that didn't open, by name, and in how many checks: each is read again at the next
     /// check, up to [`READ_TRIES`] in all.
     retrying: BTreeMap<String, u32>,
@@ -521,6 +526,7 @@ impl Engine {
             last_upload: 0,
             files: BTreeMap::new(),
             sizes: BTreeMap::new(),
+            under: BTreeMap::new(),
             retrying: BTreeMap::new(),
             held_at: None,
             locked: BTreeMap::new(),
@@ -1855,9 +1861,14 @@ impl Engine {
     /// finds nobody there, or only others let in then. Not for longer than a day after the group
     /// knew of it: that device's record may have gone for good.
     fn awaits_group(&self, now: u64) -> bool {
+        self.awaits_group_for(DAY, now)
+    }
+
+    /// [`Engine::awaits_group`], up to `at_most` after the group knew of this device.
+    fn awaits_group_for(&self, at_most: u64, now: u64) -> bool {
         let long_known = self
             .known()
-            .is_some_and(|at| self.age_from(now) >= at.saturating_add(DAY));
+            .is_some_and(|at| self.age_from(now) >= at.saturating_add(at_most));
         let mut devices = self.records.records().filter(|r| r.kind == Kind::Device);
         self.was_let_in()
             && (devices.all(|r| r.id == self.device())
@@ -2221,9 +2232,11 @@ impl Engine {
             return;
         }
         let epoch = self.current_keys().epoch;
-        let copy_is_up = self.newest_snapshot().is_some_and(|(name, _, time, e)| {
-            e == epoch && now.saturating_sub(self.seen_at(name, time)) >= MARKER_MIN_MILLIS
-        });
+        let copy_is_up = self
+            .newest_snapshot()
+            .is_some_and(|(name, _, time, in_use)| {
+                in_use && now.saturating_sub(self.seen_at(name, time)) >= MARKER_MIN_MILLIS
+            });
         let all_there = self.active_markers(now).iter().all(|(_, e)| *e == epoch);
         if copy_is_up && all_there && self.keys.opens_since_its_own(&phrase) {
             self.phrase = None;
@@ -2509,7 +2522,7 @@ impl Engine {
         }
         // The key would go to this device alone, or to others let in with it, and shut out the
         // group.
-        if self.awaits_group(now) {
+        if self.awaits_group_for(KEY_WAIT_MILLIS, now) {
             return false;
         }
         let abandoned = self.abandoned(now);
@@ -2805,6 +2818,7 @@ impl Engine {
         };
         if matches!(known, Known::Change { .. } | Known::Snapshot { .. }) {
             self.sizes.insert(entry.name.clone(), entry.size);
+            self.under.insert(entry.name.clone(), under);
         }
         if matches!(known, Known::Snapshot { .. } | Known::Marker { .. }) {
             self.seen.entry(entry.name.clone()).or_insert(now);
@@ -3509,6 +3523,8 @@ impl Engine {
                 outgoing.upload.name.clone(),
                 outgoing.upload.bytes.len() as u64,
             );
+            self.under
+                .insert(outgoing.upload.name.clone(), outgoing.under);
         }
         self.files.insert(outgoing.upload.name, known);
     }
@@ -3617,11 +3633,19 @@ impl Engine {
         out
     }
 
+    /// Whether the file `name` of `epoch` is under a key that the group moved on from: of an older
+    /// epoch, or of the current one's that another replaced.
+    fn is_behind(&self, name: &str, epoch: u32) -> bool {
+        let current = self.current_keys();
+        let replaced = || self.under.get(name).is_some_and(|key| *key != current.id);
+        epoch < current.epoch || (epoch == current.epoch && replaced())
+    }
+
     /// The snapshots on the route, but for those of a later epoch than the current one, which the
     /// group doesn't go by: file name, what each covers, when, and its epoch, oldest
     /// first: by epoch, then by how much they cover, then by time and name. Not by time first: a
     /// snapshot from a clock that ran ahead isn't newer for it.
-    fn snapshots(&self) -> Vec<(&String, &Seqs, u64, u32)> {
+    fn snapshots(&self) -> Vec<(&String, &Seqs, u64, bool)> {
         let current = self.current_keys().epoch;
         let mut out: Vec<_> = self
             .files
@@ -3632,16 +3656,23 @@ impl Engine {
                     time,
                     epoch,
                     ..
-                } if *epoch <= current => Some((name, covers, *time, *epoch)),
+                } if *epoch <= current => {
+                    Some((name, covers, *time, !self.is_behind(name, *epoch), *epoch))
+                }
                 _ => None,
             })
             .collect();
-        out.sort_by_key(|&(name, covers, time, epoch)| (epoch, total(covers), time, name));
-        out
+        out.sort_by_key(|&(name, covers, time, in_use, epoch)| {
+            (epoch, in_use, total(covers), time, name)
+        });
+        let known = out.into_iter();
+        known
+            .map(|(name, covers, time, in_use, _)| (name, covers, time, in_use))
+            .collect()
     }
 
     /// The newest snapshot on the route ([`Engine::snapshots`]' order).
-    fn newest_snapshot(&self) -> Option<(&String, &Seqs, u64, u32)> {
+    fn newest_snapshot(&self) -> Option<(&String, &Seqs, u64, bool)> {
         self.snapshots().pop()
     }
 
@@ -3691,8 +3722,7 @@ impl Engine {
             .iter()
             .fold(0u64, |sum, n| sum.saturating_add(size(n)));
         let snapshot_bytes = newest.map_or(0, |(name, _, _, _)| size(name));
-        let epoch = self.current_keys().epoch;
-        let has_one = newest.is_some_and(|(_, _, _, e)| e == epoch);
+        let has_one = newest.is_some_and(|(_, _, _, in_use)| in_use);
         let current = self.keys.current();
         let phrase = [self.recovery_key(), self.phrase.as_ref().map(|p| p.public)];
         let by_this_device =
@@ -3701,17 +3731,20 @@ impl Engine {
         let none_yet = !has_one
             && current.on_route()
             && (waited || current.writer.is_some_and(by_this_device));
-        // Of an older epoch, with something that the newest snapshot, of this one, lacks.
+        // Under an older key, with something that the newest snapshot, under this one, lacks.
         let lacks = |device: &str, seq: u64| {
             covered(&covers, device, seq) && !in_snapshot.is_some_and(|s| covered(s, device, seq))
         };
         let left_behind = has_one
-            && self.files.values().any(|known| match known {
+            && self.files.iter().any(|(name, known)| match known {
                 Known::Change {
                     device,
                     seq,
                     epoch: e,
-                } => *e < epoch && (waited || device == self.device()) && lacks(device, *seq),
+                } => {
+                    let behind = self.is_behind(name, *e);
+                    behind && (waited || device == self.device()) && lacks(device, *seq)
+                }
                 Known::Snapshot {
                     device,
                     covers,
@@ -3719,7 +3752,8 @@ impl Engine {
                     ..
                 } => {
                     let theirs = || covers.iter().any(|(d, &seq)| lacks(d, seq));
-                    *e < epoch && (waited || device == self.device()) && theirs()
+                    let behind = self.is_behind(name, *e);
+                    behind && (waited || device == self.device()) && theirs()
                 }
                 _ => false,
             });
@@ -3769,7 +3803,7 @@ impl Engine {
             }
         }
         let newest = snapshots.last();
-        let moved_on = newest.is_some_and(|(_, _, _, e)| *e == epoch)
+        let moved_on = newest.is_some_and(|(_, _, _, in_use)| *in_use)
             && self
                 .last_marker(self.device(), now)
                 .is_some_and(|m| m.3 == epoch)
@@ -3787,14 +3821,14 @@ impl Engine {
                         device,
                         seq,
                         epoch: e,
-                    } => *e < epoch && covered(covers, device, *seq),
+                    } => self.is_behind(name, *e) && covered(covers, device, *seq),
                     // So does a snapshot with something the newest doesn't have: one written
                     // under the old epoch as the new one began may be all that is left of it.
                     Known::Snapshot {
                         covers: older,
                         epoch: e,
                         ..
-                    } => *e < epoch && within(older),
+                    } => self.is_behind(name, *e) && within(older),
                     Known::Marker {
                         device, epoch: e, ..
                     } => {
@@ -3852,6 +3886,7 @@ impl Engine {
     pub fn deleted(&mut self, name: &str) {
         self.files.remove(name);
         self.sizes.remove(name);
+        self.under.remove(name);
         self.seen.remove(name);
         self.junk.remove(name);
     }
@@ -3979,6 +4014,7 @@ impl Engine {
         self.files.clear();
         self.junk.clear();
         self.sizes.clear();
+        self.under.clear();
         self.retrying.clear();
         self.locked.clear();
         self.held_at = None;
@@ -4054,6 +4090,7 @@ impl Engine {
             "mirrors": bases_json(&self.sent),
             "told": self.told.as_ref().map(Told::save),
         });
+        saved["under"] = keys_json(&self.under);
         saved["made_here"] = self.made_here.save();
         saved.to_string()
     }
@@ -4132,6 +4169,10 @@ impl Engine {
             last_upload: saved!("last_upload"),
             files,
             sizes: saved!("sizes"),
+            under: match v.get("under") {
+                None => BTreeMap::new(),
+                Some(saved) => saved_keys(saved).ok_or_else(|| bad("under"))?,
+            },
             retrying: saved!("retrying"),
             held_at: None,
             locked: BTreeMap::new(),
@@ -4435,6 +4476,21 @@ fn parse_known(v: &Value) -> Option<Known> {
 /// Whether a file was left alone, whose key may still come or turn out to be in use.
 fn left_alone(known: &Known) -> bool {
     matches!(known, Known::Unreadable | Known::Refused)
+}
+
+/// `Engine::under` as saved.
+fn keys_json(keys: &BTreeMap<String, Key>) -> Value {
+    let named = keys
+        .iter()
+        .map(|(name, key)| (name.clone(), json!(b64(key))));
+    Value::Object(named.collect())
+}
+
+fn saved_keys(v: &Value) -> Option<BTreeMap<String, Key>> {
+    let named = v.as_object()?.iter();
+    named
+        .map(|(name, key)| Some((name.clone(), key_from(key.as_str()?)?)))
+        .collect()
 }
 
 /// `Engine::known_under` as saved: pairs of a key's id and a cursor.
@@ -7198,7 +7254,7 @@ mod tests {
     }
 
     #[test]
-    fn sizes_are_saved_and_state_saved_without_them_loads() {
+    fn sizes_and_keys_of_files_are_saved_and_state_saved_without_them_loads() {
         let c = FakeCrypto::default();
         let mut route = Route::default();
         let key = DeviceKey::generate(&c);
@@ -7209,13 +7265,24 @@ mod tests {
         assert_eq!(a.files.len(), 4);
         let loaded = Engine::load(&a.save(), key.clone(), vec![group(&c)]).unwrap();
         assert_eq!(loaded.sizes, a.sizes);
+        assert_eq!(a.under.len(), 3);
+        assert_eq!(loaded.under, a.under);
         let mut old: Value = serde_json::from_str(&a.save()).unwrap();
-        old.as_object_mut().unwrap().remove("sizes");
+        for field in ["sizes", "under"] {
+            old.as_object_mut().unwrap().remove(field);
+        }
         let loaded = Engine::load(&old.to_string(), key.clone(), vec![group(&c)]).unwrap();
-        assert!(loaded.sizes.is_empty());
+        assert!(loaded.sizes.is_empty() && loaded.under.is_empty());
         assert_eq!(loaded.files(), a.files());
-        old["sizes"] = json!("not a map");
-        assert!(Engine::load(&old.to_string(), key, vec![group(&c)]).is_err());
+        for (field, bad) in [
+            ("sizes", json!("not a map")),
+            ("under", json!("not a map")),
+            ("under", json!({"file": "not a key"})),
+        ] {
+            let mut old = old.clone();
+            old[field] = bad;
+            assert!(Engine::load(&old.to_string(), key.clone(), vec![group(&c)]).is_err());
+        }
     }
 
     #[test]
@@ -13999,6 +14066,42 @@ mod tests {
         for e in [&a, &b] {
             assert!(!e.is_removed() && e.keys.lacking().is_none());
             assert_eq!(e.current_keys(), new.current_keys());
+        }
+    }
+
+    // b and d both start an epoch. b's snapshot is under the key that d's replaces, which the
+    // device that a let in meanwhile never gets.
+    #[test]
+    fn a_device_let_in_as_two_start_an_epoch_gets_what_the_group_has() {
+        let c = FakeCrypto::default();
+        for d_reads_first in [false, true] {
+            let mut route = Route::default();
+            let [mut a, mut b, mut d, _x] = synced(&c, &mut route, ["a", "b", "d", "x"]);
+            a.edit("e0", Kind::Setting, "value", json!(1), T0 + HOUR);
+            let all = &mut [&mut a, &mut b, &mut d];
+            settle(&c, &mut route, all, T0 + HOUR, 1);
+            let mut new = let_in(&c, &mut a, "new", T0 + 2 * HOUR);
+            for e in [&mut b, &mut d] {
+                e.remove("x", T0 + 2 * HOUR);
+                route.read(&c, e, T0 + 2 * HOUR);
+            }
+            if d_reads_first {
+                // Its own epoch's snapshot says no more than b's.
+                d.edit("e1", Kind::Setting, "value", json!(1), T0 + 2 * HOUR);
+            }
+            route.write(&c, &mut b, T0 + 2 * HOUR);
+            route.write(&c, &mut d, T0 + 2 * HOUR);
+            for i in 0..80 {
+                for e in [&mut a, &mut b, &mut d, &mut new] {
+                    route.sync(&c, e, T0 + 3 * HOUR + i * HOUR);
+                }
+            }
+            assert_eq!(new.current_keys(), a.current_keys());
+            assert_eq!(
+                new.records().records().count(),
+                a.records().records().count()
+            );
+            assert!(new.records().get("e0").is_some(), "{d_reads_first}");
         }
     }
 }
