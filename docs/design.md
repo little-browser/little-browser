@@ -1191,16 +1191,17 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   knows every device that epoch's key went to: the removed device could have started the epoch, and
   withhold the one or make up the other. If the store can't do that, the epoch doesn't wait for it.
   Every device of the group, at its first check after reading the removal, also keeps only the
-  group's tokens: its devices' and its recovery phrase's (`POST …/tokens/keep`, §8.8). That takes
-  off every token the removed device let in for no device, and every one those let in, which no
-  record names; and since every device does it, a removal made by a version that doesn't still shuts
-  the device out. A device that finds another hash than its own token's in its device record writes
-  its own back. A device let in by one that stays has a day for its own record to reach the route
-  before keeping the group's tokens would take it off: until then the store keeps it, and devices
-  keep the group's tokens again when that day is up. A device may still reach the route after its
-  removal (own storage, a store without `tokens/keep`, or for that day when it was let in less than
-  a day before its removal); what keeps it out then is the new epoch's key, which it can't replace
-  with one of its own, and the old key, under which nothing it writes counts any more (§8.5).
+  group's tokens (after a device only left, once it has also read what came before its own last
+  upload): its devices' and its recovery phrase's (`POST …/tokens/keep`, §8.8). That takes off every
+  token the removed device let in for no device, and every one those let in, which no record names;
+  and since every device does it, a removal made by a version that doesn't still shuts the device
+  out. A device that finds another hash than its own token's in its device record writes its own
+  back. A device let in by one that stays has a day for its own record to reach the route before
+  keeping the group's tokens would take it off: until then the store keeps it, and devices keep the
+  group's tokens again when that day is up. A device may still reach the route after its removal
+  (own storage, a store without `tokens/keep`, or for that day when it was let in less than a day
+  before its removal); what keeps it out then is the new epoch's key, which it can't replace with
+  one of its own, and the old key, under which nothing it writes counts any more (§8.5).
 - **Whose key is whose.** Every device can write every record, so a stolen one could put its own key
   into another's device record, to get the next epoch's key, or its own token's hash, to stay on the
   sync store; or make up a device with another's key. A device therefore goes by the public key and

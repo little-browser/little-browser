@@ -2248,7 +2248,10 @@ impl Engine {
         // have started an epoch and told nobody, or named one that isn't there. The store keeps the
         // tokens let in lately.
         let knows = self.knows_the_group() || self.abandoned(now);
-        let whole = knows && !self.epoch_untold();
+        // What this device just uploaded may have landed after files that it hasn't read, such as
+        // the last ones of a device that left. A removed device's token doesn't wait for those.
+        let removed = !self.removed_devices().is_subset(&self.swept);
+        let whole = knows && !self.epoch_untold() && (removed || self.last_upload <= self.cursor);
         if !self.has_read_all() || !(whole || self.removal_open()) {
             return None;
         }
@@ -2411,11 +2414,12 @@ impl Engine {
     /// so none starts an epoch any more that doesn't go to the phrase because it hadn't heard of
     /// it.
     ///
-    /// After a removal, devices keep only the group's tokens on the store: one that hasn't heard of
-    /// the phrase, or that goes by an epoch which left it out, takes the phrase's off as soon as it
-    /// is no longer new ([`TOKEN_NEW_MILLIS`]). So a phrase that still lacks the key by then ends,
-    /// rather than look as if it brought the group back. While the current epoch's record is still
-    /// to come, no device does that, and only the key file can say that the phrase lacks the key.
+    /// Once a device is gone, the others keep only the group's tokens on the store: one that hasn't
+    /// heard of the phrase, or that goes by an epoch which left it out, takes the phrase's off as
+    /// soon as it is no longer new ([`TOKEN_NEW_MILLIS`]). So a phrase that still lacks the key by
+    /// then ends, rather than look as if it brought the group back. While the current epoch's
+    /// record is still to come, no device does that, and only the key file can say that the phrase
+    /// lacks the key.
     fn forget_phrase(&mut self, now: u64) {
         let Some(phrase) = self.phrase.as_ref().map(|p| p.public) else {
             return;
@@ -2430,12 +2434,12 @@ impl Engine {
             .phrase_made
             .insert(self.phrase_made.map_or(now, |at| at.min(now)));
         let is_new = now.saturating_sub(made) < TOKEN_NEW_MILLIS;
-        let removals = !self.removed_devices().is_empty();
+        let gone = !self.gone_devices().is_empty();
         let has_key = match self.epoch_untold() {
             true => self.phrase_listed(&phrase),
             false => self.phrase_got_key(&phrase),
         };
-        if !is_new && !has_key && removals {
+        if !is_new && !has_key && gone {
             self.end_phrase();
             return;
         }
@@ -11471,9 +11475,9 @@ mod tests {
     }
 
     #[test]
-    fn a_phrase_lost_for_days_comes_back_where_no_device_was_removed() {
-        // Its maker's browser was closed before its epoch began, while another epoch did. No
-        // device took its token off the store meanwhile.
+    fn a_phrase_lost_for_days_ends_where_a_device_only_left() {
+        // Its maker's browser was closed before its epoch began, while another epoch did. The
+        // others keep only the group's tokens after a device left, too, so its own is gone.
         let c = FakeCrypto::default();
         let mut route = Route::default();
         let [mut a, mut b, mut left] = synced(&c, &mut route, ["a", "b", "left"]);
@@ -11483,8 +11487,7 @@ mod tests {
         settle(&c, &mut route, &mut [&mut left, &mut a], T0 + 2 * HOUR, 2);
         assert_eq!(epoch_of(&a), 2);
         settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 5 * DAY, 3);
-        assert!(a.has_recovery() && b.has_recovery());
-        assert!(opens_current(&c, &route, &ours, &a));
+        assert!(!a.has_recovery() && !b.has_recovery());
     }
 
     #[test]
@@ -15888,6 +15891,26 @@ mod tests {
         assert!(opens_current(&c, &route, &phrase, &b));
         let kept = b.tokens_to_keep(T0 + 3 * DAY).unwrap();
         assert!(kept.contains(&hash("phrase")));
+    }
+
+    #[test]
+    fn a_device_keeps_no_tokens_before_it_read_what_landed_before_its_own_files() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut left] = firm(&c, &mut route, ["a", "b", "left"]);
+        left.leave(T0 + HOUR);
+        route.sync(&c, &mut left, T0 + HOUR);
+        all_share(&c, &mut route, &mut [&mut a, &mut b], T0 + 2 * HOUR);
+        b.edit("late", Kind::Bookmark, "title", json!("t"), T0 + 3 * HOUR);
+        let mut other = a.clone();
+        assert!(other.tokens_to_keep(T0 + 3 * HOUR).is_some());
+        // b's lands between a's last read and a's own.
+        a.edit("mine", Kind::Bookmark, "title", json!("t"), T0 + 3 * HOUR);
+        route.write(&c, &mut b, T0 + 3 * HOUR);
+        route.write(&c, &mut a, T0 + 3 * HOUR);
+        assert_eq!(a.tokens_to_keep(T0 + 3 * HOUR), None);
+        route.read(&c, &mut a, T0 + 3 * HOUR + MIN);
+        assert!(a.tokens_to_keep(T0 + 3 * HOUR + MIN).is_some());
     }
 
     /// An older version let in just as the group went over can't read the key file that names it.
