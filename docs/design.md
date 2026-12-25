@@ -1050,6 +1050,13 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   the key the group goes by. Until then it reads on as far as it can and writes nothing; it stops,
   saying it was removed, once the device that let it in is no longer in the group, or after a week.
   One let in by a version that names nobody has nobody to wait for, so it was removed.
+- **Going on alone.** Which key counts depends on the order of the key files on the route, and a
+  stolen device can delete one, or put it back in another place, before another device has read it.
+  The two then go by different keys, and neither can use what the other writes. So a device counts
+  others' files of its epoch or a later one that it can't take, whether it lacks their key or saw it
+  replaced: once they have kept coming for more than a week, never more than 4 days apart, it stops
+  and says that it was removed, and can be let in again (`Engine::is_left_out`). One that is
+  damaged, or that a removed device left behind, doesn't do that.
 - **Older key files.** Version 3 has no cursor, and tells the key's recipients only whom it went to;
   it is written while a device of the group doesn't read version 4, and read always. Version 2 has
   no writer and no list, its entries sealed by an ephemeral key only; it is written while a device

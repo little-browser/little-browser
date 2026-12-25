@@ -94,6 +94,9 @@ pub const MARKER_MAX_MILLIS: u64 = DAY;
 
 /// How long a device waits for a key from the device that let it in ([`Engine::is_left_out`]).
 pub const KEY_WAIT_MILLIS: u64 = 7 * DAY;
+/// Files this device can't take that come at most this far apart are of one line
+/// ([`Engine::is_left_out`]).
+const STRANGE_GAP_MILLIS: u64 = 4 * DAY;
 
 /// How long the sync store surely keeps a token it let in, whatever a device asks it to keep: the
 /// store's day, less an hour for clocks that differ.
@@ -360,6 +363,24 @@ pub enum Report {
     Items,
 }
 
+/// Files that keep coming though this device can't take them ([`Engine::strange_file`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Strange {
+    since: u64,
+    last: u64,
+    cursor: u64,
+}
+
+impl Strange {
+    fn load(v: &Value) -> Option<Self> {
+        Some(Strange {
+            since: v[0].as_u64()?,
+            last: v[1].as_u64()?,
+            cursor: v[2].as_u64()?,
+        })
+    }
+}
+
 /// A device to let in, as its hello says: what its record gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Admitted {
@@ -469,6 +490,9 @@ pub struct Engine {
     known_under: BTreeMap<Key, u64>,
     /// Since when this device waits for its admitter to seal it an epoch's key (wall clock).
     waiting_since: Option<u64>,
+    /// Others' files of this device's epoch or a later one that it can't take: since when they
+    /// keep coming, and when and where on the route the last one did.
+    strange: Option<Strange>,
     /// The cursor of the first key file of version 3 or later that this device knows of: from
     /// then on the group's key files are, and one of version 2 doesn't count.
     v3_at: Option<u64>,
@@ -589,6 +613,7 @@ impl Engine {
             known_at: Some(0),
             known_under: BTreeMap::new(),
             waiting_since: None,
+            strange: None,
             v3_at: None,
             phrase: None,
             seen: BTreeMap::new(),
@@ -2906,11 +2931,14 @@ impl Engine {
             })
         });
         let (epoch, file, under) = match file {
-            Ok((_, _, Some(retired), _)) if entry.cursor >= retired => {
+            Ok((epoch, file, Some(retired), _)) if entry.cursor >= retired => {
                 // Written under a key that a key file before it replaced: by a device removed
                 // since, or by one that hadn't read the new key yet (it writes a snapshot under
                 // the new key once it has).
                 self.files.insert(entry.name.clone(), Known::Refused);
+                if epoch >= self.current_keys().epoch && file.device != self.device() {
+                    self.strange_file(entry.cursor, now);
+                }
                 return Received::Unreadable(FileError::Format("under a replaced key".into()));
             }
             Ok((epoch, file, _, under)) => (epoch, file, under),
@@ -2927,6 +2955,7 @@ impl Engine {
                     };
                     if opens_for_none {
                         self.junk.insert(entry.name.clone());
+                        self.strange_file(entry.cursor, now);
                     }
                     self.files.insert(entry.name.clone(), Known::Unreadable);
                 }
@@ -3046,6 +3075,9 @@ impl Engine {
                 self.early = Some(self.early.map_or(at, |first| first.min(at)));
                 return bad("not authentic yet");
             }
+            if epoch > self.current_keys().epoch {
+                self.strange_file(at, now);
+            }
             return unreadable(self, "not authentic");
         };
         let parent = parent.clone();
@@ -3116,6 +3148,9 @@ impl Engine {
         self.read_unreadable |= opens_more && self.files.values().any(left_alone);
         // One that came shows that the device that let this one in still gives it keys: waiting for
         // the next one starts over (`received_keys`, `read_through`).
+        if self.current_keys().id != before {
+            self.strange = None;
+        }
         if (has_new && counts) || self.keys.lacking().is_none() {
             self.waiting_since = None;
         }
@@ -3138,10 +3173,37 @@ impl Engine {
         self.keys.lacking().is_some_and(|(from, _)| epoch >= from) && self.admitter_in_group()
     }
 
+    /// Notes, at wall-clock `now`, that another device's file at `cursor`, of this device's epoch or
+    /// a later one, is under a key that it doesn't have or that it saw replaced. One may be
+    /// damaged, or from a device that is about to learn of the key in use. When they keep coming,
+    /// others go by another key: a stolen device took a key file off the route, or put it back in
+    /// another place, before this one read it.
+    fn strange_file(&mut self, cursor: u64, now: u64) {
+        let now = self.age_from(now);
+        let line = self.strange.filter(|s| cursor > s.cursor);
+        if self.strange.is_some() && line.is_none() {
+            // Read again.
+            return;
+        }
+        let since = line
+            .filter(|s| now.saturating_sub(s.last) <= STRANGE_GAP_MILLIS)
+            .map_or(now, |s| s.since);
+        self.strange = Some(Strange {
+            since,
+            last: now,
+            cursor,
+        });
+    }
+
     /// Whether an epoch began without this device, and its key won't come: the device that let it
-    /// in is gone, or hasn't sealed it the key for [`KEY_WAIT_MILLIS`] at wall-clock `now`. It is
+    /// in is gone, or hasn't sealed it the key for [`KEY_WAIT_MILLIS`] at wall-clock `now`. Or
+    /// files that it can't take have kept coming for that long ([`Engine::strange_file`]). It is
     /// out of the group then, as if it had been removed.
     pub fn is_left_out(&self, now: u64) -> bool {
+        let strange = self.strange;
+        if strange.is_some_and(|s| s.last.saturating_sub(s.since) > KEY_WAIT_MILLIS) {
+            return true;
+        }
         let too_long = self
             .waiting_since
             .is_some_and(|since| self.age_from(now).saturating_sub(since) > KEY_WAIT_MILLIS);
@@ -4058,6 +4120,7 @@ impl Engine {
         // The old route's cursors mean nothing on the new one: a replaced key stays replaced.
         self.keys.route_lost();
         self.waiting_since = None;
+        self.strange = None;
         self.v3_at = self.v3_at.map(|_| 0);
         self.last_upload = 0;
         self.known_at = self.known().map(|_| 0);
@@ -4242,6 +4305,8 @@ impl Engine {
         saved["under"] = keys_json(&self.under);
         saved["made_here"] = self.made_here.save();
         let letting_in = self.letting_in.as_ref().or(self.quit_letting_in.as_ref());
+        let strange = self.strange.map(|s| [s.since, s.last, s.cursor]);
+        saved["strange"] = json!(strange);
         saved["letting_in"] = json!(letting_in.map(Admitted::save));
         saved.to_string()
     }
@@ -4404,6 +4469,10 @@ impl Engine {
                 Some(told) => Some(Told::load(told).ok_or_else(|| bad("told"))?),
             },
             // State saved before the engine kept it doesn't say.
+            strange: match v.get("strange") {
+                None | Some(Value::Null) => None,
+                Some(saved) => Some(Strange::load(saved).ok_or_else(|| bad("strange"))?),
+            },
             letting_in: None,
             quit_letting_in: match v.get("letting_in") {
                 None | Some(Value::Null) => None,
@@ -14524,5 +14593,114 @@ mod tests {
             let there = a.other_devices().contains("new");
             assert_eq!(there, gone.is_empty(), "{gone}");
         }
+    }
+
+    /// `a` removes "lost", which gets rid of the key file before `b` reads it and hands `b` one of
+    /// its own in its place; then puts a's back after it if `reordered`.
+    fn split_by_deleting(c: &FakeCrypto, route: &mut Route, reordered: bool) -> [Engine; 2] {
+        let [mut a, mut b, lost] = synced(c, route, ["a", "b", "lost"]);
+        a.remove("lost", T0 + HOUR);
+        route.sync(c, &mut a, T0 + HOUR);
+        let is_new = |(_, bytes): &&(FileEntry, Vec<u8>)| keys::is_key_file(bytes);
+        let (entry, theirs) = route.files.iter().find(is_new).cloned().unwrap();
+        let after: Vec<_> = route.files.clone();
+        route.files.retain(|(e, _)| e.cursor < entry.cursor);
+        let to = [&b, &lost].map(|e| e.device_key().public);
+        let next = EpochKeys::derive(c, 2, [0; 32]);
+        let by = lost.device_key();
+        let bytes = keys::key_file(c, &group(c), &next, by, &to, entry.cursor);
+        route.put("their-own", bytes);
+        if reordered {
+            route.put("put-back", theirs);
+        }
+        for (e, bytes) in after.into_iter().filter(|(e, _)| e.cursor > entry.cursor) {
+            route.put(&e.name, bytes);
+        }
+        route.sync(c, &mut b, T0 + HOUR);
+        assert_ne!(a.current_keys(), b.current_keys());
+        [a, b]
+    }
+
+    #[test]
+    fn a_device_that_others_files_never_open_for_is_told() {
+        let c = FakeCrypto::default();
+        for reordered in [false, true] {
+            let mut route = Route::default();
+            let [mut a, mut b] = split_by_deleting(&c, &mut route, reordered);
+            let mut told = None;
+            for day in 1..14 {
+                let now = T0 + HOUR + day * DAY;
+                for e in [&mut a, &mut b] {
+                    e.edit("x", Kind::Setting, "value", json!(day), now);
+                    route.sync(&c, e, now);
+                }
+                b = restarted(&b);
+                if a.is_left_out(now) || b.is_left_out(now) {
+                    told = Some(day);
+                    break;
+                }
+            }
+            assert!(told.is_some_and(|day| (8..=11).contains(&day)), "{told:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_doesnt_open_now_and_then_leaves_nobody_out() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b] = synced(&c, &mut route, ["a", "b"]);
+        let other = EpochKeys::derive(&c, 1, [9; 32]);
+        for day in 0..30 {
+            let now = T0 + HOUR + day * DAY;
+            if day % 5 == 0 {
+                let records = RecordSet::new();
+                let bytes = change_from_lost(&c, &other, now, records);
+                route.put(&format!("damaged {day}"), bytes);
+            }
+            for tries in 0..4 {
+                settle(&c, &mut route, &mut [&mut a, &mut b], now + tries * MIN, 1);
+            }
+            assert!(!a.is_left_out(now) && !b.is_left_out(now), "{day}");
+            assert!(day < 5 || a.strange.is_some());
+        }
+        // Nor is one that is read again and again.
+        let line = a.strange;
+        a.reread();
+        for tries in 0..4 {
+            settle(
+                &c,
+                &mut route,
+                &mut [&mut a],
+                T0 + 31 * DAY + tries * MIN,
+                1,
+            );
+        }
+        assert_eq!(a.strange, line);
+    }
+
+    #[test]
+    fn files_that_dont_open_are_forgotten_with_a_new_key_or_route() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, _x] = synced(&c, &mut route, ["a", "b", "x"]);
+        a.strange_file(1000, T0);
+        a.strange_file(1001, T0 + 4 * DAY);
+        a.strange_file(1002, T0 + 8 * DAY);
+        assert!(a.is_left_out(T0 + 8 * DAY));
+        let mut lost_route = a.clone();
+        lost_route.route_lost();
+        assert!(!lost_route.is_left_out(T0 + 8 * DAY));
+        b.remove("x", T0 + 8 * DAY);
+        settle(&c, &mut route, &mut [&mut b, &mut a], T0 + 8 * DAY, 1);
+        assert_eq!(a.current_keys(), b.current_keys());
+        assert!(!a.is_left_out(T0 + 8 * DAY));
+        // State from before it was kept, and broken state.
+        let mut saved: Value = serde_json::from_str(&a.save()).unwrap();
+        let load =
+            |saved: &Value| Engine::load(&saved.to_string(), a.device_key().clone(), a.all_keys());
+        saved.as_object_mut().unwrap().remove("strange");
+        assert_eq!(load(&saved).unwrap().strange, None);
+        saved["strange"] = json!([1, "2", 3]);
+        assert!(load(&saved).is_err());
     }
 }
