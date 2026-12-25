@@ -1701,15 +1701,16 @@ impl Engine {
         key_from(self.device_keys.get(&r.id)?)
     }
 
-    /// Whether a device that is still in the group sealed the current key to the device whose
-    /// record is `r`.
+    /// Whether the device whose record is `r` has the current key, and the first of the epochs in a
+    /// row that went to it is from a device still in the group, or from the group's phrase, which a
+    /// removal ends: whoever started a later one may only have gone by that.
     fn has_current_key(&self, r: &Record) -> bool {
-        let current = self.keys.current();
-        let goes_to = self
-            .public_key_of(r)
-            .is_some_and(|key| current.went_to(&key));
-        let writer = |w: Key| w == self.device_key.public || self.is_remaining(&w);
-        goes_to && current.writer.is_some_and(writer)
+        let first = |key| self.keys.first_sealed_by(&key);
+        let writer = self.public_key_of(r).and_then(first);
+        let in_group = |w: Key| {
+            w == self.device_key.public || self.is_remaining(&w) || self.phrase_key() == Some(w)
+        };
+        writer.is_some_and(in_group)
     }
 
     /// Whether `key` is the public key of a device that hasn't left or been removed.
@@ -14122,5 +14123,78 @@ mod tests {
             );
             assert!(new.records().get("e0").is_some(), "{d_reads_first}");
         }
+    }
+
+    // Another key of the stolen device's passes for b's where b's own wasn't read first. That it
+    // went to that key says nothing once the epoch it first did is the removed device's.
+    #[test]
+    fn no_epoch_after_a_removal_goes_to_a_key_that_only_the_removed_device_vouched_for() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut lost, _x] = synced(&c, &mut route, ["a", "lost", "x"]);
+        let mut b = let_in(&c, &mut lost, "b", T0 + HOUR);
+        let theirs = DeviceKey::generate(&c);
+        let one = group(&c);
+        let swapped = fields_at(
+            T0 + HOUR,
+            &[(
+                "b",
+                Kind::Device,
+                DEVICE_PUBLIC_KEY,
+                json!(b64(&theirs.public)),
+            )],
+        );
+        route.put("swapped", change_from_lost(&c, &one, T0 + HOUR, swapped));
+        route.read(&c, &mut a, T0 + HOUR);
+        assert_eq!(a.device_keys["b"], b64(&theirs.public));
+        settle(&c, &mut route, &mut [&mut lost, &mut b], T0 + HOUR, 2);
+        // The stolen device starts an epoch for it.
+        let two = EpochKeys::generate(&c, 2);
+        let mut to = keys_of(&[&a, &b, &lost]);
+        to.push(theirs.public);
+        let by = lost.device_key();
+        let file = keys::key_file(&c, &one, &two, by, &to, route.cursor);
+        route.put("two", file);
+        settle(&c, &mut route, &mut [&mut a], T0 + 2 * HOUR, 3);
+        assert_eq!(a.current_keys(), &two);
+        // An epoch of its own goes on from there.
+        a.remove("x", T0 + 3 * HOUR);
+        settle(&c, &mut route, &mut [&mut a], T0 + 3 * HOUR, 2);
+        assert_eq!(epoch_of(&a), 3);
+        a.remove("lost", T0 + 4 * HOUR);
+        settle(&c, &mut route, &mut [&mut a], T0 + 4 * HOUR, 2);
+        assert_eq!(epoch_of(&a), 4);
+        assert!(!opens_current(&c, &route, &theirs, &a));
+    }
+
+    #[test]
+    fn a_device_whose_key_was_written_over_keeps_getting_the_phrases_epochs() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, mut lost, _x, _y] = synced(&c, &mut route, ["a", "b", "lost", "x", "y"]);
+        // Epoch 2 is from the phrase that a makes.
+        let phrase = DeviceKey::generate(&c);
+        a.set_recovery(&phrase, &hash("r"), T0 + HOUR);
+        let all = &mut [&mut a, &mut b, &mut lost];
+        settle(&c, &mut route, all, T0 + HOUR, 3);
+        assert_eq!(a.keys.current().writer, Some(phrase.public));
+        // With the last stamp there is, so that b can't put it right.
+        let mut swapped = RecordSet::new();
+        let last = Stamp::new(u64::MAX, u32::MAX, "lost");
+        let theirs = json!(b64(&DeviceKey::generate(&c).public));
+        swapped.set("b", Kind::Device, DEVICE_PUBLIC_KEY, theirs, last);
+        let now = T0 + 2 * HOUR;
+        route.put(
+            "swapped",
+            change_from_lost(&c, a.current_keys(), now, swapped),
+        );
+        settle(&c, &mut route, &mut [&mut a, &mut b], now, 2);
+        // It has left: the epoch that follows goes to those who stay.
+        lost.leave(T0 + 3 * HOUR);
+        route.sync(&c, &mut lost, T0 + 3 * HOUR);
+        settle(&c, &mut route, &mut [&mut a, &mut b], T0 + 3 * HOUR, 3);
+        assert_eq!(epoch_of(&a), 3);
+        assert!(!b.is_removed() && b.keys.lacking().is_none());
+        assert_eq!(b.current_keys(), a.current_keys());
     }
 }

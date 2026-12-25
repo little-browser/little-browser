@@ -207,6 +207,15 @@ impl KeyRing {
         self.entry(self.keys.get(id)?.epoch, id)
     }
 
+    /// Who started the first of the epochs that `to` got the key of, one after another up to the
+    /// current one: the later ones may only have gone by it. `None` when it didn't get the current
+    /// key, or who started that epoch isn't known.
+    pub fn first_sealed_by(&self, to: &Key) -> Option<Key> {
+        let epochs = (0..=self.current_keys().epoch).rev();
+        let in_use = epochs.map_while(|epoch| self.in_use(epoch));
+        in_use.take_while(|e| e.went_to(to)).last()?.writer
+    }
+
     /// The keys this device has of `epoch`, each with where files under it are refused from.
     pub fn of(&self, epoch: u32) -> Vec<(&EpochKeys, Option<u64>)> {
         let ids: BTreeSet<Key> = self.entries(epoch).iter().filter_map(|e| e.id).collect();

@@ -1165,10 +1165,12 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   restored from the recovery phrase does for all. What a device reads first may still be made up:
   one that was away can read a snapshot that a stolen device wrote meanwhile. So when a record gives
   a second key, or one with the last stamp there is, a device that didn't let that one in, or wasn't
-  told of it in its welcome, seals no epoch to it, unless the current key already went to it from a
-  device still in the group. The device that let it in gives it the key (§8.5). A device puts right
-  what others wrote over in its own record, and goes by its own word on whether it left. The devices
-  that a removed one let in are in the list like any other, and stay until they are removed too.
+  told of it in its welcome, seals no epoch to it, unless it has the current key already, and first
+  got one, of the epochs in a row up to that, from a device still in the group or from the recovery
+  phrase, which a removal ends. The device that let it in gives it the key (§8.5). A device puts
+  right what others wrote over in its own record, and goes by its own word on whether it left. The
+  devices that a removed one let in are in the list like any other, and stay until they are removed
+  too.
 - **Who starts the epoch.** An epoch record lists the devices its key went to, one field each, so
   two devices let in at the same time on two devices both count. A device that removed another, or
   the recovery phrase, starts the next epoch itself, at its next check, whoever the current key is
