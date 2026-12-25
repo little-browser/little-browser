@@ -1421,7 +1421,8 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   that made room, tries once more; otherwise it says the group's data has run out of room, keeps its
   changes and checks again every 30 minutes.
 - **What it sees.** IP addresses, group ids, how many files, their padded sizes and when, when
-  each device was let in and by which (as token hashes), and the platform and Little Browser
+  each device or recovery phrase was let in and by which (as token hashes), when the group changes
+  its key (a key file starts with a mark of its own, §8.5), and the platform and Little Browser
   release each request comes from (`x-sync-client`, `macos/159.0.8154.112-1`; sent on every
   request to the store, never to an upload or download address elsewhere). **No
   request logging**: nothing records IP addresses, group ids or paths (CloudFront and WAF logging
