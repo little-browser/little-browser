@@ -195,7 +195,7 @@
       <ul>
         <li><b>Los perfiles</b> y, en cada uno, sus <b>marcadores</b> y sus <b>espacios</b>, en el mismo orden en todos tus dispositivos.</li>
         <li><b>Las pestañas fijadas y los grupos fijados</b>, en el mismo lugar de cada espacio, con sus nombres y enlaces. Lo que muestra una pestaña fijada en este momento, y si está dormida, se queda en cada dispositivo.</li>
-        <li><b>Buscador y anuncios.</b> El buscador de cada perfil, si los sitios pueden mostrar anuncios y los sitios en los que los permitiste o bloqueaste.</li>
+        <li><b>Algunos ajustes.</b> El buscador de cada perfil, si los sitios pueden mostrar anuncios, si los vídeos en reproducción pasan a una ventana flotante y los sitios en los que permitiste o bloqueaste una cosa u otra. El tiempo que las pestañas sin usar permanecen antes de archivarse es una sola elección para todos tus dispositivos.</li>
         <li><b>Las pestañas abiertas y los grupos</b>, en el mismo lugar y orden de cada espacio, y las pestañas que el archivado automático guardó. Lo que muestra una pestaña en este momento se queda en cada dispositivo.</li>
       </ul>
       <p>También tus direcciones, los últimos 30 días del historial y, en ordenadores, tus extensiones. Cada tipo se sincroniza hasta que lo desactivas. Las contraseñas y las tarjetas de pago nunca se sincronizan: eso es tarea de tu gestor de contraseñas. Los demás ajustes se quedan en cada dispositivo.</p>
@@ -206,19 +206,20 @@
       <h2>Añadir un dispositivo</h2>
       <p>Un dispositivo muestra un código de 8 dígitos y tú lo escribes en el otro. El código funciona una sola vez, durante 10 minutos. El dispositivo que ya está en el grupo pregunta si quieres añadir el nuevo, por su nombre, y solo si dices que sí le entrega la clave del grupo, sellada para que solo el nuevo dispositivo pueda abrirla.</p>
       <p>El código es la contraseña de un intercambio de claves autenticado por contraseña (CPace): un intento fallido agota el código, y quien observe el intercambio no puede probar contraseñas contra él.</p>
+      <p>Añadir un dispositivo y unirse a un grupo piden antes la huella, la cara, el PIN o la contraseña del dispositivo, si tiene bloqueo de pantalla (en Android, desde la versión 11). Después, tus otros dispositivos te avisan de que se añadió uno nuevo, para que puedas quitarlo si no fuiste tú.</p>
 
       <h2>Cómo se cifra</h2>
       <ul>
         <li><b>En tu dispositivo, antes de que nada salga de él.</b> Cada archivo se cifra con ChaCha20-Poly1305 con su propia clave, derivada con HKDF-SHA256 a partir de la clave del grupo y una sal aleatoria.</li>
-        <li><b>La clave del grupo se queda en tus dispositivos.</b> Cuando un dispositivo se une, recibe la clave sellada con su propia clave pública X25519; nada más la transporta nunca.</li>
-        <li><b>Los archivos dicen lo menos posible.</b> Sus nombres son aleatorios, sus tamaños se rellenan hasta escalones fijos, e incluso el tipo de archivo (un cambio, una instantánea o una nota de lo que un dispositivo ha leído) va dentro del cifrado.</li>
+        <li><b>Solo tus dispositivos reciben la clave del grupo.</b> Nunca viaja sin sellar. Un dispositivo que se une la recibe sellada con su propia clave pública X25519. Cuando el grupo cambia de clave, la nueva se sella para cada dispositivo que sigue en el grupo y para tu frase de recuperación, si tienes una.</li>
+        <li><b>Los archivos dicen lo menos posible.</b> Sus nombres son aleatorios, sus tamaños se rellenan hasta escalones fijos, y si uno es un cambio, una instantánea o una nota de lo que un dispositivo ha leído va dentro del cifrado. La única excepción es un archivo que reparte una nueva clave del grupo: se puede distinguir de los demás, pero la clave que contiene va sellada.</li>
         <li><b>Piezas estándar.</b> La criptografía viene de BoringSSL, la biblioteca que usa Chrome, y se comprueba con los vectores de prueba de los propios estándares.</li>
       </ul>
 
       <h2>Qué ven nuestros servidores</h2>
       <p>Tus dispositivos se encuentran a través del almacén de sincronización de Little Browser, que guarda sus archivos cifrados y no puede leer ninguno. Funciona en Amazon Web Services, con tus archivos guardados en la UE (Irlanda).</p>
       <ul>
-        <li><b>Ve</b> las direcciones IP de tus dispositivos, qué versión de Little Browser usa cada uno y en qué sistema, un identificador aleatorio de tu grupo, cuándo se añadió cada dispositivo y desde cuál, cuántos archivos hay, sus tamaños rellenados y cuándo cambian.</li>
+        <li><b>Ve</b> las direcciones IP de tus dispositivos, qué versión de Little Browser usa cada uno y en qué sistema, un identificador aleatorio de tu grupo, cuándo se añadió cada dispositivo o frase de recuperación y desde qué dispositivo, cuándo cambia el grupo de clave, cuántos archivos hay, sus tamaños rellenados y cuándo cambian.</li>
         <li><b>Nunca ve</b> lo que contienen: ni tus marcadores, ni tus pestañas, ni tus ajustes, ni qué tipo de datos guarda un archivo, ni cuántos marcadores o pestañas tienes.</li>
         <li><b>Sin registros de peticiones.</b> Nada registra direcciones IP ni identificadores de grupo. En lugar de una cuenta, crear un grupo cuesta unos segundos de cálculo en el dispositivo, lo que encarece crear grupos en masa.</li>
         <li><b>Borrar es borrar.</b> Desactivar la sincronización en tu último dispositivo borra los archivos de tu grupo, y lo mismo ocurre si pasa un año sin que ninguno de tus dispositivos se conecte.</li>
@@ -230,9 +231,11 @@
 
       <h2>Quitar un dispositivo</h2>
       <p>Cualquier dispositivo del grupo puede quitar a otro, como un teléfono perdido. Ese dispositivo pierde al instante el acceso a los archivos del grupo, y los demás pasan a una clave nueva, así que no puede leer nada de lo que se sincronice después. Conserva lo que ya tenía, así que borra un dispositivo perdido con Find My o Find My Device. Desactivar la sincronización en un dispositivo hace que deje de sincronizar y conserva todo lo que tiene.</p>
+      <p>Quitar un dispositivo también anula tu frase de recuperación, porque quien tenga ese dispositivo podría haber creado una en él. Crea una frase nueva después.</p>
 
       <h2>Si pierdes todos tus dispositivos</h2>
       <p>Cada dispositivo guarda todos tus datos sincronizados y las claves, así que perder uno no hace perder nada. Por si los pierdes todos, crea una frase de recuperación al activar la sincronización, o más tarde en Ajustes → Sincronización: 24 palabras para anotar y guardar en un lugar seguro. Escríbelas en un dispositivo nuevo y recuperará todo lo que sincronizaste. Quien tenga las palabras puede leerlo, así que no las compartas. Sin frase, perder todos los dispositivos significa perder los datos sincronizados: nunca guardamos nada con lo que podamos restaurarlos.</p>
+      <p>Crear una frase y restaurar con ella piden el mismo desbloqueo que añadir un dispositivo, y tus otros dispositivos te avisan en ambos casos. Una frase deja de funcionar cuando creas otra, la quitas o quitas un dispositivo de la sincronización. También deja de funcionar cuando nuestros servidores borran tus archivos: tras un año en el que ninguno de tus dispositivos se conecte, o cuando desactivas la sincronización en el último.</p>
 
       <h2>Disponibilidad</h2>
       <p>Cada función está pensada para llegar a todas las plataformas. Así está hoy la sincronización.</p>

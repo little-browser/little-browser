@@ -195,7 +195,7 @@
       <ul>
         <li><b>Les profils</b> et, dans chacun, ses <b>favoris</b> et ses <b>espaces</b>, dans le même ordre sur tous vos appareils.</li>
         <li><b>Les onglets épinglés et les groupes épinglés</b>, à la même place dans chaque espace, avec leurs noms et leurs liens. Ce qu’affiche un onglet épinglé à cet instant, et s’il est en veille, reste propre à chaque appareil.</li>
-        <li><b>Moteur de recherche et publicités.</b> Le moteur de recherche de chaque profil, si les sites peuvent afficher des publicités, et les sites où vous les avez autorisées ou bloquées.</li>
+        <li><b>Quelques réglages.</b> Le moteur de recherche de chaque profil, si les sites peuvent afficher des publicités, si les vidéos en cours de lecture passent dans une fenêtre flottante, et les sites où vous avez autorisé ou bloqué l’un ou l’autre. Le délai avant l’archivage des onglets inutilisés est un choix unique pour tous vos appareils.</li>
         <li><b>Les onglets ouverts et les groupes</b>, à la même place et dans le même ordre dans chaque espace, ainsi que les onglets rangés par l’archivage automatique. Ce qu’affiche un onglet à cet instant reste propre à chaque appareil.</li>
       </ul>
       <p>Aussi vos adresses, les 30 derniers jours d’historique et, sur ordinateur, vos extensions. Chaque type se synchronise jusqu’à ce que vous le désactiviez. Les mots de passe et les cartes de paiement ne se synchronisent jamais : c’est le rôle de votre gestionnaire de mots de passe. Les autres réglages restent sur chaque appareil.</p>
@@ -206,19 +206,20 @@
       <h2>Ajouter un appareil</h2>
       <p>Un appareil affiche un code à 8 chiffres, que vous saisissez sur l’autre. Le code ne sert qu’une fois, pendant 10 minutes. L’appareil déjà dans le groupe demande s’il faut ajouter le nouveau, en l’appelant par son nom, et ce n’est qu’après un oui qu’il lui remet la clé du groupe, scellée pour que seul le nouvel appareil puisse l’ouvrir.</p>
       <p>Ce code est le mot de passe d’un échange de clés authentifié par mot de passe (CPace) : un essai erroné épuise le code, et quelqu’un qui observe l’échange ne peut pas tester de suppositions contre lui.</p>
+      <p>Ajouter un appareil et rejoindre un groupe demandent d’abord l’empreinte, le visage, le code PIN ou le mot de passe de l’appareil, s’il a un verrouillage d’écran (sur Android, à partir de la version 11). Vos autres appareils vous signalent ensuite qu’un nouvel appareil a été ajouté, pour que vous puissiez le retirer si ce n’était pas vous.</p>
 
       <h2>Comment c’est chiffré</h2>
       <ul>
         <li><b>Sur votre appareil, avant que quoi que ce soit n’en sorte.</b> Chaque fichier est chiffré avec ChaCha20-Poly1305 sous sa propre clé, dérivée avec HKDF-SHA256 de la clé du groupe et d’un sel aléatoire.</li>
-        <li><b>La clé du groupe reste sur vos appareils.</b> Quand un appareil rejoint le groupe, il reçoit la clé scellée avec sa propre clé publique X25519 ; rien d’autre ne la transporte jamais.</li>
-        <li><b>Les fichiers en disent le moins possible.</b> Leurs noms sont aléatoires, leurs tailles sont complétées jusqu’à des paliers fixes, et même leur nature (une modification, un instantané ou une note de ce qu’un appareil a lu) se trouve à l’intérieur du chiffrement.</li>
+        <li><b>Seuls vos appareils reçoivent la clé du groupe.</b> Elle ne voyage jamais sans être scellée. Un appareil qui rejoint le groupe la reçoit scellée avec sa propre clé publique X25519. Quand le groupe change de clé, la nouvelle est scellée pour chaque appareil encore dans le groupe, et pour votre phrase de récupération si vous en avez une.</li>
+        <li><b>Les fichiers en disent le moins possible.</b> Leurs noms sont aléatoires, leurs tailles sont complétées jusqu’à des paliers fixes, et le fait qu’il s’agisse d’une modification, d’un instantané ou d’une note de ce qu’un appareil a lu se trouve à l’intérieur du chiffrement. Seule exception : un fichier qui distribue une nouvelle clé du groupe se distingue des autres, mais la clé qu’il contient est scellée.</li>
         <li><b>Des briques standard.</b> La cryptographie vient de BoringSSL, la bibliothèque qu’utilise Chrome, et elle est vérifiée avec les vecteurs de test des normes elles-mêmes.</li>
       </ul>
 
       <h2>Ce que voient nos serveurs</h2>
       <p>Vos appareils se retrouvent via le stockage de synchronisation de Little Browser, qui conserve leurs fichiers chiffrés et ne peut en lire aucun. Il tourne sur Amazon Web Services, et vos fichiers sont conservés dans l’UE (Irlande).</p>
       <ul>
-        <li><b>Il voit</b> les adresses IP de vos appareils, la version de Little Browser de chacun et son système, un identifiant aléatoire pour votre groupe, quand chaque appareil y a été ajouté et par lequel, le nombre de fichiers, leurs tailles complétées et le moment où ils changent.</li>
+        <li><b>Il voit</b> les adresses IP de vos appareils, la version de Little Browser de chacun et son système, un identifiant aléatoire pour votre groupe, quand chaque appareil ou phrase de récupération y a été ajouté et par quel appareil, quand le groupe change de clé, le nombre de fichiers, leurs tailles complétées et le moment où ils changent.</li>
         <li><b>Il ne voit jamais</b> leur contenu : ni vos favoris, ni vos onglets, ni vos réglages, ni le type de données d’un fichier, ni le nombre de vos favoris ou de vos onglets.</li>
         <li><b>Aucun journal des requêtes.</b> Rien n’enregistre les adresses IP ni les identifiants de groupe. À la place d’un compte, créer un groupe demande quelques secondes de calcul sur l’appareil, ce qui rend coûteuse la création de groupes en masse.</li>
         <li><b>Supprimer, c’est supprimer.</b> Désactiver la synchronisation sur votre dernier appareil supprime les fichiers de votre groupe, tout comme une année sans qu’aucun de vos appareils ne se connecte.</li>
@@ -230,9 +231,11 @@
 
       <h2>Retirer un appareil</h2>
       <p>N’importe quel appareil du groupe peut en retirer un autre, par exemple un téléphone perdu. Cet appareil perd aussitôt l’accès aux fichiers du groupe, et les autres passent à une nouvelle clé : il ne peut donc rien lire de ce qui est synchronisé ensuite. Il garde ce qu’il avait déjà ; effacez donc un appareil perdu avec Find My ou Find My Device. Désactiver la synchronisation sur un appareil arrête sa synchronisation et conserve tout ce qu’il contient.</p>
+      <p>Retirer un appareil met aussi fin à votre phrase de récupération, car la personne qui détient cet appareil a pu en créer une dessus. Créez ensuite une nouvelle phrase.</p>
 
       <h2>Si vous perdez tous vos appareils</h2>
       <p>Chaque appareil contient toutes vos données synchronisées et les clés : en perdre un ne fait rien perdre. Au cas où vous les perdriez tous, créez une phrase de récupération en activant la synchronisation, ou plus tard dans Paramètres → Synchronisation : 24 mots à noter et à garder en lieu sûr. Saisissez-les sur un nouvel appareil et il récupère tout ce que vous avez synchronisé. Quiconque a ces mots peut le lire, alors ne les partagez pas. Sans phrase, perdre tous vos appareils fait perdre les données synchronisées : nous ne gardons jamais rien qui permettrait de les restaurer.</p>
+      <p>Créer une phrase, comme restaurer avec elle, demande le même déverrouillage que l’ajout d’un appareil, et vos autres appareils vous signalent les deux. Une phrase cesse de fonctionner quand vous en créez une nouvelle, la supprimez ou retirez un appareil de la synchronisation. Elle cesse aussi de fonctionner quand nos serveurs suppriment vos fichiers : après un an sans connexion d’aucun de vos appareils, ou quand vous désactivez la synchronisation sur le dernier.</p>
 
       <h2>Disponibilité</h2>
       <p>Chaque fonctionnalité est destinée à toutes les plateformes. Voici où en est la synchronisation aujourd’hui.</p>

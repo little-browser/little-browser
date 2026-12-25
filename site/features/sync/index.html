@@ -193,7 +193,7 @@
       <ul>
         <li><b>Profiles</b>, and in each one its <b>bookmarks</b> and its <b>spaces</b>, in the same order on every device.</li>
         <li><b>Pinned tabs and pinned groups</b>, in the same place in each space, with their names and links. What a pinned tab shows right now, and whether it sleeps, stays on each device.</li>
-        <li><b>Search engine and ads.</b> Each profile's search engine, whether sites can show ads, and the sites where you allowed or blocked them.</li>
+        <li><b>A few settings.</b> Each profile's search engine, whether sites can show ads, whether playing videos pop out, and the sites where you allowed or blocked either. How long unused tabs stay before they're archived is one choice for all your devices.</li>
         <li><b>Open tabs and groups</b>, in the same place and order in each space, and the tabs auto-archive put away. What a tab shows right now stays on each device.</li>
       </ul>
       <p>Also your addresses, the last 30 days of history and, on computers, your extensions. Each kind syncs until you turn it off. Passwords and payment cards never sync: that's your password manager's job. Other settings stay on each device.</p>
@@ -204,19 +204,20 @@
       <h2>Adding a device</h2>
       <p>One device shows an 8-digit code and you type it on the other. The code works once, for 10 minutes. The device already in the group asks whether to add the new one, by name, and only on yes does it hand over the group's key, sealed so that only the new device can open it.</p>
       <p>The code is the password of a password-authenticated key exchange (CPace): a wrong guess uses the code up, and someone watching the exchange can't test guesses against it.</p>
+      <p>Adding and joining first ask for the device's fingerprint, face, PIN or password, if it has a screen lock (on Android, from version 11). Your other devices then tell you that a new one was added, so you can remove it if it wasn't you.</p>
 
       <h2>How it's encrypted</h2>
       <ul>
         <li><b>On your device, before anything leaves it.</b> Each file is encrypted with ChaCha20-Poly1305 under its own key, derived with HKDF-SHA256 from the group's key and a random salt.</li>
-        <li><b>The group's key stays on your devices.</b> When a device joins, it gets the key sealed to its own X25519 public key; nothing else ever carries it.</li>
-        <li><b>Files say as little as possible.</b> Their names are random, their sizes are padded to fixed steps, and even what kind of file one is (a change, a snapshot or a note of what a device has read) is inside the encryption.</li>
+        <li><b>Only your devices get the group's key.</b> It never travels unsealed. A joining device gets it sealed to its own X25519 public key. When the group changes its key, the new one is sealed to each device still in the group, and to your recovery phrase if you have one.</li>
+        <li><b>Files say as little as possible.</b> Their names are random, their sizes are padded to fixed steps, and whether one is a change, a snapshot or a note of what a device has read is inside the encryption. The one exception is a file that hands out a new group key: it can be told from the rest, but the key in it is sealed.</li>
         <li><b>Standard building blocks.</b> The cryptography comes from BoringSSL, the library Chrome uses, and is checked against the standards' own test vectors.</li>
       </ul>
 
       <h2>What our servers see</h2>
       <p>Your devices meet through Little Browser's sync store, which keeps their encrypted files and can read none of them. It runs on Amazon Web Services, with your files kept in the EU (Ireland).</p>
       <ul>
-        <li><b>It sees</b> your devices' IP addresses, which version of Little Browser each runs and on which system, a random id for your group, when each device was added to it and by which one, how many files there are, their padded sizes and when they change.</li>
+        <li><b>It sees</b> your devices' IP addresses, which version of Little Browser each runs and on which system, a random id for your group, when each device or recovery phrase was added to it and by which device, when the group changes its key, how many files there are, their padded sizes and when they change.</li>
         <li><b>It never sees</b> what's in them: not your bookmarks, tabs or settings, not what kind of data a file holds, and not how many bookmarks or tabs you have.</li>
         <li><b>No request logs.</b> Nothing records IP addresses or group ids. Instead of an account, starting a group costs a few seconds of computing on the device, which makes creating groups in bulk expensive.</li>
         <li><b>Deleting is deleting.</b> Turning sync off on your last device deletes your group's files, and so does a year in which none of your devices connects.</li>
@@ -228,9 +229,11 @@
 
       <h2>Removing a device</h2>
       <p>Any device in the group can remove another, such as a lost phone. That device loses access to the group's files at once, and the others move to a new key, so it can't read anything synced after that. It keeps what it already had, so erase a lost device with Find My or Find My Device. Turning sync off on a device stops it syncing and keeps everything on it.</p>
+      <p>Removing a device also ends your recovery phrase, because whoever has that device could have made one on it. Make a new phrase afterwards.</p>
 
       <h2>If you lose every device</h2>
       <p>Each device holds all your synced data and the keys, so losing one loses nothing. For losing them all, make a recovery phrase when you turn sync on, or later in Settings → Sync: 24 words to write down and keep somewhere safe. Type them on a new device and it gets back everything you synced. Anyone with the words can read it, so don't share them. Without a phrase, losing every device loses the synced data: we never hold anything we could restore it from.</p>
+      <p>Making a phrase, and restoring from it, ask for the same unlock as adding a device, and your other devices tell you about both. A phrase stops working when you make a new one, remove it or remove a device from sync. It also stops once our servers delete your files: after a year in which none of your devices connects, or when you turn sync off on the last one.</p>
 
       <h2>Availability</h2>
       <p>Every feature is meant to reach every platform. This is where Sync is today.</p>

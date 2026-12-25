@@ -195,7 +195,7 @@
       <ul>
         <li><b>Profile</b> und in jedem davon seine <b>Lesezeichen</b> und seine <b>Spaces</b>, auf jedem Gerät in derselben Reihenfolge.</li>
         <li><b>Angeheftete Tabs und angeheftete Gruppen</b>, an derselben Stelle in jedem Space, mit ihren Namen und Links. Was ein angehefteter Tab gerade anzeigt und ob er schläft, bleibt auf dem jeweiligen Gerät.</li>
-        <li><b>Suchmaschine und Werbung.</b> Die Suchmaschine jedes Profils, ob Websites Werbung zeigen dürfen, und die Websites, auf denen du sie erlaubt oder blockiert hast.</li>
+        <li><b>Einige Einstellungen.</b> Die Suchmaschine jedes Profils, ob Websites Werbung zeigen dürfen, ob laufende Videos in ein schwebendes Fenster wechseln, und die Websites, auf denen du das eine oder andere erlaubt oder blockiert hast. Wie lange ungenutzte Tabs bleiben, bevor sie archiviert werden, ist eine gemeinsame Einstellung für alle deine Geräte.</li>
         <li><b>Offene Tabs und Gruppen</b>, an derselben Stelle und in derselben Reihenfolge in jedem Space, und die Tabs, die das automatische Archivieren weggeräumt hat. Was ein Tab gerade anzeigt, bleibt auf dem jeweiligen Gerät.</li>
       </ul>
       <p>Außerdem deine Adressen, die letzten 30 Tage Verlauf und auf Computern deine Erweiterungen. Jede Art wird synchronisiert, bis du sie ausschaltest. Passwörter und Zahlungskarten werden nie synchronisiert: Das ist Aufgabe deines Passwortmanagers. Andere Einstellungen bleiben auf dem jeweiligen Gerät.</p>
@@ -206,19 +206,20 @@
       <h2>Ein Gerät hinzufügen</h2>
       <p>Ein Gerät zeigt einen 8-stelligen Code, und du tippst ihn auf dem anderen ein. Der Code funktioniert einmal, 10 Minuten lang. Das Gerät, das schon in der Gruppe ist, fragt mit dem Namen des neuen Geräts, ob es hinzugefügt werden soll, und erst nach einem Ja übergibt es den Schlüssel der Gruppe, so versiegelt, dass nur das neue Gerät ihn öffnen kann.</p>
       <p>Der Code ist das Passwort eines passwortauthentifizierten Schlüsselaustauschs (CPace): Ein falscher Versuch verbraucht den Code, und wer den Austausch beobachtet, kann keine Vermutungen daran ausprobieren.</p>
+      <p>Hinzufügen und Beitreten verlangen zuerst Fingerabdruck, Gesicht, PIN oder Passwort des Geräts, wenn es eine Bildschirmsperre hat (unter Android ab Version 11). Deine anderen Geräte melden dir dann, dass ein neues hinzugefügt wurde, damit du es entfernen kannst, wenn du es nicht warst.</p>
 
       <h2>Wie verschlüsselt wird</h2>
       <ul>
         <li><b>Auf deinem Gerät, bevor irgendetwas es verlässt.</b> Jede Datei wird mit ChaCha20-Poly1305 unter einem eigenen Schlüssel verschlüsselt, der mit HKDF-SHA256 aus dem Schlüssel der Gruppe und einem zufälligen Salt abgeleitet wird.</li>
-        <li><b>Der Schlüssel der Gruppe bleibt auf deinen Geräten.</b> Tritt ein Gerät bei, erhält es den Schlüssel versiegelt mit seinem eigenen öffentlichen X25519-Schlüssel; sonst transportiert ihn nie etwas.</li>
-        <li><b>Dateien verraten so wenig wie möglich.</b> Ihre Namen sind zufällig, ihre Größen werden auf feste Stufen aufgefüllt, und selbst die Art einer Datei (eine Änderung, ein Snapshot oder ein Vermerk, was ein Gerät gelesen hat) steckt in der Verschlüsselung.</li>
+        <li><b>Nur deine Geräte erhalten den Schlüssel der Gruppe.</b> Er wird nie unversiegelt übertragen. Ein beitretendes Gerät erhält ihn versiegelt mit seinem eigenen öffentlichen X25519-Schlüssel. Wechselt die Gruppe ihren Schlüssel, wird der neue für jedes Gerät versiegelt, das noch in der Gruppe ist, und für deine Wiederherstellungsphrase, falls du eine hast.</li>
+        <li><b>Dateien verraten so wenig wie möglich.</b> Ihre Namen sind zufällig, ihre Größen werden auf feste Stufen aufgefüllt, und ob eine Datei eine Änderung, ein Snapshot oder ein Vermerk ist, was ein Gerät gelesen hat, steckt in der Verschlüsselung. Die einzige Ausnahme ist eine Datei, die einen neuen Schlüssel der Gruppe verteilt: Sie lässt sich von den anderen unterscheiden, aber der Schlüssel darin ist versiegelt.</li>
         <li><b>Standardbausteine.</b> Die Kryptografie stammt aus BoringSSL, der Bibliothek, die Chrome verwendet, und wird mit den Testvektoren der Standards selbst geprüft.</li>
       </ul>
 
       <h2>Was unsere Server sehen</h2>
       <p>Deine Geräte treffen sich über den Sync-Speicher von Little Browser, der ihre verschlüsselten Dateien aufbewahrt und keine davon lesen kann. Er läuft bei Amazon Web Services, und deine Dateien liegen in der EU (Irland).</p>
       <ul>
-        <li><b>Er sieht</b> die IP-Adressen deiner Geräte, welche Version von Little Browser jedes nutzt und auf welchem System, eine zufällige ID deiner Gruppe, wann und von welchem Gerät jedes hinzugefügt wurde, wie viele Dateien es gibt, ihre aufgefüllten Größen und wann sie sich ändern.</li>
+        <li><b>Er sieht</b> die IP-Adressen deiner Geräte, welche Version von Little Browser jedes nutzt und auf welchem System, eine zufällige ID deiner Gruppe, wann und von welchem Gerät jedes Gerät oder jede Wiederherstellungsphrase hinzugefügt wurde, wann die Gruppe ihren Schlüssel wechselt, wie viele Dateien es gibt, ihre aufgefüllten Größen und wann sie sich ändern.</li>
         <li><b>Er sieht nie</b>, was darin steht: weder deine Lesezeichen, Tabs oder Einstellungen noch welche Art von Daten eine Datei enthält oder wie viele Lesezeichen oder Tabs du hast.</li>
         <li><b>Keine Anfrageprotokolle.</b> Nichts zeichnet IP-Adressen oder Gruppen-IDs auf. Statt eines Kontos kostet das Anlegen einer Gruppe ein paar Sekunden Rechenzeit auf dem Gerät, was das massenhafte Anlegen von Gruppen teuer macht.</li>
         <li><b>Löschen heißt löschen.</b> Schaltest du die Synchronisierung auf deinem letzten Gerät aus, werden die Dateien deiner Gruppe gelöscht, ebenso nach einem Jahr, in dem sich keines deiner Geräte verbindet.</li>
@@ -230,9 +231,11 @@
 
       <h2>Ein Gerät entfernen</h2>
       <p>Jedes Gerät in der Gruppe kann ein anderes entfernen, etwa ein verlorenes Telefon. Dieses Gerät verliert sofort den Zugriff auf die Dateien der Gruppe, und die anderen wechseln zu einem neuen Schlüssel, sodass es nichts mehr lesen kann, was danach synchronisiert wird. Was es schon hat, behält es, also lösche ein verlorenes Gerät mit Find My oder Find My Device. Schaltest du die Synchronisierung auf einem Gerät aus, hört es auf zu synchronisieren und behält alles, was darauf ist.</p>
+      <p>Wenn du ein Gerät entfernst, endet auch deine Wiederherstellungsphrase, denn wer das Gerät hat, könnte darauf eine erstellt haben. Erstelle danach eine neue Phrase.</p>
 
       <h2>Wenn du alle Geräte verlierst</h2>
       <p>Jedes Gerät hat alle deine synchronisierten Daten und die Schlüssel, ein verlorenes Gerät kostet also nichts. Für den Fall, dass du alle verlierst, erstelle beim Einschalten der Synchronisierung oder später unter Einstellungen → Synchronisierung eine Wiederherstellungsphrase: 24 Wörter, die du aufschreibst und sicher aufbewahrst. Gib sie auf einem neuen Gerät ein, und es bekommt alles zurück, was du synchronisiert hast. Wer die Wörter hat, kann es lesen, also gib sie nicht weiter. Ohne Phrase sind die synchronisierten Daten weg, wenn du alle Geräte verlierst: Wir haben nie etwas, woraus wir sie wiederherstellen könnten.</p>
+      <p>Eine Phrase zu erstellen und mit ihr wiederherzustellen verlangt dieselbe Entsperrung wie das Hinzufügen eines Geräts, und deine anderen Geräte melden dir beides. Eine Phrase funktioniert nicht mehr, wenn du eine neue erstellst, sie entfernst oder ein Gerät aus der Synchronisierung entfernst. Sie funktioniert auch nicht mehr, sobald unsere Server deine Dateien löschen: nach einem Jahr, in dem sich keines deiner Geräte verbindet, oder wenn du die Synchronisierung auf dem letzten ausschaltest.</p>
 
       <h2>Verfügbarkeit</h2>
       <p>Jede Funktion soll jede Plattform erreichen. So steht es heute um die Synchronisierung.</p>

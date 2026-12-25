@@ -195,7 +195,7 @@
       <ul>
         <li><b>Hồ sơ</b>, và trong mỗi hồ sơ là <b>dấu trang</b> và <b>không gian</b> của nó, theo cùng một thứ tự trên mọi thiết bị.</li>
         <li><b>Tab đã ghim và nhóm đã ghim</b>, ở cùng vị trí trong mỗi không gian, kèm tên và liên kết. Một tab đã ghim đang hiển thị gì, và nó có đang ngủ hay không, thì riêng trên từng thiết bị.</li>
-        <li><b>Công cụ tìm kiếm và quảng cáo.</b> Công cụ tìm kiếm của mỗi hồ sơ, việc các trang có được hiển thị quảng cáo hay không, và những trang mà bạn đã cho phép hoặc chặn quảng cáo.</li>
+        <li><b>Một số cài đặt.</b> Công cụ tìm kiếm của mỗi hồ sơ, việc các trang có được hiển thị quảng cáo hay không, video đang phát có bật ra cửa sổ nổi hay không, và những trang mà bạn đã cho phép hoặc chặn một trong hai điều đó. Thời gian giữ các thẻ không dùng trước khi lưu trữ là một lựa chọn chung cho mọi thiết bị của bạn.</li>
         <li><b>Tab đang mở và nhóm</b>, ở cùng vị trí và thứ tự trong mỗi không gian, cùng các tab mà tính năng tự lưu trữ đã cất đi. Một tab đang hiển thị gì thì riêng trên từng thiết bị.</li>
       </ul>
       <p>Ngoài ra còn có địa chỉ của bạn, lịch sử 30 ngày gần nhất và, trên máy tính, các tiện ích mở rộng. Mỗi loại được đồng bộ cho đến khi bạn tắt nó. Mật khẩu và thẻ thanh toán không bao giờ được đồng bộ: đó là việc của trình quản lý mật khẩu. Các cài đặt khác ở lại trên từng thiết bị.</p>
@@ -206,19 +206,20 @@
       <h2>Thêm thiết bị</h2>
       <p>Một thiết bị hiển thị mã 8 chữ số và bạn gõ mã đó trên thiết bị kia. Mã chỉ dùng được một lần, trong 10 phút. Thiết bị đã ở trong nhóm hỏi có thêm thiết bị mới hay không, kèm tên của nó, và chỉ khi bạn đồng ý mới trao khóa của nhóm, được niêm phong sao cho chỉ thiết bị mới mở được.</p>
       <p>Mã này là mật khẩu của một giao thức trao đổi khóa xác thực bằng mật khẩu (CPace): đoán sai một lần là mã hết hiệu lực, và người theo dõi quá trình trao đổi không thể thử đoán mã.</p>
+      <p>Việc thêm thiết bị và tham gia nhóm trước tiên yêu cầu vân tay, khuôn mặt, mã PIN hoặc mật khẩu của thiết bị, nếu thiết bị có khóa màn hình (trên Android, từ phiên bản 11). Sau đó các thiết bị khác của bạn báo rằng có thiết bị mới được thêm, để bạn gỡ nó nếu đó không phải là bạn.</p>
 
       <h2>Cách mã hóa</h2>
       <ul>
         <li><b>Trên thiết bị của bạn, trước khi bất cứ thứ gì rời khỏi nó.</b> Mỗi tệp được mã hóa bằng ChaCha20-Poly1305 với khóa riêng, được dẫn xuất bằng HKDF-SHA256 từ khóa của nhóm và một giá trị salt ngẫu nhiên.</li>
-        <li><b>Khóa của nhóm chỉ ở trên các thiết bị của bạn.</b> Khi một thiết bị tham gia, nó nhận khóa được niêm phong bằng khóa công khai X25519 của chính nó; ngoài ra không có gì khác từng mang khóa này.</li>
-        <li><b>Tệp tiết lộ càng ít càng tốt.</b> Tên tệp là ngẫu nhiên, kích thước được độn lên theo các bậc cố định, và ngay cả loại tệp (một thay đổi, một bản chụp nhanh hay một ghi chú về những gì thiết bị đã đọc) cũng nằm bên trong lớp mã hóa.</li>
+        <li><b>Chỉ các thiết bị của bạn nhận được khóa của nhóm.</b> Khóa không bao giờ được truyền đi khi chưa niêm phong. Thiết bị tham gia nhận khóa được niêm phong bằng khóa công khai X25519 của chính nó. Khi nhóm đổi khóa, khóa mới được niêm phong cho từng thiết bị còn trong nhóm, và cho cụm từ khôi phục của bạn nếu có.</li>
+        <li><b>Tệp tiết lộ càng ít càng tốt.</b> Tên tệp là ngẫu nhiên, kích thước được độn lên theo các bậc cố định, và việc một tệp là một thay đổi, một bản chụp nhanh hay một ghi chú về những gì thiết bị đã đọc nằm bên trong lớp mã hóa. Ngoại lệ duy nhất là tệp phân phát khóa mới của nhóm: có thể phân biệt nó với các tệp khác, nhưng khóa trong đó được niêm phong.</li>
         <li><b>Những khối xây dựng tiêu chuẩn.</b> Phần mật mã lấy từ BoringSSL, thư viện mà Chrome dùng, và được kiểm tra bằng chính các bộ vectơ thử nghiệm của tiêu chuẩn.</li>
       </ul>
 
       <h2>Máy chủ của chúng tôi thấy gì</h2>
       <p>Các thiết bị của bạn gặp nhau qua kho đồng bộ của Little Browser, nơi lưu các tệp đã mã hóa của chúng và không đọc được tệp nào. Kho chạy trên Amazon Web Services, với các tệp của bạn được lưu ở EU (Ireland).</p>
       <ul>
-        <li><b>Nó thấy</b> địa chỉ IP của các thiết bị, phiên bản Little Browser mà mỗi thiết bị chạy và trên hệ thống nào, một mã định danh ngẫu nhiên cho nhóm của bạn, mỗi thiết bị được thêm vào khi nào và bởi thiết bị nào, số lượng tệp, kích thước đã độn của chúng và thời điểm chúng thay đổi.</li>
+        <li><b>Nó thấy</b> địa chỉ IP của các thiết bị, phiên bản Little Browser mà mỗi thiết bị chạy và trên hệ thống nào, một mã định danh ngẫu nhiên cho nhóm của bạn, mỗi thiết bị hoặc cụm từ khôi phục được thêm vào khi nào và bởi thiết bị nào, thời điểm nhóm đổi khóa, số lượng tệp, kích thước đã độn của chúng và thời điểm chúng thay đổi.</li>
         <li><b>Nó không bao giờ thấy</b> nội dung bên trong: không thấy dấu trang, tab hay cài đặt của bạn, không biết một tệp chứa loại dữ liệu gì, và không biết bạn có bao nhiêu dấu trang hay tab.</li>
         <li><b>Không có nhật ký yêu cầu.</b> Không có gì ghi lại địa chỉ IP hay mã định danh nhóm. Thay cho tài khoản, việc tạo một nhóm tốn vài giây tính toán trên thiết bị, khiến việc tạo nhóm hàng loạt trở nên tốn kém.</li>
         <li><b>Xóa là xóa.</b> Tắt đồng bộ trên thiết bị cuối cùng của bạn sẽ xóa các tệp của nhóm, và một năm không có thiết bị nào của bạn kết nối cũng vậy.</li>
@@ -230,9 +231,11 @@
 
       <h2>Gỡ một thiết bị</h2>
       <p>Bất kỳ thiết bị nào trong nhóm cũng có thể gỡ một thiết bị khác, chẳng hạn một chiếc điện thoại bị mất. Thiết bị đó mất quyền truy cập vào các tệp của nhóm ngay lập tức, và các thiết bị còn lại chuyển sang khóa mới, nên nó không đọc được gì được đồng bộ sau đó. Nó vẫn giữ những gì đã có, vì vậy hãy xóa dữ liệu thiết bị bị mất bằng Find My hoặc Find My Device. Tắt đồng bộ trên một thiết bị sẽ dừng đồng bộ trên đó và giữ nguyên mọi thứ trên thiết bị.</p>
+      <p>Gỡ một thiết bị cũng làm cụm từ khôi phục của bạn hết hiệu lực, vì người đang giữ thiết bị đó có thể đã tạo một cụm từ trên đó. Sau đó hãy tạo cụm từ mới.</p>
 
       <h2>Nếu bạn mất mọi thiết bị</h2>
       <p>Mỗi thiết bị giữ toàn bộ dữ liệu đã đồng bộ và các khóa, nên mất một thiết bị không mất gì cả. Phòng khi mất tất cả, hãy tạo một cụm từ khôi phục khi bật đồng bộ, hoặc sau đó trong Cài đặt → Đồng bộ: 24 từ để ghi lại và cất ở nơi an toàn. Nhập chúng trên một thiết bị mới và nó sẽ lấy lại mọi thứ bạn đã đồng bộ. Ai có các từ này đều đọc được dữ liệu, nên đừng chia sẻ chúng. Không có cụm từ, mất mọi thiết bị nghĩa là mất dữ liệu đã đồng bộ: chúng tôi không bao giờ giữ thứ gì có thể dùng để khôi phục nó.</p>
+      <p>Việc tạo cụm từ và khôi phục bằng cụm từ yêu cầu mở khóa giống như khi thêm thiết bị, và các thiết bị khác của bạn báo cho bạn biết cả hai. Cụm từ ngừng hoạt động khi bạn tạo cụm từ mới, xóa nó hoặc gỡ một thiết bị khỏi đồng bộ. Nó cũng ngừng hoạt động khi máy chủ của chúng tôi xóa các tệp của bạn: sau một năm không có thiết bị nào của bạn kết nối, hoặc khi bạn tắt đồng bộ trên thiết bị cuối cùng.</p>
 
       <h2>Tình trạng hỗ trợ</h2>
       <p>Mọi tính năng đều được dự định có mặt trên mọi nền tảng. Đây là tình trạng hiện tại của Đồng bộ.</p>
