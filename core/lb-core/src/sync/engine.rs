@@ -488,6 +488,8 @@ pub struct Engine {
     /// from then on the group knows of it, and an epoch's key file not sealed to it means it was
     /// removed. `None` for a device just let in, until then.
     known_at: Option<u64>,
+    /// Since when this device has seen that the group knows of it (wall clock).
+    known_since: Option<u64>,
     /// The same by the key the file was written under: one that landed after its key was replaced
     /// is refused by the others, so it tells them nothing of this device.
     known_under: BTreeMap<Key, u64>,
@@ -619,6 +621,7 @@ impl Engine {
             read_unreadable: false,
             admitter: None,
             known_at: Some(0),
+            known_since: Some(0),
             known_under: BTreeMap::new(),
             waiting_since: None,
             strange: None,
@@ -685,6 +688,7 @@ impl Engine {
         engine.keys = KeyRing::welcomed(keys)?;
         engine.admitter = admitter;
         engine.known_at = None;
+        engine.known_since = None;
         Some(engine)
     }
 
@@ -1635,6 +1639,13 @@ impl Engine {
     /// Whether every device of the group reads compressed files: only then does this one write
     /// them. A device whose record doesn't say (one from before them, or one just admitted
     /// whose own record hasn't come yet) reads only plain ones.
+    /// The time that a wait starts at and is measured by, at wall-clock `now`: the store's where it
+    /// said one, so that neither a clock set right meanwhile nor one that is behind changes how long
+    /// the wait is.
+    fn time_now(&self, now: u64) -> u64 {
+        self.store_time.unwrap_or(now)
+    }
+
     fn group_reads_compressed(&self) -> bool {
         self.group_reads(COMPRESSED_FILE_VERSION)
     }
@@ -2049,8 +2060,8 @@ impl Engine {
     /// [`Engine::awaits_group`], up to `at_most` after the group knew of this device.
     fn awaits_group_for(&self, at_most: u64, now: u64) -> bool {
         let long_known = self
-            .known()
-            .is_some_and(|at| self.age_from(now) >= at.saturating_add(at_most));
+            .known_since
+            .is_some_and(|since| self.time_now(now) >= since.saturating_add(at_most));
         let mut devices = self.records.records().filter(|r| r.kind == Kind::Device);
         self.was_let_in()
             && (devices.all(|r| r.id == self.device())
@@ -3200,7 +3211,7 @@ impl Engine {
         if !owed && (known_to_writer || self.admitter.is_none()) {
             return Received::Removed;
         }
-        let since = self.age_from(now);
+        let since = self.time_now(now);
         self.waiting_since.get_or_insert(since);
         Received::Read
     }
@@ -3352,7 +3363,7 @@ impl Engine {
         }
         let too_long = self
             .waiting_since
-            .is_some_and(|since| self.age_from(now).saturating_sub(since) > KEY_WAIT_MILLIS);
+            .is_some_and(|since| self.time_now(now).saturating_sub(since) > KEY_WAIT_MILLIS);
         let may_come = self.is_owed_a_key() || self.admitter_in_group();
         self.keys.lacking().is_some() && (too_long || !may_come)
     }
@@ -3570,8 +3581,12 @@ impl Engine {
         let since = since.map_or(now, |(_, since)| since.min(now));
         self.in_use_since = Some((current, since));
         if self.keys.lacking().is_some() {
-            let since = self.age_from(now);
+            let since = self.time_now(now);
             self.waiting_since.get_or_insert(since);
+        }
+        if self.known().is_some() {
+            let since = self.time_now(now);
+            self.known_since.get_or_insert(since);
         }
         self.forget_phrase(now);
         if !self.read_to_the_end() {
@@ -3701,7 +3716,7 @@ impl Engine {
     fn replace_key(&mut self, crypto: &dyn Crypto, now: u64) -> Option<Outgoing> {
         let waited = self
             .waiting_since
-            .is_some_and(|since| self.age_from(now).saturating_sub(since) >= MARKER_MIN_MILLIS);
+            .is_some_and(|since| self.time_now(now).saturating_sub(since) >= MARKER_MIN_MILLIS);
         if self.leaving || !waited {
             return None;
         }
@@ -4515,6 +4530,7 @@ impl Engine {
         let strange = self.strange.map(|s| [s.since, s.last, s.cursor]);
         saved["strange"] = json!(strange);
         saved["heard"] = json!(self.heard);
+        saved["known_since"] = json!(self.known_since);
         saved["reads"] = json!(self.reads());
         saved["letting_in"] = json!(letting_in.map(Admitted::save));
         saved.to_string()
@@ -4625,6 +4641,11 @@ impl Engine {
             known_under: match v.get("known_under") {
                 None => BTreeMap::new(),
                 Some(saved) => known_under(saved).ok_or_else(|| bad("known_under"))?,
+            },
+            // State saved before the engine kept it doesn't say: for long.
+            known_since: match v.get("known_since") {
+                None => Some(0),
+                Some(_) => saved!("known_since"),
             },
             known_at: match v.get("known_at") {
                 None => Some(0),
@@ -14160,7 +14181,7 @@ mod tests {
         assert_eq!(new.told, None);
         // Its record never comes: a day after the group knew of it, what is there is known.
         let mut alone = new.clone();
-        alone.known_at = Some(T0 + 2 * MIN);
+        alone.known_since = Some(T0 + 2 * MIN);
         alone.settle_told(T0 + 2 * MIN + DAY - 1);
         assert_eq!(alone.told, None);
         alone.settle_told(T0 + 2 * MIN + DAY);
@@ -15694,6 +15715,39 @@ mod tests {
         assert_eq!(a.strange_wait(later, later), Some(KEY_WAIT_MILLIS));
     }
 
+    #[test]
+    fn waiting_for_the_device_that_let_it_in_goes_by_time_not_by_place() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let mut a = registered(&c, "a", T0);
+        let mut new = let_in(&c, &mut a, "new", T0 + MIN);
+        let mut other = let_in(&c, &mut a, "other", T0 + MIN);
+        settle(&c, &mut route, &mut [&mut other, &mut new], T0 + 2 * MIN, 1);
+        assert_eq!((new.known(), new.known_since), (None, None));
+        assert!(new.awaits_group_for(KEY_WAIT_MILLIS, T0 + 99 * DAY));
+        // A file of the group carries its record, and the one of a isn't up yet.
+        new.known_at = Some(5);
+        new.read_through(T0 + 3 * MIN);
+        assert!(new.admitter_records().next().is_none());
+        let since = new.known_since.unwrap();
+        assert!((T0..T0 + HOUR).contains(&since));
+        let mut new = restarted(&new);
+        assert_eq!(new.known_since, Some(since));
+        assert!(new.awaits_group_for(KEY_WAIT_MILLIS, since + DAY));
+        assert!(!new.awaits_group_for(KEY_WAIT_MILLIS, since + KEY_WAIT_MILLIS));
+        // Its own clock may be behind.
+        let mut slow = new.clone();
+        slow.store_says(since + DAY);
+        assert!(slow.awaits_group_for(KEY_WAIT_MILLIS, since - 400 * DAY));
+        slow.store_says(since + KEY_WAIT_MILLIS);
+        assert!(!slow.awaits_group_for(KEY_WAIT_MILLIS, since - 400 * DAY));
+        // State saved before the engine kept it: for long.
+        let mut saved: Value = serde_json::from_str(&new.save()).unwrap();
+        saved.as_object_mut().unwrap().remove("known_since");
+        new = Engine::load(&saved.to_string(), new.device_key().clone(), new.all_keys()).unwrap();
+        assert_eq!(new.known_since, Some(0));
+    }
+
     /// "lost" cheats every device, one of them replaces the key, and then one lets a new device in.
     #[test]
     fn a_device_let_in_after_a_replaced_key_goes_by_the_same_key() {
@@ -15921,6 +15975,34 @@ mod tests {
         assert!(a.tokens_to_keep(T0 + 3 * HOUR + MIN).is_some());
     }
 
+    #[test]
+    fn a_wait_goes_by_the_stores_time() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let (mut a, _b, new, _) = welcomed_during_an_epoch(&c, &mut route);
+        for behind in [0, 400 * DAY] {
+            let mut new = new.clone();
+            new.waiting_since = None;
+            new.store_says(T0 + HOUR);
+            new.read_through(T0 + HOUR - behind);
+            assert_eq!(new.waiting_since, Some(T0 + HOUR), "{behind}");
+            // Its clock is right again.
+            assert!(!new.is_left_out(T0 + HOUR + MIN));
+        }
+        // A clock that stays behind ends the wait no later.
+        for behind in [0, 400 * DAY] {
+            let mut new = new.clone();
+            new.waiting_since = None;
+            for (after, out) in [(0, false), (7 * DAY, false), (7 * DAY + MIN, true)] {
+                let at = T0 + HOUR + after;
+                new.store_says(at);
+                new.read_through(at - behind);
+                assert_eq!(new.is_left_out(at - behind), out, "{behind} {after}");
+            }
+        }
+        route.sync(&c, &mut a, T0 + HOUR + 2 * MIN);
+    }
+
     /// Restored from the phrase, or let in: the devices that the key went to may only be off.
     #[test]
     fn a_device_that_knows_none_of_the_others_starts_no_epoch_without_them() {
@@ -16049,6 +16131,32 @@ mod tests {
         a.keys = KeyRing::load(&saved, a.all_keys()).unwrap();
         assert_eq!(epoch_of(&a), 1);
         assert!(!a.rotation_due(T0 + HOUR));
+    }
+
+    #[test]
+    fn a_cheated_device_whose_clock_is_behind_replaces_the_key_as_soon() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, b, lost] = firm(&c, &mut route, ["a", "b", "lost"]);
+        let to = public_keys(&[&a, &b, &lost]);
+        cheat(
+            &c,
+            &mut route,
+            (&group(&c), &lost),
+            &to,
+            &to[..2],
+            T0 + HOUR,
+        );
+        route.read(&c, &mut a, T0 + HOUR - 30 * DAY);
+        assert!(a.lacks_a_key());
+        a.waiting_since = None;
+        for (after, replaces) in [(0, false), (9 * MIN, false), (11 * MIN, true)] {
+            let at = T0 + HOUR + after;
+            a.store_says(at);
+            a.read_through(at - 30 * DAY);
+            let replaced = a.replace_key(&c, at - 30 * DAY);
+            assert_eq!(replaced.is_some(), replaces, "{after}");
+        }
     }
 
     /// Whoever wrote under the key before may not have the new one.
