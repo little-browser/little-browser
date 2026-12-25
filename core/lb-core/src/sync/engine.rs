@@ -1858,8 +1858,9 @@ impl Engine {
         let long_known = self
             .known()
             .is_some_and(|at| self.age_from(now) >= at.saturating_add(DAY));
+        let mut devices = self.records.records().filter(|r| r.kind == Kind::Device);
         self.was_let_in()
-            && (self.other_devices().is_empty()
+            && (devices.all(|r| r.id == self.device())
                 || (!long_known && self.admitter_records().next().is_none()))
     }
 
@@ -2505,6 +2506,11 @@ impl Engine {
         }
         if self.removal_open() {
             return true;
+        }
+        // The key would go to this device alone, or to others let in with it, and shut out the
+        // group.
+        if self.awaits_group(now) {
+            return false;
         }
         let abandoned = self.abandoned(now);
         if !self.knows_the_group() && !abandoned {
@@ -13943,5 +13949,56 @@ mod tests {
         assert!(new.keys.lacking().is_none());
         assert_eq!(new.current_keys(), a.current_keys());
         assert_eq!(d.current_keys(), a.current_keys());
+    }
+
+    // The one that let them in is still to send its first files, and what they know of the group
+    // is each other at most.
+    #[test]
+    fn a_device_let_in_starts_no_epoch_before_it_knows_who_let_it_in() {
+        let c = FakeCrypto::default();
+        for others in [&["n1"][..], &["n1", "n2"]] {
+            let mut route = Route::default();
+            let mut a = registered(&c, "a", T0);
+            let mut new: Vec<Engine> = others
+                .iter()
+                .map(|name| let_in(&c, &mut a, name, T0))
+                .collect();
+            let mut each: Vec<&mut Engine> = new.iter_mut().collect();
+            settle(&c, &mut route, &mut each, T0 + MIN, 4);
+            assert!(each.iter().all(|e| e.current_keys().epoch == 1));
+            let read = route.read(&c, &mut a, T0 + 2 * HOUR);
+            assert!(!read.contains(&Received::Removed), "{read:?}");
+            settle(&c, &mut route, &mut [&mut a], T0 + 2 * HOUR, 1);
+            settle(&c, &mut route, &mut each, T0 + 3 * HOUR, 2);
+            settle(&c, &mut route, &mut [&mut a], T0 + 4 * HOUR, 1);
+            for e in each {
+                assert_eq!(e.current_keys(), a.current_keys());
+                assert_eq!(a.remaining_devices().len(), others.len() + 1);
+            }
+        }
+    }
+
+    // The key in use is from a device whose record is still to come.
+    #[test]
+    fn a_device_that_knows_only_itself_leaves_the_others_in_the_group() {
+        let c = FakeCrypto::default();
+        let mut route = Route::default();
+        let [mut a, mut b, _x] = synced(&c, &mut route, ["a", "b", "x"]);
+        a.remove("x", T0 + HOUR);
+        route.read(&c, &mut a, T0 + HOUR);
+        let key_file = a.next_upload(&c, T0 + HOUR).unwrap();
+        a.uploaded(route.put(&key_file.name, key_file.bytes));
+        // The new device's welcome is from b, which hasn't told the group of it.
+        route.read(&c, &mut b, T0 + HOUR);
+        let mut new = let_in(&c, &mut b, "new", T0 + HOUR);
+        route.files.retain(|(_, bytes)| keys::is_key_file(bytes));
+        settle(&c, &mut route, &mut [&mut new], T0 + HOUR, 6);
+        assert_eq!(new.current_keys().epoch, 2);
+        settle(&c, &mut route, &mut [&mut b, &mut a, &mut new], T0 + DAY, 5);
+        assert_eq!(new.remaining_devices().len(), 3);
+        for e in [&a, &b] {
+            assert!(!e.is_removed() && e.keys.lacking().is_none());
+            assert_eq!(e.current_keys(), new.current_keys());
+        }
     }
 }
