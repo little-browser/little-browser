@@ -128,12 +128,13 @@ section.alt { background: var(--bg-alt); }
 }
 .nav .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
-.brand img { width: 30px; height: 30px; }
+.brand img { width: 30px; height: 30px; flex: none; }
 .brand svg { height: 20px; width: auto; }
 .nav nav { display: flex; gap: 22px; margin-left: auto; font-size: 15px; }
-.nav nav a { color: var(--ink-dim); text-decoration: none; }
+.nav nav a { color: var(--ink-dim); text-decoration: none; white-space: nowrap; }
+.nav nav, .nav .lang, .nav .theme { flex: none; }
 .nav nav a:hover, .nav nav a[aria-current] { color: var(--ink); }
-/* The source on GitHub: always in the header, the icon alone on a phone. */
+/* The source on GitHub: always in the header, the icon alone on a narrower screen. */
 .gh {
   display: inline-flex; align-items: center; gap: 7px; flex: none;
   height: 32px; padding: 0 11px; border-radius: 9px;
@@ -688,9 +689,9 @@ footer { padding: 48px 0 64px; border-top: 1px solid var(--line); font-size: 14p
 footer .wrap { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between; }
 footer .brand img { width: 24px; height: 24px; }
 footer .brand svg { height: 16px; }
-footer nav { display: flex; gap: 18px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 footer nav a { color: var(--ink-dim); }
-footer nav.topics { flex-basis: 100%; order: 1; flex-wrap: wrap; align-items: baseline; padding-top: 20px; border-top: 1px solid var(--line); }
+footer nav.topics { flex-basis: 100%; order: 1; align-items: baseline; padding-top: 20px; border-top: 1px solid var(--line); }
 footer nav.topics b { color: var(--ink); font-weight: 600; }
 
 /* ---------------------------------------------------------------- responsive */
@@ -710,6 +711,24 @@ footer nav.topics b { color: var(--ink); font-weight: 600; }
   .m-peek-btns { right: calc(6px + 3.5% - 13px); }
   .oss { grid-template-columns: 1fr; }
 }
+/* The header's links are longer in some languages; Russian's set these widths. */
+@media (max-width: 1060px) {
+  .nav .wrap { gap: 12px; }
+  .nav nav { gap: 14px; }
+  .gh { padding: 0 8px; }
+  .gh span { display: none; }
+}
+@media (max-width: 900px) {
+  .nav .brand svg { display: none; }
+}
+@media (max-width: 760px) {
+  /* No room for the links: the footer has them. The logo has its name again. */
+  .nav nav { display: none; }
+  .nav .brand svg { display: block; }
+  .nav .wrap { gap: 8px; }
+  .gh { margin-left: auto; }
+  .theme button { padding: 6px; }
+}
 @media (max-width: 640px) {
   .wrap { padding: 0 16px; }
   /* Releases stack: version and date on one line, downloads under them. */
@@ -720,14 +739,12 @@ footer nav.topics b { color: var(--ink); font-weight: 600; }
   .releases td:nth-child(2) { color: var(--ink-dim); text-align: right; }
   .releases td:nth-child(3) { display: none; }
   .releases td:nth-child(4) { grid-column: 1 / -1; margin-top: 6px; }
-  .nav .wrap { gap: 12px; }
-  .nav nav { display: none; }
-  .gh { margin-left: auto; padding: 0 8px; }
-  .gh span { display: none; }
   .hero { padding-top: 56px; }
 }
 @media (max-width: 359px) {
-  /* The narrowest phones: the toolbar keeps its toggle and Tab Search, without the window controls. */
+  /* The narrowest phones: the logo is its icon alone, and the toolbar keeps its toggle and Tab
+     Search, without the window controls. */
+  .nav .brand svg { display: none; }
   .m-lights { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -745,11 +762,21 @@ footer nav.topics b { color: var(--ink); font-weight: 600; }
 
 /* ---------------------------------------------------------------- topic pages (Arc, Peek, Spaces) */
 
+.legal code { overflow-wrap: anywhere; }
 .legal .cmp { width: 100%; border-collapse: collapse; font-size: 16px; }
 .legal .cmp th, .legal .cmp td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .legal .cmp th { color: var(--ink-dim); font-weight: 600; }
 .legal .cmp td:first-child { white-space: nowrap; font-weight: 600; }
-@media (max-width: 640px) { .legal .cmp td:first-child { white-space: normal; } }
+@media (max-width: 760px) { .legal .cmp td:first-child { white-space: normal; } }
+@media (max-width: 640px) {
+  /* Long words, as in German or Greek, are hyphenated rather than widen the page. Chromium can't
+     hyphenate Belarusian, so there they break anywhere. */
+  .legal .cmp { font-size: 14px; hyphens: auto; }
+  .legal .cmp th, .legal .cmp td { padding: 10px 4px; }
+  .legal .cmp td:lang(be) { overflow-wrap: anywhere; }
+  .legal .cmp td:first-child { width: 34%; }
+  .legal h1 { hyphens: auto; hyphenate-limit-chars: 16 6 6; overflow-wrap: anywhere; }
+}
 .legal .faq { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; background: var(--surface); }
 .legal .faq summary { cursor: pointer; font-weight: 600; }
 .legal .faq p { margin: 10px 0 0; color: var(--ink-dim); }
