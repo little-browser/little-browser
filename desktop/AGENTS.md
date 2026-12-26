@@ -42,14 +42,15 @@ its own folder (`patches/README.md`).
 
 Workflow for a patch:
 
-1. **Get the clean base.** Run `../chromium/scripts/check_patches.py --keep "$T"`: `$T/base/<file>` is each
-   file our series touches, exactly as `fetch.sh` sees it just before our patches (Chromium
-   tarball plus ungoogled-chromium's patches). For a file no patch touches yet, the base is the
+1. **Get the clean base.** Run `../chromium/scripts/check_patches.py --keep "$T"` with a fresh `$T`:
+   `$T/<platform>/base/<file>` is each file our series touches on that platform, exactly as
+   `fetch.sh` sees it just before our patches (Chromium tarball plus ungoogled-chromium's patches,
+   from the clones in `third_party`, which the checker requires at their pinned tags). For a file no patch touches yet, the base is the
    file in `build/src` if `grep -c qjz9zk` finds nothing there; otherwise get it from the tarball
    and ungoogled's patches the same way. Never use `build/domsubcache.tar.gz`: its `orig/` copies
    were saved after our series ran, so they already contain our patches.
 2. **Edit a copy and diff it against the base.** Write the patch with
-   `diff -u --label a/<file> --label b/<file> "$T/base/<file>" <your copy>` (or keep the history
+   `diff -u --label a/<file> --label b/<file> "$T/<platform>/base/<file>" <your copy>` (or keep the history
    in a scratch git repo such as `build/minitree`, committing the base as `base: …`).
 3. **Write the patch.** Save it as `patches/lb/<name>.patch`, starting with `#` comment lines
    that explain why the patch exists. One concern per patch, and one layer: engine code and view
@@ -61,12 +62,14 @@ Workflow for a patch:
    `[mac]` (or another platform's tag) when it is for one platform only; a patch that touches a
    platform's own files (`.mm`, `*_mac.*`, `cocoa/`) must be. Order matters: a patch comes after
    the patches for every platform that touch the same file, and is diffed from the state after
-   them (`$T/patched` holds every file after the whole series); a patch for every platform comes
+   them (`$T/<platform>/patched` holds every file after the whole series); a patch for every platform comes
    before those tagged for one platform that touch its files, so its line numbers are the same on
    each (`patches/README.md`), and a tagged one goes last. `../chromium/scripts/check_series.py`
    checks the layers, the tags and this order on every push.
-5. **Check it applies to a clean tree:** `../chromium/scripts/check_patches.py` (`--platform <name>` for
-   another platform's series). It fails on any rejected
+5. **Check it applies to a clean tree:** `../chromium/scripts/check_patches.py`, which checks every
+   desktop platform's series, the patches tagged for one platform included (`--platform <name>`
+   narrows it to one while you iterate; run it for all before you commit, since a refresh of one
+   platform leaves another's tagged patches as they are). It fails on any rejected
    hunk, fuzz or offset. `git apply --check -R` against `build/src` is not enough: `build/src`
    already contains every patch, so a patch made from the wrong base passes it.
 6. **Mirror the change into `build/src`.** Copy the patched file across, or edit it in place if it
@@ -115,8 +118,10 @@ from the tag. Without it the build shows the Chromium version alone.
   newer than `../chromium/VERSIONS`, and which platform repos haven't tagged the release yet;
   `--write` updates it and deletes `carried/<platform>` of a platform that has caught up. Safe
   to run locally.
-- `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI runs it on merge requests
-  that touch `../chromium/VERSIONS`, `../chromium/patches/`, `patches/` or `carried/`.
+- `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI's `patch-check` runs it
+  for each platform, then `check_patches.py` for all of them, on merge requests and pushes to main
+  that touch the pins, the patches, the platform entries, the carried copies or the scripts that
+  apply them (the job's `changes:` list).
 - `scripts/release-bot.sh bump|tag` is CI-only (it pushes as the bot); `LB_DRY_RUN=1` prints the
   push instead. `bump` also refreshes our patches' line numbers for the new Chromium
   (`check_patches.py --refresh`, safe to run locally); what that can't fix goes ahead in the merge

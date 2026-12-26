@@ -182,13 +182,15 @@ site-i18n:
 
 # Every patch still applies: ungoogled-chromium, platform and our two series on a fresh
 # Chromium tarball, for each desktop platform. No compile, so it is cheap enough for every bump or
-# patch merge request.
+# patch merge request, and for every push to main that touches the patches: a change pushed
+# without a merge request gets no other check of them. Pushes only: a scheduled or hand-started
+# pipeline has no push to compare `changes:` with, so GitLab would run the job every time.
 patch-check:
   stage: check
   tags: [lb-linux]
   image: python:3-slim
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
       changes: [chromium/VERSIONS, chromium/patches/**/*, desktop/patches/**/*, desktop/platforms/**/*,
                 desktop/carried/**/*, chromium/scripts/lib.sh, chromium/scripts/check_patches.py,
                 desktop/scripts/fetch.sh]
@@ -196,11 +198,15 @@ patch-check:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git patch xz-utils ca-certificates
   script:
     - |
+      failed=0
       for entry in desktop/platforms/*.sh; do
-        desktop/scripts/fetch.sh --patches-only --platform "$(basename "$entry" .sh)"
-        chromium/scripts/check_patches.py --platform "$(basename "$entry" .sh)"   # ours: no fuzz or offset
+        desktop/scripts/fetch.sh --patches-only --platform "$(basename "$entry" .sh)" || failed=1
         rm -rf desktop/build/src
       done
+      # Every platform's series, ours with no fuzz or offset: after every fetch, so that one
+      # platform's rejected patch doesn't hide what another platform has.
+      chromium/scripts/check_patches.py || failed=1
+      exit "$failed"
   cache:
     key: chromium-download-cache
     paths: [desktop/build/download_cache]
@@ -212,7 +218,7 @@ android-patch-check:
   tags: [lb-linux]
   image: alpine:3
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
       changes: [chromium/VERSIONS, chromium/patches/**/*, android/patches/**/*, android/scripts/fetch.sh,
                 chromium/scripts/lib.sh]
   before_script:

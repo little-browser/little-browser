@@ -32,7 +32,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_patches import file_chunks, read_series  # noqa: E402
+from check_patches import desktop_platforms, file_chunks, read_series  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESKTOP = os.path.join(REPO, "desktop")
@@ -71,11 +71,6 @@ def shared_layer(path):
     if path.endswith(".java"):
         return "Java"
     return desktop_layer(path)
-
-
-def desktop_platforms():
-    folder = os.path.join(DESKTOP, "platforms")
-    return sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".sh"))
 
 
 def patch_targets(path):

@@ -18,6 +18,11 @@ def jobs(ci):
     return dict(zip(parts[1::2], parts[2::2]))
 
 
+def changes(block):
+    """The paths the `changes: [...]` in a job's block (or its rules) watches."""
+    return [p.strip() for p in re.search(r"changes: \[([^\]]*)\]", block).group(1).split(",")]
+
+
 class CiStagesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

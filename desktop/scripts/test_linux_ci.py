@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 import unittest
 
+from test_ci_stages import changes
+
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(SCRIPTS))
 DESKTOP = os.path.join(REPO, "desktop")
@@ -101,8 +103,7 @@ class LinuxCiTest(unittest.TestCase):
             "desktop/scripts/linux-unit-tests.sh arm64"])
 
     def test_every_script_the_jobs_run_starts_them(self):
-        changes = re.search(r"changes: \[([^\]]*)\]", self.jobs[".linux-desktop"]).group(1)
-        patterns = [p.strip() for p in changes.split(",")]
+        patterns = changes(self.jobs[".linux-desktop"])
         text = "".join(self.jobs[j] for j in (".linux-desktop", "linux-x64", "linux-arm64", "linux-arm64-tests"))
         for script in sorted(set(re.findall(r"desktop/scripts/[\w-]+\.sh", text))):
             with self.subTest(script=script):

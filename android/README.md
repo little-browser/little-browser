@@ -239,8 +239,8 @@ exactly: no fuzz.
 
 ## CI
 
-- `android-patch-check` runs `fetch.sh --patches-only` on merge requests that change
-  `chromium/VERSIONS` or the patches.
+- `android-patch-check` runs `fetch.sh --patches-only` on merge requests, and pushes to main, that
+  change `chromium/VERSIONS` or the patches.
 - `android-arm64` (every merge request that touches the browser, otherwise manual) and `android-x64`
   (manual) run the full build for their CPU, and our Java's tests, on the `lb-linux-build` runner and keep the APK for 30 days, with what reads its crash stacks: R8's
   map of the renamed Java classes (`ChromePublic.apk.mapping`) and `libchrome-symbols.txt.gz`,
