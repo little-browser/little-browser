@@ -41,13 +41,18 @@
 #
 # Signing order and options follow ungoogled-chromium-macos's sign_and_package_app.sh: nested
 # code first (libraries, tools, helpers), then the framework, then the app, with the hardened
-# runtime and the entitlements Chromium's helpers and app need. Identifiers are the bundles' own
-# CFBundleIdentifiers.
+# runtime and the entitlements Chromium's helpers and app need. The helper the Widevine CDM runs in,
+# "Little Browser Helper (Plugin)" (desktop/patches/lb/cdm-helper.patch), gets the hardened runtime
+# without library validation, under which a process loads only libraries signed by Apple or by its
+# own team, and the CDM is Google's: its entitlements are the repo's own
+# (desktop/entitlements/helper-plugin-entitlements.plist), since ungoogled-chromium-macos signs no
+# plugin helper and its copy may go. Identifiers are the bundles' own CFBundleIdentifiers.
 set -euo pipefail
 
 DESKTOP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHROMIUM="$(cd "$DESKTOP/../chromium" && pwd)"
 ENT="$DESKTOP/third_party/ungoogled-chromium-macos/entitlements"
+CDM_ENT="$DESKTOP/entitlements/helper-plugin-entitlements.plist"
 REGION="${LB_AWS_REGION:-ap-southeast-2}"
 # Developer ID Certification Authority (G2), valid until 2031-09-17.
 APPLE_DEVID_CA_URL=https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
@@ -94,6 +99,8 @@ fi
 APP="$OUT/Little Browser.app"
 FW="$APP/Contents/Frameworks/Little Browser Framework.framework"
 HELPERS="$FW/Helpers"
+# The helper the Widevine CDM runs in (chromium/lb/browser/media/cdm_helper.h names it too).
+CDM_HELPER="$HELPERS/Little Browser Helper (Plugin).app"
 [ -d "$APP" ] || die "no release build at $APP"
 [ "$(arch_from_machine "$(lipo -archs "$APP/Contents/MacOS/Little Browser")")" = "$ARCH" ] ||
   die "$APP is built for $(lipo -archs "$APP/Contents/MacOS/Little Browser"), not $ARCH"
@@ -127,6 +134,12 @@ if [ "$RELEASE" = 1 ] && [ "$(launchctl managername)" = System ] && [ -z "${LB_U
     "$0" ${ARGS[@]+"${ARGS[@]}"}
 fi
 [ -d "$ENT" ] || die "no entitlements in $ENT: run desktop/scripts/fetch.sh first, or pack the build with them"
+# A build without the CDM helper (made without cdm-helper.patch, or with the helper renamed) would
+# be packaged with Widevine unable to load: refused here, before the identity is set up, anything
+# is downloaded or the build is touched.
+[ -d "$CDM_HELPER" ] ||
+  die "no CDM helper at $CDM_HELPER: a build made without desktop/patches/lb/cdm-helper.patch, in which Widevine can't load; rebuild"
+[ -f "$CDM_ENT" ] || die "no entitlements for the CDM helper at $CDM_ENT"
 
 IDENTITY=-   # ad-hoc
 IDENTITY_NAME=""
@@ -318,7 +331,8 @@ if [ -n "$UPDATE_KEY_JSON" ]; then
 fi
 
 # --------------------------------------------------------------- sign
-bundle_id() { /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1"; }
+# plutil rather than PlistBuddy: found through PATH, so the tests can stand in for it on Linux.
+bundle_id() { plutil -extract CFBundleIdentifier raw -o - "$1"; }
 
 # sign <identifier> <options or ""> <entitlements file or ""> <path>
 # Ad-hoc signatures get no options: the hardened runtime turns on library validation, which
@@ -351,7 +365,7 @@ for helper in "$HELPERS"/*.app; do
   case "$(basename "$helper" .app)" in
     *"Renderer)") sign "$id" restrict,kill,runtime "$ENT/helper-renderer-entitlements.plist" "$helper" ;;
     *"GPU)")      sign "$id" restrict,kill,runtime "$ENT/helper-gpu-entitlements.plist" "$helper" ;;
-    *"Plugin)")   sign "$id" restrict,kill,runtime "$ENT/helper-plugin-entitlements.plist" "$helper" ;;
+    *"Plugin)")   sign "$id" restrict,kill,runtime "$CDM_ENT" "$helper" ;;
     *)            sign "$id" restrict,library,runtime,kill "" "$helper" ;;
   esac
 done

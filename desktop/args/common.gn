@@ -10,7 +10,8 @@ blink_symbol_level = 0
 # only — enforced by chromium/patches/safe-browsing-standard-only.patch.
 safe_browsing_mode = 1
 
-# Widevine support compiled in; the CDM itself is only downloaded on user consent (not built yet: see desktop/README.md).
+# Widevine support compiled in; the CDM itself comes from Google through the component updater at
+# startup (desktop/README.md).
 enable_widevine = true
 
 # Codecs for streaming sites (H.264/AAC): the OS's decoders on macOS and Windows, ffmpeg's own on

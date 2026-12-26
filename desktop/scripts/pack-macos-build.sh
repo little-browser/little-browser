@@ -6,7 +6,8 @@
 # Pack a release build for signing on another Mac (package-macos.sh --input): a gzipped tarball
 # of out/Default's Little Browser.app (out/Default-<arch> for another architecture than this
 # Mac's), the args.gn it was built with, whose release revision package-macos.sh checks, and the
-# entitlements of the tree it was built in, which its code is signed with.
+# entitlements of the tree it was built in, which the app and Chromium's helpers are signed with
+# (the Widevine CDM's helper's are the signing Mac's checkout's, desktop/entitlements).
 #
 #   desktop/scripts/pack-macos-build.sh <arch> <tarball>
 #

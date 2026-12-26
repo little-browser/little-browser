@@ -500,7 +500,9 @@ These sites need standard web media features, all present in Chromium/WebKit if 
 EME web standard using a closed-source Content Decryption Module (CDM). Streaming services only accept
 Widevine (Google), FairPlay (Apple) or PlayReady (Microsoft). On desktop the CDM is served by Google
 through Chromium's component updater: the one component it fetches, at startup, and checks for
-updates every few hours. Playing contacts no one but the site: the CDM runs locally, and the site's
+updates every few hours. On macOS the CDM runs in a helper of its own, "Little Browser Helper
+(Plugin)", signed without library validation: every other helper loads only libraries signed by
+Apple or by our team, and the CDM is Google's. Playing contacts no one but the site: the CDM runs locally, and the site's
 own licence server gives the keys. Chromium's Protected content setting (Site settings) turns
 playback off. The macOS build carries no Widevine-approved ("VMP") signature, without which most
 services refuse to play or drop quality; with one, services still cap third-party desktop

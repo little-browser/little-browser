@@ -111,3 +111,4 @@ lb/browser-lock-media.patch           # the system's media controls name no page
 lb/browser-lock-ui.patch              # the browser lock: windows covered from their first frame, no page in their titles, its row in Settings (UI)
 lb/little-window-title-row.patch     # [mac] a little window's address shares the window buttons' row: no title bar above it
 lb/browser-lock-mac.patch             # [mac] the browser lock in the menu bar, the Dock menu, sharing, Handoff, what other apps open and AppleScript
+lb/cdm-helper.patch                   # [mac] the Widevine CDM runs in a helper without library validation, so that Google's module loads
