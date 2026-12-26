@@ -66,8 +66,8 @@ numbers differ anyway, and `git apply` takes a hunk at an offset.
   of its own, and then ours for it, the patches tagged for it included, to that clean tree with no
   fuzz or offset; last, that the platform's pinned tag is one `fetch.sh` takes, with carried copies
   made for it (`../carried/<name>/TAG`). One platform's problems don't stop the next platform's
-  check. CI's `patch-check` runs `fetch.sh --patches-only` and then this, on a Chromium bump or a
-  patch change in a merge request. It uses GNU `patch`,
+  check. CI's `patch-check` runs `fetch.sh --patches-only` for each platform and then this once,
+  on a Chromium bump or a patch change, in a merge request or pushed to main. It uses GNU `patch`,
   which is stricter than macOS's about uneven context: a hunk with more context lines on one side
   needs fuzz there. With `--refresh` it first rewrites the line numbers of our hunks that only
   moved, as a Chromium bump's do, platform by platform, so a platform's own patches move with it,

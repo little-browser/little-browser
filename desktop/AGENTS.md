@@ -118,8 +118,10 @@ from the tag. Without it the build shows the Chromium version alone.
   newer than `../chromium/VERSIONS`, and which platform repos haven't tagged the release yet;
   `--write` updates it and deletes `carried/<platform>` of a platform that has caught up. Safe
   to run locally.
-- `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI runs it on merge requests
-  that touch `../chromium/VERSIONS`, `../chromium/patches/`, `patches/` or `carried/`.
+- `scripts/fetch.sh --patches-only` stops after the patches, on any OS. CI's `patch-check` runs it
+  for each platform, then `check_patches.py` for all of them, on merge requests and pushes to main
+  that touch the pins, the patches, the platform entries, the carried copies or the scripts that
+  apply them (the job's `changes:` list).
 - `scripts/release-bot.sh bump|tag` is CI-only (it pushes as the bot); `LB_DRY_RUN=1` prints the
   push instead. `bump` also refreshes our patches' line numbers for the new Chromium
   (`check_patches.py --refresh`, safe to run locally); what that can't fix goes ahead in the merge
