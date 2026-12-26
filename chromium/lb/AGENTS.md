@@ -79,7 +79,8 @@ build is in `../../desktop/AGENTS.md`.
 `BUILD.gn` here has these targets. Every Chromium platform builds `:engine`, `:media_rules`,
 `:safe_browsing_rules`, `:prefs`,
 `:browser`, `:page_names`, `:renderer`, `:mojom`, `lb_core` and `core_bridge`; `:model` and
-`lb_unittests` are desktop-only for now (`!is_android`).
+`lb_unittests` are desktop-only for now (`!is_android`). Only the macOS app uses `:cdm_helper`,
+but `lb_unittests` builds and tests it on every desktop platform.
 
 - **`//lb:engine`**, view-free engine logic every Chromium platform needs: the filter lists and
   per-site ads rule (`browser/adblock/filter_lists.*`, `site_ads.*`), merging imported bookmarks
@@ -105,6 +106,10 @@ build is in `../../desktop/AGENTS.md`.
 - **`//lb:safe_browsing_rules`**, which threat lists Safe Browsing's local database downloads
   (`browser/privacy/safe_browsing_lists.*`). Its own target, with no other dependency on `//lb`,
   because Chromium's database manager calls it (`chromium/patches/safe-browsing-public-lists.patch`).
+- **`//lb:cdm_helper`**, macOS: the executable of the helper the Widevine CDM runs in
+  (`browser/media/cdm_helper.*`), the one `desktop/scripts/package-macos.sh` signs without
+  library validation so that Google's module loads. Its own target, with no other dependency on
+  `//lb`, because Chrome's content browser client calls it (`desktop/patches/lb/cdm-helper.patch`).
 - **`//lb:prefs`**, the prefs every platform keeps and their registration
   (`browser/prefs/lb_prefs.*`), and our defaults for Chromium's profile prefs: third-party
   cookies, search suggestions, pings, autofill, password saving, payment-method queries
@@ -141,7 +146,7 @@ build is in `../../desktop/AGENTS.md`.
   `desktop/patches/lb/sidebar-hooks.patch`.
 - **`//lb:page_names`**, view-free logic that the renderer and the browser share
   (`common/page_names.*`: the names a page sends for element hiding). `:engine`, `:media_rules`,
-  `:safe_browsing_rules`, `:prefs`, `:model` and `:page_names` are the tested targets.
+  `:safe_browsing_rules`, `:cdm_helper`, `:prefs`, `:model` and `:page_names` are the tested targets.
 - **`//lb:renderer`**, code that runs in each page's renderer process (`renderer/`), and
   **`//lb:mojom`**, the interfaces it talks to the browser over (`common/*.mojom`).
 - **`lb_unittests`**, a gtest binary built from `*_unittest.cc` files next to the code they

@@ -130,6 +130,9 @@ lb/browser/demo/demo_unlock.*       the demos' stand-in for the system's unlock 
 lb/browser/media/auto_pip.*         auto-PiP's first-run question and its setting, every platform (unit tested)
 lb/browser/media/auto_pip_rules.*   //lb:media_rules: which player pops out, Ask counting as Allow,
                                     which parking tab stays awake (unit tested)
+lb/browser/media/cdm_helper.*       //lb:cdm_helper, macOS: the helper the Widevine CDM runs in,
+                                    signed without library validation (unit tested)
+lb/browser/media/widevine_demo.*    --lb-sidebar-demo=widevine (below)
 lb/browser/prefs/pref_defaults.*    our defaults for Chromium's profile prefs, every platform (unit tested)
 lb/browser/privacy/tracking_params.*  a page navigation and its redirects lose their tracking
                                     parameters (lb-core's list), through a loader throttle
@@ -323,8 +326,6 @@ ad blocker's site-info row), `pinned-groups.patch` (pinned groups), `peek-hooks.
 `little-window-menu.patch`, `little-window-other-apps.patch` and `little-window-other-apps-mac.patch`
 (the little window) and `space-avatar.patch` (the space's emoji as the
 avatar); vertical tabs are the default via `desktop/patches/lb/vertical-tabs-default.patch`.
-
-Not built yet: the Widevine consent prompt.
 
 Unit tests (`*_unittest.cc` next to the code):
 
@@ -575,6 +576,12 @@ rules (with no class or id, by class, by id) must hide theirs, an exception must
 page's paragraph and an element no rule names must show, and an example.org iframe must get
 example.org's rule, not example.com's; after allowing ads on the site and adding them again,
 nothing may be hidden;
+`=widevine` (needs the network) asks example.com for Widevine as a player does and for its
+MediaKeys, kept as a player keeps them, which starts the CDM's process and loads the module there,
+asking again every few seconds while a fresh profile is still downloading it: it must get them
+within the minute, and on macOS the CDM's process must run the helper signed without library
+validation (`desktop/patches/lb/cdm-helper.patch`), since in a build without the hardened runtime
+any helper loads the module;
 `=sync`, on a fresh profile, with `--lb-sync-store=<url>` pointing at a sync store (a standalone
 `server/sync-store` on this machine: `sync-store --data <dir> --listen 127.0.0.1:8099`, with
 `SYNC_STORE_GROUP_POW_BITS=8` so the group's proof of work is quick), turns sync on, adds a

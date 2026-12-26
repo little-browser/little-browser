@@ -251,6 +251,18 @@ source_set("safe_browsing_rules") {
   deps = [ "//base" ]
 }
 
+# macOS: the helper app the Content Decryption Module runs in, which chrome/browser's content
+# browser client resolves (browser/media/cdm_helper.h, desktop/patches/lb/cdm-helper.patch). Its
+# own target, with no other dependency on //lb. Unit tested by lb_unittests.
+source_set("cdm_helper") {
+  configs += [ ":unsafe_buffers" ]
+  sources = [
+    "browser/media/cdm_helper.cc",
+    "browser/media/cdm_helper.h",
+  ]
+  deps = [ "//base" ]
+}
+
 # Engine logic every Chromium platform builds, with no views and no browser window: the ad
 # blocker's filter lists and per-site rule, merging imported bookmarks into the bookmark model
 # (the desktop's importers and Android's bookmarks file), tracking parameters, the text helpers
@@ -682,6 +694,7 @@ if (!is_android) {
       "browser/little_window/little_window_rules_unittest.cc",
       "browser/media/auto_pip_rules_unittest.cc",
       "browser/media/auto_pip_unittest.cc",
+      "browser/media/cdm_helper_unittest.cc",
       "browser/omnibox/address_display_unittest.cc",
       "browser/password/password_manager_choice_unittest.cc",
       "browser/password/platform_autofill_unittest.cc",
@@ -744,6 +757,7 @@ if (!is_android) {
       "browser/version/release_version_unittest.cc",
     ]
     deps = [
+      ":cdm_helper",
       ":core_bridge",
       ":engine",
       ":media_rules",

@@ -6,7 +6,7 @@
 # lb/browser/ui/views/sidebar/sidebar_toolbar_linux.cc).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -2839,6 +2839,7 @@
+@@ -2860,6 +2860,7 @@
        "//base:i18n",
        "//build:buildflag_header_h",
        "//chrome/browser/ui/views:layout_provider",
@@ -14,7 +14,7 @@
        "//chrome/browser/ui/views/frame:browser_view_header",
        "//ui/base",
        "//ui/views",
-@@ -2932,6 +2933,7 @@
+@@ -2953,6 +2954,7 @@
      ":caption_button_placeholder_container",
      "//base:i18n",
      "//build:buildflag_header_h",
@@ -22,7 +22,7 @@
      "//ui/compositor",
      "//ui/views",
    ]
-@@ -2946,6 +2948,7 @@
+@@ -2967,6 +2969,7 @@
        ":browser_view_header",
        ":browser_widget",
        ":caption_button_placeholder_container",

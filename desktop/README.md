@@ -14,6 +14,7 @@ See [docs/design.md §4.1](../docs/design.md#41-desktop-how-we-fork-chromium).
 | `patches/ungoogled-exclude.txt` | ungoogled patches we skip (Safe Browsing and the Chrome Web Store are kept, MV2 is off) |
 | `carried/<platform>/patches`, `carried/<platform>/TAG` | Our copies of a platform repo's patches, rebased for the pinned release while that repo hasn't tagged it, and the repo tag they were made for ("Platform patches" below); empty when every repo is caught up |
 | `patches/domsub-exclude.txt` | Paths kept out of domain substitution (Safe Browsing, Widevine, the Chrome Web Store) |
+| `entitlements/helper-plugin-entitlements.plist` | The Widevine CDM's helper's entitlements (library validation off), the repo's own: ungoogled-chromium-macos signs no plugin helper, so its copy is unused there and may go; the other helpers' come from it |
 | `scripts/fetch.sh` | Download + prepare the source tree into `build/src` (`--platform <name>`; default: this machine's) |
 | `scripts/brand_assets.sh` | Install the shared product logos from the repo's `branding/exports`; each platform entry adds its own icons (macOS `app.icns` + `Assets.car` via `actool`) |
 | `scripts/build.sh` | Generate args and build with GN + Ninja (`--dev` for the fast dev build) |
@@ -197,7 +198,14 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    (`enable_widevine = true` in `args/common.gn`): downloaded at startup, then checked for updates
    every few hours. ungoogled's domain substitution breaks those URLs, so the updater paths are
    excluded from substitution (`patches/domsub-exclude.txt`). `lb/update-checks.patch` lets the
-   component updater check for the Widevine CDM and nothing else (below).
+   component updater check for the Widevine CDM and nothing else (below). The CDM runs in a
+   helper of its own, `Little Browser Helper (Plugin)` (`lb/cdm-helper.patch`,
+   `chromium/lb/browser/media/cdm_helper.h`), which `scripts/package-macos.sh` signs with the
+   hardened runtime but without library validation (`entitlements/helper-plugin-entitlements.plist`):
+   under library validation a process loads only libraries signed by Apple or by its own team, and
+   the CDM is Google's, so in the other helpers macOS refuses it and protected media can't play.
+   `--lb-sidebar-demo=widevine` checks that the module loads and that its process is that helper;
+   whether the signature really lets it load shows only in a Developer ID package.
 3. **Extensions from the Chrome Web Store, updated without pings.** ungoogled keeps extensions
    but cuts them off from the store; we undo that and keep Manifest V2 off:
 

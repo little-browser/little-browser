@@ -90,6 +90,9 @@ source_set("media_rules") {
 source_set("safe_browsing_rules") {
   sources = [ "s.cc", "s.h" ]
 }
+source_set("cdm_helper") {
+  sources = [ "c.cc", "c.h" ]
+}
 if (!is_android) {
   source_set("prefs") {
     sources = [ "p.cc", "p.h" ]
@@ -101,7 +104,7 @@ source_set("page_names") {
 """
         self.assertEqual(
             check_lb_tests.tested_sources(build_gn),
-            ["a.cc", "e.cc", "m.cc", "s.cc", "p.cc", "common/page_names.cc"],
+            ["a.cc", "e.cc", "m.cc", "s.cc", "c.cc", "p.cc", "common/page_names.cc"],
         )
 
     def test_a_missing_tested_target_fails(self):

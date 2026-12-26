@@ -10,7 +10,7 @@
 # as //lb's own targets are (//lb:unsafe_buffers).
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -526,7 +526,156 @@
+@@ -526,7 +526,158 @@
  
  source_set("vertical_tab_strip_region_view") {
    public = [ "vertical_tab_strip_region_view.h" ]
@@ -47,6 +47,8 @@
 +    "//lb/browser/importer/import_sources_platform.h",
 +    "//lb/browser/importer/other_import.cc",
 +    "//lb/browser/importer/other_import.h",
++    "//lb/browser/media/widevine_demo.cc",
++    "//lb/browser/media/widevine_demo.h",
 +    "//lb/browser/peek/peek_demo.cc",
 +    "//lb/browser/peek/peek_demo.h",
 +    "//lb/browser/privacy/tracking_params_demo.cc",
@@ -168,7 +170,7 @@
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -546,6 +695,20 @@
+@@ -546,6 +697,20 @@
      "//ui/views",
    ]
    deps = [
@@ -189,7 +191,7 @@
      ":browser_view_header",
      ":custom_corners_background",
      ":frame",
-@@ -570,6 +733,15 @@
+@@ -570,6 +735,22 @@
      "//ui/compositor",
      "//ui/display",
    ]
@@ -200,6 +202,13 @@
 +      "//ui/events/devices/x11",  # the hidden sidebar's edge (X11)
 +      "//ui/gfx/x",  # the hidden sidebar's edge (X11)
 +      "//ui/ozone",  # X11 or Wayland
++    ]
++  }
++  if (is_mac) {
++    # Little Browser: the Widevine demo checks which helper the CDM's process runs in.
++    deps += [
++      "//lb:cdm_helper",  # the helper's name (chromium/lb/browser/media/cdm_helper.h)
++      "//media/mojo/mojom",  # the CDM service's interface name
 +    ]
 +  }
  }

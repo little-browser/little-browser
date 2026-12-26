@@ -7,8 +7,8 @@ tarball on another, without that Mac's build or fetched platform repo.
 
 The build is a folder standing in for the app, with a symbolic link as its framework has, and a
 stand-in lipo names the architecture it is built for. package-macos.sh runs ad-hoc (no --release)
-until it has read the build's version and found its entitlements: past them, it warns that there
-is no update key."""
+until it has read the build's version and found its entitlements and the Widevine CDM's helper:
+past them, it warns that there is no update key."""
 
 import os
 import shutil
@@ -20,8 +20,10 @@ import unittest
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(SCRIPTS))
 MACHINES = {"arm64": "arm64", "x64": "x86_64"}  # lipo's names for our architectures
-# Where package-macos.sh gets to once it has the build's version and entitlements.
+# Where package-macos.sh gets to once it has the build's version, entitlements and CDM helper.
 PAST_THE_INPUT = "no update signing key"
+CDM_HELPER = "Helpers/Little Browser Helper (Plugin).app"
+CDM_ENTITLEMENTS = "desktop/entitlements/helper-plugin-entitlements.plist"
 
 
 class PackTest(unittest.TestCase):
@@ -48,8 +50,9 @@ class PackTest(unittest.TestCase):
         self.out = os.path.join(self.repo, f"desktop/build/src/out/Default-{self.arch}")
         self.app = os.path.join(self.out, "Little Browser.app")
         framework = os.path.join(self.app, "Contents/Frameworks/Little Browser Framework.framework")
-        os.makedirs(os.path.join(framework, "Versions/A"))
+        os.makedirs(os.path.join(framework, "Versions/A", CDM_HELPER))
         os.symlink("A", os.path.join(framework, "Versions/Current"))
+        os.symlink("Versions/Current/Helpers", os.path.join(framework, "Helpers"))
         os.makedirs(os.path.join(self.app, "Contents/MacOS"))
         with open(os.path.join(self.app, "Contents/MacOS/Little Browser"), "w") as f:
             f.write("binary\n")
@@ -57,6 +60,9 @@ class PackTest(unittest.TestCase):
         os.makedirs(self.ent)
         with open(os.path.join(self.ent, "app-entitlements.plist"), "w") as f:
             f.write("<plist/>\n")
+        # The CDM helper's entitlements are the packaging Mac's checkout's, not the tarball's.
+        os.makedirs(os.path.join(self.repo, os.path.dirname(CDM_ENTITLEMENTS)))
+        shutil.copy2(os.path.join(REPO, CDM_ENTITLEMENTS), os.path.join(self.repo, CDM_ENTITLEMENTS))
         self.args_gn(3)
         self.tarball = os.path.join(self.repo, "desktop/build/LittleBrowser-macos-unsigned.tar.gz")
         self.input = os.path.join(self.repo, f"desktop/build/package-input-{self.arch}")
@@ -98,6 +104,7 @@ class PackTest(unittest.TestCase):
         current = os.path.join(app, "Contents/Frameworks/Little Browser Framework.framework/Versions/Current")
         self.assertTrue(os.path.islink(current))
         self.assertEqual(os.readlink(current), "A")
+        self.assertTrue(os.path.isdir(os.path.join(current, CDM_HELPER)))
         self.assertTrue(os.path.isfile(os.path.join(self.input, "args.gn")))
         self.assertTrue(os.path.isfile(os.path.join(self.input, "entitlements/app-entitlements.plist")))
 

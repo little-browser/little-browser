@@ -97,6 +97,7 @@
 #include "lb/browser/extensions/extension_icons.h"
 #include "lb/browser/extensions/extensions_demo.h"
 #include "lb/browser/importer/import_demo.h"
+#include "lb/browser/media/widevine_demo.h"
 #include "lb/browser/peek/peek_demo.h"
 #include "lb/browser/privacy/tracking_params_demo.h"
 #include "lb/browser/settings/settings_demo.h"
@@ -705,7 +706,7 @@ SidebarController::SidebarController(BrowserWindowInterface* browser)
     // import-first-run(-close) are the import demos that need the first-run questions asked.
     if (mode == "ad-blocker" || mode == "peek" || mode == "space-avatar" ||
         mode.starts_with("sync") || mode == "tracking-params" || mode == "element-hiding" ||
-        mode == "update-prompt" || mode == "archive" || mode == "auto-pip" ||
+        mode == "update-prompt" || mode == "archive" || mode == "auto-pip" || mode == "widevine" ||
         mode == "space-keys" || mode.starts_with("lock") ||
         (mode.starts_with("import") && !mode.starts_with("import-first-run"))) {
       SkipFirstRunQuestionsForDemo(browser_->GetProfile());  // before they are asked below
@@ -2963,6 +2964,10 @@ void SidebarController::SeedDemoData() {
 #endif
             if (demo == "element-hiding") {
               RunElementHidingDemo(self->browser());
+              return;
+            }
+            if (demo == "widevine") {
+              RunWidevineDemo(self->browser());
               return;
             }
             if (demo == "tracking-params") {

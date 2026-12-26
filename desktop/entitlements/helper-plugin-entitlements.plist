@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+  The entitlements of "Little Browser Helper (Plugin)", the helper the Widevine CDM runs in
+  (desktop/patches/lb/cdm-helper.patch, chromium/lb/browser/media/cdm_helper.h), which
+  desktop/scripts/package-macos.sh signs with the hardened runtime but without library validation:
+  the CDM is Google's, and a process under library validation loads only libraries signed by Apple
+  or by its own team.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>
