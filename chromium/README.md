@@ -17,6 +17,7 @@ where").
 | `scripts/check_series.py` | CI gate: the shared, desktop and Android series' layers and platform tags, and an order that gives each patch one set of line numbers on every desktop platform |
 | `scripts/check_patches.py` | The shared and desktop series apply to a clean tree of every desktop platform, no fuzz or offset (about a minute a platform, no re-fetch; `--platform` for one; `desktop/AGENTS.md`); `--refresh` rewrites the line numbers of hunks that only moved |
 | `scripts/check_lb_tests.py` | CI gate: every source of `lb/`'s tested targets has unit tests, `lb_core` lists every lb-core file, and lb-core has no `#[should_panic]` test |
+| `scripts/media_check.py`, `scripts/media-check/` | The media check before a release (`docs/media-check.md`): opens the check page in a macOS, Linux or Android build and reads over DevTools what the engine decodes, that Media Source Extensions, ClearKey and Widevine work, and that picture-in-picture and fullscreen are there; tested by `test_media_check.py`, the page by `test_media_check.js` |
 
 Both builds link `lb/` and apply `patches/series` before their own series. Android builds
 `lb/`'s targets for every platform (`:engine`, `:prefs`, `:browser`, `:renderer` and lb-core);

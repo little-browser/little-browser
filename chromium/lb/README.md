@@ -581,7 +581,9 @@ MediaKeys, kept as a player keeps them, which starts the CDM's process and loads
 asking again every few seconds while a fresh profile is still downloading it: it must get them
 within the minute, and on macOS the CDM's process must run the helper signed without library
 validation (`desktop/patches/lb/cdm-helper.patch`), since in a build without the hardened runtime
-any helper loads the module;
+any helper loads the module; `chromium/scripts/media_check.py` asks a signed package, and the
+Android app, the same, with the codecs, Media Source Extensions and ClearKey
+(`docs/media-check.md`);
 `=sync`, on a fresh profile, with `--lb-sync-store=<url>` pointing at a sync store (a standalone
 `server/sync-store` on this machine: `sync-store --data <dir> --listen 127.0.0.1:8099`, with
 `SYNC_STORE_GROUP_POW_BITS=8` so the group's proof of work is quick), turns sync on, adds a

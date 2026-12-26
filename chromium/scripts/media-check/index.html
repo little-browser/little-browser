@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+     License, v. 2.0. If a copy of the MPL was not distributed with this
+     file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<!-- The media check before a release (docs/media-check.md). media_check.py serves this page from
+     the machine running it and reads window.lbMediaCheck, the outcome check.js settles, over
+     DevTools; opened by hand it shows the same report. ?platform= says which platform the build
+     is checked as. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media check</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 1.5rem; max-width: 60rem; }
+  pre { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+  .PASS { color: #0a7a2f; } .FAIL { color: #b3261e; font-weight: bold; } .info { color: #555; }
+</style>
+</head>
+<body>
+<h1>Little Browser media check</h1>
+<p id="status">Checking…</p>
+<pre id="report"></pre>
+<script src="check.js"></script>
+<script>LBMediaCheck.attach(window);</script>
+</body>
+</html>

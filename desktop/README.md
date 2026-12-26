@@ -205,7 +205,9 @@ ungoogled-chromium removes every Google endpoint. We keep three on purpose:
    under library validation a process loads only libraries signed by Apple or by its own team, and
    the CDM is Google's, so in the other helpers macOS refuses it and protected media can't play.
    `--lb-sidebar-demo=widevine` checks that the module loads and that its process is that helper;
-   whether the signature really lets it load shows only in a Developer ID package.
+   whether the signature really lets it load shows only in a Developer ID package, which
+   `../chromium/scripts/media_check.py desktop --app <the package's app>` checks before a release
+   (`../docs/media-check.md`).
 3. **Extensions from the Chrome Web Store, updated without pings.** ungoogled keeps extensions
    but cuts them off from the store; we undo that and keep Manifest V2 off:
 

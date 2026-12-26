@@ -511,6 +511,13 @@ only: Google publishes none for Linux arm64, so there sites that need DRM can't 
 CDM has no VMP, so Linux needs no signature, and services cap it lower still. Android and iOS use
 the OS's DRM (MediaDrm, and FairPlay through WebKit).
 
+**Checked before each release** ([media-check.md](media-check.md)): `chromium/scripts/media_check.py`
+opens a check page in the release's build, on macOS, Linux and Android alike, and reads over
+DevTools what the engine says it decodes (the codecs above at 720p), that Media Source Extensions
+work, that ClearKey and Widevine answer a licence request (on macOS, from the CDM's own helper),
+and that picture-in-picture and fullscreen are there; then the sites above, and Netflix and
+Spotify, are played by hand with the ad blocker on, in a table per build.
+
 ### 7.13 Update check and prompt
 The desktop browser checks for a new version and asks the user to update. On macOS that is
 Sparkle (`chromium/lb/browser/update/`), which `package-macos.sh` adds to a release: it reads the
@@ -1627,8 +1634,9 @@ on the macOS runner. A patch to a widely included header can cost almost as much
 7. **Publish (manual), one build at a time.** Each platform and architecture has its own chain of
    jobs (build, package, publish, then the GitLab release and, on macOS, the Homebrew cask, both
    needing only the publish), each needing only the one before it, so a build is published as
-   soon as it is ready rather than when the slowest one is. After internal
-   testing, a person runs that build's `publish-<platform>-<arch>` job
+   soon as it is ready rather than when the slowest one is. After the media check
+   ([media-check.md](media-check.md)) and internal testing, a person runs that build's
+   `publish-<platform>-<arch>` job
    (`desktop/scripts/publish-release.sh`): it uploads the same file to
    `downloads.littlebrowser.app/<version>/` and adds it, with its size and SHA-256, to
    `releases.json` in the `beta` channel, with the release's notes. littlebrowser.app reads that

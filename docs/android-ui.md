@@ -14,9 +14,11 @@ local database, the privacy pref defaults shared with the desktop, the shared ta
 password-manager rules in lb-core, and lb-core reached from Java (`TabRules`), with Robolectric
 tests, and the release version on Settings → About and `chrome://version`. `android-arm64` and `android-x64` (for Intel and AMD Chromebooks) build it
 and run those tests, and on a
-phone emulator the blocker blocks and hides ads, the Ads switch and setting work, and H.264/AAC
-video plays through Media Source Extensions and HLS. Protected media isn't checked: the SDK
-emulator has no Widevine, only ClearKey.
+phone emulator the blocker blocks and hides ads, the Ads switch and setting work, and the media
+check passes ([media-check.md](media-check.md)): H.264/AAC, VP9, AV1 and Opus decode, and Media
+Source Extensions and ClearKey work; H.264/AAC video plays through Media Source Extensions and
+HLS. Widevine isn't checked yet: the SDK emulator has none, so the media check's Widevine probe
+needs a device.
 The phone
 shell, Peek, the little window, first run's search engine and password-manager questions,
 multi-profile, the tablet sidebar on Chromium's vertical tabs, bookmarks file import and the
@@ -234,6 +236,10 @@ The same rule as desktop (AGENTS.md): every behaviour comes with tests that fail
   views code, so behaviour only a window shows is checked by hand on a phone emulator
   (`adb exec-out screencap -p` captures it). Instrumentation tests on an emulator follow when CI
   has one.
+- **Media**: `chromium/scripts/media_check.py android` opens the media check's page in the app
+  on a device or emulator and reads its outcome over the app's DevTools socket, through adb: the
+  codecs, Media Source Extensions, ClearKey and Widevine, picture-in-picture and fullscreen
+  ([media-check.md](media-check.md)). It is run on the release's APK before it is published.
 
 ## Order of work
 
