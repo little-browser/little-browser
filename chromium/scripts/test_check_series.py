@@ -84,8 +84,8 @@ class ReadSeriesTest(unittest.TestCase):
         self.assertEqual(check_patches.read_series(os.path.join(tree.dir, "series")),
                          [("lb/a.patch", None)])
 
-    def test_platform_repo(self):
-        self.assertEqual(check_patches.platform_repo("mac"), "ungoogled-chromium-macos")
+    def test_platform_pins(self):
+        self.assertEqual(check_patches.platform_pins("mac")["repo"], "ungoogled-chromium-macos")
 
 
 class DesktopTreeTest(unittest.TestCase):

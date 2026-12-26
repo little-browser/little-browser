@@ -59,12 +59,18 @@ numbers differ anyway, and `git apply` takes a hunk at an offset.
   is listed, tags name a platform in `../platforms/`, platform files are tagged, and no untagged
   patch mixes layers, and that each patch's files reach it with the same earlier patches of ours on
   every desktop platform (the ungoogled-chromium repos' patches are `check_patches.py`'s to check). It checks `android/patches` too, where Java and native code are the layers.
-- `../../chromium/scripts/check_patches.py [--platform <name>]`: the platform repo's whole series
-  applies, with our carried copies (`../carried/<name>/patches`, `../README.md`) in place of its
-  own, and then ours to that clean tree with no fuzz or offset; last, that the platform's pinned
-  tag is one `fetch.sh` takes, with carried copies made for it (`../carried/<name>/TAG`). CI's `patch-check` runs `fetch.sh --patches-only` and then this,
-  for every platform, on a Chromium bump or a patch change. It uses GNU `patch`, which is stricter
-  than macOS's about uneven context: a hunk with more context lines on one side needs fuzz there.
-  With `--refresh` it first rewrites the line numbers of our hunks that only moved, as a Chromium
-  bump's do; the bot runs it on every bump it opens. Fuzz, a rejected hunk, and a moved hunk whose
-  text is in the file more than once are left for a person, and fail.
+- `../../chromium/scripts/check_patches.py [--platform <name>]`: for every desktop platform
+  (`--platform` for one), the platform repo's clone in `../third_party` is at its pinned tag (a
+  missing or stale one is that platform's problem, reported with the clone command), its whole
+  series applies, with our carried copies (`../carried/<name>/patches`, `../README.md`) in place
+  of its own, and then ours for it, the patches tagged for it included, to that clean tree with no
+  fuzz or offset; last, that the platform's pinned tag is one `fetch.sh` takes, with carried copies
+  made for it (`../carried/<name>/TAG`). One platform's problems don't stop the next platform's
+  check. CI's `patch-check` runs `fetch.sh --patches-only` and then this, on a Chromium bump or a
+  patch change in a merge request. It uses GNU `patch`,
+  which is stricter than macOS's about uneven context: a hunk with more context lines on one side
+  needs fuzz there. With `--refresh` it first rewrites the line numbers of our hunks that only
+  moved, as a Chromium bump's do, platform by platform, so a platform's own patches move with it,
+  and then checks every platform again as the patches end up; the bot runs it on every bump it
+  opens. Fuzz, a rejected hunk, and a moved hunk whose text is in the file more than once are left
+  for a person, and fail.

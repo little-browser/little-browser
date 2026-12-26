@@ -267,7 +267,7 @@ A platform repo can lag behind ungoogled-chromium's release. Then `chromium/VERS
 newest tag, for an older release, and `carried/<platform>/patches` holds our copies of its patches
 rebased for this one, at their paths in its repo (and its `series` when that changes: a patch the
 new Chromium already has drops out). `carried/<platform>/TAG` names the repo tag a person made or
-last checked them for. `fetch.sh` and `check_patches.py --platform <name>` take them in place of
+last checked them for. `fetch.sh --platform <name>` and `check_patches.py` take them in place of
 its own, and fail when `TAG` isn't the pinned tag: a newer tag, still behind, may change or add
 patches the copies don't have, and no check can see that, so a person compares the copies and
 the series with the new tag's, then rewrites `TAG` (the bump's description says so).

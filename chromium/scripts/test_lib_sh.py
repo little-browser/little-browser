@@ -1045,7 +1045,7 @@ class PlatformEntryTest(unittest.TestCase):
 
     def test_our_entries_name_architectures_arm64_or_x64(self):
         platforms = os.path.join(DESKTOP, "platforms")
-        for name in sorted(n[:-3] for n in os.listdir(platforms) if n.endswith(".sh")):
+        for name in check_patches.desktop_platforms():
             result = bash(f"source {shlex.quote(os.path.join(REPO, 'chromium', 'VERSIONS'))}\n"
                           f"load_platform {shlex.quote(platforms)} {name}\necho $PLATFORM_ARCHS")
             with self.subTest(platform=name):
@@ -1060,7 +1060,7 @@ class PlatformEntryTest(unittest.TestCase):
     def test_our_entries_are_complete(self):
         # Every entry loads as fetch.sh and build.sh load it: after chromium/VERSIONS.
         platforms = os.path.join(DESKTOP, "platforms")
-        names = sorted(n[:-3] for n in os.listdir(platforms) if n.endswith(".sh"))
+        names = check_patches.desktop_platforms()
         self.assertIn("mac", names)
         for name in names:
             with self.subTest(platform=name):
@@ -1069,7 +1069,8 @@ class PlatformEntryTest(unittest.TestCase):
                               f'echo "$PLATFORM_REPO $PLATFORM_TAG"', check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 repo, tag = result.stdout.split()
-                self.assertEqual(repo, check_patches.platform_repo(name))
+                pins = check_patches.platform_pins(name)
+                self.assertEqual((repo, tag), (pins["repo"], pins["tag"]))
                 self.assertTrue(tag)
                 self.assertTrue(os.path.exists(os.path.join(DESKTOP, "args", f"{name}.gn")),
                                 f"desktop/args/{name}.gn")
@@ -1079,7 +1080,7 @@ class PlatformEntryTest(unittest.TestCase):
         # older one while that repo hasn't tagged it, and only then are its patches carried, as
         # fetch.sh requires: one Chromium version for every platform.
         platforms = os.path.join(DESKTOP, "platforms")
-        for name in sorted(n[:-3] for n in os.listdir(platforms) if n.endswith(".sh")):
+        for name in check_patches.desktop_platforms():
             with self.subTest(platform=name):
                 carried = os.path.join(DESKTOP, "carried", name)
                 result = bash(f"source {shlex.quote(os.path.join(REPO, 'chromium', 'VERSIONS'))}\n"
