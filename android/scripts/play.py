@@ -6,12 +6,13 @@
 
   play.py upload <bundle.aab> --release <version> --version-code <code> [--track internal]
       Uploads a signed bundle and puts it on <track> (internal: our own testers, within minutes).
-      A bundle Play already has (a job run again) isn't uploaded again.
+      A bundle Play already has (a job run again) isn't uploaded again. Play takes each version
+      code once, so when Play's bundle isn't the one given, both commands warn and use Play's.
   play.py promote --release <version> --version-code <code> --track <track> [--notes <file>]
                   [--bundle <bundle.aab>]
       Puts an uploaded build on <track>: production, or the closed test track before Play grants
       production access. <file> holds its notes ("What's new"), one per line. A build Play
-      doesn't have yet (its package job ran before Play was set up) is uploaded from <bundle>.
+      doesn't have yet (its internal job didn't upload it) is uploaded from <bundle>.
   play.py listing <listing dir> [--brand <dir>]
       Sends the store listing: <dir>/<language>/{title,short_description,full_description}.txt
       and <dir>/<language>/images/<type>/*.png (phoneScreenshots, tenInchScreenshots, ...), and
@@ -23,10 +24,10 @@ keeps one build per CPU: a build replaces the one before it of its CPU (the vers
 digit, version_code.py) and keeps the other CPU's, so publishing arm64 before x64 never leaves
 Intel and AMD Chromebooks without a build. A release named like the one on the track is the same
 release, which a later CPU's build joins. Those Chromebooks run arm64 builds too, and Play gives
-each device the highest version code it runs, so an arm64 build above the track's x64 one goes to
-them until x64's catches up: it warns, and publishing x64 first avoids it. A track holding a
-release that isn't completed (halted, in a staged rollout or a draft, all of them Play Console's)
-stops a command, rather than dropping that release.
+each device the highest version code it runs, so an arm64 build above the track's x64 one, or on
+a track without one, goes to them until x64's catches up: it warns, and publishing x64 first avoids
+it. A track holding a release that isn't completed (halted, in a staged rollout or a draft, all of
+them Play Console's) stops a command, rather than dropping that release.
 
 Play's API works only on an app with a build in Play Console: the first release's bundle is
 uploaded there by hand (android/README.md, "Release"). Until Play publishes the app it takes only
@@ -39,6 +40,7 @@ a JWT signed by openssl, so nothing beyond Python and openssl is needed.
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import struct
@@ -149,9 +151,10 @@ class Play:
     def commit(self):
         self.call("POST", f"{API}/edits/{self.edit}:commit")
 
-    def bundle_codes(self):
-        """The version codes of the bundles Play has for the app."""
-        return {int(b["versionCode"]) for b in self.json("GET", "/bundles").get("bundles", [])}
+    def bundles(self):
+        """{version code: SHA-256 of the file uploaded} of the bundles Play has for the app."""
+        return {int(b["versionCode"]): b.get("sha256")
+                for b in self.json("GET", "/bundles").get("bundles", [])}
 
     def upload_bundle(self, path):
         """The uploaded bundle's version code, through a resumable upload (bundles are large)."""
@@ -193,9 +196,12 @@ def release_on(track, release, code, notes):
     if any(c > code for c in same_cpu):
         raise PlayError(f"{track['track']} already has {max(same_cpu)}, newer than {code}")
     codes = sorted([c for c in codes if cpu_digit(c) != cpu_digit(code)] + [code])
-    new = {"name": release, "versionCodes": [str(c) for c in codes], "status": "completed"}
-    if current.get("name") == release and current.get("releaseNotes"):
-        new["releaseNotes"] = current["releaseNotes"]  # a later CPU joins as the release is
+    # A build joins its own release as that is, and never renames a newer one back.
+    joins = current.get("name") == release or any(c // 10 > code // 10 for c in codes)
+    new = {"name": current.get("name", release) if joins else release,
+           "versionCodes": [str(c) for c in codes], "status": "completed"}
+    if joins and current.get("releaseNotes"):
+        new["releaseNotes"] = current["releaseNotes"]
     elif notes:
         new["releaseNotes"] = [{"language": NOTES_LANGUAGE, "text": notes}]
     return {"track": track["track"], "releases": [new]}
@@ -230,7 +236,7 @@ def set_track(play, track, release, code, notes=""):
     new = release_on(current, release, code, notes)
     codes = [int(c) for c in new["releases"][0]["versionCodes"]]
     x64 = [c for c in codes if cpu_digit(c) == X64_DIGIT]
-    if cpu_digit(code) == ARM64_DIGIT and x64 and max(x64) < code:
+    if cpu_digit(code) == ARM64_DIGIT and (not x64 or max(x64) < code):
         print(f"warning: Intel and AMD Chromebooks get this arm64 build on {track}, under "
               f"translation, until x64's {release} joins it", file=sys.stderr)
     try:
@@ -251,20 +257,42 @@ def add_bundle(play, path, code, release):
                         f"not release {release}'s build")
 
 
+def warn_of_another_bundle(path, code, sha256):
+    """Says when the bundle Play has as <code>, whose SHA-256 is <sha256>, isn't the file <path>."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    if sha256 and sha256.lower() != digest.hexdigest():
+        print(f"warning: the {code} Play has isn't {path}, and Play keeps its own. After running "
+              "only the package job again they are the same build, signed twice; a tag re-made on "
+              "another commit needs a new revision to reach Play", file=sys.stderr)
+
+
 def upload(play, args):
     play.begin()
-    if args.version_code in play.bundle_codes():
+    bundles = play.bundles()
+    known = args.version_code in bundles
+    if known:
         print(f"Play already has {args.version_code}: not uploading {args.bundle} again")
+        warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
     else:
         add_bundle(play, args.bundle, args.version_code, args.release)
     set_track(play, args.track, args.release, args.version_code)
     play.commit()
-    print(f"uploaded {args.bundle} ({args.version_code}) to the {args.track} track as {args.release}")
+    if known:
+        print(f"{args.release} ({args.version_code}) is on the {args.track} track")
+    else:
+        print(f"uploaded {args.bundle} ({args.version_code}) to the {args.track} track as {args.release}")
 
 
 def promote(play, args):
     play.begin()
-    if args.version_code not in play.bundle_codes():
+    bundles = play.bundles()
+    if args.version_code in bundles:
+        if args.bundle:
+            warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
+    else:
         if not args.bundle:
             raise PlayError(f"Play has no build {args.version_code}, and no --bundle to upload")
         print(f"Play has no build {args.version_code} yet: uploading {args.bundle}")

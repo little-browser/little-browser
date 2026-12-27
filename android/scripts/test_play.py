@@ -5,6 +5,7 @@
 
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -32,9 +33,11 @@ class FakePlay:
     """Google Play's token endpoint and API, with one app whose tracks are <tracks> and whose
     bundles are <bundles> (version codes), as Play answers: a 404 for a track nothing was
     released on, a 400 for a track release naming a build it doesn't have, or one that isn't a
-    draft while the app is (<draft_app>), and a 403 for a version code uploaded before."""
+    draft while the app is (<draft_app>), and a 403 for a version code uploaded before. Each
+    bundle's file has the SHA-256 <sha256>; None leaves it out."""
 
-    def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False):
+    def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False, sha256=None):
+        self.sha256 = {} if sha256 is None else {"sha256": sha256}
         self.tracks = tracks or {}
         self.bundle_code = bundle_code
         self.bundles = set(bundles) | {int(c) for t in self.tracks.values()
@@ -63,7 +66,7 @@ class FakePlay:
             self.bundles.add(self.bundle_code)
             return 200, {}, json.dumps({"versionCode": self.bundle_code}).encode()
         if path == "API/edits/e1/bundles":
-            return 200, {}, json.dumps({"bundles": [{"versionCode": c}
+            return 200, {}, json.dumps({"bundles": [{"versionCode": c, **self.sha256}
                                                     for c in sorted(self.bundles)]}).encode()
         if path.startswith("API/edits/e1/tracks/"):
             track = path.rsplit("/", 1)[1]
@@ -216,8 +219,22 @@ class PlayTest(unittest.TestCase):
                                        "158.0.8127.107-3", "--version-code", str(ARM))
         self.assertEqual(code, 0, err)
         self.assertIn(f"Play already has {ARM}", out)
+        self.assertNotIn("uploaded", out)
+        self.assertIn(f"158.0.8127.107-3 ({ARM}) is on the internal track", out)
         self.assertNotIn("UPLOAD/edits/e1/bundles", [p for _, p in fake.paths()])
         self.assertTrue(fake.committed)
+
+    # Play takes a version code once: a tag re-made on another commit keeps the first build there.
+    def test_another_bundle_under_a_version_code_play_has_warns(self):
+        same = hashlib.sha256(b"bundle bytes").hexdigest()
+        for sha256, warns in (("0" * 64, True), (same, False), (same.upper(), False), (None, False)):
+            for command in (("upload", self.bundle), ("promote", "--track", "alpha", "--bundle", self.bundle)):
+                fake = FakePlay(bundles=[ARM], sha256=sha256)
+                code, _, err = self.run_play(fake, *command, "--release", "158.0.8127.107-3",
+                                             "--version-code", str(ARM))
+                self.assertEqual(code, 0, err)
+                self.assertTrue(fake.committed)
+                self.assertEqual(f"the {ARM} Play has isn't {self.bundle}" in err, warns, (sha256, command))
 
     def test_the_first_upload_to_a_draft_app_is_a_draft(self):
         fake = FakePlay(draft_app=True, bundles=[812610704])
@@ -249,7 +266,7 @@ class PlayTest(unittest.TestCase):
     # ---------------------------------------------------------------- promote
 
     def test_promote_uploads_a_build_play_doesnt_have(self):
-        # Its package job ran before Play was set up.
+        # Its internal job didn't upload it.
         fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": [
             {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM)], "status": "completed"}]}})
         code, out, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
@@ -299,6 +316,13 @@ class PlayTest(unittest.TestCase):
             {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)],
              "status": "completed", "releaseNotes": [{"language": "en-US", "text": "first"}]}])
 
+    # An older release's other CPU, promoted late, leaves the newer release its name and notes.
+    def test_an_older_build_of_the_other_cpu_joins_the_newer_release(self):
+        newer = {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed",
+                 "releaseNotes": [{"language": "en-US", "text": "new"}]}
+        got = play.release_on({"track": "alpha", "releases": [newer]}, "158.0.8127.107-2", OLD_X64, "old")
+        self.assertEqual(got["releases"], [dict(newer, versionCodes=[str(OLD_X64), str(ARM)])])
+
     def test_an_empty_track(self):
         fake = FakePlay(bundles=[ARM])
         code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
@@ -306,6 +330,7 @@ class PlayTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.tracks["alpha"], {"track": "alpha", "releases": [
             {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]})
+        self.assertIn("Intel and AMD Chromebooks get this arm64 build on alpha", err)
 
     def test_an_older_build_than_the_tracks_stops(self):
         fake = FakePlay(tracks={"production": {"track": "production", "releases": [

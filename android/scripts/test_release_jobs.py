@@ -18,13 +18,18 @@ ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
 RELEASE = "158.0.8127.107-3"
 LOGGER = '#!/bin/sh\necho "$(basename "$0") $*" >> "$STUB/log"\n'
+# It takes only the arguments the real play.py does.
 PLAY = """import os, shutil, sys
+sys.path.insert(0, os.environ["REAL_SCRIPTS"])
+import play
+play.parse(sys.argv[1:])
 stub = os.environ["STUB"]
 with open(os.path.join(stub, "log"), "a") as f:
     f.write("play.py %s account=%s\\n" % (" ".join(sys.argv[1:]), os.environ.get("LB_PLAY_SERVICE_ACCOUNT_FILE")))
 if "--notes" in sys.argv:
     shutil.copy(sys.argv[sys.argv.index("--notes") + 1], os.path.join(stub, "notes"))
-sys.exit(1 if os.path.exists(os.path.join(stub, "play-fails")) else 0)
+fails = [os.path.join(stub, f) for f in ("play-fails", sys.argv[1] + "-fails")]
+sys.exit(1 if any(map(os.path.exists, fails)) else 0)
 """
 
 
@@ -75,6 +80,7 @@ class Jobs(unittest.TestCase):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("LB_", "AWS_"))}
         env.update(PATH=f"{self.stub}/bin:{os.environ['PATH']}", STUB=self.stub,
+                   REAL_SCRIPTS=os.path.join(ANDROID, "scripts"),
                    LB_SIGNING_KEYS_DIR=self.keys, LB_DOWNLOADS_BUCKET="bucket",
                    LB_DOWNLOADS_URL="https://downloads.invalid", LB_AWS_REGION="r")
         env.update(extra)
@@ -266,6 +272,17 @@ class PlayTest(Jobs):
         self.assertEqual(log[1], f"play.py listing {self.root}/android/listing {account}")
         with open(os.path.join(self.stub, "notes")) as f:
             self.assertEqual(f.read().splitlines(), self.NOTES)
+
+    def test_a_failed_step_of_promote_fails(self):
+        self.account()
+        for step, ran in (("promote", ["promote"]), ("listing", ["promote", "listing"])):
+            fails = os.path.join(self.stub, f"{step}-fails")
+            open(fails, "w").close()
+            result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
+            self.assertNotEqual(result.returncode, 0, step)
+            self.assertEqual([line.split()[1] for line in self.log()], ran)
+            os.remove(fails)
+            os.remove(os.path.join(self.stub, "log"))
 
     def test_the_closed_test_track(self):
         self.account()

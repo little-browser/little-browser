@@ -271,7 +271,9 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    our upload key, into `android/build/LittleBrowser-android-<cpu>.apk` and `.aab`: the internal
    test build, the job's artifacts for at least 30 days. It doesn't talk to Google Play.
 3. `android-<cpu>-internal`: `play-android.sh upload` puts the bundle on Google Play's internal
-   track (a bundle Play already has, as when the job runs again, isn't sent twice). It may fail,
+   track (a bundle Play already has, as when the job runs again, isn't sent twice). Play keeps the
+   first bundle it gets for a version code, so a tag re-made on another commit needs a new
+   revision to reach Play: `play.py` warns when Play's bundle isn't the job's. It may fail,
    as it does until Play has the app's first build, and no other job needs it. Play takes one
    edit at a time per account, so every job that talks to Play shares the `downloads` resource
    group with the publish jobs.
@@ -312,7 +314,7 @@ jobs read them with, `LB_ANDROID_SIGNING_ROLE_ARN`:
 | `little-browser/signing/android-app-signing` | The app signing key: signs the APK; Play holds a copy |
 | `little-browser/signing/android-upload` | The upload key: signs the bundle we send Play |
 | `little-browser/signing/fdroid-repo` | Signs our F-Droid repository's index |
-| `little-browser/play/service-account` | The JSON key of a Google Cloud service account with release access to the app in Play Console |
+| `little-browser/play/service-account` | The JSON key of a Google Cloud service account with the app permissions below in Play Console |
 
 Make each key with `signing-keys.sh create <android-app-signing|android-upload|fdroid-repo>`
 (keytool, jq and the aws CLI, with `LB_AWS_REGION` set): it stores the key, refuses a secret that
@@ -328,14 +330,16 @@ Console:
    audience, the privacy policy at littlebrowser.app/privacy). The listing's text, screenshots
    (`listing/en-US/images/`, which Play shows for every language) and brand images come from
    `listing/` and `branding/exports/android` with each release.
-3. Make the service account (Users and permissions → invite its address, with release access to
-   this app) and store its JSON key in `little-browser/play/service-account`.
+3. Make the service account (Users and permissions → invite its address, with this app's
+   permissions to release to testing tracks, to release to production, and to manage store
+   presence, which the store listing needs) and store its JSON key in `little-browser/play/service-account`.
 4. Play's API works only on an app with a build in Play Console, so the first release's bundle
    goes there by hand: its `android-arm64-internal` job fails at Play. Download
    `LittleBrowser-android-arm64.aab` from the `android-arm64-package` job's artifacts, upload it
    to the internal testing track in Play Console and roll it out, then run the internal job
    again: `play.py` finds the bundle there and only puts it on the track. Until Play has published the app, it takes only draft
-   releases: `play.py` sends them as drafts, with a warning, to roll out in Play Console.
+   releases: `play.py` sends them as drafts, with a warning, to roll out in Play Console. A draft
+   stops the track's next job, the other CPU's or the same one run again, until it is rolled out.
 5. A personal developer account runs a closed test before its first production release: at
    least 12 testers opted in for 14 days in a row. Until Play grants production access, set the
    CI/CD variable `LB_PLAY_TRACK` to `alpha` (the closed test track), and remove it once granted.
