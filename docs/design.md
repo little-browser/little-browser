@@ -1636,7 +1636,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    needing only the publish), each needing only jobs of its own chain, so a build is published as
    soon as it is ready rather than when the slowest one is. After the media check
    ([media-check.md](media-check.md)) and internal testing, a person runs that build's
-   `publish-<platform>-<arch>` job
+   `<platform>-<arch>-publish` job
    (`desktop/scripts/publish-release.sh`): it uploads the same file to
    `downloads.littlebrowser.app/<version>/` and adds it, with its size and SHA-256, to
    `releases.json` in the `beta` channel, with the release's notes. littlebrowser.app reads that
@@ -1647,7 +1647,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    version when it is new and saying when the release has security fixes; `LB_RELEASE_NOTES` on
    the release's first publish job (notes separated by `|`) replaces the commits' notes. The
    update prompt doesn't show them (§7.13). Once a build is public, its
-   `release-<platform>-<arch>` job writes GitLab's release for the tag from the published
+   `<platform>-<arch>-release` job writes GitLab's release for the tag from the published
    `releases.json` (`gitlab_release.py`), once that lists the build: the notes and the builds
    out so far. The first build creates the release and each later one updates it, so whichever
    job runs last lists every build; the text is generated, so an edit made on GitLab is replaced
@@ -1724,7 +1724,9 @@ For Android: a Google Play developer account (a personal account's first release
 needs a closed test of at least 12 testers for 14 days in a row, once), Play's service account
 key, the app signing, upload and F-Droid repository keys (`android/README.md`, "Signing keys"),
 and the role that reads them (`LB_ANDROID_SIGNING_ROLE_ARN`).
-The pipeline lives in `.gitlab-ci.yml`. Of its Chromium builds, Android's (`android-arm64`, `android-x64`) and Linux's (`linux-x64`, `linux-arm64`, with `linux-arm64-tests`) have run; the macOS jobs haven't run on the Mac host yet, and the Windows ones don't exist until its platform recipe does.
+The pipeline lives in `.gitlab-ci.yml`. It builds Chromium for macOS (`macos-arm64`, `macos-x64`),
+Android (`android-arm64`, `android-x64`) and Linux (`linux-x64`, `linux-arm64`, with
+`linux-arm64-tests`); the Windows jobs don't exist until its platform recipe does.
 
 ---
 

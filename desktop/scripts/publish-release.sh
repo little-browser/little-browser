@@ -5,7 +5,7 @@
 #
 # Publish a release's build on downloads.littlebrowser.app: list it in releases.json, which the
 # website reads, and on macOS offer it to the browser's updater. CI only (the manual
-# `publish-<platform>-<arch>` jobs on release tags), with the release role.
+# `<platform>-<arch>-publish` jobs on release tags), with the release role.
 #
 #   desktop/scripts/publish-release.sh <version> <LittleBrowser-macos-<arch>.dmg>
 #   desktop/scripts/publish-release.sh <version> <LittleBrowser-android-<arch>.apk>

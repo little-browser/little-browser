@@ -5,9 +5,9 @@
 #
 # Copy Android's release secrets from Secrets Manager into a private folder, for the scripts that
 # read keys from LB_SIGNING_KEYS_DIR (sign.sh, fdroid-repo.sh) and for play.py. CI only: the
-# Android package and publish jobs run it first, with the role that may read the secrets
-# (LB_ANDROID_SIGNING_ROLE_ARN, through the job's GitLab ID token), then drop that role, so their
-# uploads to the downloads bucket use the runner's own.
+# Android package, internal, publish and Play jobs run it first, with the role that may read the
+# secrets (LB_ANDROID_SIGNING_ROLE_ARN, through the job's GitLab ID token), then drop that role,
+# so what they do with the downloads bucket uses the runner's own.
 #
 #   android/scripts/fetch-secrets.sh <folder> <name>...
 #

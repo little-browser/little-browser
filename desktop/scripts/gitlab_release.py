@@ -6,7 +6,7 @@
 
     gitlab_release.py v157.0.8103.78-1 macos-arm64 https://downloads.littlebrowser.app/releases.json
 
-CI only: each platform's `release-<platform>-<arch>` job runs it after that build's publish job,
+CI only: each platform's `<platform>-<arch>-release` job runs it after that build's publish job,
 naming that build. Each build of a release is published on its own, hours apart, so the text is
 written from the releases.json the website reads (release_notes.py markdown: the notes and the
 builds out so far), not from what one publish job saw: whichever job runs last writes every

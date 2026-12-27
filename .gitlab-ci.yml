@@ -33,7 +33,7 @@
 # and the bot's commit identity (LB_BOT_NAME, LB_BOT_EMAIL), the upstream-watch schedule
 # (LB_SCHEDULE) and the protection on main and v* tags.
 #
-# Of the Chromium build jobs, only the Android ones have run; the macOS ones haven't run yet.
+# Chromium builds for macOS, Android and Linux; Windows has no job until its platform recipe does.
 
 # publish: the builds on our downloads; release: GitLab's release and the Homebrew cask, once a
 # build is public; stores: the app stores; deploy: our own services and website, which follow

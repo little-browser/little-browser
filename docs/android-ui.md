@@ -295,9 +295,8 @@ Each step ends with its tests and docs, and is usable on a device.
     upload key, the internal track on the tag, the manual publish of the APK to
     downloads.littlebrowser.app and our F-Droid repository, which needs nothing of Play, and
     apart from it the manual publish to Play; the store listing in the website's languages
-    (`android/listing`), with its phone and tablet screenshots. It hasn't run yet, and Play waits
-    for its account and service account. Still to come: the `android-x64` CI job on merge
-    requests, where `android-arm64` already runs.
+    (`android/listing`), with its phone and tablet screenshots. Still to come: the
+    `android-x64` CI job on merge requests, where `android-arm64` already runs.
 
 Chromium builds Android only on Linux x64, so every Android build, local or CI, runs on a
 Linux host (android/README.md).
