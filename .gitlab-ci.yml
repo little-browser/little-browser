@@ -510,10 +510,11 @@ linux-arm64-tests:
 # A tag builds and signs; the signed files are the internal test build (pipeline artifacts).
 # Each platform and architecture has its own chain (build -> package -> publish, then the GitLab
 # release and, on macOS, the Homebrew cask, each needing only the publish), and each step needs
-# only the one before it in its chain, so a build is published as soon as it is ready, hours
-# before a slower one. After internal testing, a person runs that build's manual
-# `publish-<platform>-<arch>` job: it puts the same file on downloads.littlebrowser.app, lists it
-# in releases.json, which the website reads, and offers it in that architecture's update feed.
+# only jobs of its own chain, so a build is published as soon as it is ready, hours before a
+# slower one. A step names every job whose files it reads, since it gets no others' artifacts.
+# ter internal testing, a person runs that build's manual `<platform>-<arch>-publish` job: it puts
+# the same file on downloads.littlebrowser.app, lists it in releases.json, which the website reads,
+# and offers it in that architecture's update feed.
 # A release's first published build sets its notes and whether it is a security release: on that
 # job, set LB_SECURITY_RELEASE=1 or 0 to say which (unset: a new Chromium version is one), and
 # LB_RELEASE_NOTES to replace the commits' Release-note lines, with the notes separated by "|"
@@ -750,7 +751,8 @@ android-x64-publish:
 # The build on Google Play's LB_PLAY_TRACK (a CI/CD variable: "alpha", the closed test track, until
 # Play grants production access; production when unset), with the notes its publish job put in
 # releases.json, and the store listing (play-android.sh promote). Manual, after the APK is out:
-# Play can come later than the website, once it is set up.
+# Play can come later than the website, once it is set up. It needs the package job too, for the
+# bundle: the publish job doesn't pass it on.
 .android-play:
   stage: stores
   tags: [lb-linux-protected]
@@ -776,13 +778,13 @@ android-x64-publish:
 
 android-arm64-play:
   extends: .android-play
-  needs: [android-arm64-publish]
+  needs: [android-arm64-publish, android-arm64-package]
   variables:
     LB_ANDROID_CPU: arm64
 
 android-x64-play:
   extends: .android-play
-  needs: [android-x64-publish]
+  needs: [android-x64-publish, android-x64-package]
   variables:
     LB_ANDROID_CPU: x64
 

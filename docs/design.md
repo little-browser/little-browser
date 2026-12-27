@@ -1624,7 +1624,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    certificate `android/signing/` pins, and a release with no key stops, as Chromium's debug key
    is never shipped.
 6. **Internal channel.** The signed `.dmg`, and Android's signed APK and App Bundle, are kept as
-   pipeline artifacts for 30 days; internal testers download them from the tag's pipeline. After
+   pipeline artifacts for at least 30 days; internal testers download them from the tag's pipeline. After
    the Android package job, `android-<cpu>-internal` (`play-android.sh upload`) puts the bundle on
    Google Play's internal track, so the testers' own phones get the exact Play build within
    minutes. It may fail, as the first release's does until its bundle is uploaded in Play Console
@@ -1633,7 +1633,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    resource group.
 7. **Publish (manual), one build at a time.** Each platform and architecture has its own chain of
    jobs (build, package, publish, then the GitLab release and, on macOS, the Homebrew cask, both
-   needing only the publish), each needing only the one before it, so a build is published as
+   needing only the publish), each needing only jobs of its own chain, so a build is published as
    soon as it is ready rather than when the slowest one is. After the media check
    ([media-check.md](media-check.md)) and internal testing, a person runs that build's
    `publish-<platform>-<arch>` job
@@ -1670,7 +1670,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    listing as its description). It needs only the package job, never Google Play, so the APK is
    out on the downloads host and in the F-Droid repository whether Play is set up or not. Then a
    person runs `android-<cpu>-play` (`play-android.sh promote`), which moves the bundle the
-   internal job uploaded (or uploads it, if Play hasn't got it) to Google Play's `LB_PLAY_TRACK`
+   internal job uploaded (or uploads the package job's, if Play hasn't got it) to Google Play's `LB_PLAY_TRACK`
    track (`play.py`: production when unset; the closed test track before Play grants production
    access), with the notes its publish job put in `releases.json` as its "What's new", for
    everyone at once, and sends the store listing again. A Play release

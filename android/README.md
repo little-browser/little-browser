@@ -269,7 +269,7 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    so it fits one digit; the `release-tag` check fails a `v*` tag in any other form.
 2. `android-<cpu>-package`: `sign.sh` signs the APK with our app signing key and the bundle with
    our upload key, into `android/build/LittleBrowser-android-<cpu>.apk` and `.aab`: the internal
-   test build, the job's artifacts for 30 days. It doesn't talk to Google Play.
+   test build, the job's artifacts for at least 30 days. It doesn't talk to Google Play.
 3. `android-<cpu>-internal`: `play-android.sh upload` puts the bundle on Google Play's internal
    track (a bundle Play already has, as when the job runs again, isn't sent twice). It may fail,
    as it does until Play has the app's first build, and no other job needs it. Play takes one
@@ -281,12 +281,12 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    F-Droid repository (`fdroid-repo.sh`). Google Play doesn't have to be set up for it. Run again
    after a failure, it skips what is done, as the bucket shows it: the APK listed in
    `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
-5. `android-<cpu>-play` (manual, after the publish job): `play-android.sh promote` moves the
-   build to Google Play's `LB_PLAY_TRACK` track with the notes the publish job put in
-   `releases.json` (uploading the bundle first if Play doesn't have it), and sends the store
-   listing. With `LB_DRY_RUN=1` it only says what it would send. A track holding a release Play
-   Console halted, rolled out in stages or left as a draft stops it: that is a person's
-   decision, which it never overwrites.
+5. `android-<cpu>-play` (manual, after the publish job; it needs the package job too, for the
+   bundle): `play-android.sh promote` moves the build to Google Play's `LB_PLAY_TRACK` track with
+   the notes the publish job put in `releases.json` (uploading the bundle first if Play doesn't
+   have it), and sends the store listing. With `LB_DRY_RUN=1` it only says what it would send. A
+   track holding a release Play Console halted, rolled out in stages or left as a draft stops it:
+   that is a person's decision, which it never overwrites.
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
    code it runs: run x64's before arm64's, or those Chromebooks get the new arm64 build, under
    translation, until x64's joins it (`play.py` warns when that happens).

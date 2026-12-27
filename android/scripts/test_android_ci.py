@@ -19,7 +19,7 @@ BUILD_SH = os.path.join(ANDROID, "scripts", "build.sh")
 
 def jobs(ci):
     """Top-level keys of a GitLab CI file, each with the text of its block."""
-    parts = re.split(r"(?m)^([.\w-]+):\n", ci)
+    parts = re.split(r"(?m)^([.\w-]+):(?:[ \t]+#.*)?\n", ci)
     return dict(zip(parts[1::2], parts[2::2]))
 
 
@@ -115,7 +115,8 @@ class AndroidCiTest(unittest.TestCase):
             chain = [(f"android-{cpu}-package", ".android-package", f"android-{cpu}"),
                      (f"android-{cpu}-internal", ".android-internal", f"android-{cpu}-package"),
                      (f"android-{cpu}-publish", ".android-publish", f"android-{cpu}-package"),
-                     (f"android-{cpu}-play", ".android-play", f"android-{cpu}-publish"),
+                     (f"android-{cpu}-play", ".android-play",
+                      f"android-{cpu}-publish, android-{cpu}-package"),
                      (f"android-{cpu}-release", ".release", f"android-{cpu}-publish")]
             for job, template, before in chain:
                 self.assertIn(f"extends: {template}", self.jobs[job], job)
@@ -124,6 +125,52 @@ class AndroidCiTest(unittest.TestCase):
                         f"android-{cpu}-play"):
                 self.assertEqual(self.field(job, "LB_ANDROID_CPU"), cpu, job)
             self.assertEqual(self.field(f"android-{cpu}-release", "LB_BUILD"), f"android-{cpu}")
+
+    def section(self, job, key):
+        """<key>'s text in <job>, its own or the one it extends, without comments; "" for none."""
+        block = re.sub(r"(?m)(^|[ \t]+)#.*$", "", self.jobs[job])
+        own = re.search(rf"(?m)^  {key}:(.*(?:\n(?:   .*|  -.*|))*)", block)
+        if own:
+            return own.group(1)
+        parents = re.search(r"(?m)^  extends: (.*)$", block)
+        for parent in reversed(re.findall(r"[.\w-]+", parents.group(1)) if parents else []):
+            text = self.section(parent, key)
+            if text:
+                return text
+        return ""
+
+    # GitLab gives a job the artifacts of the jobs its `needs` names, not of the jobs those need:
+    # a job that reads a signed file, itself or in a script, names the package job that makes it.
+    def test_jobs_that_read_a_signed_file_need_the_package_job(self):
+        signed = r"LittleBrowser-(?:android|macos)-"
+        scripts = {}
+        for folder in ("android/scripts", "desktop/scripts"):
+            for name in os.listdir(os.path.join(REPO, folder)):
+                if name.endswith(".sh"):
+                    with open(os.path.join(REPO, folder, name), encoding="utf-8") as f:
+                        scripts[f"{folder}/{name}"] = f.read()
+        readers = [path for path, text in scripts.items() if re.search(signed, text)]
+        checked = []
+        for job in self.jobs:
+            name = re.fullmatch(r"(android|macos)-(arm64|x64)-(?!package$)[\w-]+", job)
+            script = self.section(job, "script")
+            if not name or not (re.search(signed, script) or any(r in script for r in readers)):
+                continue
+            needs = self.section(job, "needs")
+            self.assertRegex(needs, rf"(?<![\w-]){name[1]}-{name[2]}-package(?![\w-])", job)
+            self.assertNotIn("artifacts: false", needs, job)
+            # Either would replace the list above.
+            self.assertNotIn("needs:", self.section(job, "rules"), job)
+            self.assertEqual(self.section(job, "dependencies"), "", job)
+            checked.append(job)
+        for job in ("android-arm64-internal", "android-arm64-play", "android-arm64-publish",
+                    "android-x64-internal", "android-x64-play", "android-x64-publish",
+                    "macos-arm64-publish", "macos-x64-publish"):
+            self.assertIn(job, checked)
+        for cpu in ("arm64", "x64"):
+            artifacts = self.section(f"android-{cpu}-package", "artifacts")
+            for ext in ("apk", "aab"):
+                self.assertIn(f"- android/build/LittleBrowser-android-$LB_ANDROID_CPU.{ext}\n", artifacts)
 
     def test_package_and_publish(self):
         rule = self.tag_rule(".android")
