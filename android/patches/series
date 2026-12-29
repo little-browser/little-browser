@@ -27,6 +27,7 @@ no-unused-service-permissions.patch # the app doesn't ask for foreground service
 no-background-media-capture.patch   # calls don't go on in the background, which needs foreground services the app has no permission for
 no-test-entry-points-manifest.patch # other apps can't start the AI agent's service, nor say a web app is gone (native half of the next)
 no-test-entry-points.patch          # what Chromium opens to other apps for its own tests is closed
+no-partner-customizations.patch     # no other app, nor the phone's maker, sets the homepage, adds bookmarks or switches incognito off
 no-account-button.patch             # the bar has no Google account button (sign-in isn't allowed)
 no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)
 help-url.patch                      # Help & feedback opens our site, the page desktop Help opens

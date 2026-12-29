@@ -1,0 +1,51 @@
+# Little Browser (Android): a phone's maker or carrier can set the homepage, add bookmarks and switch
+# incognito off for the browser it ships, through content providers. Chrome's releases read them only
+# when they came with the phone, and the first of them only from an app that did; builds with no
+# release channel, which ours are, read them always, from any app that offers some.
+# The homepage's answer is "none", not "not asked": one set before is forgotten at the next start.
+
+diff --git a/chrome/browser/partnercustomizations/java/src/org/chromium/chrome/browser/partnercustomizations/CustomizationProviderDelegateUpstreamImpl.java b/chrome/browser/partnercustomizations/java/src/org/chromium/chrome/browser/partnercustomizations/CustomizationProviderDelegateUpstreamImpl.java
+index 8b1db6b..5424477 100644
+--- a/chrome/browser/partnercustomizations/java/src/org/chromium/chrome/browser/partnercustomizations/CustomizationProviderDelegateUpstreamImpl.java
++++ b/chrome/browser/partnercustomizations/java/src/org/chromium/chrome/browser/partnercustomizations/CustomizationProviderDelegateUpstreamImpl.java
+@@ -126,6 +126,14 @@ public class CustomizationProviderDelegateUpstreamImpl implements CustomizationP
+     }
+ 
+     private boolean isValidInternal() {
++        // Little Browser: only a browser that came with the phone reads its maker's or carrier's
++        // homepage and restrictions, as in Chrome's releases. Chromium's test builds, which this is
++        // one of to it, read them always, and from any app that offers some.
++        if ((ContextUtils.getApplicationContext().getApplicationInfo().flags
++                        & ApplicationInfo.FLAG_SYSTEM)
++                == 0) {
++            return false;
++        }
+         ProviderInfo providerInfo =
+                 ContextUtils.getApplicationContext()
+                         .getPackageManager()
+diff --git a/chrome/browser/partnerbookmarks/android/java/src/org/chromium/chrome/browser/partnerbookmarks/PartnerBookmarksShim.java b/chrome/browser/partnerbookmarks/android/java/src/org/chromium/chrome/browser/partnerbookmarks/PartnerBookmarksShim.java
+index 29122e0..e10516c 100644
+--- a/chrome/browser/partnerbookmarks/android/java/src/org/chromium/chrome/browser/partnerbookmarks/PartnerBookmarksShim.java
++++ b/chrome/browser/partnerbookmarks/android/java/src/org/chromium/chrome/browser/partnerbookmarks/PartnerBookmarksShim.java
+@@ -8,7 +8,6 @@ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ 
+ import org.chromium.base.Log;
+-import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.partnercustomizations.PartnerBrowserCustomizations;
+ import org.chromium.chrome.browser.profiles.Profile;
+@@ -40,10 +39,9 @@ public class PartnerBookmarksShim {
+                 new PartnerBookmarksReader(
+                         context, profile, PartnerBrowserCustomizations.getInstance());
+ 
+-        boolean systemOrPreStable =
+-                (context.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM) == 1
+-                        || !VersionInfo.isStableBuild();
+-        if (!systemOrPreStable) {
++        // Little Browser: only a browser that came with the phone reads its maker's bookmarks, as
++        // in Chrome's releases. Any app can offer some, and nothing here checks whose they are.
++        if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
+             reader.onBookmarksRead();
+             return;
+         }

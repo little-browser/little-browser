@@ -337,6 +337,8 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/org/chromium/chrome/browser/notifications/NotificationClickLockTest.java",
     "junit/src/org/chromium/chrome/browser/omnibox/UrlBarBlankWarningTest.java",
     "junit/src/org/chromium/chrome/browser/omnibox/suggestions/LbTabRowsProcessorTest.java",
+    "junit/src/org/chromium/chrome/browser/partnerbookmarks/PartnerBookmarksIgnoredTest.java",
+    "junit/src/org/chromium/chrome/browser/partnercustomizations/PartnerCustomizationsIgnoredTest.java",
     "junit/src/org/chromium/chrome/browser/tab/PlatformAutofillLiveTest.java",
     "junit/src/org/chromium/components/thinwebview/internal/PeekDialogsTest.java",
   ]
@@ -361,6 +363,9 @@ robolectric_binary("lb_junit_tests") {
     "//chrome/browser/keyboard_accessory/android/java:java",
     "//chrome/browser/notifications:java",
     "//chrome/browser/ntp_customization:java",
+    "//chrome/browser/partnerbookmarks:java",
+    "//chrome/browser/partnercustomizations:delegate_java",
+    "//chrome/browser/partnercustomizations:java",
     "//chrome/browser/preferences:java",
     "//chrome/browser/prefs/android:java",
     "//chrome/browser/profiles/android:java",
