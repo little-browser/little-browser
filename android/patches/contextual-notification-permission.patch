@@ -4,6 +4,9 @@
 # this build has none of; the startup prompt stays off (no-startup-notification-prompt.patch).
 # Chromium shows the incognito notification before it asks, when Android still drops it: it is
 # shown again once the app is back with notifications allowed.
+# A download asks with each update of its progress, and Chromium counts the question as asked only
+# once it is answered: while it is up, asking again does nothing, or each update would queue one
+# more dialog behind it.
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java
 index 467046eb..f9312561 100644
@@ -96,3 +99,40 @@ index 47e8eda..b7c1149 100644
 +        mShowOnceAllowed = null;
 +    }
  }
+diff --git a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
+index 3a42970..68f3191 100644
+--- a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
++++ b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
+@@ -119,6 +119,9 @@ public class NotificationPermissionController {
+     private final Supplier<RationaleDelegate> mRationaleDelegateSupplier;
+     private final @Nullable Profile mProfile;
+ 
++    // Little Browser: the rationale is up, or waits behind another dialog.
++    private boolean mRationalePending;
++
+     /**
+      * Constructor. Should only be called by {@link ChromeTabbedActivity}. Features looking to
+      * request this permission in context should instead use {@link
+@@ -201,6 +204,9 @@ public class NotificationPermissionController {
+     public boolean requestPermissionIfNeeded(boolean contextual) {
+         // Little Browser: ask only in context, never at startup.
+         if (!contextual) return false;
++        // Little Browser: a download asks with each update of its progress, and only an answered
++        // rationale counts as asked: without this, each update queues one more behind the first.
++        if (mRationalePending) return false;
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || DeviceInfo.isRetailDemoMode()) {
+             return false;
+         }
+@@ -229,10 +235,12 @@ public class NotificationPermissionController {
+             requestAndroidPermission();
+             recordOsPromptShown();
+         } else if (requestMode == PermissionRequestMode.REQUEST_PERMISSION_WITH_RATIONALE) {
++            mRationalePending = true;
+             mRationaleDelegateSupplier
+                     .get()
+                     .showRationaleUi(
+                             rationaleResult -> {
++                                mRationalePending = false;
+                                 if (rationaleResult != RationaleUiResult.NOT_SHOWN) {
+                                     recordRationaleUiShown();
+                                 }

@@ -254,6 +254,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/patches/LittleWindowToolbarTest.java",
     "junit/src/app/littlebrowser/lb/patches/NoChromiumTabArchiveTest.java",
     "junit/src/app/littlebrowser/lb/patches/NoPromosTest.java",
+    "junit/src/app/littlebrowser/lb/patches/NotificationPromptOnceTest.java",
     "junit/src/app/littlebrowser/lb/patches/SettingsNoGoogleTest.java",
     "junit/src/app/littlebrowser/lb/patches/SpacesProfilesSettingsTest.java",
     "junit/src/app/littlebrowser/lb/patches/SuggestionsGrowUpwardTest.java",
