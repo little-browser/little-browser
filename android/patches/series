@@ -24,6 +24,7 @@ platform-autofill-live-native.patch # the profile's autofill choice follows its 
 platform-autofill-live.patch        # choosing Android's autofill service (first run's password manager, Settings) applies without a restart
 no-adservices.patch                 # the app doesn't ask for Android's ad services (Chromium 158 no longer uses them)
 no-unused-service-permissions.patch # the app doesn't ask for foreground services it never runs (camera, microphone, screen sharing, data sync)
+no-background-media-capture.patch   # calls don't go on in the background, which needs foreground services the app has no permission for
 no-account-button.patch             # the bar has no Google account button (sign-in isn't allowed)
 no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)
 help-url.patch                      # Help & feedback opens our site, the page desktop Help opens

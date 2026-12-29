@@ -1,0 +1,23 @@
+# Little Browser (Android): a call's camera and microphone don't go on in the background. That takes
+# foreground services of kinds the app has no permission for (no-unused-service-permissions.patch):
+# Android 14 and later would stop the browser at the first call. Chromium has this on in its desktop
+# Android build alone and hasn't decided on phones, so it is kept off here, for its Java and C++
+# alike, whatever Chromium's default becomes.
+
+diff --git a/chrome/browser/chrome_browser_field_trials.cc b/chrome/browser/chrome_browser_field_trials.cc
+index ff54991..91248e2 100644
+--- a/chrome/browser/chrome_browser_field_trials.cc
++++ b/chrome/browser/chrome_browser_field_trials.cc
+@@ -138,6 +138,12 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+   variations::FeatureOverrides feature_overrides(*feature_list);
+ 
+ #if BUILDFLAG(IS_ANDROID)
++  // Little Browser: calls don't go on in the background. It takes foreground
++  // services this app has no permission for: Android would stop the browser at
++  // the first call. First, as the first override of a feature stands.
++  feature_overrides.DisableFeature(
++      media::kAndroidEnableBackgroundMediaCapturing);
++
+ #if BUILDFLAG(IS_DESKTOP_ANDROID)
+   // Nota bene: Anything here is expected to be short-lived, unless deemed too
+   // risky to launch to non-desktop platforms. New features being added here

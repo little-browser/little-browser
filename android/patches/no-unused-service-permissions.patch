@@ -1,8 +1,8 @@
 # Little Browser (Android): the app doesn't ask for the kinds of foreground service it never runs.
 # These permissions exist on Android 14 and later only, and nothing here uses them there:
 # - camera, microphone and media projection (screen sharing): MediaCaptureNotificationServiceImpl
-#   runs in the foreground only with kAndroidEnableBackgroundMediaCapturing, which Chromium turns on
-#   in its desktop Android build alone; websites here can't share the screen either
+#   runs in the foreground only with kAndroidEnableBackgroundMediaCapturing, which
+#   no-background-media-capture.patch keeps off; websites here can't share the screen either
 #   (kUserMediaScreenCapturing). Calls use the camera and microphone permissions, which stay.
 # - data sync: downloads run as user-initiated jobs (DownloadUtils.shouldUseUserInitiatedJobs),
 #   closing the last window uses a short service (GracefulShutdownServiceImpl), and the AI agent's
