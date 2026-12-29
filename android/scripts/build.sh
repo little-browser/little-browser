@@ -48,7 +48,8 @@ fi
 gn_build "$SRC" "$OUT_REL" gn third_party/ninja/ninja "${TARGETS[@]}"
 echo "Built: $OUT/apks/ChromePublic.apk"
 if [ -n "${LB_RELEASE:-}" ]; then echo "Built: $OUT/apks/ChromePublic.aab (version code $CODE)"; fi
-# The APK asks for no advertising ID or ad services (android/patches/no-adservices.patch).
+# The APK asks for no advertising ID or ad services, nor for foreground services it never runs
+# (android/patches/no-adservices.patch, no-unused-service-permissions.patch).
 python3 "$ANDROID_DIR/scripts/check_apk.py" "$SRC" "$OUT/apks/ChromePublic.apk"
 
 # Our Java's Robolectric tests, on this host (chromium/lb/android/BUILD.gn). Quietly: every passing

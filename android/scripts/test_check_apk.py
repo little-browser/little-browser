@@ -30,6 +30,7 @@ MANIFEST = """N: android=http://schemas.android.com/apk/res/android (line=2)
         A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.max_aspect" (Raw: "android.max_aspect")
 """
 ATTRIBUTION = "uses-permission-sdk-23: name='android.permission.ACCESS_ADSERVICES_ATTRIBUTION'\n"
+DATA_SYNC = "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'\n"
 CONFIG = ('      E: property (line=1315)\n        A: http://schemas.android.com/apk/res/android:name'
           '(0x01010003)="android.adservices.AD_SERVICES_CONFIG" (Raw: "android.adservices.AD_SERVICES_CONFIG")\n')
 
@@ -58,6 +59,21 @@ class ProblemsTest(unittest.TestCase):
     def test_the_ad_services_config(self):
         self.assertEqual(check_apk.problems(PERMISSIONS, MANIFEST + CONFIG),
                          ["declares android.adservices.AD_SERVICES_CONFIG"])
+
+    def test_the_service_permissions_nothing_uses(self):
+        for kind in ("CAMERA", "DATA_SYNC", "MEDIA_PROJECTION", "MICROPHONE"):
+            with self.subTest(kind):
+                name = f"android.permission.FOREGROUND_SERVICE_{kind}"
+                self.assertEqual(
+                    check_apk.problems(PERMISSIONS + f"uses-permission: name='{name}'\n", MANIFEST),
+                    [f"asks for {name}"])
+
+    def test_the_service_permissions_in_use_are_fine(self):
+        # So is the camera itself, which PERMISSIONS has: websites use it.
+        self.assertEqual(check_apk.problems(PERMISSIONS + "".join(
+            f"uses-permission: name='android.permission.{name}'\n" for name in (
+                "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                "FOREGROUND_SERVICE_SHORT_SERVICE", "RECORD_AUDIO")), MANIFEST), [])
 
     def test_a_permission_only_named_like_one(self):
         # A name that merely starts with an ad services permission's isn't one.
@@ -91,13 +107,19 @@ class MainTest(unittest.TestCase):
     def test_passes_a_clean_apk(self):
         result = self.check(PERMISSIONS, MANIFEST)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("asks for no advertising ID or ad services", result.stdout)
+        self.assertIn("asks for nothing it doesn't use", result.stdout)
 
     def test_stops_an_apk_with_ad_services(self):
         result = self.check(PERMISSIONS + ATTRIBUTION, MANIFEST + CONFIG)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("asks for android.permission.ACCESS_ADSERVICES_ATTRIBUTION; "
                       "declares android.adservices.AD_SERVICES_CONFIG", result.stderr)
+
+    def test_stops_an_apk_with_an_unused_service_permission(self):
+        result = self.check(PERMISSIONS + DATA_SYNC, MANIFEST)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("asks for android.permission.FOREGROUND_SERVICE_DATA_SYNC", result.stderr)
+        self.assertIn("no-unused-service-permissions.patch", result.stderr)
 
     def test_needs_aapt2(self):
         shutil.rmtree(os.path.join(self.src, "third_party"))

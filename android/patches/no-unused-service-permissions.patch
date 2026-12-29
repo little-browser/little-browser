@@ -1,0 +1,31 @@
+# Little Browser (Android): the app doesn't ask for the kinds of foreground service it never runs.
+# These permissions exist on Android 14 and later only, and nothing here uses them there:
+# - camera, microphone and media projection (screen sharing): MediaCaptureNotificationServiceImpl
+#   runs in the foreground only with kAndroidEnableBackgroundMediaCapturing, which Chromium turns on
+#   in its desktop Android build alone; websites here can't share the screen either
+#   (kUserMediaScreenCapturing). Calls use the camera and microphone permissions, which stay.
+# - data sync: downloads run as user-initiated jobs (DownloadUtils.shouldUseUserInitiatedJobs),
+#   closing the last window uses a short service (GracefulShutdownServiceImpl), and the AI agent's
+#   service needs Gemini, which is off (chromium/patches/no-gemini.patch).
+# Google Play asks for a declaration and a video of each such permission an app has. The services
+# keep their types in the manifest: Android 13 and earlier needs those for data sync, with no
+# permission. android/scripts/check_apk.py checks that no build asks for them.
+
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -71,15 +71,9 @@
+     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
+     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+     {% set enable_screen_capture = enable_screen_capture|default(0) %}
+-    {% if enable_screen_capture == "true" %}
+-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+-    {% endif %}
+     <!-- TODO(crbug.com/40259231): Remove this tools:ignore attribute once it's no longer necessary. -->
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:ignore="SystemPermissionTypo" />
+-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:ignore="SystemPermissionTypo" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" tools:ignore="SystemPermissionTypo" />
+     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+ 
