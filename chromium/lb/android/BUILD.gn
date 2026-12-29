@@ -325,6 +325,7 @@ robolectric_binary("lb_junit_tests") {
     "junit/src/app/littlebrowser/lb/toolbar/AddressHintTest.java",
     "junit/src/app/littlebrowser/lb/toolbar/NewTabFocusOffsetTest.java",
     "junit/src/app/littlebrowser/lb/toolbar/ToolbarFoldTest.java",
+    "junit/src/org/chromium/chrome/browser/autofill/settings/CardEditorSecureTest.java",
     "junit/src/org/chromium/chrome/browser/autofill/settings/options/PlatformAutofillLiveSettingsTest.java",
     "junit/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetLockTest.java",
     "junit/src/org/chromium/chrome/browser/browserservices/InstalledWebappDebugBroadcastTest.java",

@@ -91,6 +91,7 @@ opens to other apps what Chrome's releases keep to themselves. These patches clo
 |---|---|
 | `no-test-entry-points-manifest`, `no-test-entry-points` | The AI agent's service, with which any app could stop the browser; the broadcast that stands in for Android's word that a web app is gone; the intent that switches the incognito launcher off. `check_apk.py` stops a build that has either of the first two |
 | `no-partner-customizations` | The homepage, bookmarks and incognito switch a phone's maker can set for the browser it ships, which a test build takes from any app |
+| `card-editor-secure` | A payment card's number in screenshots, screen recordings and Recents while it is edited in Settings |
 
 ## No promos
 
