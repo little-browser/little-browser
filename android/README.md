@@ -82,6 +82,15 @@ Browsing API only, and `chromium/patches/api-key-safe-browsing-only.patch` keeps
 start once a key is configured (translation, password affiliation lookups) off. Other builds have
 no key, so Google refuses their list downloads and their database stays empty.
 
+## Not a test build
+
+Chromium takes a build with no release channel, which ours are, for one of its developers' own, and
+opens to other apps what Chrome's releases keep to themselves. These patches close it:
+
+| Patch | Closes |
+|---|---|
+| `no-test-entry-points-manifest`, `no-test-entry-points` | The AI agent's service, with which any app could stop the browser; the broadcast that stands in for Android's word that a web app is gone; the intent that switches the incognito launcher off. `check_apk.py` stops a build that has either of the first two |
+
 ## No promos
 
 Chromium's app promotes its own features; these patches remove that, as docs/ux.md §1 (Calm)

@@ -1,0 +1,48 @@
+# Little Browser (Android), native half of no-test-entry-points.patch: what Chromium opens to other
+# apps in builds with no release channel, which ours are, for its own tests. Release channels
+# declare both as this does; android/scripts/check_apk.py checks them on every build.
+# - The AI agent's service: started by another app it never becomes a foreground service, and Android
+#   stops the browser a few seconds later.
+# - A broadcast that stands in for Android's word that an installed web app is gone, or its data.
+
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 568ad8a..4e3513b 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -926,11 +925,6 @@ by a child template that "extends" this file.
+                 <action android:name="android.intent.action.PACKAGE_DATA_CLEARED" />
+                 <action android:name="android.intent.action.PACKAGE_REMOVED" />
+             </intent-filter>
+-            {% if channel in ['default'] %}
+-            <intent-filter>
+-                <action android:name="org.chromium.chrome.browser.browserservices.InstalledWebappBroadcastReceiver.DEBUG" />
+-            </intent-filter>
+-            {% endif %}
+         </receiver>
+ 
+         <activity android:name="org.chromium.chrome.browser.browserservices.ClearDataDialogActivity"
+@@ -970,24 +964,10 @@ by a child template that "extends" this file.
+             android:process=":decoder_service" />
+ 
+         <!-- Actor foreground service -->
+-        <!-- TODO: This service needs to verify the calling app and its certificates before
+-             starting the actor service. Export this service in production channels once the
+-             verification is handled correctly in the service. -->
+-        {% if channel in ['default'] %}
+-        <service android:name="org.chromium.chrome.browser.actor.ActorForegroundService"
+-            android:foregroundServiceType="dataSync"
+-            android:exported="true"
+-            tools:ignore="ExportedService">
+-            <intent-filter>
+-                <action android:name="org.chromium.chrome.browser.actor.START_ACTOR_FOREGROUND_SERVICE" />
+-            </intent-filter>
+-        </service>
+-        {% else %}
+         <service android:name="org.chromium.chrome.browser.actor.ActorForegroundService"
+             android:foregroundServiceType="dataSync"
+             android:exported="false">
+         </service>
+-        {% endif %}
+ 
+         <!-- Download foreground service -->
+         <service android:name="org.chromium.chrome.browser.download.DownloadForegroundService"

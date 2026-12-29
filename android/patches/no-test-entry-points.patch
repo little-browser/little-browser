@@ -1,0 +1,95 @@
+# Little Browser (Android): the code behind what Chromium opens to other apps in builds with no
+# release channel, which ours are, for its own tests:
+# - the broadcast that stands in for Android's word that an installed web app is gone, or its data:
+#   any app could have the browser forget what it was allowed, and ask to clear its site's data. An
+#   explicit broadcast reaches the receiver whatever the manifest says
+#   (no-test-entry-points-manifest.patch), so the code goes too;
+# - the intent that switches the incognito launcher off.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/InstalledWebappBroadcastReceiver.java b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/InstalledWebappBroadcastReceiver.java
+index 2f541fa..8d0ac49 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/InstalledWebappBroadcastReceiver.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/InstalledWebappBroadcastReceiver.java
+@@ -11,7 +11,6 @@ import android.content.Intent;
+ import org.chromium.base.Log;
+ import org.chromium.base.ThreadUtils;
+ import org.chromium.base.library_loader.LibraryLoader;
+-import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.browserservices.permissiondelegation.PermissionUpdater;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -51,25 +50,6 @@ import java.util.Set;
+ public class InstalledWebappBroadcastReceiver extends BroadcastReceiver {
+     private static final String TAG = "IWBroadcastReceiver";
+ 
+-    /**
+-     * An Action that will trigger clearing data on local builds only, for development. The adb
+-     * command to trigger is:
+-     *
+-     * <pre>{@code
+-     * adb shell am broadcast \
+-     *   -n com.google.android.apps.chrome/\
+-     * org.chromium.chrome.browser.browserservices.InstalledWebappBroadcastReceiver \
+-     *   -a org.chromium.chrome.browser.browserservices.InstalledWebappBroadcastReceiver.DEBUG \
+-     *   --ei android.intent.extra.UID 23 \
+-     *   -d package:org.chromium.chrome.tests.twa_support
+-     * }</pre>
+-     *
+-     * <p>Replace 23 with the uid of the app, and org.chromium.chrome.tests.twa_support with the
+-     * package name.
+-     */
+-    private static final String ACTION_DEBUG =
+-            "org.chromium.chrome.browser.browserservices.InstalledWebappBroadcastReceiver.DEBUG";
+-
+     private static final Set<String> BROADCASTS =
+             new HashSet<>(
+                     Arrays.asList(
+@@ -95,8 +75,7 @@ public class InstalledWebappBroadcastReceiver extends BroadcastReceiver {
+         // Since we only care about ACTION_PACKAGE_DATA_CLEARED, ACTION_PACKAGE_FULLY_REMOVED,
+         // and ACTION_PACKAGE_REMOVED which are protected Intents, we can assume that anything that
+         // gets past here will be a legitimate Intent sent by the system.
+-        boolean debug = VersionInfo.isLocalBuild() && ACTION_DEBUG.equals(intent.getAction());
+-        if (!debug && !BROADCASTS.contains(intent.getAction())) return;
++        if (!BROADCASTS.contains(intent.getAction())) return;
+ 
+         // We only care about intents that have a package name.
+         // According to Android documentation:
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabLauncher.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabLauncher.java
+index 9920108..9ad312e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabLauncher.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabLauncher.java
+@@ -20,7 +20,6 @@ import org.chromium.base.ThreadUtils;
+ import org.chromium.base.metrics.RecordUserAction;
+ import org.chromium.base.task.PostTask;
+ import org.chromium.base.task.TaskTraits;
+-import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.IntentHandler;
+@@ -42,13 +41,6 @@ public class IncognitoTabLauncher extends Activity {
+     public static final String ACTION_LAUNCH_NEW_INCOGNITO_TAB =
+             "org.chromium.chrome.browser.incognito.OPEN_PRIVATE_TAB";
+ 
+-    /**
+-     * An Action that will disable this component on local builds only, to help development and
+-     * debugging.
+-     */
+-    private static final String ACTION_DEBUG =
+-            "org.chromium.chrome.browser.incognito.IncognitoTabLauncher.DISABLE";
+-
+     /**
+      * A string to indicate the package name of the original intent sender
+      * that invoked the IncognitoTabLauncher activity. This is used to verify
+@@ -61,12 +53,6 @@ public class IncognitoTabLauncher extends Activity {
+     public void onCreate(@Nullable Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+ 
+-        if (VersionInfo.isLocalBuild() && ACTION_DEBUG.equals(getIntent().getAction())) {
+-            setComponentEnabled(false);
+-            finish();
+-            return;
+-        }
+-
+         Intent chromeLauncherIntent = IntentHandler.createTrustedOpenNewTabIntent(this, true);
+ 
+         /*
