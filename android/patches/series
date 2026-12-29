@@ -103,7 +103,7 @@ settings-no-google.patch            # Settings has no Google services or Passwor
 no-home-modules.patch               # the new tab page has no home modules (tips, Safety Hub, price tracking, ...)
 no-ntp-customization-promo.patch    # no "customize your homepage" sheet, bubble or card
 no-startup-notification-prompt.patch  # notifications are asked for in context only, not at startup
-contextual-notification-permission.patch  # notifications asked for in context: the first incognito tab (its notification closes them all), the first download
+contextual-notification-permission.patch  # notifications asked for in context: the first incognito tab (its notification closes them all), a download; one question at a time
 #
 # What people see:
 welcome-terms-url.patch             # the address of our terms of use (native half of the next)

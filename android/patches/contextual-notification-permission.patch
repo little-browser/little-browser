@@ -5,8 +5,9 @@
 # Chromium shows the incognito notification before it asks, when Android still drops it: it is
 # shown again once the app is back with notifications allowed.
 # A download asks with each update of its progress, and Chromium counts the question as asked only
-# once it is answered: while it is up, asking again does nothing, or each update would queue one
-# more dialog behind it.
+# once it is answered: while it is up in any window, asking again does nothing, or each update would
+# queue one more dialog behind it, or show one in the window focused since. Going away with its
+# window doesn't answer it (Chromium takes that for a no): it is asked again.
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/notifications/ContextualNotificationPermissionRequesterImpl.java
 index 467046eb..f9312561 100644
@@ -100,39 +101,89 @@ index 47e8eda..b7c1149 100644
 +    }
  }
 diff --git a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
-index 3a42970..68f3191 100644
+index 3a42970..53e273b 100644
 --- a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
 +++ b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java
-@@ -119,6 +119,9 @@ public class NotificationPermissionController {
+@@ -119,6 +119,11 @@ public class NotificationPermissionController {
      private final Supplier<RationaleDelegate> mRationaleDelegateSupplier;
      private final @Nullable Profile mProfile;
  
-+    // Little Browser: the rationale is up, or waits behind another dialog.
-+    private boolean mRationalePending;
++    // Little Browser: the window whose rationale is up, or waits behind another dialog. One for the
++    // whole app, as the permission and the count of requests are: a download asks in whichever
++    // window was focused last.
++    private static @Nullable NotificationPermissionController sRationalePendingIn;
 +
      /**
       * Constructor. Should only be called by {@link ChromeTabbedActivity}. Features looking to
       * request this permission in context should instead use {@link
-@@ -201,6 +204,9 @@ public class NotificationPermissionController {
+@@ -182,6 +187,8 @@ public class NotificationPermissionController {
+      */
+     public static void detach(NotificationPermissionController controller) {
+         KEY.detachFromAllHosts(controller);
++        // Little Browser: a closed window's rationale holds back no other window's.
++        if (sRationalePendingIn == controller) sRationalePendingIn = null;
+     }
+ 
+     /** Called on startup to request permission. See next method for more details. */
+@@ -201,6 +208,9 @@ public class NotificationPermissionController {
      public boolean requestPermissionIfNeeded(boolean contextual) {
          // Little Browser: ask only in context, never at startup.
          if (!contextual) return false;
 +        // Little Browser: a download asks with each update of its progress, and only an answered
 +        // rationale counts as asked: without this, each update queues one more behind the first.
-+        if (mRationalePending) return false;
++        if (sRationalePendingIn != null) return false;
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || DeviceInfo.isRetailDemoMode()) {
              return false;
          }
-@@ -229,10 +235,12 @@ public class NotificationPermissionController {
+@@ -229,10 +239,12 @@ public class NotificationPermissionController {
              requestAndroidPermission();
              recordOsPromptShown();
          } else if (requestMode == PermissionRequestMode.REQUEST_PERMISSION_WITH_RATIONALE) {
-+            mRationalePending = true;
++            sRationalePendingIn = this;
              mRationaleDelegateSupplier
                      .get()
                      .showRationaleUi(
                              rationaleResult -> {
-+                                mRationalePending = false;
++                                if (sRationalePendingIn == this) sRationalePendingIn = null;
                                  if (rationaleResult != RationaleUiResult.NOT_SHOWN) {
                                      recordRationaleUiShown();
                                  }
+diff --git a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogController.java b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogController.java
+index e664d90..57548ac 100644
+--- a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogController.java
++++ b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogController.java
+@@ -107,6 +107,12 @@ public class NotificationPermissionRationaleDialogController implements Rational
+ 
+             NotificationUmaTracker.getInstance()
+                     .onNotificationPermissionRationaleResult(resultEnumValue);
++            // Little Browser: a rationale that went away with its window wasn't answered.
++            if (result == DialogDismissalCause.ACTIVITY_DESTROYED
++                    || result == DialogDismissalCause.NOT_ATTACHED_TO_WINDOW) {
++                rationaleCallback.onResult(RationaleUiResult.NOT_SHOWN);
++                return;
++            }
+             rationaleCallback.onResult(
+                     result == DialogDismissalCause.POSITIVE_BUTTON_CLICKED
+                             ? RationaleUiResult.ACCEPTED
+diff --git a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogControllerTest.java b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogControllerTest.java
+index 253bd41..c255e01 100644
+--- a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogControllerTest.java
++++ b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionRationaleDialogControllerTest.java
+@@ -160,7 +160,7 @@ public class NotificationPermissionRationaleDialogControllerTest {
+         PropertyModel dialogModel = mModalDialogManager.getCurrentDialogForTest();
+ 
+         mModalDialogManager.dismissDialog(dialogModel, DialogDismissalCause.ACTIVITY_DESTROYED);
+-        verify(mockCallback).onResult(RationaleUiResult.REJECTED);
++        verify(mockCallback).onResult(RationaleUiResult.NOT_SHOWN);
+         assertEquals(
+                 1,
+                 RecordHistogram.getHistogramValueCountForTesting(
+@@ -179,7 +179,7 @@ public class NotificationPermissionRationaleDialogControllerTest {
+         PropertyModel dialogModel = mModalDialogManager.getCurrentDialogForTest();
+ 
+         mModalDialogManager.dismissDialog(dialogModel, DialogDismissalCause.NOT_ATTACHED_TO_WINDOW);
+-        verify(mockCallback).onResult(RationaleUiResult.REJECTED);
++        verify(mockCallback).onResult(RationaleUiResult.NOT_SHOWN);
+         assertEquals(
+                 1,
+                 RecordHistogram.getHistogramValueCountForTesting(
