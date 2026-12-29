@@ -71,7 +71,8 @@ defaults the desktop build has:
 | `privacy-default-prefs` | Google sign-in not allowed; Touch to Search off. The other privacy defaults are shared with the desktop (`chromium/lb/browser/prefs/pref_defaults.*`): third-party cookies blocked; search suggestions, hyperlink auditing, address and card autofill, password saving and auto sign-in, and payment-method queries off |
 | `first-run-usage-stats-off` | The first-run screen no longer opts in to usage statistics |
 | `safe-browsing-local-database` | Safe Browsing's checks through Google Play services, which this build has no bridge to, so they would check no page: pages are checked against the desktop's local hash-prefix database instead, which sends Google only a short hash prefix on a match. It downloads the page lists (phishing, malware, unwanted software), not the desktop's download and extension lists (`chromium/patches/safe-browsing-public-lists.patch`). Standard protection only, as on the desktop (`chromium/patches/safe-browsing-standard-only.patch`) |
-| `no-adservices` | The ad services permission and configuration Chrome's manifest keeps, though Chromium no longer has the Privacy Sandbox ad APIs that used them. `check_apk.py`, which `build.sh` runs, stops a build whose APK asks for ad services or the advertising ID |
+| `no-adservices` | The ad services permission and configuration Chrome's manifest keeps, though Chromium no longer has the Privacy Sandbox ad APIs that used them. `check_apk.py`, which `build.sh` runs, stops a build whose APK, or a release's bundle for Google Play, asks for ad services or the advertising ID |
+| `no-unused-service-permissions` | The permissions for the kinds of foreground service the app never runs: camera, microphone, screen sharing and data sync. `check_apk.py` stops a build that asks for any kind but media playback |
 
 HTTPS-First (balanced mode) is already Chromium's default.
 
@@ -338,7 +339,8 @@ Console:
    key for upload there. Register the upload key there too, with its certificate from
    `signing-keys.sh upload-certificate upload.pem`, so Play takes the bundles CI signs with it.
 2. Fill in what Play asks of every app once by hand (content rating, data safety, target
-   audience, the privacy policy at littlebrowser.app/privacy). The listing's text, screenshots
+   audience, the privacy policy at littlebrowser.app/privacy, and the foreground service
+   declaration, for media playback only). The listing's text, screenshots
    (`listing/en-US/images/`, which Play shows for every language) and brand images come from
    `listing/` and `branding/exports/android` with each release.
 3. Make the service account (Users and permissions → invite its address, with this app's

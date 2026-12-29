@@ -63,7 +63,7 @@ class BuildShTest(unittest.TestCase):
               f'#!/bin/sh\necho "gn $*" >> {self.log}\n', executable=True)
         write(os.path.join(src, "third_party/ninja/ninja"),
               f'#!/bin/sh\necho "ninja $*" >> {self.log}\n', executable=True)
-        # check_apk.py, which reads the APK with the tree's aapt2: logged, and failing on request.
+        # check_apk.py, which reads the APK and the bundle with the tree's tools: logged, and failing on request.
         write(os.path.join(repo, "android/scripts/check_apk.py"),
               "import os, sys\n"
               f"open({self.log!r}, 'a').write('check_apk ' + ' '.join(sys.argv[1:]) + '\\n')\n"
@@ -124,6 +124,10 @@ class BuildShTest(unittest.TestCase):
             self.assertIn(f"ninja -C out/{cpu} chrome_public_apk lb_junit_tests chrome_public_bundle",
                           self.logged())
             self.assertIn(f"ChromePublic.aab (version code {code})", result.stdout)
+            # Google Play's bundle is checked too, not only the APK.
+            apks = f"{self.src}/out/{cpu}/apks"
+            self.assertIn(f"check_apk {self.src} {apks}/ChromePublic.apk {apks}/ChromePublic.aab",
+                          self.logged())
 
     # Safe Browsing's threat lists need the key (android/patches/safe-browsing-local-database.patch);
     # the log shows only that it is set.
