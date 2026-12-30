@@ -1,0 +1,30 @@
+# Little Browser (Android): sites get the push service's public address (fcm.googleapis.com) for
+# a push subscription. Chromium gives out its test servers' (jmt17.google.com) in every build that
+# isn't Chrome Stable, and ours have no release channel; a site that sends only to the push
+# services it knows refuses that one. A subscription's id works at both.
+
+diff --git a/components/push_messaging/push_messaging_utils.cc b/components/push_messaging/push_messaging_utils.cc
+index 688417a..fdcd1e9 100644
+--- a/components/push_messaging/push_messaging_utils.cc
++++ b/components/push_messaging/push_messaging_utils.cc
+@@ -13,18 +13,13 @@
+ namespace push_messaging {
+ 
+ std::string GetGcmEndpointForChannel(version_info::Channel channel) {
++  // Little Browser: always the address Chrome's releases use. Ours have no
++  // channel, for which Chromium takes the push service's test servers.
+   if (base::FeatureList::IsEnabled(
+           features::kPushMessagingGcmEndpointWebpushPath)) {
+-      if (channel != version_info::Channel::STABLE) {
+-        return kPushMessagingStagingWebpushEndpoint;
+-      }
+     return kPushMessagingWebpushEndpoint;
+   }
+ 
+-    if (channel != version_info::Channel::STABLE) {
+-      return kPushMessagingStagingGcmEndpoint;
+-    }
+-
+   return kPushMessagingGcmEndpoint;
+ }
+ 
