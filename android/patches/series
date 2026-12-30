@@ -29,6 +29,12 @@ no-test-entry-points-manifest.patch # other apps can't start the AI agent's serv
 no-test-entry-points.patch          # what Chromium opens to other apps for its own tests is closed
 no-partner-customizations.patch     # no other app, nor the phone's maker, sets the homepage, adds bookmarks or switches incognito off
 card-editor-secure.patch            # a payment card's number is in no screenshot, recording or Recents while it is edited
+no-test-manifest-entries.patch      # no profiling from a computer, no offer to open Web Bundles
+small-crash-dumps.patch             # a crash report left on the phone keeps little of the memory
+developer-options-hidden.patch      # Settings has no Developer options until they are turned on in About
+no-binder-timing.patch              # calls to Android's services aren't timed
+dex-repair.patch                    # Android 10: compiled code left unreadable is made again
+no-strict-mode.patch                # Android's StrictMode, for finding programming mistakes, is off in our builds
 web-push-address.patch              # sites get the push service's public address, not its test servers'
 no-account-button.patch             # the bar has no Google account button (sign-in isn't allowed)
 no-adaptive-toolbar-button.patch    # the bar has no adaptive shortcut button (Ask Gemini, New tab, ...)

@@ -26,7 +26,11 @@ CLEAN = ("android.permission.INTERNET", "android.permission.CAMERA",
          "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK")
 
 
-def tree(permissions=CLEAN, properties=(), exported="false", actions=()):
+PUSH = b"\0https://fcm.googleapis.com/fcm/send/\0"
+ACTIVITY = b"\0Lorg/chromium/chrome/browser/ChromeTabbedActivity;\0"
+
+
+def tree(permissions=CLEAN, properties=(), exported="false", actions=(), profileable=False):
     """What aapt2 dump xmltree prints for a manifest, as in the 159.0.8154.112 release APK."""
     attribute = "A: http://schemas.android.com/apk/res/android:"
     lines = ["N: android=http://schemas.android.com/apk/res/android (line=2)",
@@ -40,6 +44,8 @@ def tree(permissions=CLEAN, properties=(), exported="false", actions=()):
         lines += ["    E: uses-permission (line=7)",
                   f'      {attribute}name(0x01010003)="{name}" (Raw: "{name}")']
     lines += ["    E: application (line=80)"]
+    if profileable:
+        lines += ["      E: profileable (line=244)", f"        {attribute}shell(0x01010594)=true"]
     for name in properties:
         lines += ["      E: property (line=1315)",
                   f'        {attribute}name(0x01010003)="{name}" (Raw: "{name}")']
@@ -117,6 +123,10 @@ class ProblemsTest(unittest.TestCase):
             check_apk.problems(check_apk.tree_elements(tree(actions=("android.intent.action.VIEW", name)))),
             [f"takes {name} from other apps (no-test-entry-points-manifest.patch)"])
 
+    def test_profiling_by_a_computer(self):
+        self.assertEqual(apk_problems(profileable=True),
+                         ["lets a computer profile it (no-test-manifest-entries.patch)"])
+
     def test_a_manifest_that_wasnt_read(self):
         for text in ("", "aapt2 has a new format\n"):
             with self.subTest(text):
@@ -131,6 +141,59 @@ class ProblemsTest(unittest.TestCase):
             f"asks for {DATA_SYNC} (no-unused-service-permissions.patch)",
             f"lets other apps start {ACTOR} (no-test-entry-points-manifest.patch)"])
         self.assertEqual(check_apk.problems(check_apk.xml_elements(xml(CLEAN, (), "false"))), [])
+
+
+class CodeTest(unittest.TestCase):
+    """What the code has, read from stand-in packages with the real ones' file names."""
+
+    APK = {"lib/arm64-v8a/libchrome.so": PUSH, "classes.dex": b"dex", "classes2.dex": ACTIVITY}
+    # A bundle's own code is in its base module or another, compressed.
+    AAB = {"base/lib/x86_64/libchrome.so": PUSH, "base/dex/classes.dex": b"dex",
+           "chrome/dex/classes.dex": ACTIVITY}
+
+    def found(self, files, compression=zipfile.ZIP_STORED):
+        with tempfile.TemporaryDirectory(prefix="lb-check-apk-") as tmp:
+            path = os.path.join(tmp, "package")
+            with zipfile.ZipFile(path, "w", compression) as package:
+                for name, data in files.items():
+                    package.writestr(name, data)
+            return check_apk.code_problems(path)
+
+    def test_clean_code(self):
+        self.assertEqual(self.found(self.APK), [])
+        self.assertEqual(self.found(self.AAB, zipfile.ZIP_DEFLATED), [])
+
+    def test_the_push_services_test_servers(self):
+        for text in ("jmt17.google.com", "fcm.googleapis.com/preprod/"):
+            code = PUSH + b"https://" + text.encode() + b"fcm/send/"
+            for files, name in ((self.APK, "lib/arm64-v8a/libchrome.so"),
+                                (self.AAB, "base/lib/x86_64/libchrome.so")):
+                with self.subTest(text, name=name):
+                    self.assertEqual(
+                        self.found(dict(files, **{name: code}), zipfile.ZIP_DEFLATED),
+                        [f"gives sites the push service's test servers: {text} "
+                         "(web-push-address.patch)"])
+
+    def test_timed_calls_in_any_module(self):
+        for files, name in ((self.APK, "classes.dex"), (self.AAB, "chrome/dex/classes.dex"),
+                            (self.AAB, "base/dex/classes.dex")):
+            with self.subTest(name):
+                code = files[name] + b"\0setProxyTransactListener\0"
+                self.assertEqual(self.found(dict(files, **{name: code}), zipfile.ZIP_DEFLATED), [
+                    "times calls to Android's services: setProxyTransactListener "
+                    "(no-binder-timing.patch)"])
+
+    def test_code_that_wasnt_read(self):
+        # A library or Java under another name, or none, is no pass.
+        library = ("has no https://fcm.googleapis.com/fcm/send/ in its native library: "
+                   "it wasn't read right")
+        java = ("has no Lorg/chromium/chrome/browser/ChromeTabbedActivity; in its Java: "
+                "it wasn't read right")
+        self.assertEqual(self.found({}), [library, java])
+        self.assertEqual(self.found({"lib/arm64-v8a/libother.so": PUSH, "classes.dex": ACTIVITY}),
+                         [library])
+        self.assertEqual(self.found({"lib/arm64-v8a/libchrome.so": PUSH, "classes.dex": b"dex"}),
+                         [java])
 
 
 class MainTest(unittest.TestCase):
@@ -149,10 +212,15 @@ class MainTest(unittest.TestCase):
         self.tool("third_party/jdk/current/bin/java",
                   'echo "WARNING: sun.misc.Unsafe" >&2\ncat "$STUB/${6#--module=}.xml"')
         self.apk = os.path.join(self.tmp, "ChromePublic.apk")
-        open(self.apk, "w").close()
+        self.package(CodeTest.APK)
         self.aab = os.path.join(self.tmp, "ChromePublic.aab")
         self.bundle(base=xml(CLEAN), chrome=xml(exported="false"))
         self.write("tree", tree())
+
+    def package(self, files):
+        with zipfile.ZipFile(self.apk, "w") as apk:
+            for name, data in files.items():
+                apk.writestr(name, data)
 
     def write(self, name, text):
         with open(os.path.join(self.tmp, name), "w") as f:
@@ -168,9 +236,10 @@ class MainTest(unittest.TestCase):
     def bundle(self, **modules):
         with zipfile.ZipFile(self.aab, "w") as bundle:
             bundle.writestr("BundleConfig.pb", "")
+            bundle.writestr("base/lib/arm64-v8a/libchrome.so", PUSH)
             for name, text in modules.items():
                 bundle.writestr(f"{name}/manifest/AndroidManifest.xml", "")
-                bundle.writestr(f"{name}/dex/classes.dex", "")
+                bundle.writestr(f"{name}/dex/classes.dex", ACTIVITY)
                 self.write(f"{name}.xml", text)
 
     def check(self, *files):
@@ -190,6 +259,12 @@ class MainTest(unittest.TestCase):
         self.assertIn(f"ChromePublic.apk asks for {ATTRIBUTION} (no-adservices.patch); "
                       f"asks for {DATA_SYNC} (no-unused-service-permissions.patch)", result.stderr)
         self.assertNotIn("ChromePublic.apk", result.stdout)
+
+    def test_stops_an_apk_for_its_code(self):
+        self.package(dict(CodeTest.APK, **{"classes.dex": b"setProxyTransactListener"}))
+        result = self.check(self.apk)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ChromePublic.apk times calls to Android's services", result.stderr)
 
     def test_stops_a_bundle_whichever_module_asks(self):
         for module in ("base", "chrome"):

@@ -1,0 +1,20 @@
+# Little Browser (Android): a crash keeps 16 KB of the memory its threads point to in the report
+# left on the phone, as in Chrome's releases, not up to 4 MB as in builds with no release channel,
+# which ours are. It is never sent.
+
+diff --git a/chrome/app/chrome_crash_reporter_client.cc b/chrome/app/chrome_crash_reporter_client.cc
+--- a/chrome/app/chrome_crash_reporter_client.cc
++++ b/chrome/app/chrome_crash_reporter_client.cc
+@@ -127,7 +127,12 @@
+ }
+ 
+ bool ChromeCrashReporterClient::GetShouldDumpLargerDumps() {
++#if BUILDFLAG(IS_ANDROID)
++  // Little Browser: what Chrome's releases keep, though ours have no channel.
++  return false;
++#else
+   return chrome::GetChannel() != version_info::Channel::STABLE;
++#endif
+ }
+ #endif  // BUILDFLAG(IS_POSIX) && !BUILDFLAG(IS_MAC)
+ 

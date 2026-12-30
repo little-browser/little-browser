@@ -1,0 +1,28 @@
+# Little Browser (Android): on Android 10, compiled code that the system left missing or unreadable
+# to the page processes is made again, as in Chrome's releases. Chromium leaves it so in official
+# builds with no release channel, which ours are, for its performance tests.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/base/DexFixer.java b/chrome/android/java/src/org/chromium/chrome/browser/base/DexFixer.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/base/DexFixer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/base/DexFixer.java
+@@ -18,7 +18,6 @@
+ import org.chromium.base.Log;
+ import org.chromium.base.task.PostTask;
+ import org.chromium.base.task.TaskTraits;
+-import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.DeferredStartupHandler;
+ 
+@@ -101,11 +100,7 @@
+         if ((appInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+             return true;
+         }
+-        // Skip the workaround on local builds to avoid affecting perf bots.
+-        // https://crbug.com/40737834
+-        if (VersionInfo.isLocalBuild() && VersionInfo.isOfficialBuild()) {
+-            return true;
+-        }
++        // Little Browser: Chromium skips it in its own test builds, which it takes ours for.
+         return false;
+     }
+ 

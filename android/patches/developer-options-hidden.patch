@@ -1,0 +1,57 @@
+# Little Browser (Android): Settings shows Developer options (Chromium's Tracing page) as Chrome's
+# releases do: once the version in Settings > About is tapped seven times, and then at once.
+# Chromium lists it for everyone in builds with no release channel, which ours are.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
+index fc8ecbc..07ed2f1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
+@@ -13,9 +13,6 @@ import org.chromium.base.TriStateUtils;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+-import org.chromium.base.version_info.Channel;
+-import org.chromium.base.version_info.VersionConstants;
+-import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+@@ -41,11 +38,9 @@ public class DeveloperSettings extends ChromeBaseSettingsFragment
+     private static @TriState int sIsEnabledForTests;
+ 
+     public static boolean shouldShowDeveloperSettings() {
+-        // Always enabled on canary, dev and local builds, otherwise can be enabled by tapping the
+-        // Chrome version in Settings>About multiple times.
++        // Little Browser: only after tapping the version in Settings > About several times.
+         if (sIsEnabledForTests != TriState.NOT_SET) return sIsEnabledForTests == TriState.TRUE;
+ 
+-        if (VersionConstants.CHANNEL <= Channel.DEV) return true;
+         return ChromeSharedPreferences.getInstance()
+                 .readBoolean(ChromePreferenceKeys.SETTINGS_DEVELOPER_ENABLED, false);
+     }
+@@ -70,7 +65,8 @@ public class DeveloperSettings extends ChromeBaseSettingsFragment
+     }
+ 
+     private static boolean shouldRemoveBetaStableHint() {
+-        return VersionInfo.isBetaBuild() || VersionInfo.isStableBuild();
++        // Little Browser: it says how to turn on what is on already.
++        return true;
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -967,6 +967,12 @@
+             SharedPreferences sharedPreferences, @Nullable String key) {
+         if (ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED.equals(key)) {
+             updateAddressBarPreference();
++        } else if (ChromePreferenceKeys.SETTINGS_DEVELOPER_ENABLED.equals(key)) {
++            // Little Browser: turned on in About, which opens over or beside this page: its row
++            // shows at once, in Settings' search too.
++            SettingsIndexData indexData = SettingsIndexData.getInstance();
++            if (indexData != null) indexData.setNeedsIndexing();
++            updatePreferences();
+         }
+     }
+ 

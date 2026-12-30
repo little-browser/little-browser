@@ -86,14 +86,24 @@ no key, so Google refuses their list downloads and their database stays empty.
 ## Not a test build
 
 Chromium takes a build with no release channel, which ours are, for one of its developers' own, and
-opens to other apps what Chrome's releases keep to themselves. These patches close it:
+opens to other apps what Chrome's releases keep to themselves, or leaves its developers' tools on.
+`args/android.gn` turns off the tracing it adds to the Java, and these patches take out the rest
+that matters to people. (Naming the channel "stable" instead would need patches of its own: an x64
+bundle then wants a file Chromium doesn't have, and some installs would keep a log for crash
+reports.)
 
-| Patch | Closes |
+| Patch | Takes out |
 |---|---|
 | `no-test-entry-points-manifest`, `no-test-entry-points` | The AI agent's service, with which any app could stop the browser; the broadcast that stands in for Android's word that a web app is gone; the intent that switches the incognito launcher off. `check_apk.py` stops a build that has either of the first two |
 | `no-partner-customizations` | The homepage, bookmarks and incognito switch a phone's maker can set for the browser it ships, which a test build takes from any app |
 | `card-editor-secure` | A payment card's number in screenshots, screen recordings and Recents while it is edited in Settings |
-| `web-push-address` | The test servers' address sites got for push messages, in place of the push service's public one. |
+| `no-test-manifest-entries` | Profiling by a computer trusted for USB debugging, which `check_apk.py` refuses too, and the offer to open Web Bundles, which the browser can't show |
+| `small-crash-dumps` | The larger part of the memory a crash report kept on the phone; none is ever sent |
+| `developer-options-hidden` | Developer options in Settings, until the version in About is tapped seven times |
+| `no-binder-timing` | The timing of calls to Android's services on the main thread. `check_apk.py` stops a build that has it |
+| `dex-repair` | Nothing: puts back Chromium's repair, on Android 10, of compiled code the page processes can't read |
+| `no-strict-mode` | Android's StrictMode, which logs programming mistakes with their stack traces |
+| `web-push-address` | The test servers' address sites got for push messages, in place of the push service's public one. `check_apk.py` stops a build that has it |
 
 ## No promos
 

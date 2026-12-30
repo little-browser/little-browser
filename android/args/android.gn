@@ -28,6 +28,12 @@ google_default_client_secret = ""
 # No field trials from Google: not even the testing config compiled into the binary.
 disable_fieldtrial_testing_config = true
 
+# No tracing added to the Java for Chromium's developers, which builds with no release channel, as
+# ours are, get by default: calls that note where a task came from, and in Google Play's bundle ones
+# around every view's draw and layout.
+enable_java_location_rewrite = false
+enable_trace_event_bytecode_rewriting = false
+
 # Codecs for streaming sites (H.264/AAC, HEVC, HLS), which most DRM streams use too: ffmpeg's H.264
 # and AAC decoders, and Android's own for larger and encrypted streams (docs/design.md section 13,
 # Codecs). Chromium turns these on only for Chrome-branded builds.

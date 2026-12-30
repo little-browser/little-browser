@@ -49,7 +49,8 @@ gn_build "$SRC" "$OUT_REL" gn third_party/ninja/ninja "${TARGETS[@]}"
 echo "Built: $OUT/apks/ChromePublic.apk"
 if [ -n "${LB_RELEASE:-}" ]; then echo "Built: $OUT/apks/ChromePublic.aab (version code $CODE)"; fi
 # What people get asks for no advertising ID or ad services, nor for foreground services it never
-# runs, and opens no service of the browser's own to other apps (check_apk.py names the patches).
+# runs, opens no service of the browser's own to other apps, and has none of the developer leftovers
+# our patches take out (check_apk.py names the patches).
 BUILT=("$OUT/apks/ChromePublic.apk")
 if [ -n "${LB_RELEASE:-}" ]; then BUILT+=("$OUT/apks/ChromePublic.aab"); fi   # Google Play's
 python3 "$ANDROID_DIR/scripts/check_apk.py" "$SRC" "${BUILT[@]}"

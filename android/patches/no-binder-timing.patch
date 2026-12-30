@@ -1,0 +1,28 @@
+# Little Browser (Android): calls to Android's services aren't timed. In builds with no release
+# channel, which ours are, Chromium sends them through a reflection hook that times those on the
+# main thread, for metrics nobody gets.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+index 1ee4c2d..fe27220 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+@@ -8,7 +8,6 @@ import android.app.Application;
+ import android.content.res.Configuration;
+ import android.os.Build;
+ 
+-import org.chromium.base.BinderCallsListener;
+ import org.chromium.base.SysUtils;
+ import org.chromium.base.version_info.Channel;
+ import org.chromium.base.version_info.VersionConstants;
+@@ -70,11 +69,6 @@ public class ChromeApplicationImpl extends SplitCompatApplication.Impl {
+         SysUtils.setLowMemoryDeviceThresholdMb(
+                 ChromeFeatureList.sLowMemoryDeviceThresholdMb.getValue());
+ 
+-        // Only trace Binder IPCs for pre-Beta channels.
+-        if (VersionConstants.CHANNEL <= Channel.DEV) {
+-            BinderCallsListener.getInstance().installListener();
+-        }
+-
+         // Initializes the support for dynamic feature modules (browser only).
+         ModuleUtil.initApplication();
+ 

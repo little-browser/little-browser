@@ -1,0 +1,25 @@
+# Little Browser (Android): two manifest entries that Chromium has only in its own early builds, and
+# in those with no release channel, which ours are: <profileable>, with which a computer trusted for
+# USB debugging can profile the browser, and the offer to open other apps' Web Bundles (.wbn).
+
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -240,7 +240,7 @@
+         android:zygotePreloadNativeLib="lib{{ library_name }}.so"
+         {% block extra_application_attributes %}{% endblock %}>
+ 
+-        {% if channel in ['canary', 'dev', 'default'] %}
++        {% if channel in ['canary', 'dev'] %}
+         <profileable android:shell="true"/>
+         {% endif %}
+ 
+@@ -349,7 +349,7 @@
+                 <data android:mimeType="*/*"/>
+             </intent-filter>
+             <!-- Web Bundles (.wbn) support -->
+-            {% if channel in ['dev', 'canary', 'default'] %}
++            {% if channel in ['dev', 'canary'] %}
+             <intent-filter>
+                 {% block wbn_view_intent_shared_filter_body %}
+                 <action android:name="android.intent.action.VIEW" />

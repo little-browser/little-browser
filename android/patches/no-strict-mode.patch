@@ -1,0 +1,21 @@
+# Little Browser (Android): our builds don't run Android's StrictMode. Chromium has it on in builds
+# with no release channel, which ours are: it watches for programming mistakes and logs each with
+# its stack trace. Only a debug build (is_java_debug) still does, and args/android.gn makes none.
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index d358798..598f33a 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -983,8 +983,10 @@ if (_is_default_toolchain) {
+     # bugs related to strict mode detection being turned off early (before beta
+     # channel). Strict mode detection is enabled for dev channel because dev
+     # channel has more users than canary channel.
+-    if (is_java_debug || android_channel == "default" ||
+-        android_channel == "dev") {
++    #
++    # Little Browser: our releases have no channel ("default"), so only debug
++    # builds detect it.
++    if (is_java_debug || android_channel == "dev") {
+       defines = [ "STRICT_MODE_CHECKING" ]
+     }
+   }
