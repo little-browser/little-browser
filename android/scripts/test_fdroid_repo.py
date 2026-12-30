@@ -9,10 +9,13 @@ import base64
 import json
 import os
 import shutil
-import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from testing import executable  # noqa: E402
 
 ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
@@ -101,12 +104,6 @@ os.makedirs("repo/status", exist_ok=True)
 with open("repo/status/update.json", "w") as f:
     f.write("{}")
 """
-
-
-def executable(path, text):
-    with open(path, "w") as f:
-        f.write(text)
-    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
 
 
 @unittest.skipUnless(shutil.which("jq"), "needs jq")

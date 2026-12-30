@@ -5,7 +5,6 @@
 
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -14,6 +13,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_apk  # noqa: E402
+from testing import executable  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_apk.py")
 
@@ -227,11 +227,7 @@ class MainTest(unittest.TestCase):
             f.write(text)
 
     def tool(self, path, script):
-        path = os.path.join(self.src, path)
-        os.makedirs(os.path.dirname(path))
-        with open(path, "w") as f:
-            f.write(f"#!/bin/sh\n{script}\n")
-        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        executable(os.path.join(self.src, path), f"#!/bin/sh\n{script}\n")
 
     def bundle(self, **modules):
         with zipfile.ZipFile(self.aab, "w") as bundle:
