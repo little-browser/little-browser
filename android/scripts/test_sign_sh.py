@@ -11,9 +11,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from testing import executable  # noqa: E402
+from bundle_crash_files import MAP, SYMBOLS  # noqa: E402
 
 ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
@@ -39,7 +44,8 @@ class Repo:
         test.addCleanup(shutil.rmtree, self.tmp)
         self.root = os.path.join(self.tmp, "repo")
         for rel in ("android/scripts/sign.sh", "android/scripts/signing-keys.sh",
-                    "android/scripts/keys.sh", "chromium/scripts/lib.sh"):
+                    "android/scripts/keys.sh", "android/scripts/bundle_crash_files.py",
+                    "chromium/scripts/lib.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
             shutil.copy2(os.path.join(REPO, rel), os.path.join(self.root, rel))
         with open(os.path.join(self.root, "chromium/VERSIONS"), "w") as f:
@@ -59,6 +65,11 @@ class Repo:
                 z.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
                 z.writestr("META-INF/CHROMIUM.SF", "sf")
                 z.writestr("META-INF/CHROMIUM.RSA", "rsa")
+        # What the build job leaves next to the bundle for reading its crash stacks.
+        with open(os.path.join(apks, "ChromePublic.aab.mapping"), "w") as f:
+            f.write("a.b -> c:\n")
+        with zipfile.ZipFile(os.path.join(apks, "ChromePublic.aab.symbols.zip"), "w") as z:
+            z.writestr("arm64-v8a/libchrome.so.dbg", "names")
 
     def run(self, script, *args, env=None, path=None):
         env = {**os.environ, "LB_SIGNING_KEYS_DIR": self.keys, **(env or {})}
@@ -109,12 +120,6 @@ class SignArgsTest(unittest.TestCase):
             result = self.repo.run("signing-keys.sh", *args)
             self.assertNotEqual(result.returncode, 0, args)
             self.assertIn("usage: signing-keys.sh", result.stderr, args)
-
-
-def executable(path, text):
-    with open(path, "w") as f:
-        f.write(text)
-    os.chmod(path, 0o755)
 
 
 # Secrets Manager that can't be read (throttled) but can be written, and logs every call.
@@ -296,6 +301,11 @@ class SignTest(unittest.TestCase):
         self.assertIn("jar verified", verify.stdout)
         with zipfile.ZipFile(aab) as z:
             names = z.namelist()
+            self.assertEqual(z.read(MAP), b"a.b -> c:\n")
+            # Signed with the rest: Play refuses a bundle with files its signature doesn't cover.
+            signed = z.read("META-INF/MANIFEST.MF").replace(b"\r\n ", b"").decode()
+        for name in (MAP, SYMBOLS + "arm64-v8a/libchrome.so.dbg", "classes.dex"):
+            self.assertIn(f"Name: {name}\r\n", signed)
         self.assertNotIn("META-INF/CHROMIUM.SF", names)
         self.assertNotIn("META-INF/CHROMIUM.RSA", names)
         self.assertIn("META-INF/ANDROID-.SF", names)   # jarsigner's, named after the alias

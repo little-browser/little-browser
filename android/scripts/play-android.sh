@@ -9,7 +9,9 @@
 #   android/scripts/play-android.sh upload <release> <cpu>
 #       The `android-<cpu>-internal` job: the signed App Bundle (package-android.sh's) on Play's
 #       internal track, where our own testers get it within minutes. Without a service account key
-#       (Play isn't set up yet) nothing is sent, with a warning.
+#       (Play isn't set up yet) nothing is sent, with a warning. A bundle without what Play reads
+#       crash stacks with (bundle_crash_files.py) goes there too, and then the job fails, which
+#       stops nothing, so that someone sees it.
 #   android/scripts/play-android.sh promote <release> <cpu>
 #       The manual `android-<cpu>-play` job, after publish-android.sh: the bundle moves to
 #       LB_PLAY_TRACK (production by default; Play's closed test track, "alpha", until Play grants
@@ -42,8 +44,13 @@ if [ "$STEP" = upload ]; then
     echo "warning: no Google Play service account key yet: the bundle isn't uploaded to Play" >&2
     exit 0
   fi
-  LB_PLAY_SERVICE_ACCOUNT_FILE="$ACCOUNT" exec python3 "$ANDROID_DIR/scripts/play.py" upload \
+  LB_PLAY_SERVICE_ACCOUNT_FILE="$ACCOUNT" python3 "$ANDROID_DIR/scripts/play.py" upload \
     "$AAB" --release "$RELEASE" --version-code "$CODE" --track internal
+  python3 "$ANDROID_DIR/scripts/bundle_crash_files.py" check "$AAB" ||
+    die "$RELEASE is on Play's internal track, but Play Console can't read all of its crash stacks." \
+      "Running this job again changes nothing: the logs of android-$CPU and its package job say why," \
+      "and Play Console takes the files by hand (android/README.md, \"Release\")"
+  exit 0
 fi
 
 [ -s "$ACCOUNT" ] || die "no Google Play service account key yet (little-browser/play/service-account)"
@@ -69,5 +76,8 @@ if [ "${LB_DRY_RUN:-0}" = 1 ]; then
 fi
 echo "Google Play's $TRACK track"
 export LB_PLAY_SERVICE_ACCOUNT_FILE="$ACCOUNT"
+# The internal job fails over this, unless it failed at Play first: then this job sends the bundle.
+python3 "$ANDROID_DIR/scripts/bundle_crash_files.py" check "$AAB" ||
+  echo "warning: Play Console can't read all of $RELEASE's crash stacks (android/README.md, \"Release\")" >&2
 python3 "$ANDROID_DIR/scripts/play.py" "${PROMOTE[@]}"
 python3 "$ANDROID_DIR/scripts/play.py" listing "$ANDROID_DIR/listing"

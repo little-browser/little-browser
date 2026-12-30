@@ -9,10 +9,15 @@ stand-in folder's s3/."""
 import json
 import os
 import shutil
-import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from testing import executable  # noqa: E402
+import bundle_crash_files  # noqa: E402
 
 ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
@@ -33,13 +38,6 @@ sys.exit(1 if any(map(os.path.exists, fails)) else 0)
 """
 
 
-def executable(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
-    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
-
-
 class Jobs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="lb-android-jobs-")
@@ -47,7 +45,7 @@ class Jobs(unittest.TestCase):
         root = self.root = os.path.join(self.tmp, "repo")
         for rel in ("android/scripts/fetch-secrets.sh", "android/scripts/package-android.sh",
                     "android/scripts/publish-android.sh", "android/scripts/play-android.sh",
-                    "android/scripts/version_code.py",
+                    "android/scripts/version_code.py", "android/scripts/bundle_crash_files.py",
                     "chromium/scripts/lib.sh"):
             os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
             shutil.copy2(os.path.join(REPO, rel), os.path.join(root, rel))
@@ -73,8 +71,14 @@ class Jobs(unittest.TestCase):
         self.keys = os.path.join(self.tmp, "keys")
         self.apk_dir = os.path.join(root, "android/build")
         os.makedirs(self.apk_dir)
-        for ext in ("apk", "aab"):
-            open(os.path.join(self.apk_dir, f"LittleBrowser-android-arm64.{ext}"), "w").close()
+        open(os.path.join(self.apk_dir, "LittleBrowser-android-arm64.apk"), "w").close()
+        self.bundle(bundle_crash_files.MAP, bundle_crash_files.SYMBOLS + "arm64-v8a/libchrome.so.dbg")
+
+    def bundle(self, *names):
+        """The signed bundle, holding files called <names>."""
+        with zipfile.ZipFile(os.path.join(self.apk_dir, "LittleBrowser-android-arm64.aab"), "w") as z:
+            for name in names:
+                z.writestr(name, "")
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items()
@@ -257,7 +261,23 @@ class PlayTest(Jobs):
     def test_a_failed_upload_fails(self):
         self.account()
         open(os.path.join(self.stub, "play-fails"), "w").close()
-        self.assertNotEqual(self.run_script("play-android.sh", "upload", RELEASE, "arm64").returncode, 0)
+        result = self.run_script("play-android.sh", "upload", RELEASE, "arm64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("is on Play's internal track", result.stderr)
+
+    # The bundle goes to the testers all the same; the job's failure, which stops nothing, says so.
+    def test_a_bundle_play_cant_read_crash_stacks_of_is_sent_and_then_fails(self):
+        self.account()
+        for held, lacks in ((bundle_crash_files.MAP, "the native function names"),
+                            (bundle_crash_files.SYMBOLS + "arm64-v8a/libchrome.so.dbg",
+                             "R8's map of the Java names")):
+            self.bundle(held)
+            result = self.run_script("play-android.sh", "upload", RELEASE, "arm64")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(f"arm64.aab lacks {lacks}\n", result.stderr)
+            self.assertIn(f"{RELEASE} is on Play's internal track, but", result.stderr)
+            self.assertEqual([line.split()[1] for line in self.log()], ["upload"])
+            os.remove(os.path.join(self.stub, "log"))
 
     def test_promote(self):
         self.account()
@@ -272,6 +292,18 @@ class PlayTest(Jobs):
         self.assertEqual(log[1], f"play.py listing {self.root}/android/listing {account}")
         with open(os.path.join(self.stub, "notes")) as f:
             self.assertEqual(f.read().splitlines(), self.NOTES)
+
+    # The internal job may have failed before it looked.
+    def test_promote_warns_of_a_bundle_play_cant_read_crash_stacks_of(self):
+        self.account()
+        self.assertNotIn("crash stacks",
+                         self.run_script("play-android.sh", "promote", RELEASE, "arm64").stderr)
+        os.remove(os.path.join(self.stub, "log"))
+        self.bundle()
+        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"warning: Play Console can't read all of {RELEASE}'s crash stacks", result.stderr)
+        self.assertEqual([line.split()[1] for line in self.log()], ["promote", "listing"])
 
     def test_a_failed_step_of_promote_fails(self):
         self.account()

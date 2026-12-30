@@ -11,7 +11,8 @@
 #   android/scripts/sign.sh <cpu> <release> <out dir>
 #
 # Reads android/build/src/out/<cpu>/apks/ChromePublic.apk and .aab, as build.sh makes them for a
-# release, and writes <out dir>/LittleBrowser-android-<cpu>.apk and .aab.
+# release, and writes <out dir>/LittleBrowser-android-<cpu>.apk and .aab. The signed bundle also has
+# what Google Play reads its crash stacks with, from the build job (bundle_crash_files.py).
 #
 # The keys are little-browser/signing/android-app-signing and android-upload (keys.sh says where they come
 # from: Secrets Manager, or LB_SIGNING_KEYS_DIR); signing-keys.sh makes them. A signed file must
@@ -65,16 +66,10 @@ got="$(apksigner verify --min-sdk-version 29 --print-certs "$APK" |
 [ "$got" = "$pin" ] ||
   die "$APK is signed with certificate ${got:-none}, not android/signing/app-certificate.sha256's"
 
-# The bundle: a JAR signature (Play reads no other on a bundle), on a copy without Chromium's.
+# The bundle: a JAR signature (Play reads no other on a bundle), on a copy without Chromium's and
+# with the crash stack files.
 AAB="$OUT/LittleBrowser-android-$CPU.aab"
-python3 - "$APKS/ChromePublic.aab" "$TMP/unsigned.aab" <<'PY'
-import re, sys, zipfile
-signature = re.compile(r"META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$", re.I)
-with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
-    for info in src.infolist():
-        if not signature.fullmatch(info.filename):
-            dst.writestr(info, src.read(info.filename))
-PY
+python3 "$ANDROID_DIR/scripts/bundle_crash_files.py" add "$APKS/ChromePublic.aab" "$TMP/unsigned.aab"
 load_key android-upload "$TMP/android-upload.p12"
 pin="$(pinned_certificate upload)"
 jarsigner -keystore "$TMP/android-upload.p12" -storetype PKCS12 -storepass:env KEY_PASS \

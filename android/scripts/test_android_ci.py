@@ -7,10 +7,13 @@ tablets and Arm Chromebooks, x64 for Intel and AMD Chromebooks), each a CPU buil
 
 import os
 import re
-import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from testing import executable  # noqa: E402
 
 ANDROID = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ANDROID)
@@ -113,7 +116,8 @@ class AndroidCiTest(unittest.TestCase):
         for cpu in ("arm64", "x64"):
             # The APK's publishing needs only the package job, never Google Play's.
             chain = [(f"android-{cpu}-package", ".android-package", f"android-{cpu}"),
-                     (f"android-{cpu}-internal", ".android-internal", f"android-{cpu}-package"),
+                     (f"android-{cpu}-internal", ".android-internal",
+                      f"android-{cpu}-package"),
                      (f"android-{cpu}-publish", ".android-publish", f"android-{cpu}-package"),
                      (f"android-{cpu}-play", ".android-play",
                       f"android-{cpu}-publish, android-{cpu}-package"),
@@ -220,16 +224,37 @@ class AndroidCiTest(unittest.TestCase):
         line = re.search(r"(?m)^    - (if .*java_classpath\.py.*)$", self.jobs[".android"]).group(1)
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, "log")
-            python3 = os.path.join(tmp, "python3")
-            with open(python3, "w") as f:
-                f.write(f'#!/bin/sh\necho "$@" >> {log}\n')
-            os.chmod(python3, os.stat(python3).st_mode | stat.S_IEXEC)
+            executable(os.path.join(tmp, "python3"), f'#!/bin/sh\necho "$@" >> {log}\n')
             for cpu in ("arm64", "x64"):
                 env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", LB_ANDROID_CPU=cpu)
                 subprocess.run(["bash", "-c", line], env=env, check=True)
             with open(log) as f:
                 self.assertEqual(f.read(), "android/scripts/java_classpath.py "
                                            "android/build/src/out/arm64 java-classpath.tar.gz\n")
+
+    # What Google Play reads a release's crash stacks with: the build job keeps the two files where
+    # bundle_crash_files.py looks for them, and makes the second only when there is a bundle.
+    def test_a_release_keeps_plays_crash_files(self):
+        block = self.jobs[".android"]
+        apks = "android/build/src/out/$LB_ANDROID_CPU/apks"
+        for name in ("mapping", "symbols.zip"):
+            self.assertIn(f"      - {apks}/ChromePublic.aab.{name}\n", block)
+        line = re.search(r"(?m)^    - (if .*native_symbols\.py.*)$", block).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "log")
+            executable(os.path.join(tmp, "python3"), f'#!/bin/sh\necho "$@" >> {log}\nexit 1\n')
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", LB_ANDROID_CPU="x64")
+            run = ["bash", "-eo", "pipefail", "-c", line]
+            subprocess.run(run, env=env, cwd=tmp, check=True)
+            self.assertFalse(os.path.exists(log))
+            out = "android/build/src/out/x64"
+            os.makedirs(os.path.join(tmp, out, "apks"))
+            open(os.path.join(tmp, out, "apks/ChromePublic.aab"), "w").close()
+            subprocess.run(run, env=env, cwd=tmp, check=True)   # its failure isn't the job's
+            with open(log) as f:
+                self.assertEqual(f.read(), "android/scripts/native_symbols.py android/build/src "
+                                           f"{out} {out}/apks/ChromePublic.aab "
+                                           f"{out}/apks/ChromePublic.aab.symbols.zip\n")
 
     # A build whose tests fail still makes the classpath and the symbols `when: always` keeps,
     # and still fails the job.
@@ -241,15 +266,13 @@ class AndroidCiTest(unittest.TestCase):
             log = os.path.join(tmp, "log")
 
             def fake(rel, body):
-                path = os.path.join(tmp, rel)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w") as f:
-                    f.write(f'#!/bin/sh\necho "$(basename "$0")" >> {log}\n{body}')
-                os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+                executable(os.path.join(tmp, rel),
+                           f'#!/bin/sh\necho "$(basename "$0")" >> {log}\n{body}')
 
             fake("android/scripts/fetch.sh", "")
             fake("android/build/src/build/install-build-deps.sh", "")
-            fake("android/scripts/build.sh", "exit 1\n")
+            apks = "android/build/src/out/arm64/apks"
+            fake("android/scripts/build.sh", f"mkdir -p {apks} && touch {apks}/ChromePublic.aab\nexit 1\n")
             fake("bin/python3", "")
             fake("android/build/src/third_party/llvm-build/Release+Asserts/bin/llvm-nm",
                  "echo '0000 T f'\n")
@@ -261,7 +284,7 @@ class AndroidCiTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             with open(log) as f:
                 self.assertEqual(f.read().split(), ["fetch.sh", "install-build-deps.sh",
-                                                    "build.sh", "python3", "llvm-nm"])
+                                                    "build.sh", "python3", "llvm-nm", "python3"])
             self.assertTrue(os.path.getsize(os.path.join(tmp, "libchrome-symbols.txt.gz")))
 
 

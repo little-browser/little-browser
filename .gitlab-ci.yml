@@ -414,12 +414,18 @@ macos-x64:
     # For reading crash stacks: libchrome.so's function symbols (the APK's copy has none) and
     # R8's map of the renamed Java classes; never fails the job.
     - android/build/src/third_party/llvm-build/Release+Asserts/bin/llvm-nm --defined-only -n -C android/build/src/out/$LB_ANDROID_CPU/lib.unstripped/libchrome.so | grep -E '^[0-9a-f]+ [tTwW] ' | gzip > libchrome-symbols.txt.gz || true
+    # The same for a release's bundle, in the form Google Play reads: its libraries' function names,
+    # and its own R8 map (ChromePublic.aab.mapping). The package job puts both in the bundle. Without
+    # this file it warns, and the internal job fails; it never fails this job.
+    - if [ -f "android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab" ]; then python3 android/scripts/native_symbols.py android/build/src "android/build/src/out/$LB_ANDROID_CPU" "android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab" "android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab.symbols.zip" || true; fi
     - exit "${build_status:-0}"
   artifacts:
     paths:
       - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.apk
       - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.apk.mapping
-      - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab   # releases only
+      - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab   # releases only, and the next two
+      - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab.mapping
+      - android/build/src/out/$LB_ANDROID_CPU/apks/ChromePublic.aab.symbols.zip
       - libchrome-symbols.txt.gz
       - java-classpath.tar.gz
     # A failed build's too: its tests may fail, and the symbols read a crash.
@@ -636,6 +642,7 @@ android-x64-package:
     LB_ANDROID_SECRETS: android-app-signing android-upload
 
 # The signed bundle on Google Play's internal track, for our testers (play-android.sh upload). It
+# fails after sending a bundle without what Play reads crash stacks with, so someone sees it, and
 # fails until Play has the app's first build, which goes to Play Console by hand
 # (android/README.md, "Release"), so its failure fails nothing else. Play takes one edit at a time
 # per account, so every job that runs play.py shares the downloads resource group.

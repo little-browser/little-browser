@@ -31,6 +31,7 @@ compiles `//lb`'s targets for every platform (`chromium/lb/AGENTS.md`). The `and
 | `scripts/java_classpath.py` | Pack the jars on Chrome's Java compile classpath and the generated sources into `java-classpath.tar.gz`, so our Java and the Java our patches change compile with plain `javac` on any machine; tested by `test_java_classpath.py` |
 | `scripts/version_code.py` | A release's version code (Release, below) |
 | `scripts/sign.sh`, `scripts/signing-keys.sh`, `scripts/keys.sh` | Sign a release's APK and App Bundle; make the keys, once; read a key and its pinned certificate |
+| `scripts/native_symbols.py`, `scripts/bundle_crash_files.py` | What Google Play reads a release's crash stacks with: pack the function names of the bundle's native libraries; put them and R8's map in the bundle before it is signed |
 | `scripts/play.py` | Google Play's Developer API: upload, promote, store listing |
 | `scripts/fdroid-repo.sh` | Our F-Droid repository on the downloads host |
 | `scripts/package-android.sh`, `scripts/publish-android.sh`, `scripts/play-android.sh`, `scripts/fetch-secrets.sh`, `scripts/release-host.sh` | The release jobs' steps |
@@ -289,15 +290,22 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    the ABI digit is 4 for arm64 and 9 for x64, Chromium's for its CHROME_HIGH builds, so a build
    without a release, ChromePublic's own 2 and 8, is below every release), and builds
    `ChromePublic.aab`, the App Bundle Google Play takes, next to the APK. A revision is 1 to 10,
-   so it fits one digit; the `release-tag` check fails a `v*` tag in any other form.
-2. `android-<cpu>-package`: `sign.sh` signs the APK with our app signing key and the bundle with
+   so it fits one digit; the `release-tag` check fails a `v*` tag in any other form. The job also
+   keeps what Play reads the bundle's crash stacks with: R8's map of its renamed Java classes
+   (`ChromePublic.aab.mapping`; the APK's is another) and its libraries' function names
+   (`ChromePublic.aab.symbols.zip`, `native_symbols.py`).
+2. `android-<cpu>-package`: `sign.sh` puts those two in the bundle, where Play looks for them and
+   phones never get them (`bundle_crash_files.py`; it warns and goes on without one that is
+   missing), and signs the APK with our app signing key and the bundle with
    our upload key, into `android/build/LittleBrowser-android-<cpu>.apk` and `.aab`: the internal
    test build, the job's artifacts for at least 30 days. It doesn't talk to Google Play.
 3. `android-<cpu>-internal`: `play-android.sh upload` puts the bundle on Google Play's internal
    track (a bundle Play already has, as when the job runs again, isn't sent twice). Play keeps the
    first bundle it gets for a version code, so a tag re-made on another commit needs a new
-   revision to reach Play: `play.py` warns when Play's bundle isn't the job's. It may fail,
-   as it does until Play has the app's first build, and no other job needs it. Play takes one
+   revision to reach Play: `play.py` warns when Play's bundle isn't the job's. The job may fail,
+   as it does until Play has the app's first build, and no other job needs it. It also fails,
+   after sending the bundle, when that lacks one of the crash stack files: Play Console takes them
+   by hand, in the App bundle explorer (the build's Downloads tab, under Assets). Play takes one
    edit at a time per account, so every job that talks to Play shares the `downloads` resource
    group with the publish jobs.
 4. `android-<cpu>-publish` (manual, after testing; needs only the package job):

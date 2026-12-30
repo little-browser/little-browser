@@ -1630,7 +1630,9 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    pipeline artifacts for at least 30 days; internal testers download them from the tag's pipeline. After
    the Android package job, `android-<cpu>-internal` (`play-android.sh upload`) puts the bundle on
    Google Play's internal track, so the testers' own phones get the exact Play build within
-   minutes. It may fail, as the first release's does until its bundle is uploaded in Play Console
+   minutes. The bundle holds R8's map of the renamed Java classes and the native libraries' function
+   names, which Play keeps to itself, so the crash stacks Play Console shows can be read
+   (`bundle_crash_files.py`). The job may fail, as the first release's does until its bundle is uploaded in Play Console
    by hand (`android/README.md`), and its failure stops nothing else: no other job needs it.
    Play takes one edit at a time, so every job that talks to it shares the publish jobs'
    resource group.
