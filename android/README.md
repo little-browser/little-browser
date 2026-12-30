@@ -361,9 +361,11 @@ Console:
    goes there by hand: its `android-arm64-internal` job fails at Play. Download
    `LittleBrowser-android-arm64.aab` from the `android-arm64-package` job's artifacts, upload it
    to the internal testing track in Play Console and roll it out, then run the internal job
-   again: `play.py` finds the bundle there and only puts it on the track. Until Play has published the app, it takes only draft
-   releases: `play.py` sends them as drafts, with a warning, to roll out in Play Console. A draft
-   stops the track's next job, the other CPU's or the same one run again, until it is rolled out.
+   again: `play.py` finds the bundle there and only puts it on the track. Until Play has published
+   the app, it takes only draft releases on the other tracks: `android-<cpu>-play` then sends a
+   draft, with a warning, to roll out in Play Console. A draft stops the track's next job, the
+   other CPU's or the same one run again, until it is rolled out, and so does a release there that
+   Play hasn't published yet: Play refuses the job until it has.
 5. A personal developer account runs a closed test before its first production release: at
    least 12 testers opted in for 14 days in a row. Until Play grants production access, set the
    CI/CD variable `LB_PLAY_TRACK` to `alpha` (the closed test track), and remove it once granted.

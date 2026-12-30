@@ -6,6 +6,7 @@
 import base64
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +34,10 @@ def b64decode(s):
 class FakePlay:
     """Google Play's token endpoint and API, with one app whose tracks are <tracks> and whose
     bundles are <bundles> (version codes), as Play answers: a 404 for a track nothing was
-    released on, a 400 for a track release naming a build it doesn't have, or one that isn't a
-    draft while the app is (<draft_app>), and a 403 for a version code uploaded before. Each
-    bundle's file has the SHA-256 <sha256>; None leaves it out."""
+    released on, a 400 for a track release naming a build it doesn't have, a 403 for a version code
+    uploaded before, and, while the app is a draft (<draft_app>), a 400 for committing a release
+    that isn't one to a track other than internal. What an edit changes counts once committed.
+    Each bundle's file has the SHA-256 <sha256>; None leaves it out."""
 
     def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False, sha256=None):
         self.sha256 = {} if sha256 is None else {"sha256": sha256}
@@ -43,6 +46,7 @@ class FakePlay:
         self.bundles = set(bundles) | {int(c) for t in self.tracks.values()
                                        for r in t.get("releases", []) for c in r["versionCodes"]}
         self.draft_app = draft_app
+        self.edited = {}   # the open edit's tracks
         self.calls = []
         self.committed = False
         self.fail = None
@@ -78,11 +82,13 @@ class FakePlay:
             for r in new["releases"]:
                 if any(int(c) not in self.bundles for c in r["versionCodes"]):
                     return 400, {}, b'{"error": "Version code not found"}'
-                if self.draft_app and r["status"] != "draft":
-                    return 400, {}, b'{"error": "Only releases with status draft may be created on draft app."}'
-            self.tracks[track] = new
+            self.edited[track] = new
             return 200, {}, body
         if path == "API/edits/e1:commit":
+            if self.draft_app and any(r["status"] != "draft" for t, new in self.edited.items()
+                                      if t != "internal" for r in new["releases"]):
+                return 400, {}, b'{"error": "Only releases with status draft may be created on draft app."}'
+            self.tracks.update(self.edited)
             self.committed = True
             return 200, {}, b'{"id": "e1"}'
         if path.startswith("API/edits/e1/listings/") or path.startswith("UPLOAD/edits/e1/listings/"):
@@ -98,6 +104,7 @@ class PlayTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="lb-play-")
+        cls.addClassCleanup(shutil.rmtree, cls.tmp)
         pem = os.path.join(cls.tmp, "key.pem")
         subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
                         "rsa_keygen_bits:2048", "-out", pem], check=True, capture_output=True)
@@ -236,14 +243,41 @@ class PlayTest(unittest.TestCase):
                 self.assertTrue(fake.committed)
                 self.assertEqual(f"the {ARM} Play has isn't {self.bundle}" in err, warns, (sha256, command))
 
-    def test_the_first_upload_to_a_draft_app_is_a_draft(self):
-        fake = FakePlay(draft_app=True, bundles=[812610704])
+    # Play has never published the app: it refuses the release at the commit, and takes it as a
+    # draft from the same edit, whose bundle it still has.
+    def test_a_draft_app_gets_a_draft(self):
+        for bundles in ([ARM], []):
+            fake = FakePlay(draft_app=True, bundles=bundles)
+            code, _, err = self.run_play(fake, "promote", "--track", "alpha", "--bundle", self.bundle,
+                                         "--release", "158.0.8127.107-3", "--version-code", str(ARM))
+            self.assertEqual(code, 0, err)
+            release, = fake.tracks["alpha"]["releases"]
+            self.assertEqual((release["status"], release["versionCodes"]), ("draft", [str(ARM)]))
+            self.assertIn("is a draft on alpha: roll it out in Play Console", err)
+            self.assertEqual(fake.paths().count(("POST", "API/edits")), 1)
+            self.assertEqual(fake.paths().count(("POST", "API/edits/e1:commit")), 2)
+
+    def test_a_draft_apps_internal_track_takes_a_release(self):
+        fake = FakePlay(draft_app=True)
         code, _, err = self.run_play(fake, "upload", self.bundle, "--release",
                                      "158.0.8127.107-3", "--version-code", str(ARM))
         self.assertEqual(code, 0, err)
-        self.assertEqual(fake.tracks["internal"]["releases"][0]["status"], "draft")
-        self.assertIn("is a draft on internal: roll it out in Play Console", err)
-        self.assertTrue(fake.committed)
+        self.assertEqual(fake.tracks["internal"]["releases"][0]["status"], "completed")
+        self.assertNotIn("is a draft", err)
+
+    # A release that is out isn't turned into a draft, nor is one refused for another reason.
+    def test_only_a_first_release_on_a_draft_app_becomes_a_draft(self):
+        out = {"alpha": {"track": "alpha", "releases": [
+            {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM)], "status": "completed"}]}}
+        for tracks, draft_app, fail in ((out, True, None), ({}, False, ":commit")):
+            fake = FakePlay(tracks=json.loads(json.dumps(tracks)), draft_app=draft_app, bundles=[ARM])
+            fake.fail = fail
+            code, _, err = self.run_play(fake, "promote", "--track", "alpha", "--release",
+                                         "158.0.8127.107-3", "--version-code", str(ARM))
+            self.assertEqual(code, 1)
+            self.assertIn(":commit: ", err)
+            self.assertEqual(fake.tracks, tracks)
+            self.assertFalse(fake.committed)
 
     def test_a_bundle_with_another_version_code_is_not_put_on_a_track(self):
         fake = FakePlay(bundle_code=812710704)
@@ -523,6 +557,47 @@ class PlayTest(unittest.TestCase):
         code, _, err = self.run_play(FakePlay(), "listing", root, "--brand", self.brand)
         self.assertEqual(code, 1)
         self.assertIn("screenshots isn't one of Play's image types", err)
+
+
+class HttpTest(unittest.TestCase):
+    """play.py's own requests, against a server on this machine that gives the answer <raw>."""
+
+    def ask(self, raw):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.wfile.write(raw)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        client = play.Play.__new__(play.Play)   # without signing in
+        client.http = play.Http()
+        return client.call("POST", f"http://127.0.0.1:{server.server_port}/edits?key=1", body=b"{}",
+                           auth=False)
+
+    def test_an_answer(self):
+        self.assertEqual(self.ask(b'HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{"id": "e"}'),
+                         {"id": "e"})
+
+    # The job's log names the request and what came back, not where Python stopped.
+    def test_a_broken_answer_is_plays_error(self):
+        for raw, message in (
+                (b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"id":', "IncompleteRead"),
+                (b"HTTP/1.1 503 Busy\r\nContent-Length: 500\r\n\r\nbusy", "IncompleteRead"),
+                (b"garbage\r\n\r\n", "garbage"),
+                (b"", "closed connection"),
+                (b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n<html>busy</html>",
+                 "200, but not JSON: b'<html>busy</html>'")):
+            with self.subTest(raw=raw), self.assertRaises(play.PlayError) as stop:
+                self.ask(raw)
+            self.assertRegex(str(stop.exception), r"^POST http://127\.0\.0\.1:\d+/edits: ")
+            self.assertIn(message, str(stop.exception))
 
 
 if __name__ == "__main__":

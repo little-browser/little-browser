@@ -31,8 +31,8 @@ them Play Console's) stops a command, rather than dropping that release.
 
 Play's API works only on an app with a build in Play Console: the first release's bundle is
 uploaded there by hand (android/README.md, "Release"). Until Play publishes the app it takes only
-draft releases: a track update it refuses as one on a draft app is sent again as a draft, with a
-warning, to roll out in Play Console.
+draft releases on every track but the internal one, and says so when the edit is committed: the
+release is then committed again as a draft, with a warning, to roll out in Play Console.
 
 The service account's JSON key is the file LB_PLAY_SERVICE_ACCOUNT_FILE names. It signs in with
 a JWT signed by openssl, so nothing beyond Python and openssl is needed.
@@ -41,6 +41,7 @@ a JWT signed by openssl, so nothing beyond Python and openssl is needed.
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import struct
@@ -107,11 +108,14 @@ class Http:
         """(status, headers, body bytes) of the response; <body> is bytes or a file."""
         req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
         try:
-            with urllib.request.urlopen(req, timeout=600) as resp:
-                return resp.status, dict(resp.headers), resp.read()
-        except urllib.error.HTTPError as e:
-            return e.code, dict(e.headers), e.read()
-        except OSError as e:  # URLError, timeouts, resets
+            try:
+                with urllib.request.urlopen(req, timeout=600) as resp:
+                    return resp.status, dict(resp.headers), resp.read()
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, dict(e.headers), e.read()
+        # URLError, timeouts and resets; an answer cut short or that isn't HTTP.
+        except (OSError, http.client.HTTPException) as e:
             raise PlayError(f"{method} {url.split('?')[0]}: {e}")
 
 
@@ -137,7 +141,10 @@ class Play:
         if status >= 300:
             raise PlayError(f"{method} {url.split('?')[0]}: {status} {data.decode(errors='replace')}")
         self.last_headers = resp_headers
-        return json.loads(data) if data.strip() else {}
+        try:
+            return json.loads(data) if data.strip() else {}
+        except ValueError:
+            raise PlayError(f"{method} {url.split('?')[0]}: {status}, but not JSON: {data[:200]!r}")
 
     def json(self, method, path, body=None, missing=False):
         return self.call(method, f"{API}/edits/{self.edit}{path}",
@@ -229,7 +236,8 @@ def notes_text(path):
 ARM64_DIGIT, X64_DIGIT = 4, 9  # version_code.py's ABI digits
 
 
-def set_track(play, track, release, code, notes=""):
+def commit_on(play, track, release, code, notes=""):
+    """Puts <code> on <track> as <release>, and commits the edit."""
     # A track nothing was ever released on is a 404.
     current = play.json("GET", f"/tracks/{track}", missing=True) or {}
     current.setdefault("track", track)
@@ -241,11 +249,15 @@ def set_track(play, track, release, code, notes=""):
               f"translation, until x64's {release} joins it", file=sys.stderr)
     try:
         play.json("PUT", f"/tracks/{track}", new)
+        play.commit()
     except PlayError as e:
-        if "draft app" not in str(e).lower():
+        # Never a draft in place of a release people have.
+        if "draft app" not in str(e).lower() or current.get("releases"):
             raise
+        # A commit Play refuses changes nothing: the edit is still open, with the bundle in it.
         new["releases"][0]["status"] = "draft"
         play.json("PUT", f"/tracks/{track}", new)
+        play.commit()
         print(f"warning: Play hasn't published the app yet, so {release} is a draft on {track}: "
               "roll it out in Play Console (android/README.md, \"Release\")", file=sys.stderr)
 
@@ -278,8 +290,7 @@ def upload(play, args):
         warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
     else:
         add_bundle(play, args.bundle, args.version_code, args.release)
-    set_track(play, args.track, args.release, args.version_code)
-    play.commit()
+    commit_on(play, args.track, args.release, args.version_code)
     if known:
         print(f"{args.release} ({args.version_code}) is on the {args.track} track")
     else:
@@ -297,8 +308,7 @@ def promote(play, args):
             raise PlayError(f"Play has no build {args.version_code}, and no --bundle to upload")
         print(f"Play has no build {args.version_code} yet: uploading {args.bundle}")
         add_bundle(play, args.bundle, args.version_code, args.release)
-    set_track(play, args.track, args.release, args.version_code, notes_text(args.notes))
-    play.commit()
+    commit_on(play, args.track, args.release, args.version_code, notes_text(args.notes))
     print(f"{args.release} ({args.version_code}) is on the {args.track} track")
 
 
