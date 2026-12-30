@@ -5,8 +5,10 @@
 # Delete browsing data has no "Saved passwords": there are none. Search suggestions' switch, which
 # only the Google services page had, is on the Search engine page. Which rows go is
 # app.littlebrowser.lb.settings.NoGoogleSettings; the switch is
-# app.littlebrowser.lb.search.SearchSuggestions. Other languages fall back to English for the
-# "Autofill" title until it is translated.
+# app.littlebrowser.lb.search.SearchSuggestions. The Google services page itself, which Privacy and
+# security links to, stays for Touch to Search, without Google's own switches (sign-in, usage
+# statistics, pages' addresses sent to Google): each shows only while it is on, to turn it off.
+# Other languages fall back to English for the "Autofill" title until it is translated.
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
@@ -170,3 +172,15 @@
      @Override
      public void onStart() {
          super.onStart();
+--- a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+@@ -262,6 +262,9 @@
+         mUrlKeyedAnonymizedData.setChecked(
+                 UnifiedConsentServiceBridge.isUrlKeyedAnonymizedDataCollectionEnabled(
+                         getProfile()));
++        // Little Browser: Google's own switches show only while they are on, to turn them off
++        // (docs/design.md §7.8).
++        app.littlebrowser.lb.settings.NoGoogleSettings.hideOffSwitches(getPreferenceScreen());
+ 
+         if (mContextualSearch != null) {
+             boolean isContextualSearchEnabled =

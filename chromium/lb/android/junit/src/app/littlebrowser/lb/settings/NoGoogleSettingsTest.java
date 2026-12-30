@@ -12,6 +12,7 @@ import android.content.Context;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceManager;
 import androidx.preference.PreferenceScreen;
+import androidx.preference.SwitchPreferenceCompat;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -77,6 +78,47 @@ public class NoGoogleSettingsTest {
         assertFalse(services.isVisible());
         assertFalse(passwords.isVisible());
         assertTrue(search.isVisible());
+    }
+
+    // The Google services page: a switch turned on earlier can still be turned off.
+    @Test
+    public void googlesSwitchesShowOnlyWhileOn() {
+        Context context = ContextUtils.getApplicationContext();
+        PreferenceScreen screen = new PreferenceManager(context).createPreferenceScreen(context);
+        for (String key :
+                new String[] {
+                    "allow_signin", "usage_and_crash_reports", "url_keyed_anonymized_data"
+                }) {
+            SwitchPreferenceCompat google = toggle(context, key, false);
+            screen.addPreference(google);
+            NoGoogleSettings.hideOffSwitches(screen);
+            assertFalse(key, google.isVisible());
+
+            google.setChecked(true);
+            NoGoogleSettings.hideOffSwitches(screen);
+            assertTrue(key, google.isVisible());
+        }
+    }
+
+    @Test
+    public void otherSwitchesShowWhileOffToo() {
+        Context context = ContextUtils.getApplicationContext();
+        PreferenceScreen screen = new PreferenceManager(context).createPreferenceScreen(context);
+        SwitchPreferenceCompat suggestions = toggle(context, "search_suggestions", false);
+        Preference touchToSearch = row(context, "contextual_search");
+        screen.addPreference(suggestions);
+        screen.addPreference(touchToSearch);
+        NoGoogleSettings.hideOffSwitches(screen);
+        assertTrue(suggestions.isVisible());
+        assertTrue(touchToSearch.isVisible());
+    }
+
+    private static SwitchPreferenceCompat toggle(Context context, String key, boolean on) {
+        SwitchPreferenceCompat toggle = new SwitchPreferenceCompat(context);
+        toggle.setKey(key);
+        toggle.setPersistent(false);
+        toggle.setChecked(on);
+        return toggle;
     }
 
     private static Preference row(Context context, String key) {

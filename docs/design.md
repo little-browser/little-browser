@@ -424,7 +424,8 @@ specified but not built. How Android gets each macOS feature, and how far each i
   Pass, which installs from the Chrome Web Store after Chromium's install prompt ([ux.md](ux.md) §12).
 - Android: Android Autofill framework (password managers plug in here) + Chromium addresses. No
   Google Password Manager either: not in Settings' "Autofill" page, nor "Saved passwords" in Delete
-  browsing data (`settings-no-google.patch`), in the tablet's ⋮ menu, whose "Autofill" submenu
+  browsing data (`settings-no-google.patch`; its Google services page keeps Touch to Search, and
+  Google's own switches only while they are on), in the tablet's ⋮ menu, whose "Autofill" submenu
   has Payment methods and Addresses and more (`PhoneMenu`; Chromium's own menu, in a window
   without the shell, likewise: `shell-menu.patch`), or as the address bar's "Manage
   passwords" action (the shared patch).
