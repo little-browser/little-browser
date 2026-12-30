@@ -54,6 +54,7 @@ shell-menu.patch                    # the shell's menu: the phone's with Pin and
 bar-at-bottom.patch                 # the bar is at the bottom by default and stays there while typing
 profile-prefs-own.patch             # a profile created after startup loads its own prefs and has its own database provider (native half of profile-windows.patch)
 gcm-driver-per-profile.patch        # a profile after the first gets a GCM driver of its own; messages still go to the first
+push-first-profile-only.patch       # so a site in another profile is told that there is no push service
 post-profile-init-once.patch        # a profile after the first gets only the per-profile part of PostProfileInit
 last-used-profile-loaded.patch      # the last used profile is never loaded synchronously: the initial one until it is (native half of the next)
 profile-windows.patch               # a window per profile: its profile from its intent; opening another profile's window

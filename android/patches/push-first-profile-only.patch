@@ -1,0 +1,22 @@
+# Little Browser (Android): a site in a profile after the first is told that there is no push
+# service. Android's push messages reach only the profile the app starts with
+# (gcm-driver-per-profile.patch): such a site could subscribe, which registered it with Google, and
+# its messages were then lost with no word to it or to the user.
+
+diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@ -1460,6 +1460,13 @@
+ }
+ 
+ content::PushMessagingService* ProfileImpl::GetPushMessagingService() {
++#if BUILDFLAG(IS_ANDROID)
++  // Little Browser: Android's push messages reach only the first profile, so a
++  // site in another one is told that there is no push service.
++  if (GetBaseName().value() != chrome::kInitialProfile) {
++    return nullptr;
++  }
++#endif
+   return PushMessagingServiceFactory::GetForProfile(this);
+ }
+ 
