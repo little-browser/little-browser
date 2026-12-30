@@ -21,7 +21,7 @@
   iOS.
 - **Privacy:** block third-party cookies, a **built-in native ad/tracker blocker** (not an extension:
   Manifest V2 is now gone from Chrome, and extensions don't exist on mobile), tracking-parameter
-  stripping, no telemetry, no Google services, HTTPS-First.
+  stripping, no telemetry, no Google services beyond the few section 9 lists, HTTPS-First.
 - **Sync without readable user data:** local-first, **end-to-end encrypted**. Devices sync
   through Little Browser's servers, which only ever hold ciphertext, or through the user's own
   cloud storage (iCloud Drive / Google Drive / Dropbox / OneDrive / WebDAV / any synced folder);
@@ -163,7 +163,7 @@ The Android build today is Chromium's own `chrome_public_apk` from a gclient che
 tarball has no Android SDK or NDK), at the Chromium version every platform pins
 (`chromium/VERSIONS`), with our app ID, the engine patches every Chromium platform shares and our
 C++ tree (`chromium/`), and our own Android privacy patches (`android/patches/`): no automatic
-requests to Google and the desktop's privacy defaults. It is not based on ungoogled-chromium,
+requests to Google but Safe Browsing's lists, and the desktop's privacy defaults. It is not based on ungoogled-chromium,
 which has no maintained Android platform repo and tests its patches on desktop only. It builds on
 Linux x64 only. Where it falls short of section 5 is listed in `android/README.md`.
 
@@ -227,7 +227,7 @@ Safari Web Inspector.
 | Fingerprinting | Reduce | Reduced user-agent (upstream), block known fingerprinting scripts via lists. Brave-style randomisation ("farbling") is a later, separate project. |
 | HTTPS | HTTPS-First, Balanced mode | Chromium's own default, kept. Pages load over HTTPS, with a warning before a site opens over plain HTTP, except where HTTPS can't be expected (local network names). Strict mode, which warns for every HTTP site, is in Settings → Privacy and security → Security. |
 | DNS | System resolver, with DNS-over-HTTPS upgrade when available | User can pick a provider. |
-| Telemetry | **None** | No UMA/UKM, no field trials from Google. Crash reporting is opt-in. |
+| Telemetry | **None** | No UMA/UKM, no field trials from Google, no crash reports: no build has an address to send them to. |
 | Google services | Removed | Sign-in, sync, Lens, Gemini in Chrome (no Gemini button, menu items or requests), on-device AI models, Google-hosted suggestions, promos. Help (the Help menu, its shortcut, Settings' "Get help", Android's Help & feedback) opens our site's guide, littlebrowser.app/features, not Google's Chrome help. |
 | Web push | **Android only**, for sites allowed to send notifications | A site's messages come through Google's push service (Firebase Cloud Messaging) and Google Play services, so they arrive with the browser closed; a phone without Play services gets none. The browser registers with it when such a site subscribes, never before. Google is given the site's address (its origin, never a page's) when it subscribes and unsubscribes, and sees when its messages come, not what they say: they are encrypted for the browser. They reach only the profile the app starts with, so a site in another profile is told there is no push service (`push-first-profile-only.patch`). On desktop ungoogled-chromium's `disable-gcm.patch` removes it, as it would keep a connection to Google open; a site's notifications there come only while the browser runs it. |
 | Search | **No default — choice screen on first run** | Offer privacy-respecting engines first (e.g. DuckDuckGo, Brave Search, Startpage), plus the mainstream ones. Search **suggestions off by default** (each keystroke would go to the provider). |
@@ -1488,7 +1488,6 @@ Extensions) aren't asked there (`sync_profiles.h`, Local State `lb.sync_made_pro
 | Safe Browsing | Google's update API (hash prefixes only) | Hash prefixes, IP |
 | Web push (Android) | Google's push service, through Google Play services, only for sites allowed to send notifications that subscribe to it (§5) | IP, the subscription (the site's address and public key, a random id), the versions of the browser, Android and Play services, when messages come and their size; not what they say |
 | Extensions (desktop) | The Chrome Web Store: its pages, the extension download, update checks to `update.googleapis.com` every few hours while extensions are installed, and `chromewebstore.googleapis.com` for the details of an extension being installed from the first-run password manager choice or an import, one another program installed, or one being repaired | IP, the update check's contents (§5): installed extensions' ids, versions, state and install dates, browser version, OS, language; the store page also sees which extensions are installed |
-| Crash reports | **Opt-in** only, self-hosted | Crash dump |
 | Sync store, for groups that sync through Little Browser's servers (§8.8): `sync.littlebrowser.app`, data in the EU (AWS, Ireland), reached through CloudFront and AWS WAF | Each group's end-to-end-encrypted files and pairing slots; a group unused for a year is deleted; no request logs | IP, group id, number, padded size and timing of files, each device's platform and Little Browser release |
 
 ---

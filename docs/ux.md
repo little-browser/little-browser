@@ -697,11 +697,13 @@ notification shade (the first incognito tab asks for notification permission if 
 and the notification shows once it is allowed).
 Previews are kept in memory only.
 
-**Notification permission** is asked only when something needs it: the first incognito tab, or a
-download, whose progress shows in the notification shade. One question shows at a time, however
-often the download's progress changes and whichever window is in front. After "No thanks" it is
-asked once more, a week later at the earliest, then never again; a question that went away with its
-window wasn't answered, and is asked again.
+**Notification permission** is asked only when something needs it: the first incognito tab, a
+download, whose progress shows in the notification shade, or a site you allow to send notifications.
+For the first two, one question shows at a time, however often the download's progress changes and
+whichever window is in front. After "No thanks" it is asked once more, a week later at the earliest,
+then never again; a question that went away with its window wasn't answered, and is asked again. For
+a site, Android's own question follows your *Allow*; if you refuse it, the site isn't allowed
+either. An allowed site's messages come with no tab of it open too (web push, design.md §5).
 
 **Pages** — Back is the system's back gesture. Switching space closes the shown space's tabs and
 brings back the other's unloaded, each loading when it is shown; back history isn't kept across a
