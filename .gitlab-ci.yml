@@ -512,7 +512,7 @@ linux-arm64-tests:
 # release and, on macOS, the Homebrew cask, each needing only the publish), and each step needs
 # only jobs of its own chain, so a build is published as soon as it is ready, hours before a
 # slower one. A step names every job whose files it reads, since it gets no others' artifacts.
-# ter internal testing, a person runs that build's manual `<platform>-<arch>-publish` job: it puts
+# After internal testing, a person runs that build's manual `<platform>-<arch>-publish` job: it puts
 # the same file on downloads.littlebrowser.app, lists it in releases.json, which the website reads,
 # and offers it in that architecture's update feed.
 # A release's first published build sets its notes and whether it is a security release: on that
