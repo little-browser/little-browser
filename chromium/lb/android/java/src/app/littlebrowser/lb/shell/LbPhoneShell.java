@@ -7,6 +7,8 @@ package app.littlebrowser.lb.shell;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,12 +24,14 @@ import android.widget.PopupMenu;
 import org.chromium.base.ApiCompatibilityUtils;
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
+import org.chromium.base.IntentUtils;
 import org.chromium.base.ResettersForTesting;
 import org.chromium.base.ThreadUtils;
 import org.chromium.base.Token;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
+import org.chromium.chrome.browser.profiles.ProfileManagerUtils;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabCreationState;
 import org.chromium.chrome.browser.tab.TabLaunchType;
@@ -147,6 +151,18 @@ public class LbPhoneShell {
         sWindowIds = lookup;
     }
 
+    /** Has Chromium forget windows and their tabs, set by profile-windows.patch. */
+    public interface WindowCloser {
+        /** Does so to {@code windowIds} from {@code from}, a window; false if it can't. */
+        boolean close(Activity from, List<Integer> windowIds);
+    }
+
+    private static @Nullable WindowCloser sWindowCloser;
+
+    public static void setWindowCloser(@Nullable WindowCloser closer) {
+        sWindowCloser = closer;
+    }
+
     /**
      * The Chromium window profile {@code dir} last had, to open it again with its tabs, or
      * ProfileWindows.NONE; never one an open window of another profile has.
@@ -164,6 +180,40 @@ public class LbPhoneShell {
                 ContextUtils.getAppSharedPreferences(), dir, takenByOthers);
     }
 
+    /**
+     * Browser window {@code window} starts, as Chromium's window {@code windowId}: one there was
+     * before, whose tabs it gets ({@code hadTabs}), or a new one, which may take the id of one
+     * that is gone. {@code only}: the device has no other, so it is the default profile's. {@code
+     * madeAgain}: from its saved state. Returns the profile it is of (profile-windows.patch).
+     */
+    public static String startWindow(
+            Activity window, int windowId, boolean only, boolean hadTabs, boolean madeAgain) {
+        SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        Intent intent = window.getIntent();
+        String last = hadTabs ? ProfileWindows.profileOf(prefs, windowId) : null;
+        String dir =
+                only
+                        ? Profiles.DEFAULT
+                        : Profiles.startingProfile(
+                                intent, IntentUtils.isTrustedIntentFromSelf(intent), last);
+        Profiles.setWindowProfile(window, dir);
+        // Tabs of another profile, a deleted one too, never open in it.
+        if (!hadTabs || (last != null && !last.equals(dir))) ProfileWindows.forgetTabs(windowId);
+        ProfileWindows.starts(prefs, dir, windowId);
+        // It shows the space it showed, not the one it was first opened for. One asked for from
+        // here on counts.
+        if (madeAgain && intent != null) IntentUtils.safeRemoveExtra(intent, SPACE_EXTRA);
+        return dir;
+    }
+
+    /**
+     * Whether {@code tab}, which Chromium gives back to a window made again, slept there: it sleeps
+     * on, where Chromium would load it at once (asleep-tabs-stay.patch).
+     */
+    public static boolean sleepsOn(Tab tab) {
+        return RemadeWindows.sleeps(tab.getId());
+    }
+
     private final Activity mActivity;
     private final TabModelSelector mSelector;
     private final BottomSheetController mSheets;
@@ -171,7 +221,7 @@ public class LbPhoneShell {
     private final @Nullable View mSpaceButton;
     private final Supplier<@Nullable TabContentManager> mPreviews;
     private final @Nullable TabObscuringHandler mObscuring;
-    // The profile this window shows (Profiles.WINDOW_EXTRA), and so the spaces it shows.
+    // The profile this window shows (startWindow), and so the spaces it shows.
     private final String mWindowProfile;
     // The ⋯ menu's Import bookmarks…, into this window's profile.
     private final ImportBookmarks mImportBookmarks;
@@ -283,15 +333,13 @@ public class LbPhoneShell {
     private static final Map<Integer, TabExtra> sMovingExtras = new HashMap<>();
 
     private final Set<Tab> mObservedTabs = new HashSet<>();
-    // Android made this window again from its saved state (after a configuration change or the
-    // process was ended): the space it opened for (SPACE_EXTRA) is no longer the one it shows.
-    private final boolean mRecreated;
     private String mSpaceId = "";
     private boolean mRestored;
     // The window opened with no space free and is closing (handOverTo): it isn't the profile's.
     private boolean mHandingOver;
     private boolean mSwitching;
-    // Chromium has destroyed the window's tab models: there is nothing left to save.
+    // Chromium has destroyed the window's tab models, or its profile is deleted: there is nothing
+    // left to save.
     private boolean mModelsGone;
     // The shell is moving pinned tabs itself (a pinned group's tabs side by side).
     private boolean mArranging;
@@ -352,6 +400,7 @@ public class LbPhoneShell {
                 public void onTimestampChanged(Tab tab, long timestampMillis) {
                     // Shown now: auto-archive counts from here.
                     extra(tab).lastUsedMs = timestampMillis;
+                    scheduleSave();
                 }
 
                 @Override
@@ -587,6 +636,7 @@ public class LbPhoneShell {
                 @Override
                 public void onDestroyed() {
                     saveNow();
+                    if (mActivity.isChangingConfigurations()) keepForRemadeWindow();
                     mModelsGone = true;
                     // The other windows' homes list its tabs as saved from here on.
                     refreshHomes();
@@ -628,10 +678,8 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews,
-            @Nullable TabObscuringHandler obscuring,
-            boolean recreated) {
+            @Nullable TabObscuringHandler obscuring) {
         mActivity = activity;
-        mRecreated = recreated;
         mSelector = selector;
         mSheets = sheets;
         mDialogs = dialogs;
@@ -639,7 +687,7 @@ public class LbPhoneShell {
         mSpaceButton = spaceButton;
         mPreviews = previews;
         mObscuring = obscuring;
-        mWindowProfile = Profiles.windowProfile(activity.getIntent());
+        mWindowProfile = Profiles.ofWindow(activity);
         mImportBookmarks = new ImportBookmarks(activity, () -> regularModel().getProfile());
     }
 
@@ -648,8 +696,7 @@ public class LbPhoneShell {
      * spaces work the same there, and Chromium's vertical tabs show them in the sidebar layout
      * (SidebarSpaces; docs/ux.md §10, Tablets). Not in an incognito window, which has no space
      * (phone-shell.patch). {@code previews} captures the cards' page previews; {@code obscuring}
-     * is told while home covers the page; {@code recreated}: Android made the window again from
-     * its saved state.
+     * is told while home covers the page.
      */
     public static @Nullable LbPhoneShell create(
             Activity activity,
@@ -658,8 +705,7 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews,
-            @Nullable TabObscuringHandler obscuring,
-            boolean recreated) {
+            @Nullable TabObscuringHandler obscuring) {
         LbPhoneShell shell =
                 new LbPhoneShell(
                         activity,
@@ -668,8 +714,7 @@ public class LbPhoneShell {
                         dialogs,
                         spaceButton,
                         previews,
-                        obscuring,
-                        recreated);
+                        obscuring);
         sShells.put(activity, shell);
         Sync.setPinnedTabsShell(PINNED_TABS_SHELL);
         Sync.setProfilesShell(PROFILES_SHELL);
@@ -689,11 +734,13 @@ public class LbPhoneShell {
             ModalDialogManager dialogs,
             @Nullable View spaceButton,
             Supplier<@Nullable TabContentManager> previews) {
-        return create(activity, selector, sheets, dialogs, spaceButton, previews, null, false);
+        return create(activity, selector, sheets, dialogs, spaceButton, previews, null);
     }
 
     private void start() {
         mLoadProgressLine = LoadProgressLine.attach(mActivity);
+        RemadeWindows.Kept kept = RemadeWindows.of(mActivity, mWindowProfile);
+        if (kept != null) mExtras.putAll(kept.mTabs);
         TabModel model = regularModel();
         model.addObserver(mModelObserver);
         mSelector.getModel(/* incognito= */ true).addObserver(mIncognitoObserver);
@@ -714,7 +761,8 @@ public class LbPhoneShell {
         mSheets.addObserver(mSheetObserver);
         SpaceStore.addObserver(mSpacesObserver);
         TabPreviews.get().setOnDeleted(LbPhoneShell::refreshHomes);
-        if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
+        // It may have come to the front while it was starting.
+        mFocusListener.onWindowFocusChanged(decor.hasWindowFocus());
         // The tab shown already, if any: its load and the sidebar's toolbar follow it.
         watchShownTab();
     }
@@ -1194,13 +1242,13 @@ public class LbPhoneShell {
      * it makes no space. The pages it opened with open, the last shown, in {@code other}, which
      * comes to the front, and this window closes, saving nothing.
      */
-    private void handOverTo(LbPhoneShell other) {
+    private void handOverTo(LbPhoneShell other, RemadeWindows.@Nullable Kept kept) {
         mHandingOver = true;
         TabModel model = regularModel();
         List<TabInfo> pages = new ArrayList<>();
         for (int i = 0; i < model.getCount(); i++) {
             Tab tab = model.getTabAt(i);
-            if (tab == null || tab.getLaunchType() == TabLaunchType.FROM_RESTORE) continue;
+            if (tab == null || wasInWindow(tab, kept)) continue;
             if (SpaceStore.isBlankUrl(tab.getUrl().getSpec())) continue;
             TabInfo info = info(tab, false);
             info.pinned = false;
@@ -1222,8 +1270,44 @@ public class LbPhoneShell {
     }
 
     /**
+     * Leaves the window's space and what the shell keeps of its tabs for the window that takes its
+     * place (RemadeWindows). Not while it is still taking over from one itself.
+     */
+    private void keepForRemadeWindow() {
+        if (!mRestored || mHandingOver || mModelsGone || mSpaceId.isEmpty()) return;
+        Map<Integer, TabExtra> tabs = new HashMap<>();
+        TabModel model = regularModel();
+        for (int i = 0; i < model.getCount(); i++) {
+            Tab tab = model.getTabAt(i);
+            if (tab != null) tabs.put(tab.getId(), extra(tab));
+        }
+        RemadeWindows.keep(mActivity, new RemadeWindows.Kept(mWindowProfile, mSpaceId, tabs));
+    }
+
+    /**
+     * Whether {@code tab} was the window's before, and so its space's, not one it was opened with:
+     * Chromium restored it, or gave it back, alive, to the window made again, which had {@code
+     * kept} (it still says how it was first opened).
+     */
+    private static boolean wasInWindow(Tab tab, RemadeWindows.@Nullable Kept kept) {
+        return tab.getLaunchType() == TabLaunchType.FROM_RESTORE
+                || (kept != null && kept.has(tab.getId()));
+    }
+
+    /** Whether Chromium restored a tab that space {@code id} had as it was last saved. */
+    private boolean restoredTabOf(String id) {
+        TabModel model = regularModel();
+        for (int i = 0; i < model.getCount(); i++) {
+            Tab tab = model.getTabAt(i);
+            if (tab != null && !SpaceStore.windowTabSyncId(id, tab.getId()).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /**
      * Chromium has restored the window's tabs: give them back their names and links. The window
-     * shows a space no other window shows: the one it was opened for, else its profile's last.
+     * shows a space no other window shows: the one it was opened for, else the one it showed
+     * before it was made again (RemadeWindows), else its profile's last.
      * The tabs Chromium restored are that last space's; a tab the window was opened with (a link,
      * a page moved from another window) stays, beside the space's tabs.
      */
@@ -1232,29 +1316,44 @@ public class LbPhoneShell {
         mRestored = true;
         List<Space> spaces = spaces();
         PrefService prefs = profilePrefs();
-        String saved = prefs == null ? "" : prefs.getString(ACTIVE_SPACE_PREF);
+        RemadeWindows.Kept kept = RemadeWindows.take(mActivity, mWindowProfile);
+        String last = prefs == null ? "" : prefs.getString(ACTIVE_SPACE_PREF);
+        String saved =
+                kept != null
+                        ? kept.mSpaceId
+                        : ProfileSpaces.shownBefore(
+                                spaces, mWindowProfile, last, this::restoredTabOf);
         String requested = null;
         try {
-            // A window Android made again shows what it showed, not what it was opened for.
-            if (!mRecreated) requested = mActivity.getIntent().getStringExtra(SPACE_EXTRA);
+            requested = mActivity.getIntent().getStringExtra(SPACE_EXTRA);
         } catch (RuntimeException e) {
             // A malformed extras bundle from another app.
         }
         Set<String> taken = shownElsewhere();
+        Set<String> spokenFor = RemadeWindows.spacesComing(mActivity);
+        spokenFor.addAll(taken);
         String initial =
-                ProfileSpaces.initialSpace(spaces, mWindowProfile, requested, saved, taken);
-        boolean madeSpace = initial == null;
+                ProfileSpaces.initialSpace(spaces, mWindowProfile, requested, saved, spokenFor);
         if (initial == null) {
             LbPhoneShell other = profileWindowFor(mWindowProfile, "");
             if (other != null) {
-                handOverTo(other);
+                handOverTo(other, kept);
                 openSentWhileRestoring(other);
                 return;
             }
+            // Only a window still to come back has one: that one hands over to this, back.
+            initial = ProfileSpaces.initialSpace(spaces, mWindowProfile, requested, saved, taken);
+        }
+        boolean madeSpace = initial == null;
+        if (initial == null) {
             // The profile's first window, with no space yet (a new profile's): its first space.
             initial = newSpaceForWindow();
         }
-        String from = ProfileSpaces.restoredSpace(spaces, mWindowProfile, initial, saved, taken);
+        String from =
+                kept != null
+                        ? kept.mSpaceId
+                        : ProfileSpaces.restoredSpace(
+                                spaces, mWindowProfile, initial, saved, taken);
         TabModel model = regularModel();
         List<Tab> restored = new ArrayList<>();
         List<Tab> launched = new ArrayList<>();
@@ -1264,18 +1363,25 @@ public class LbPhoneShell {
             Tab tab = model.getTabAt(i);
             if (tab == null) continue;
             observe(tab);
-            extra(tab).asleep = tab.isFrozen();
-            if (tab.getLaunchType() == TabLaunchType.FROM_RESTORE) {
+            TabExtra had = kept == null ? null : kept.mTabs.get(tab.getId());
+            extra(tab).asleep = tab.isFrozen() || (had != null && had.asleep);
+            if (wasInWindow(tab, kept)) {
                 restored.add(tab);
                 urls.add(tab.getUrl().getSpec());
-                syncIds.add(SpaceStore.windowTabSyncId(from, tab.getId()));
+                syncIds.add(
+                        had != null
+                                ? had.syncId
+                                : SpaceStore.windowTabSyncId(from, tab.getId()));
             } else if (!SpaceStore.isBlankUrl(tab.getUrl().getSpec())) {
                 launched.add(tab);
             }
         }
         List<SpaceStore.SavedTab> records = SpaceStore.tabs(from);
         int[] match = SpaceTabs.matchRestored(records, urls, syncIds);
-        boolean opens = SpaceTabs.opensSavedTabs(match, records.size());
+        boolean opens =
+                SpaceTabs.opensSavedTabs(match, records.size())
+                        || (kept == null
+                                && SpaceTabs.areOutOfDate(syncIds, SpaceStore.hasWindowTabs(from)));
         // One the window had saved that no saved tab is any more: it went while no window showed
         // the space (closed on its page in another window's home or on another device, or
         // archived).
@@ -1293,7 +1399,8 @@ public class LbPhoneShell {
                 if (match[i] < 0 && !closed.contains(tab)) infos.add(info(tab, tab == current));
             }
             List<SpaceStore.SavedTab> unsaved = SpaceTabs.toSaved(infos);
-            if (!unsaved.isEmpty()) {
+            // A space deleted meanwhile took its tabs along; one another window took has them.
+            if (!unsaved.isEmpty() && SpaceStore.find(from) != null && !taken.contains(from)) {
                 List<SpaceStore.SavedTab> all = new ArrayList<>(records);
                 all.addAll(unsaved);
                 SpaceStore.writeTabs(from, all);
@@ -1318,7 +1425,12 @@ public class LbPhoneShell {
         } else {
             updateSpaceButton();
         }
-        saveNow();
+        if (opens) {
+            saveToDisk();
+        } else {
+            saveNow();
+        }
+        closeDeletedWindows(mActivity);
         archiveUnusedTabs();
         scheduleArchive();
         // A new tab shown at startup gets its home.
@@ -1352,8 +1464,12 @@ public class LbPhoneShell {
                             tab.getUrl().getSpec(),
                             tab == current);
             extra.syncId = record.syncId;
-            // Another device may have used it since this one did.
-            extra.lastUsedMs = Math.max(lastUsedMs(tab), record.lastUsedMs);
+            // Another device may have used it since this one did. Chromium's time of a tab not
+            // loaded yet may be when it was made from a saved one, not when it was last shown.
+            extra.lastUsedMs =
+                    tab.isFrozen() && record.lastUsedMs != 0
+                            ? record.lastUsedMs
+                            : Math.max(lastUsedMs(tab), record.lastUsedMs);
             if (tab.getIsPinned()) {
                 extra.pinnedGroupId = record.groupId;
                 extra.pinnedGroupTitle = record.groupTitle;
@@ -1446,6 +1562,16 @@ public class LbPhoneShell {
         if (!mRestored || mSwitching) return;
         mHandler.removeCallbacks(mSave);
         mHandler.postDelayed(mSave, SAVE_DELAY_MS);
+    }
+
+    /**
+     * Saves the window's tabs, just made from a space's saved ones, on the disk at once. Chromium
+     * soon writes its own list of them there: after a crash before ours is, all of them, and those
+     * opened since, would be taken for an older window's (SpaceTabs.areOutOfDate).
+     */
+    private void saveToDisk() {
+        saveNow();
+        ProfileManagerUtils.flushPersistentDataForAllProfiles();
     }
 
     void saveNow() {
@@ -1547,7 +1673,7 @@ public class LbPhoneShell {
         PrefService prefs = profilePrefs();
         if (prefs != null) prefs.setString(ACTIVE_SPACE_PREF, mSpaceId);
         updateSpaceButton();
-        saveNow();
+        saveToDisk();
         archiveUnusedTabs();
     }
 
@@ -1569,6 +1695,8 @@ public class LbPhoneShell {
         if (ArchiveStore.shouldAsk()) return;
         Set<String> shown = new HashSet<>();
         for (LbPhoneShell shell : sShells.values()) shown.add(shell.mSpaceId);
+        // A window still to come back has its pages alive: it archives its own.
+        shown.addAll(RemadeWindows.spacesComing(mActivity));
         int archived = 0;
         for (Space space : spaces()) {
             if (shown.contains(space.id) || windowRestoring(space.id)) continue;
@@ -2031,19 +2159,44 @@ public class LbPhoneShell {
     }
 
     /**
+     * Has Chromium forget the windows of deleted profiles, with their tabs, from {@code from}, a
+     * window that is open: else the app's icon would open one of them again, in another profile.
+     */
+    private static void closeDeletedWindows(@Nullable Activity from) {
+        SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        List<Integer> windows = ProfileWindows.deletedWindows(prefs);
+        if (windows.isEmpty() || from == null || sWindowCloser == null) return;
+        if (!sWindowCloser.close(from, windows)) return;
+        for (int id : windows) {
+            ProfileWindows.forgetTabs(id);
+            ProfileWindows.gone(prefs, id);
+        }
+    }
+
+    /**
      * Deletes the profile in {@code dir} with its spaces and their tabs (Settings › Profiles): its
-     * windows close, its spaces go, then Chromium's profile; the other windows show the spaces
-     * left. Nothing if it can't be deleted (Profiles.canDelete).
+     * windows close for good, open or not (if no window is open, when one next opens), its spaces
+     * go, then Chromium's profile; the other windows show the spaces left. Nothing if it can't be
+     * deleted (Profiles.canDelete).
      */
     static boolean deleteProfile(String dir) {
         if (!Profiles.canDelete(dir)) return false;
+        // Those with no shell yet too: still starting, or being made again.
+        Map<Activity, String> open = Profiles.openWindows();
+        Activity closer = null;
         for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
-            if (dir.equals(shell.windowProfile())) {
-                sShells.remove(shell.mActivity);
-                shell.mActivity.finishAndRemoveTask();
-            }
+            boolean goes = dir.equals(shell.windowProfile());
+            if (closer == null || !goes) closer = shell.mActivity;
+            if (!goes) continue;
+            sShells.remove(shell.mActivity);
+            shell.mModelsGone = true;
         }
         SpaceStore.removeOfProfile(dir);
+        ProfileWindows.profileDeleted(ContextUtils.getAppSharedPreferences(), dir);
+        closeDeletedWindows(closer);
+        for (Map.Entry<Activity, String> window : open.entrySet()) {
+            if (dir.equals(window.getValue())) window.getKey().finishAndRemoveTask();
+        }
         Profiles.delete(dir);
         changedEverywhere();
         deletePreviewsLater();
@@ -2583,6 +2736,7 @@ public class LbPhoneShell {
                     for (LbPhoneShell shell : new ArrayList<>(sShells.values())) {
                         shell.followSpace(spaceId, newId);
                     }
+                    RemadeWindows.followSpace(spaceId, newId);
                 }
             };
 

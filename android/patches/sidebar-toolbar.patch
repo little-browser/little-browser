@@ -85,7 +85,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
  
          if (mVerticalTabsPreferenceListener != null) {
              ContextUtils.getAppSharedPreferences()
-@@ -1363,6 +1409,158 @@
+@@ -1360,6 +1406,158 @@
          if (ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW)) {
              scheduleInAppUpdateDeferredStartup();
          }
@@ -244,7 +244,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
  
          mAdvancedProtectionCoordinator =
                  new AdvancedProtectionCoordinator(mWindowAndroid, PrivacySettings.class);
-@@ -2682,6 +2880,8 @@
+@@ -2679,6 +2877,8 @@
                  mToolbarManager.setVerticalTabsAutoHiddenSupplier(
                          mVerticalTabsSideUiCoordinator.getIsAutoHiddenSupplier());
              }
@@ -253,7 +253,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
          }
  
          mSideUiStateProviderSupplier.onAvailable(
-@@ -3655,6 +3855,21 @@
+@@ -3652,6 +3852,21 @@
          return mTabSearchOverlayCoordinator;
      }
  

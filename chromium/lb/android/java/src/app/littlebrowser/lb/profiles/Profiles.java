@@ -17,6 +17,7 @@ import org.jni_zero.JniType;
 import org.jni_zero.NativeMethods;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -42,8 +43,8 @@ public final class Profiles {
 
     private static final Pattern DIR = Pattern.compile("Default|Profile [1-9][0-9]{0,4}");
 
-    // Each browser window's profile directory, as its profile provider took it from its intent
-    // (profile-windows.patch). Its intent can change later (onNewIntent), its profile can't.
+    // Each browser window's profile directory, as it was decided when the window started
+    // (startingProfile). Its intent can change later (onNewIntent), its profile can't.
     private static final Map<Activity, String> sWindowProfiles = new WeakHashMap<>();
 
     private Profiles() {}
@@ -138,31 +139,32 @@ public final class Profiles {
         if (loaded(dir) != null) ProfilesJni.get().setLastUsed(dir);
     }
 
-    /** The profile directory a browser window was opened for: the default unless it says. */
-    public static String windowProfile(@Nullable Intent intent) {
-        String dir = null;
-        if (intent != null) {
-            try {
-                dir = intent.getStringExtra(WINDOW_EXTRA);
-            } catch (RuntimeException e) {
-                // A malformed extras bundle from another app.
-                dir = null;
-            }
+    /** The profile directory {@code intent} names; null if it names none. */
+    static @Nullable String namedProfile(@Nullable Intent intent) {
+        if (intent == null) return null;
+        try {
+            String dir = intent.getStringExtra(WINDOW_EXTRA);
+            return isValidDir(dir) ? dir : null;
+        } catch (RuntimeException e) {
+            // A malformed extras bundle from another app.
+            return null;
         }
-        return isValidDir(dir) ? dir : DEFAULT;
     }
 
     /**
-     * Has {@code rewritten}, the plain launcher intent Chromium puts in place of a window's own
-     * when the window comes back from Recents or is recreated (IntentHandler's
-     * rewriteFromHistoryIntent), name the profile {@code original} named, so the window comes
-     * back in its own profile, not the default one. Returns {@code rewritten}.
+     * The profile directory of a browser window that starts with {@code intent}. One that starts
+     * as a Chromium window there was before gets its tabs, and so is of the profile that had it
+     * ({@code last}, from ProfileWindows; null if none is known to), whatever its intent names:
+     * Chromium gives a window opened by the app's icon the one used last, and one opened from
+     * Recents its own. The default one takes over a deleted profile's (an empty {@code last}).
+     * A new one is of the profile its intent names, if the browser itself sent that ({@code
+     * ours}), not another app; else it is the default's.
      */
-    public static Intent keepWindowProfile(@Nullable Intent original, Intent rewritten) {
-        if (original == null || original == rewritten) return rewritten;
-        String dir = windowProfile(original);
-        if (!DEFAULT.equals(dir)) rewritten.putExtra(WINDOW_EXTRA, dir);
-        return rewritten;
+    public static String startingProfile(
+            @Nullable Intent intent, boolean ours, @Nullable String last) {
+        if (last != null) return isValidDir(last) ? last : DEFAULT;
+        String named = ours ? namedProfile(intent) : null;
+        return named == null ? DEFAULT : named;
     }
 
     /** Records that browser window {@code window} shows profile {@code dir}. */
@@ -170,22 +172,37 @@ public final class Profiles {
         if (isValidDir(dir)) sWindowProfiles.put(window, dir);
     }
 
+    /** The profile browser window {@code window} shows. */
+    public static String ofWindow(Activity window) {
+        String dir = sWindowProfiles.get(window);
+        return dir == null ? DEFAULT : dir;
+    }
+
+    /**
+     * The browser windows open now and the profile each shows, those still starting or hidden
+     * behind another too.
+     */
+    public static Map<Activity, String> openWindows() {
+        Map<Activity, String> open = new HashMap<>();
+        for (Map.Entry<Activity, String> entry : sWindowProfiles.entrySet()) {
+            Activity window = entry.getKey();
+            if (window != null && !window.isFinishing() && !window.isDestroyed()) {
+                open.put(window, entry.getValue());
+            }
+        }
+        return open;
+    }
+
     /**
      * Has a new browser window, {@code window} its intent, open in the profile of the window it
      * is opened from ({@code from}): Chromium's own new-window launches (New window, Open in new
-     * window, moving tabs to a new window) say nothing of profiles. A window whose intent already
-     * names a profile keeps it; one opened from anything but a browser window is the default's.
+     * window, moving tabs or dragging a link or a tab to a new window) say nothing of profiles. A
+     * window whose intent already names a profile keeps it; one that names none is the default's.
      */
     public static void carryWindowProfile(@Nullable Context from, Intent window) {
         String dir = from instanceof Activity ? sWindowProfiles.get((Activity) from) : null;
         if (dir == null || DEFAULT.equals(dir)) return;
-        String named;
-        try {
-            named = window.getStringExtra(WINDOW_EXTRA);
-        } catch (RuntimeException e) {
-            named = null;
-        }
-        if (!isValidDir(named)) window.putExtra(WINDOW_EXTRA, dir);
+        if (namedProfile(window) == null) window.putExtra(WINDOW_EXTRA, dir);
     }
 
     /** Renames the profile in {@code dir} (Settings › Profiles). */

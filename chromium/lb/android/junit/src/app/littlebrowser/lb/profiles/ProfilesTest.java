@@ -7,7 +7,6 @@ package app.littlebrowser.lb.profiles;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -89,34 +88,65 @@ public class ProfilesTest {
     }
 
     @Test
-    public void aWindowIsForTheProfileItsIntentNames() {
-        assertEquals("Default", Profiles.windowProfile(null));
+    public void onlyAProfileDirectoryIsNamed() {
+        assertNull(Profiles.namedProfile(null));
         Intent intent = new Intent();
-        assertEquals("Default", Profiles.windowProfile(intent));
+        assertNull(Profiles.namedProfile(intent));
         intent.putExtra(Profiles.WINDOW_EXTRA, "Profile 3");
-        assertEquals("Profile 3", Profiles.windowProfile(intent));
+        assertEquals("Profile 3", Profiles.namedProfile(intent));
         intent.putExtra(Profiles.WINDOW_EXTRA, "../../etc");
-        assertEquals("Default", Profiles.windowProfile(intent));
+        assertNull(Profiles.namedProfile(intent));
+        // Another app's, with extras that can't be read.
+        Intent bad = org.mockito.Mockito.mock(Intent.class);
+        org.mockito.Mockito.doThrow(new android.os.BadParcelableException("bad"))
+                .when(bad)
+                .getStringExtra(anyString());
+        assertNull(Profiles.namedProfile(bad));
+    }
+
+    // A window starts in the profile that had its Chromium window, whose tabs it gets, whatever its
+    // intent names; a new one in the profile the browser itself opened it for, never in one another
+    // app names.
+    @Test
+    public void aWindowStartsInTheProfileItsTabsAreOf() {
+        Intent icon = new Intent(Intent.ACTION_MAIN);
+        Intent work = new Intent().putExtra(Profiles.WINDOW_EXTRA, "Profile 1");
+        assertEquals("Profile 1", Profiles.startingProfile(work, true, null));
+        assertEquals("Default", Profiles.startingProfile(work, false, null));
+        assertEquals("Default", Profiles.startingProfile(icon, true, null));
+        assertEquals("Default", Profiles.startingProfile(null, false, null));
+        assertEquals("Profile 2", Profiles.startingProfile(icon, false, "Profile 2"));
+        assertEquals("Profile 2", Profiles.startingProfile(null, false, "Profile 2"));
+        assertEquals("Default", Profiles.startingProfile(work, false, "Default"));
+        assertEquals("Default", Profiles.startingProfile(work, true, "Default"));
+        // A deleted profile's, which its intent may still name.
+        assertEquals("Default", Profiles.startingProfile(work, true, ""));
+        assertEquals("Default", Profiles.startingProfile(icon, false, "../Default"));
     }
 
     @Test
-    public void aWindowBackFromRecentsOrRecreatedKeepsItsProfile() {
-        // Chromium replaces the window's intent with a bare launcher one (rewriteFromHistoryIntent):
-        // the profile goes along.
-        Intent original = new Intent().putExtra(Profiles.WINDOW_EXTRA, "Profile 2");
-        Intent rewritten = new Intent(Intent.ACTION_MAIN);
-        assertSame(rewritten, Profiles.keepWindowProfile(original, rewritten));
-        assertEquals("Profile 2", Profiles.windowProfile(rewritten));
-        // The default profile's window, or none named (or a bad name), adds nothing.
-        Intent plain = new Intent(Intent.ACTION_MAIN);
-        Profiles.keepWindowProfile(new Intent(), plain);
-        assertNull(plain.getStringExtra(Profiles.WINDOW_EXTRA));
-        Profiles.keepWindowProfile(
-                new Intent().putExtra(Profiles.WINDOW_EXTRA, "../x"), plain);
-        assertNull(plain.getStringExtra(Profiles.WINDOW_EXTRA));
-        // An intent kept as it was is returned as it is.
-        assertSame(original, Profiles.keepWindowProfile(original, original));
-        assertSame(plain, Profiles.keepWindowProfile(null, plain));
+    public void aWindowShowsTheProfileItStartedIn() {
+        Activity work = org.mockito.Mockito.mock(Activity.class);
+        Profiles.setWindowProfile(work, "Profile 1");
+        assertEquals("Profile 1", Profiles.ofWindow(work));
+        // Settings, history: none of their own.
+        assertEquals("Default", Profiles.ofWindow(org.mockito.Mockito.mock(Activity.class)));
+    }
+
+    // The windows open: a starting one too, not one that is closing or gone.
+    @Test
+    public void theOpenWindowsAreThoseNotClosing() {
+        Activity open = org.mockito.Mockito.mock(Activity.class);
+        Activity closing = org.mockito.Mockito.mock(Activity.class);
+        Activity gone = org.mockito.Mockito.mock(Activity.class);
+        doReturn(true).when(closing).isFinishing();
+        doReturn(true).when(gone).isDestroyed();
+        for (Activity window : new Activity[] {open, closing, gone}) {
+            Profiles.setWindowProfile(window, "Profile 1");
+        }
+        assertEquals("Profile 1", Profiles.openWindows().get(open));
+        assertFalse(Profiles.openWindows().containsKey(closing));
+        assertFalse(Profiles.openWindows().containsKey(gone));
     }
 
     @Test
@@ -142,12 +172,12 @@ public class ProfilesTest {
         Profiles.setWindowProfile(work, "Profile 1");
         Intent window = new Intent();
         Profiles.carryWindowProfile(work, window);
-        assertEquals("Profile 1", Profiles.windowProfile(window));
+        assertEquals("Profile 1", Profiles.namedProfile(window));
 
         // A window opened for a profile keeps it.
         Intent named = new Intent().putExtra(Profiles.WINDOW_EXTRA, "Profile 2");
         Profiles.carryWindowProfile(work, named);
-        assertEquals("Profile 2", Profiles.windowProfile(named));
+        assertEquals("Profile 2", Profiles.namedProfile(named));
     }
 
     @Test

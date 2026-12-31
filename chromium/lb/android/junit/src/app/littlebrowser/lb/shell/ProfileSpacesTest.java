@@ -51,6 +51,20 @@ public class ProfileSpacesTest {
         assertNull(ProfileSpaces.initialSpace(SPACES, "Profile 2", null, null, NONE));
     }
 
+    // With two windows of the profile, its last space may be the other one's: a window whose tabs
+    // are another space's showed that one.
+    @Test
+    public void aWindowShowedTheSpaceItsTabsAreOf() {
+        assertEquals("c", ProfileSpaces.shownBefore(SPACES, "Default", "c", id -> id.equals("c")));
+        assertEquals("a", ProfileSpaces.shownBefore(SPACES, "Default", "c", id -> id.equals("a")));
+        assertEquals("a", ProfileSpaces.shownBefore(SPACES, "Default", "", id -> id.equals("a")));
+        assertEquals("a", ProfileSpaces.shownBefore(SPACES, "Default", null, id -> true));
+        // Tabs of its last space, if any are; no space's (a new window's); another profile's.
+        assertEquals("c", ProfileSpaces.shownBefore(SPACES, "Default", "c", id -> true));
+        assertEquals("c", ProfileSpaces.shownBefore(SPACES, "Default", "c", id -> false));
+        assertEquals("c", ProfileSpaces.shownBefore(SPACES, "Default", "c", id -> id.equals("b")));
+    }
+
     // A second window of a profile never opens on a space the first shows, the saved or
     // requested one included; with none free a new space is made.
     @Test

@@ -32,10 +32,10 @@
  
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
-@@ -1405,6 +1405,9 @@
+@@ -1402,6 +1402,9 @@
+                             mActivity.findViewById(R.id.home_button),
                              mTabContentManagerSupplier,
-                             mTabObscuringHandlerSupplier.get(),
-                             lbRecreated);
+                             mTabObscuringHandlerSupplier.get());
 +            // Little Browser: a new tab page shown before the shell was up made the toolbar take
 +            // its address for the page's search box; it looks again now (home-bar-address.patch).
 +            if (mToolbarManager != null) mToolbarManager.lbShellReady();

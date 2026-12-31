@@ -341,6 +341,10 @@ static std::string JNI_SpaceStore_WindowTabSyncId(JNIEnv* env,
   return it == tabs.end() ? std::string() : it->second;
 }
 
+static bool JNI_SpaceStore_HasWindowTabs(JNIEnv* env, const std::string& id) {
+  return !ReadWindowTabs(LocalState(), id).empty();
+}
+
 static void JNI_SpaceStore_MoveTabsIn(JNIEnv* env,
                                       const std::string& id,
                                       const std::vector<std::string>& urls,

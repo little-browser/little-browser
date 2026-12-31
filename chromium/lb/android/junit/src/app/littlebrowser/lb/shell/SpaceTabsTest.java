@@ -154,6 +154,22 @@ public class SpaceTabsTest {
                         Arrays.asList("2", "gone", "")));
     }
 
+    // Sync gave a saved tab another id meanwhile: it is still the tab with its address, unless
+    // another tab is that record.
+    @Test
+    public void aRestoredTabWhoseRecordTookAnotherIdIsTheOneWithItsAddress() {
+        SavedTab a = new SavedTab("https://a/", "A", false);
+        a.syncId = "new";
+        SavedTab b = new SavedTab("https://b/", "B", false);
+        b.syncId = "2";
+        assertArrayEquals(
+                new int[] {0, -1, 1},
+                SpaceTabs.matchRestored(
+                        Arrays.asList(a, b),
+                        Arrays.asList("https://a/", "https://b/", "https://next/"),
+                        Arrays.asList("old", "gone", "2")));
+    }
+
     // A window whose restored tabs aren't the space's (a new window for it) opens the saved
     // ones; one that has any of them keeps what it has, and an empty space keeps its new tab.
     @Test
@@ -162,6 +178,16 @@ public class SpaceTabsTest {
         assertTrue(SpaceTabs.opensSavedTabs(new int[0], 2));
         assertFalse(SpaceTabs.opensSavedTabs(new int[] {-1, 1}, 3));
         assertFalse(SpaceTabs.opensSavedTabs(new int[] {-1}, 0));
+    }
+
+    // Restored tabs are an older window's if a window saved the space since with none of them; not
+    // if one is known, nor if none was ever saved by Chromium's ids.
+    @Test
+    public void restoredTabsNoneOfWhichWasSavedAreOutOfDate() {
+        assertTrue(SpaceTabs.areOutOfDate(List.of("", ""), true));
+        assertFalse(SpaceTabs.areOutOfDate(List.of("", "a1"), true));
+        assertFalse(SpaceTabs.areOutOfDate(List.of("", ""), false));
+        assertFalse(SpaceTabs.areOutOfDate(List.of(), true));
     }
 
     // A tab picked by its place in the saved list is found by its address if it moved.

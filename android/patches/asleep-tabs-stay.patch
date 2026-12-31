@@ -1,0 +1,18 @@
+# Little Browser (Android): a pinned tab asleep in a window that is made again (light or dark mode
+# changed) stays asleep. Chromium reloads each tab that needs it as it gives it to the new window;
+# one that sleeps (closed with its cross, docs/ux.md §10) loads when it is shown
+# (app.littlebrowser.lb.shell.LbPhoneShell.sleepsOn).
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
+@@ -741,7 +741,9 @@
+             // TODO(crbug.com/40141359): Photos/videos viewed in custom tabs aren't displayed
+             // properly after reparenting. This is a temporary fix for RBS issue crbug.com/40706018,
+             // investigate and fix the root cause.
+-            if (tab.getUrl().getScheme().equals(UrlConstants.FILE_SCHEME)) {
++            if (app.littlebrowser.lb.shell.LbPhoneShell.sleepsOn(tab)) {
++                // Little Browser: one that sleeps loads when it is shown.
++            } else if (tab.getUrl().getScheme().equals(UrlConstants.FILE_SCHEME)) {
+                 tab.reloadIgnoringCache();
+             } else if (tab.needsReload()) {
+                 tab.reload();

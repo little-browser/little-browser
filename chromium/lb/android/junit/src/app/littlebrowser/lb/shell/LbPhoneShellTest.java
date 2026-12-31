@@ -45,6 +45,8 @@ import org.robolectric.Robolectric;
 import org.robolectric.annotation.Config;
 
 import org.chromium.base.Callback;
+import org.chromium.base.ContextUtils;
+import org.chromium.base.IntentUtils;
 import org.chromium.base.Token;
 import org.chromium.base.TokenJni;
 import org.chromium.base.supplier.ObservableSuppliers;
@@ -54,6 +56,7 @@ import org.chromium.base.test.RobolectricUtil;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
 import org.chromium.chrome.browser.profiles.Profile;
+import org.chromium.chrome.browser.profiles.ProfileManagerUtils;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabObscuringHandler;
 import org.chromium.chrome.browser.tab.TabLaunchType;
@@ -92,6 +95,8 @@ import app.littlebrowser.lb.tabs.TabPreviews;
 import app.littlebrowser.lb.tabs.TabRules;
 import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -127,6 +132,9 @@ public class LbPhoneShellTest {
     // The tasks the shell brought to the front, in order.
     private List<Integer> mMoves;
 
+    // Which tabs each space had by Chromium's ids (SpaceStore.writeWindowTabs) when last flushed.
+    private @Nullable Map<String, Map<Integer, String>> mOnDisk;
+
     @Before
     public void setUp() {
         org.chromium.components.security_state.SecurityStateModelJni.setInstanceForTesting(
@@ -147,7 +155,10 @@ public class LbPhoneShellTest {
         Profiles.setNativesForTesting(mProfileNatives);
         app.littlebrowser.lb.tabs.LoadProgressJni.setInstanceForTesting(
                 new LoadProgressLineTest.Rules());
+        ProfileManagerUtils.setFlushPersistentDataCallbackForTesting(
+                () -> mOnDisk = mFakeStore == null ? null : new HashMap<>(mFakeStore.windowTabs));
         TabPreviews.restartForTesting();
+        RemadeWindows.clearForTesting();
         mMoves = new ArrayList<>();
         LbPhoneShell.setWindowMoverForTesting((from, taskId) -> mMoves.add(taskId));
         Sync.Natives sync = mock(Sync.Natives.class);
@@ -1011,6 +1022,11 @@ public class LbPhoneShellTest {
         }
 
         @Override
+        public boolean hasWindowTabs(String id) {
+            return !windowTabs.getOrDefault(id, Map.of()).isEmpty();
+        }
+
+        @Override
         public boolean isBlankUrl(String url) {
             return url.startsWith("chrome-native://newtab");
         }
@@ -1113,11 +1129,23 @@ public class LbPhoneShellTest {
     /** A window's activity, in a task of its own (Robolectric's are all in task 0). */
     public static class TaskActivity extends Activity {
         private static int sNextTask = 1;
-        private final int mTask = sNextTask++;
+        int mTask = sNextTask++;
+        // Chromium makes the window again: this one goes, for another in its task.
+        boolean mGoes;
 
         @Override
         public int getTaskId() {
             return mTask;
+        }
+
+        @Override
+        public boolean isChangingConfigurations() {
+            return mGoes;
+        }
+
+        @Override
+        public boolean isDestroyed() {
+            return mGoes || super.isDestroyed();
         }
     }
 
@@ -1160,6 +1188,11 @@ public class LbPhoneShellTest {
 
         Window(Activity activity) {
             this.activity = activity;
+            // The one its intent names, unless it has started (LbPhoneShell.startWindow).
+            if (!Profiles.openWindows().containsKey(activity)) {
+                String dir = activity.getIntent().getStringExtra(Profiles.WINDOW_EXTRA);
+                Profiles.setWindowProfile(activity, dir == null ? "Default" : dir);
+            }
             doReturn(model).when(selector).getModel(false);
             doReturn(incognito).when(selector).getModel(true);
             doReturn(true).when(selector).isTabStateInitialized();
@@ -1403,12 +1436,29 @@ public class LbPhoneShellTest {
             return this;
         }
 
-        Window startRecreated() {
-            shell =
-                    LbPhoneShell.create(
-                            activity, selector, mSheets, mDialogs, null, () -> null, null, true);
-            mWindows.add(this);
-            return this;
+        /**
+         * Chromium makes the window again (light or dark mode changed): this one goes, and the one
+         * returned, in its task, has its tabs, alive as they are; its shell is yet to start.
+         */
+        Window madeAgain() {
+            TaskActivity old = (TaskActivity) activity;
+            old.mGoes = true;
+            for (TabModelSelectorObserver o : new ArrayList<>(selectorObservers)) o.onDestroyed();
+            if (shell != null) shell.destroy();
+            shell = null;
+            TaskActivity made =
+                    Robolectric.buildActivity(TaskActivity.class, old.getIntent()).setup().get();
+            made.mTask = old.mTask;
+            int id = 1000 + old.mTask;
+            ProfileWindows.starts(
+                    ContextUtils.getAppSharedPreferences(), Profiles.ofWindow(old), id);
+            LbPhoneShell.startWindow(made, id, /* only= */ false, /* hadTabs= */ true, true);
+            Window again = new Window(made);
+            again.restored(tabs.toArray(new Tab[0]));
+            again.index = index;
+            again.pinned.addAll(pinned);
+            again.groupOf.putAll(groupOf);
+            return again;
         }
 
         @Nullable Tab shown() {
@@ -2288,6 +2338,8 @@ public class LbPhoneShellTest {
             assertTrue(home.isIncognito());
             other.shell.destroy();
             other.shell = null;
+            // The next one's tabs are its own, not an older window's.
+            mFakeStore.windowTabs.clear();
         }
     }
 
@@ -3293,6 +3345,8 @@ public class LbPhoneShellTest {
             if (window.shell != null) window.shell.destroy();
         }
         LbPhoneShell.setProfileWindowOpener(null);
+        LbPhoneShell.setWindowIdLookup(null);
+        LbPhoneShell.setWindowCloser(null);
     }
 
     private static List<String> groupsOf(LbPhoneShell shell) {
@@ -3482,18 +3536,566 @@ public class LbPhoneShellTest {
         assertFalse(mMoves.contains(closing.activity.getTaskId()));
     }
 
-    // A window Android made again shows what it showed, not the space it was first opened for.
+    // A window made again shows the space it showed, not the one it was first opened for, and the
+    // pages open there stay open.
     @Test
-    public void aRecreatedWindowDoesntGoBackToTheSpaceItWasOpenedFor() {
+    public void aWindowMadeAgainShowsTheSpaceItShowed() {
         useFakes();
-        Activity activity =
-                Robolectric.buildActivity(Activity.class, intent("Default", "c")).setup().get();
-        Window fresh = new Window(activity).start();
-        assertEquals("c", fresh.shell.currentSpaceId());
-        fresh.shell.destroy();
-        fresh.shell = null;
-        Window again = new Window(activity).startRecreated();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        mFakeStore.of("c").add(saved("https://c1/", false));
+        Window w =
+                new Window(
+                        Robolectric.buildActivity(TaskActivity.class, intent("Default", "c"))
+                                .setup()
+                                .get());
+        w.start();
+        assertEquals("c", w.shell.currentSpaceId());
+        w.shell.switchTo("a");
+        List<Tab> open = new ArrayList<>(w.tabs);
+
+        Window again = w.madeAgain().start();
         assertEquals("a", again.shell.currentSpaceId());
+        assertEquals(open, again.tabs);
+        assertEquals(List.of("https://a1/"), mFakeStore.urls("a"));
+        assertEquals(List.of("https://c1/"), mFakeStore.urls("c"));
+    }
+
+    // The space it is asked for while it is made again (tapped in another window's spaces) opens;
+    // the one it showed keeps its tabs.
+    @Test
+    public void aSpaceAskedForAsTheWindowIsMadeAgainOpens() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        mFakeStore.of("c").add(saved("https://c1/", false));
+        Window again = new Window("Default").start().madeAgain();
+        again.activity.getIntent().putExtra(LbPhoneShell.SPACE_EXTRA, "c");
+        again.start();
+        assertEquals("c", again.shell.currentSpaceId());
+        assertEquals(List.of("https://c1/"), again.urls());
+        assertEquals(List.of("https://a1/"), mFakeStore.urls("a"));
+        assertEquals(List.of("https://c1/"), mFakeStore.urls("c"));
+    }
+
+    // Light or dark mode changed: Chromium makes the window again and gives it its own tabs back,
+    // as they were first opened (from the space's saved tabs, a link), not as restored ones. They
+    // are the space's tabs, not pages beside them: nothing opens twice.
+    @Test
+    public void aWindowMadeAgainHasItsTabsOnce() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        mFakeStore.of("a").add(saved("https://a2/", false));
+        Window w = new Window("Default").start();
+        Tab link = w.tab("https://link/", false);
+        doReturn(TabLaunchType.FROM_LINK).when(link).getLaunchType();
+        w.add(link);
+        for (Tab tab : w.tabs) assertNotEquals(TabLaunchType.FROM_RESTORE, tab.getLaunchType());
+        w.shell.extra(w.tabs.get(1)).custom = new TabNames.Custom("Mine", "", false, "");
+        List<String> pages = List.of("https://a1/", "https://a2/", "https://link/");
+        assertEquals(pages, w.urls());
+        String id = w.shell.extra(w.tabs.get(1)).syncId;
+
+        for (int change = 0; change < 3; change++) {
+            // The second time, again before its shell is up.
+            w = w.madeAgain();
+            if (change == 1) continue;
+            w.start();
+            assertEquals(pages, w.urls());
+            assertEquals(pages, mFakeStore.urls("a"));
+            // Each is still the tab it was: its name, and the id sync and its preview go by.
+            assertEquals("Mine", w.shell.extra(w.tabs.get(1)).custom.name);
+            assertEquals(id, w.shell.extra(w.tabs.get(1)).syncId);
+        }
+    }
+
+    // A link opened while the window is being made again is a page of its own, beside them.
+    @Test
+    public void aLinkOpenedAsTheWindowIsMadeAgainStays() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        Window again = new Window("Default").start().madeAgain();
+        Tab link = again.tab("https://link/", false);
+        doReturn(TabLaunchType.FROM_LINK).when(link).getLaunchType();
+        again.restored(link);
+        again.start();
+        assertEquals(List.of("https://a1/", "https://link/"), again.urls());
+        assertEquals(List.of("https://a1/", "https://link/"), mFakeStore.urls("a"));
+    }
+
+    // Two windows of a profile (Android's taskbar offers New window), made again at once: each
+    // keeps its own space and tabs, whichever is up first.
+    @Test
+    public void twoWindowsOfAProfileMadeAgainKeepTheirSpaces() {
+        for (boolean firstIsUpFirst : new boolean[] {true, false}) {
+            useFakes();
+            mFakeStore.of("a").add(saved("https://a1/", false));
+            mFakeStore.of("c").add(saved("https://c1/", false));
+            Window first = new Window("Default").start();
+            Window second = new Window("Default").start();
+            assertEquals("c", second.shell.currentSpaceId());
+            first = first.madeAgain();
+            second = second.madeAgain();
+            if (firstIsUpFirst) first.start();
+            second.start();
+            if (!firstIsUpFirst) first.start();
+            assertEquals("a", first.shell.currentSpaceId());
+            assertEquals("c", second.shell.currentSpaceId());
+            assertEquals(List.of("https://a1/"), first.urls());
+            assertEquals(List.of("https://c1/"), second.urls());
+            assertEquals(List.of("https://a1/"), mFakeStore.urls("a"));
+            assertEquals(List.of("https://c1/"), mFakeStore.urls("c"));
+            tearDown();
+            mWindows.clear();
+        }
+    }
+
+    // The same when Android had ended the app: Chromium restores each window's tabs, which were
+    // its space's as it was last saved.
+    @Test
+    public void twoWindowsOfAProfileComeBackOnTheirSpaces() {
+        useFakes();
+        Window first = new Window("Default");
+        Tab a1 = first.tab("https://both/", false);
+        mFakeStore.of("a").add(looseSaved("https://both/", "a1"));
+        mFakeStore.windowTabs.put("a", Map.of(a1.getId(), "a1"));
+        Window second = new Window("Default");
+        Tab c1 = second.tab("https://both/", false);
+        mFakeStore.of("c").add(looseSaved("https://both/", "c1"));
+        mFakeStore.windowTabs.put("c", Map.of(c1.getId(), "c1"));
+        second.restored(c1).start();
+        first.restored(a1).start();
+        assertEquals("a", first.shell.currentSpaceId());
+        assertEquals("c", second.shell.currentSpaceId());
+        assertEquals("a1", first.shell.extra(a1).syncId);
+        assertEquals("c1", second.shell.extra(c1).syncId);
+    }
+
+    // Until a window is made again, its pages are alive with no window to show it: the pass of
+    // another window's leaves its space's saved tabs alone.
+    @Test
+    public void aWindowStillToComeBackArchivesItsOwnTabs() {
+        useFakes();
+        mArchive.setting = ArchiveStore.WEEK;
+        mFakeStore.of("w").add(saved("https://w1/", false));
+        mFakeStore.of("w").add(saved("https://w2/", false));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1").start().madeAgain();
+        mArchive.savedSpacesArchived.clear();
+        w.shell.archiveUnusedTabs();
+        assertFalse(mArchive.savedSpacesArchived.contains("w"));
+        assertTrue(mArchive.savedSpacesArchived.contains("c"));
+
+        other.start();
+        assertEquals(List.of("https://w1/", "https://w2/"), other.urls());
+    }
+
+    // A tab that went back to a blank page is the tab it was, as the window is made again.
+    @Test
+    public void aTabBackOnABlankPageStaysInAWindowMadeAgain() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        Window w = new Window("Default").start();
+        Tab blank = w.tab("https://a2/", false);
+        w.add(blank);
+        w.shell.saveNow();
+        assertFalse(w.shell.extra(blank).syncId.isEmpty());
+        GURL newTab = mock(GURL.class);
+        doReturn("chrome-native://newtab/").when(newTab).getSpec();
+        doReturn(newTab).when(blank).getUrl();
+        String id = w.shell.extra(blank).syncId;
+        w = w.madeAgain().start();
+        assertEquals(List.of("https://a1/", "chrome-native://newtab/"), w.urls());
+        assertEquals(id, w.shell.extra(blank).syncId);
+    }
+
+    // One closed before it came back isn't waited for.
+    @Test
+    public void aWindowClosedBeforeItCameBackIsntWaitedFor() {
+        useFakes();
+        mArchive.setting = ArchiveStore.WEEK;
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1").start().madeAgain();
+        ((TaskActivity) other.activity).mGoes = true;
+        mArchive.savedSpacesArchived.clear();
+        w.shell.archiveUnusedTabs();
+        assertTrue(mArchive.savedSpacesArchived.contains("w"));
+    }
+
+    // A pinned tab asleep as the window goes sleeps on in the one made in its place, where
+    // Chromium would load it at once.
+    @Test
+    public void aSleepingTabSleepsOnInAWindowMadeAgain() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://p/", true);
+        Tab a1 = w.tab("https://a1/", false);
+        w.restored(a1, pinned).start();
+        w.shell.extra(pinned).asleep = true;
+        assertFalse(LbPhoneShell.sleepsOn(pinned));
+
+        Window again = w.madeAgain();
+        assertTrue(LbPhoneShell.sleepsOn(pinned));
+        assertFalse(LbPhoneShell.sleepsOn(a1));
+        again.start();
+        assertTrue(again.shell.extra(pinned).asleep);
+        assertFalse(again.shell.extra(a1).asleep);
+        assertFalse(LbPhoneShell.sleepsOn(pinned));
+    }
+
+    // Sync gives the space's tabs other ids (this device joined a group) while the window is made
+    // again: they are still its tabs, and stay open.
+    @Test
+    public void tabsSyncGaveOtherIdsAsTheWindowWasMadeAgainStayOpen() {
+        useFakes();
+        mFakeStore.of("a").add(looseSaved("https://a1/", "old1"));
+        mFakeStore.of("a").add(looseSaved("https://a2/", "old2"));
+        Window w = new Window("Default").start();
+        List<Tab> open = new ArrayList<>(w.tabs);
+        w = w.madeAgain();
+        mFakeStore.of("a").get(0).syncId = "new1";
+        mFakeStore.of("a").get(1).syncId = "new2";
+        w.start();
+        assertEquals(open, w.tabs);
+        assertEquals("new1", w.shell.extra(open.get(0)).syncId);
+        assertEquals("new2", w.shell.extra(open.get(1)).syncId);
+    }
+
+    // The space took another device's space's id meanwhile: the window shows it still.
+    @Test
+    public void aSpaceGivenAnotherIdAsItsWindowIsMadeAgainIsStillShown() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        Window w = new Window("Default").start();
+        List<Tab> open = new ArrayList<>(w.tabs);
+        w = w.madeAgain();
+        mFakeStore.add("g", "Default");
+        mFakeStore.tabs.put("g", mFakeStore.tabs.remove("a"));
+        LbPhoneShell.PINNED_TABS_SHELL.followSpace("a", "g");
+        w.start();
+        assertEquals("g", w.shell.currentSpaceId());
+        assertEquals(open, w.tabs);
+    }
+
+    // No space is free for the window made again (its own went meanwhile): it hands over the page
+    // a link opened, not the tabs it had, and closes.
+    @Test
+    public void aWindowMadeAgainWithNoSpaceLeftHandsOverOnlyItsNewPage() {
+        useFakes();
+        mFakeStore.of("w").add(saved("https://w1/", false));
+        mFakeStore.of("x").add(saved("https://x1/", false));
+        Window first = new Window("Profile 1").start();
+        Window second = new Window("Profile 1").start();
+        assertEquals("x", second.shell.currentSpaceId());
+        second = second.madeAgain();
+        first.shell.switchTo("x");
+        SpaceStore.remove("w");
+        Tab link = second.tab("https://link/", false);
+        doReturn(TabLaunchType.FROM_LINK).when(link).getLaunchType();
+        second.restored(link);
+        second.start();
+        assertTrue(second.activity.isFinishing());
+        assertEquals(List.of("https://x1/", "https://link/"), first.urls());
+    }
+
+    // A window that starts while another is still to come back leaves it its space: with no other
+    // free, it hands over to the profile's window that is there.
+    @Test
+    public void aNewWindowLeavesOneStillToComeBackItsSpace() {
+        useFakes();
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        mFakeStore.of("c").add(saved("https://c1/", false));
+        Window first = new Window("Default").start();
+        Window second = new Window("Default").start().madeAgain();
+        Window third = new Window("Default").start();
+        assertTrue(third.activity.isFinishing());
+        second.start();
+        assertEquals("a", first.shell.currentSpaceId());
+        assertEquals("c", second.shell.currentSpaceId());
+        assertEquals(List.of("https://c1/"), second.urls());
+    }
+
+    // With no window there, it shows that space after all, and the one that comes back closes.
+    @Test
+    public void aNewWindowTakesTheOnlySpaceOfOneStillToComeBack() {
+        useFakes();
+        SpaceStore.remove("c");
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        Window first = new Window("Default").start().madeAgain();
+        Window other = new Window("Default").start();
+        assertEquals("a", other.shell.currentSpaceId());
+        first.start();
+        assertTrue(first.activity.isFinishing());
+        assertEquals(List.of("https://a1/"), other.urls());
+        assertEquals(List.of("https://a1/"), mFakeStore.urls("a"));
+    }
+
+    // The space went, or another window took it, as its window was made again: a tab it didn't
+    // have saved is written neither to a space that is gone nor over that window's.
+    @Test
+    public void aTabNotSavedYetGoesToNoSpaceThatIsGoneOrTaken() {
+        for (boolean gone : new boolean[] {true, false}) {
+            useFakes();
+            mFakeStore.of("a").add(saved("https://a1/", false));
+            Window first = new Window("Default").start();
+            Window second = new Window("Default").start();
+            first = first.madeAgain();
+            first.restored(first.tab("https://unsaved/", false));
+            if (gone) {
+                SpaceStore.remove("a");
+                mFakeStore.tabs.remove("a");
+                mFakeStore.add("d", "Default");
+            } else {
+                second.shell.switchTo("a");
+            }
+            first.start();
+            assertNotEquals("a", first.shell.currentSpaceId());
+            assertEquals(gone ? List.of() : List.of("https://a1/"), mFakeStore.urls("a"));
+            tearDown();
+            mWindows.clear();
+        }
+    }
+
+    // Coming back to a page counts as its use, and is saved: Android may end the app next.
+    @Test
+    public void aPageComeBackToIsSavedAsUsedThen() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a1/", false);
+        w.restored(tab).start();
+        ArgumentCaptor<TabObserver> watched = ArgumentCaptor.forClass(TabObserver.class);
+        verify(tab, org.mockito.Mockito.atLeastOnce()).addObserver(watched.capture());
+        for (TabObserver o : watched.getAllValues()) o.onTimestampChanged(tab, 9999L);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(9999L, mFakeStore.of("a").get(0).lastUsedMs);
+    }
+
+    // Deleting a profile closes its windows, one made again whose shell isn't up yet included.
+    @Test
+    public void deletingAProfileClosesItsWindowStillToComeBack() {
+        useFakes();
+        Window w = new Window("Default").start();
+        Window other = new Window("Profile 1").start().madeAgain();
+        doReturn(true).when(mProfiles).canDelete("Profile 1");
+        assertTrue(LbPhoneShell.deleteProfile("Profile 1"));
+        assertTrue(other.activity.isFinishing());
+        assertFalse(w.activity.isFinishing());
+    }
+
+    private static Activity starting(Intent intent) {
+        return Robolectric.buildActivity(TaskActivity.class, intent).get();
+    }
+
+    /** {@code window} starts as Chromium's {@code id}, there before ({@code hadTabs}) or new. */
+    private static String startWindow(Activity window, int id, boolean hadTabs) {
+        return LbPhoneShell.startWindow(window, id, /* only= */ false, hadTabs, false);
+    }
+
+    /** Chromium's list of the tabs window {@code id} had, which it would restore in it. */
+    private static File tabList(int id) throws IOException {
+        File list = ProfileWindows.tabList(id);
+        list.getParentFile().mkdirs();
+        list.createNewFile();
+        assertTrue(list.exists());
+        return list;
+    }
+
+    // A window opened by the app's icon starts as the Chromium window used last, with its tabs: it
+    // is of the profile that had it, whatever its intent names. A new one is of the profile the
+    // browser opened it for, though its id was another's once.
+    @Test
+    public void aWindowIsOfTheProfileThatHadItsTabs() {
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Default", 0);
+        ProfileWindows.remember(prefs, "Profile 1", 4);
+        Activity window = starting(new Intent(Intent.ACTION_MAIN));
+        assertEquals("Profile 1", startWindow(window, 4, true));
+        assertEquals("Profile 1", Profiles.ofWindow(window));
+        // Another app names a profile.
+        window = starting(intent("Profile 1", null));
+        assertEquals("Default", startWindow(window, 0, true));
+        window = starting(intent("Profile 1", null));
+        assertEquals("Default", startWindow(window, 7, false));
+        // It is its profile's from its start on, before it is in front.
+        assertEquals("Default", ProfileWindows.profileOf(prefs, 7));
+
+        window = starting(new Intent());
+        assertEquals("Default", startWindow(window, 4, false));
+        assertEquals("Default", ProfileWindows.profileOf(prefs, 4));
+        IntentUtils.setForceIsTrustedIntentForTesting(true);
+        window = starting(intent("Profile 1", null));
+        assertEquals("Profile 1", startWindow(window, 0, false));
+    }
+
+    // A window gets the tabs Chromium has for it only if they are its profile's: a new one may have
+    // the id of one whose tabs Chromium didn't get to delete.
+    @Test
+    public void aWindowNeverGetsAnotherProfilesTabs() throws IOException {
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Default", 0);
+        ProfileWindows.remember(prefs, "Profile 1", 4);
+        File ours = tabList(0);
+        File theirs = tabList(4);
+        startWindow(starting(new Intent()), 0, true);
+        startWindow(starting(new Intent()), 4, true);
+        assertTrue(ours.exists());
+        assertTrue(theirs.exists());
+        // A window whose profile isn't known (opened before the update) keeps its own.
+        File unknown = tabList(6);
+        startWindow(starting(new Intent()), 6, true);
+        assertTrue(unknown.exists());
+
+        startWindow(starting(new Intent()), 4, false);
+        assertFalse(theirs.exists());
+        assertTrue(ours.exists());
+        // The id of no window.
+        assertEquals("Default", startWindow(starting(new Intent()), ProfileWindows.NONE, false));
+    }
+
+    // Where Android has one window, it is the default profile's, which no other could show; the
+    // tabs it had in another go, saved in that one's space.
+    @Test
+    public void theOnlyWindowIsTheDefaultProfiles() throws IOException {
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Profile 1", 0);
+        File list = tabList(0);
+        IntentUtils.setForceIsTrustedIntentForTesting(true);
+        Activity window = starting(intent("Profile 1", null));
+        assertEquals("Default", LbPhoneShell.startWindow(window, 0, true, true, false));
+        assertFalse(list.exists());
+        assertEquals("Default", ProfileWindows.profileOf(prefs, 0));
+
+        list = tabList(0);
+        window = starting(intent("Profile 1", null));
+        assertEquals("Default", LbPhoneShell.startWindow(window, 0, true, true, false));
+        assertTrue(list.exists());
+    }
+
+    // Deleting a profile has Chromium forget its windows and their tabs, those closed too: the
+    // app's icon would open one again, in another profile. Nothing of the open one is saved.
+    @Test
+    public void aDeletedProfilesWindowsGoForGood() throws IOException {
+        useFakes();
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Profile 1", 3);
+        ProfileWindows.remember(prefs, "Profile 1", 4);
+        ProfileWindows.remember(prefs, "Default", 0);
+        List<File> theirs = List.of(tabList(3), tabList(4));
+        File ours = tabList(0);
+        Window w = new Window("Default").start();
+        Window other = new Window("Profile 1").start();
+        List<Activity> from = new ArrayList<>();
+        Set<Integer> closed = new HashSet<>();
+        LbPhoneShell.setWindowCloser(
+                (window, ids) -> {
+                    from.add(window);
+                    closed.addAll(ids);
+                    // Chromium closes the tabs of an open one first.
+                    mFakeStore.of("w").add(saved("https://w1/", false));
+                    other.tabs.clear();
+                    other.shell.saveNow();
+                    return true;
+                });
+        doReturn(true).when(mProfiles).canDelete("Profile 1");
+        assertTrue(LbPhoneShell.deleteProfile("Profile 1"));
+        assertEquals(List.of(w.activity), from);
+        assertEquals(Set.of(3, 4), closed);
+        assertTrue(ProfileWindows.deletedWindows(prefs).isEmpty());
+        // Chromium deletes the last one's list alone.
+        for (File list : theirs) assertFalse(list.exists());
+        assertTrue(ours.exists());
+        assertEquals(List.of("https://w1/"), mFakeStore.urls("w"));
+        assertTrue(other.activity.isFinishing());
+        assertFalse(w.activity.isFinishing());
+    }
+
+    // The profile's own window, the only one open, closes them, itself among them.
+    @Test
+    public void aDeletedProfilesOnlyWindowClosesItself() {
+        useFakes();
+        ProfileWindows.remember(ContextUtils.getAppSharedPreferences(), "Profile 1", 4);
+        Window only = new Window("Profile 1").start();
+        List<Activity> from = new ArrayList<>();
+        LbPhoneShell.setWindowCloser((window, ids) -> from.add(window));
+        doReturn(true).when(mProfiles).canDelete("Profile 1");
+        assertTrue(LbPhoneShell.deleteProfile("Profile 1"));
+        assertEquals(List.of(only.activity), from);
+        assertTrue(only.activity.isFinishing());
+    }
+
+    // With no window open, a deleted profile's windows stay until one is. One of them opening
+    // itself is the default profile's from then on, without the tabs it had.
+    @Test
+    public void aDeletedProfilesWindowComesBackWithoutItsTabs() throws IOException {
+        useFakes();
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Profile 1", 3);
+        ProfileWindows.remember(prefs, "Profile 1", 4);
+        ProfileWindows.profileDeleted(prefs, "Profile 1");
+        File list = tabList(4);
+        Activity back = starting(intent("Profile 1", null));
+        assertEquals("Default", startWindow(back, 4, true));
+        assertFalse(list.exists());
+        assertEquals("Default", ProfileWindows.profileOf(prefs, 4));
+
+        LbPhoneShell.setWindowIdLookup(window -> 4);
+        List<Integer> closed = new ArrayList<>();
+        LbPhoneShell.setWindowCloser((window, ids) -> closed.addAll(ids));
+        mFakeStore.of("a").add(saved("https://a1/", false));
+        Window w = new Window(back).start();
+        assertEquals(List.of("https://a1/"), w.urls());
+        assertEquals(List.of(3), closed);
+        assertEquals("Default", ProfileWindows.profileOf(prefs, 4));
+        assertNull(ProfileWindows.profileOf(prefs, 3));
+    }
+
+    // Chromium can't close them (Android 11 and before has one window): they are kept to go.
+    @Test
+    public void windowsThatCantCloseYetAreKeptToGo() {
+        useFakes();
+        android.content.SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+        ProfileWindows.remember(prefs, "Profile 1", 4);
+        ProfileWindows.profileDeleted(prefs, "Profile 1");
+        LbPhoneShell.setWindowCloser((window, ids) -> false);
+        new Window("Default").start();
+        assertEquals(List.of(4), ProfileWindows.deletedWindows(prefs));
+    }
+
+    // A tab not shown since the app started was last used when its record says, not when Chromium
+    // made it, so auto-archive still takes it in time.
+    @Test
+    public void aRestoredTabWasLastUsedWhenItsRecordSays() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab shown = w.tab("https://shown/", false);
+        Tab old = w.tab("https://old/", false);
+        doReturn(9000L).when(shown).getTimestampMillis();
+        doReturn(9000L).when(old).getTimestampMillis();
+        doReturn(true).when(old).isFrozen();
+        mFakeStore.of("a").add(looseSaved("https://shown/", "s"));
+        mFakeStore.of("a").add(looseSaved("https://old/", "o"));
+        for (SpaceStore.SavedTab tab : mFakeStore.of("a")) tab.lastUsedMs = 5;
+        w.restored(shown, old).start();
+        assertEquals(9000, w.shell.extra(shown).lastUsedMs);
+        assertEquals(5, w.shell.extra(old).lastUsedMs);
+        assertEquals(5, mFakeStore.of("a").get(1).lastUsedMs);
+    }
+
+    // A window that came to the front while it was starting is the one used last, as one that
+    // comes to the front later.
+    @Test
+    public void aWindowInFrontBeforeItsShellIsUpIsTheOneUsedLast() {
+        useFakes();
+        var starting =
+                Robolectric.buildActivity(TaskActivity.class, intent("Profile 1", null)).setup();
+        starting.windowFocusChanged(true);
+        assertTrue(starting.get().getWindow().getDecorView().hasWindowFocus());
+        LbPhoneShell.setWindowIdLookup(window -> window == starting.get() ? 4 : 0);
+        new Window(starting.get()).start();
+        assertEquals(
+                4,
+                ProfileWindows.windowOf(
+                        ContextUtils.getAppSharedPreferences(), "Profile 1", Set.of()));
     }
 
     // A page the window was opened with (Open in new window) stays, shown, beside the space's
@@ -3765,8 +4367,7 @@ public class LbPhoneShellTest {
                         mDialogs,
                         null,
                         () -> null,
-                        obscuring,
-                        false);
+                        obscuring);
         mWindows.add(w);
         doAnswer(
                         i -> {
@@ -5421,6 +6022,53 @@ public class LbPhoneShellTest {
         assertTrue(w.tabs.contains(kept));
         assertTrue(w.tabs.contains(fresh));
         assertFalse(mFakeStore.urls("a").contains("https://closed/"));
+    }
+
+    // The app's icon can open an older window of the profile: another has saved the space since,
+    // and the tabs it had are none of the space's now. It opens the saved ones, rather than add
+    // its own, which are another space's or closed since, to them.
+    @Test
+    public void anOlderWindowOpensTheSpacesTabsNotItsOwn() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab same = w.tab("https://a1/", false);
+        Tab others = w.tab("https://others/", false);
+        mFakeStore.of("a").add(looseSaved("https://a1/", "a1"));
+        mFakeStore.of("a").add(looseSaved("https://a2/", "a2"));
+        mFakeStore.windowTabs.put("a", Map.of(7, "a1", 8, "a2"));
+        w.restored(same, others).start();
+        assertEquals(List.of("https://a1/", "https://a2/"), w.urls());
+        assertEquals(List.of("https://a1/", "https://a2/"), mFakeStore.urls("a"));
+    }
+
+    // The tabs a window opens from the space's saved ones are on the disk at once, by Chromium's
+    // new ids: after a crash they aren't an older window's, and one opened since stays.
+    @Test
+    public void tabsOpenedFromTheSavedOnesAreKnownAfterACrash() {
+        useFakes();
+        mFakeStore.of("a").add(looseSaved("https://a1/", "a1"));
+        mFakeStore.of("c").add(looseSaved("https://c1/", "c1"));
+        mFakeStore.windowTabs.put("a", Map.of(7, "a1"));
+        mFakeStore.windowTabs.put("c", Map.of(8, "c1"));
+        Window w = new Window("Default");
+        w.restored(w.tab("chrome-native://newtab/", false)).start();
+        assertEquals(List.of("https://a1/"), w.urls());
+        assertEquals(Map.of(w.tabs.get(0).getId(), "a1"), mOnDisk.get("a"));
+        w.shell.switchTo("c");
+        assertEquals(List.of("https://c1/"), w.urls());
+        Tab c1 = w.tabs.get(0);
+        assertEquals(Map.of(c1.getId(), "c1"), mOnDisk.get("c"));
+
+        // Crashed, with a tab opened since the last save.
+        mFakeStore.windowTabs.clear();
+        mFakeStore.windowTabs.putAll(mOnDisk);
+        w.shell.destroy();
+        w.shell = null;
+        doReturn(TabLaunchType.FROM_RESTORE).when(c1).getLaunchType();
+        Window after = new Window("Default");
+        after.restored(c1, after.tab("https://since/", false)).start();
+        assertEquals("c", after.shell.currentSpaceId());
+        assertEquals(List.of("https://c1/", "https://since/"), after.urls());
     }
 
     // The same when that was the space's last tab: a new tab opens in its place.

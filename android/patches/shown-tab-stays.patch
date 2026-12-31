@@ -1,0 +1,22 @@
+# Little Browser (Android): the regular tabs keep their shown one when the window opens again on its
+# incognito tabs (light or dark mode changed). Chromium restores the shown tab first, but only that
+# of the tabs on screen, and takes the first regular one it adds behind them as shown: the space's
+# first tab, which would load, a sleeping pinned one too, in place of the tab the user left.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
+@@ -1260,6 +1260,14 @@
+                             || (isStandardActiveIndex && !isIncognitoSelected))) {
+                 // Active tab gets loaded first
+                 mTabsToRestore.addFirst(details);
++            } else if (!fromMerge && isStandardActiveIndex) {
++                // Little Browser: the first regular tab added behind the incognito ones is the one
++                // the regular tabs show: it comes right after the incognito tab on screen.
++                TabRestoreDetails first = mTabsToRestore.peekFirst();
++                boolean behind = first != null && first.isIncognito == TriState.TRUE;
++                if (behind) mTabsToRestore.removeFirst();
++                mTabsToRestore.addFirst(details);
++                if (behind) mTabsToRestore.addFirst(first);
+             } else {
+                 mTabsToRestore.addLast(details);
+             }

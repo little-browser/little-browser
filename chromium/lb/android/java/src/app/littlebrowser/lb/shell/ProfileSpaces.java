@@ -12,6 +12,7 @@ import app.littlebrowser.lb.spaces.SpaceStore.Space;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Spaces and profiles on Android (docs/ux.md §5; docs/android-ui.md, Multi-profile): each profile
@@ -50,6 +51,24 @@ public final class ProfileSpaces {
         }
         if (savedSpace != null) return savedSpace.id;
         return first == null ? null : first.id;
+    }
+
+    /**
+     * The space a window of {@code profile} showed before Android ended it, whose tabs Chromium
+     * restored: the profile's last ({@code last}), unless none of the window's tabs was that
+     * space's as it was last saved and one was another's ({@code hadTabs}): the profile had two
+     * windows, and the other one was used last.
+     */
+    public static @Nullable String shownBefore(
+            List<Space> spaces,
+            String profile,
+            @Nullable String last,
+            Predicate<String> hadTabs) {
+        if (last != null && !last.isEmpty() && hadTabs.test(last)) return last;
+        for (Space space : spaces) {
+            if (space.profile.equals(profile) && hadTabs.test(space.id)) return space.id;
+        }
+        return last;
     }
 
     /**

@@ -63,7 +63,9 @@ gcm-driver-per-profile.patch        # a profile after the first gets a GCM drive
 push-first-profile-only.patch       # so a site in another profile is told that there is no push service
 post-profile-init-once.patch        # a profile after the first gets only the per-profile part of PostProfileInit
 last-used-profile-loaded.patch      # the last used profile is never loaded synchronously: the initial one until it is (native half of the next)
-profile-windows.patch               # a window per profile: its profile from its intent; opening another profile's window
+profile-windows.patch               # a window per profile: the one that had its tabs; opening another profile's window; a deleted one's go
+asleep-tabs-stay.patch              # a pinned tab asleep in a window that is made again (light or dark mode) stays asleep
+shown-tab-stays.patch               # the regular tabs keep their shown one in a window that opens again on its incognito tabs
 no-reopen-closed.patch              # closing is final: no Undo bar, no Recently closed, no Ctrl+Shift+T
 no-thumbnails-on-disk.patch         # Chromium's thumbnail cache writes no files: home saves its own tab previews (TabPreviews)
 tab-previews-cleared-deps.patch     # Chromium's browsing data Java depends on ours; history says what it deletes for its age (native half of the next)

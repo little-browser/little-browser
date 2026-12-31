@@ -1,17 +1,18 @@
-# Little Browser (Android): a window per profile (docs/ux.md §5; docs/android-ui.md,
-# Multi-profile). A browser window's profile is the one its intent names
-# (app.littlebrowser.lb.profiles.Profiles), the default one unless it says, and its profile
-# provider gives that profile, loading it first if need be, instead of "the last used regular
-# profile"; a window destroyed while its profile loads gets none. Other activities (settings,
-# history, downloads, ...) keep the last used profile, and what else Chromium asks of it follows
-# the window in front, which records itself as such (Profiles.setLastUsed). A new window that
-# Chromium opens from a browser window (New window, Open in new window, moving tabs to a new
-# window) is of that window's profile. The shell opens another profile's window through
-# Chromium's multi-window launch, reopening the profile's own Chromium window (and its tabs) if
-# it had one, into that window while it is open; Recents lists only the window last in front.
-# A window that comes back from Recents, or is recreated with Chromium's ClearIntentWhenRecreated
-# on, keeps its profile: the bare intent Chromium puts in place of its own names it too
-# (Profiles.keepWindowProfile), where it would otherwise come back in the default profile.
+# Little Browser (Android): a window per profile (docs/ux.md §5; docs/android-ui.md, Multi-profile).
+# A browser window is of the profile that had the Chromium window it starts as, whose tabs it gets
+# (the app's icon opens the window used last, Recents its own); a new one is of the profile our own
+# intent names, else the default one (app.littlebrowser.lb.shell.LbPhoneShell.startWindow), and
+# never gets another profile's tabs; the only window of a device that has no other is the default
+# one's. Its profile provider gives that profile, loading it first if need be, instead of "the last
+# used regular profile"; a window destroyed while its profile loads gets none. Other activities
+# (settings, history, downloads, ...) keep the last used profile, and what else Chromium asks of it
+# follows the window in front, which records itself as such (Profiles.setLastUsed). A new window
+# that Chromium opens from a browser window (New window, Open in new window, moving tabs or dragging
+# a link or a tab to a new window) is of that window's profile. The shell opens another profile's
+# window through Chromium's multi-window launch, reopening the profile's own Chromium window (and
+# its tabs) if it had one, into that window while it is open; Recents lists only the window last in
+# front. A deleted profile's windows go for good, with their tabs, through Chromium's closing of
+# windows.
 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ActivityProfileProvider.java
@@ -95,7 +96,7 @@
  }
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -1624,7 +1624,35 @@
+@@ -1624,7 +1624,54 @@
  
      @Override
      protected OneshotSupplier<ProfileProvider> createProfileProvider() {
@@ -125,9 +126,28 @@
 +                    intent.putExtra(IntentHandler.EXTRA_PREFER_NEW, true);
 +                    from.startActivity(intent);
 +                });
-+        // Little Browser: the window's profile is the one its intent names.
-+        String profileDir = app.littlebrowser.lb.profiles.Profiles.windowProfile(getIntent());
-+        app.littlebrowser.lb.profiles.Profiles.setWindowProfile(this, profileDir);
++        // Little Browser: a deleted profile's windows go for good, with their tabs.
++        LbPhoneShell.setWindowCloser(
++                (from, windowIds) -> {
++                    MultiInstanceManager windows =
++                            ((ChromeTabbedActivity) from).mMultiInstanceManager;
++                    if (windows == null || !MultiWindowUtils.isMultiInstanceApi31Enabled()) {
++                        return false;
++                    }
++                    windows.closeWindows(
++                            windowIds, MultiInstanceManager.CloseWindowAppSource.OTHER);
++                    return true;
++                });
++        // Little Browser: the window is of the profile that had this Chromium window, whose tabs
++        // it gets, or, a new one, of the one our intent names.
++        boolean only = !MultiWindowUtils.isMultiInstanceApi31Enabled();
++        // Chromium has a record of none after an upgrade from an Android with only one window,
++        // which this one was.
++        Set<Integer> windowIds = MultiWindowUtils.getUsableInstanceIds(PersistedInstanceType.ANY);
++        boolean hadTabs = only || windowIds.isEmpty() || windowIds.contains(mWindowId);
++        String profileDir =
++                LbPhoneShell.startWindow(
++                        this, mWindowId, only, hadTabs, getSavedInstanceState() != null);
 +        return new ActivityProfileProvider(getLifecycleDispatcher(), profileDir);
      }
  
@@ -163,15 +183,15 @@
          if (openAdjacently) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
          intent.putExtra(Browser.EXTRA_APPLICATION_ID, context.getPackageName());
          intent.putExtra(Browser.EXTRA_CREATE_NEW_TAB, true);
---- a/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java
-@@ -1947,7 +1947,8 @@
-             newIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-             newIntent.setComponent(intent.getComponent());
-             newIntent.setPackage(intent.getPackage());
--            return newIntent;
-+            // Little Browser: the window keeps its profile (Profiles.WINDOW_EXTRA).
-+            return app.littlebrowser.lb.profiles.Profiles.keepWindowProfile(intent, newIntent);
+--- a/chrome/android/java/src/org/chromium/chrome/browser/dragdrop/DragAndDropLauncherActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/dragdrop/DragAndDropLauncherActivity.java
+@@ -204,6 +204,9 @@
+ 
+         if (destWindowId != INVALID_WINDOW_ID) {
+             intent.putExtra(IntentHandler.EXTRA_WINDOW_ID, destWindowId);
++        } else {
++            // Little Browser: a new window is of the profile of the window it is opened from.
++            app.littlebrowser.lb.profiles.Profiles.carryWindowProfile(context, intent);
          }
-         return intent;
-     }
+         intent.putExtra(IntentHandler.EXTRA_PREFER_NEW, true);
+         intent.putExtra(Browser.EXTRA_APPLICATION_ID, context.getPackageName());

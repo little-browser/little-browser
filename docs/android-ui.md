@@ -183,13 +183,17 @@ Chromium's C++ `ProfileManager` already handles many profiles, and names them in
 profile, and much of its Java asks for "the last used regular profile". We build on both:
 
 - **A profile has its own window.** As on desktop, where a window belongs to one profile, each
-  profile's tabs live in their own `ChromeTabbedActivity` instance. The window's intent names its
-  profile's directory (`Profiles.WINDOW_EXTRA`, "Default" unless it says; a window Android
-  recreates, or relaunches from Recents, keeps it: the bare launcher intent Chromium puts in place
-  of its own then, `IntentHandler.rewriteFromHistoryIntent`, names it too), and its profile provider loads and gives that profile
-  (`profile-windows.patch`), so its tab model, incognito and pages belong to it. A window opened
-  by Chromium from a profile's window is of that profile, though none of New window, Open in new
-  window or Move to other window is offered (`no-new-windows.patch`); other screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
+  profile's tabs live in their own `ChromeTabbedActivity` instance. The browser names
+  the profile's directory in the intent it opens a new window with (`Profiles.WINDOW_EXTRA`);
+  another app's intent can't. A window opened any other way mostly starts as a Chromium window
+  there was before, with its tabs (the app's icon: the one used last; Recents: its own), and is of
+  the profile that had that window, whatever its intent names (`Profiles.startingProfile`): each
+  window's profile is stored when it starts (`ProfileWindows`). A new window that no profile is
+  named for is the default's. Its profile provider loads and gives that profile
+  (`profile-windows.patch`), so its tab model, incognito and pages belong to it. A window opened by
+  Chromium from a profile's window is of that profile (a link dragged out of it), though none of New
+  window, Open in new window or Move to other window is offered (`no-new-windows.patch`); other
+  screens (Settings, history, downloads, Custom Tabs) follow the last used profile.
   A window opened when every space of its profile shows in another window (Android's taskbar
   offers New window) makes no space: the pages it opened with open, shown, in a window of the
   profile, which comes to the front, and it closes.
@@ -213,8 +217,28 @@ profile, and much of its Java asks for "the last used regular profile". We build
 - Incognito stays one off-the-record profile per regular profile, as on desktop.
 - **A closed window comes back.** Each profile remembers its Chromium window
   (`ProfileWindows`), and opening the profile again reopens that window, so Chromium restores
-  its tabs; a window that has none of its space's tabs (a new one, or one whose state is gone)
-  opens the space's saved tabs instead of saving over them.
+  its tabs; a window that has none of its space's tabs (a new one, one whose state is gone, or an
+  older one, of which the space's last save knows no tab by Chromium's id) opens the space's saved
+  tabs instead of saving over them or adding its own. That save goes to the disk at once when a
+  window opens a space's saved tabs, so that a crash doesn't make them an older window's.
+- **A deleted profile's windows go for good.** Chromium forgets them and their tabs, those that
+  were closed too, so the app's icon never opens one of them in another profile. It takes a window
+  to do so: with none open, it happens when one next opens, and one of them opening itself becomes
+  the default profile's, without its tabs. A window gets only its own profile's tabs in any case:
+  the list Chromium would restore them from is deleted before it is read if the window is a new one
+  (its id may have been another's) or was another profile's (`ProfileWindows.forgetTabs`).
+- **Without several windows, one profile.** Where Android gives a browser one window (before
+  Android 12), it is the default profile's, and it keeps its tabs when the phone is upgraded to one
+  that gives several.
+- **A window made again keeps its space, tabs and profile.** When light or dark mode, the text or
+  display size, or bold text changes, or the screen goes between a phone's and a tablet's width,
+  Chromium makes every open window again and gives each its own tabs back, alive. The old window
+  leaves its space and what the shell keeps of its tabs (names, sync ids, last use, whether they
+  sleep) for the one made in its place (`RemadeWindows`), so they are the space's tabs and not
+  pages beside them; a sleeping one isn't loaded (`asleep-tabs-stay.patch`), and the tab shown
+  stays the shown one while incognito tabs are on screen (`shown-tab-stays.patch`). The windows
+  behind come back with the one in front, one after the other: until the last is back, no window
+  that starts takes the space of one still to come, and none archives its tabs.
 - **One entry in Recents.** The window in front is listed; the other profiles' windows are
   hidden there, and come back through the spaces.
 

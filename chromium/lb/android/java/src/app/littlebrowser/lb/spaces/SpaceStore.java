@@ -310,6 +310,11 @@ public final class SpaceStore {
         return SpaceStoreJni.get().windowTabSyncId(spaceId, tabId);
     }
 
+    /** Whether a window has saved the space with tabs in it ({@link #writeWindowTabs}). */
+    public static boolean hasWindowTabs(String spaceId) {
+        return SpaceStoreJni.get().hasWindowTabs(spaceId);
+    }
+
     private static void send(String spaceId, List<SavedTab> tabs, boolean moveIn) {
         int n = tabs.size();
         String[] urls = new String[n];
@@ -579,6 +584,8 @@ public final class SpaceStore {
 
         @JniType("std::string")
         String windowTabSyncId(@JniType("std::string") String spaceId, int tabId);
+
+        boolean hasWindowTabs(@JniType("std::string") String spaceId);
 
         boolean isBlankUrl(@JniType("std::string") String url);
 

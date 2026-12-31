@@ -21,6 +21,7 @@ build is in `../../desktop/AGENTS.md`.
   | Saved tabs of each space (with active tab, tab groups and split views) | Local State `lb.space_tabs`, keyed by space id; only the tabs' sync mirrors observe it, so saving doesn't redraw sidebars |
   | Spaces whose saved tabs sync changed while no window had them, and which tabs it closed, until a restored window takes that (browser-wide) | Local State `lb.synced_unshown` |
   | Android: the tabs each space's window last saved, Chromium's tab id to sync id (browser-wide) | Local State `lb.window_tabs` |
+  | Android: the profile each Chromium window is of, and the window each profile had last (browser-wide; `ProfileWindows`) | the app's shared preferences `lb.window_profile.<window id>`, `lb.profile_window.<profile directory>` |
   | Whether the user cleared history that sync hasn't deleted from the group yet (per profile) | profile prefs `lb.sync_history_removed` |
   | Last active space (per profile) | profile prefs `lb.active_space` |
   | Whether the first-run search choice was offered (per profile) | profile prefs `lb.search_choice_shown` |

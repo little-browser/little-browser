@@ -86,7 +86,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
          if (mVerticalTabsPreferenceListener != null) {
              ContextUtils.getAppSharedPreferences()
                      .unregisterOnSharedPreferenceChangeListener(mVerticalTabsPreferenceListener);
-@@ -1327,6 +1337,30 @@
+@@ -1327,6 +1337,27 @@
          super.onFinishNativeInitialization();
          assert mLayoutManager != null;
  
@@ -99,8 +99,6 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
 +                        ? lbActivity
 +                        : null;
 +        boolean lbIncognitoWindow = lbTabbed != null && lbTabbed.isIncognitoWindow();
-+        // Android made the window again from its saved state.
-+        boolean lbRecreated = lbTabbed != null && lbTabbed.getSavedInstanceState() != null;
 +        if (lbTabModelSelector != null && lbSheets != null && !lbIncognitoWindow) {
 +            mLbShell =
 +                    LbPhoneShell.create(
@@ -110,8 +108,7 @@ diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/Tab
 +                            mModalDialogManagerSupplier.get(),
 +                            mActivity.findViewById(R.id.home_button),
 +                            mTabContentManagerSupplier,
-+                            mTabObscuringHandlerSupplier.get(),
-+                            lbRecreated);
++                            mTabObscuringHandlerSupplier.get());
 +        }
 +
          if (ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW)) {

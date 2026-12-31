@@ -89,10 +89,11 @@ public final class SpaceTabs {
      * Which saved record each restored tab had: for each of {@code restoredUrls} (the tab model's
      * tabs after Chromium restored them, in order), the index into {@code saved}, or -1. A tab the
      * window had as it last saved ({@code syncIds}, "" for the others; {@link
-     * SpaceStore#windowTabSyncId}) is the record with its sync id, whatever page either shows, or
-     * none. Chromium restores the shown space's tabs in the order they were saved in; the other
-     * records are matched in that order by address, so a tab closed or added since the last save
-     * shifts nothing else.
+     * SpaceStore#windowTabSyncId}) is the record with its sync id, whatever page either shows; if
+     * there is none, one with its address that no other tab is (sync gave it another id
+     * meanwhile), or none. Chromium restores the shown space's tabs in the order they were saved
+     * in; the other records are matched in that order by address, so a tab closed or added since
+     * the last save shifts nothing else.
      */
     public static int[] matchRestored(
             List<SavedTab> saved, List<String> restoredUrls, List<String> syncIds) {
@@ -114,8 +115,17 @@ public final class SpaceTabs {
             for (int j = next; j < saved.size(); j++) {
                 if (!taken[j] && saved.get(j).url.equals(restoredUrls.get(i))) {
                     match[i] = j;
+                    taken[j] = true;
                     next = j + 1;
                     break;
+                }
+            }
+        }
+        for (int i = 0; i < match.length; i++) {
+            for (int j = 0; match[i] < 0 && !syncIds.get(i).isEmpty() && j < saved.size(); j++) {
+                if (!taken[j] && saved.get(j).url.equals(restoredUrls.get(i))) {
+                    match[i] = j;
+                    taken[j] = true;
                 }
             }
         }
@@ -131,6 +141,20 @@ public final class SpaceTabs {
         if (savedCount == 0) return false;
         for (int m : match) {
             if (m >= 0) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether the tabs Chromium restored are out of date: a window saved the space since ({@code
+     * hasWindowTabs}) and none of them was among its tabs then ({@code syncIds}, from {@link
+     * SpaceStore#windowTabSyncId}). They are what an older window had, in this space or another
+     * one, which has saved them.
+     */
+    public static boolean areOutOfDate(List<String> syncIds, boolean hasWindowTabs) {
+        if (!hasWindowTabs || syncIds.isEmpty()) return false;
+        for (String syncId : syncIds) {
+            if (!syncId.isEmpty()) return false;
         }
         return true;
     }
