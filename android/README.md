@@ -314,15 +314,18 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    F-Droid repository (`fdroid-repo.sh`). Google Play doesn't have to be set up for it. Run again
    after a failure, it skips what is done, as the bucket shows it: the APK listed in
    `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
-5. `android-<cpu>-play` (manual, after the publish job; it needs the package job too, for the
-   bundle): `play-android.sh promote` moves the build to Google Play's `LB_PLAY_TRACK` track with
-   the notes the publish job put in `releases.json` (uploading the bundle first if Play doesn't
-   have it), and sends the store listing. With `LB_DRY_RUN=1` it only says what it would send. A
+5. `android-play`, one job for both CPUs (manual, after both publish jobs; it needs the package
+   jobs too, for the bundles): `play-android.sh promote` moves the builds to Google Play's
+   `LB_PLAY_TRACK` track as one release, which Google reviews once, with the notes the publish
+   jobs put in `releases.json` (uploading a bundle first if Play doesn't have it), and sends the
+   store listing. With `LB_DRY_RUN=1` it only says what it would send. A
    track holding a release Play Console halted, rolled out in stages or left as a draft stops it:
    that is a person's decision, which it never overwrites.
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
-   code it runs: run x64's before arm64's, or those Chromebooks get the new arm64 build, under
-   translation, until x64's joins it (`play.py` warns when that happens).
+   code it runs, so without x64's build in the release they would get arm64's, under translation.
+   On the internal track, where each CPU's job sends its build when it is ready, they do until
+   x64's joins it (`play.py` warns when that happens). When one CPU's build can't be made, the
+   other goes to the track by hand, in Play Console.
 6. `android-<cpu>-release`, after the publish job: GitLab's release for the tag lists the build.
 
 People who download the APK add our F-Droid repository once, in F-Droid or another client
@@ -370,10 +373,10 @@ Console:
    `LittleBrowser-android-arm64.aab` from the `android-arm64-package` job's artifacts, upload it
    to the internal testing track in Play Console and roll it out, then run the internal job
    again: `play.py` finds the bundle there and only puts it on the track. Until Play has published
-   the app, it takes only draft releases on the other tracks: `android-<cpu>-play` then sends a
-   draft, with a warning, to roll out in Play Console. A draft stops the track's next job, the
-   other CPU's or the same one run again, until it is rolled out, and so does a release there that
-   Play hasn't published yet: Play refuses the job until it has.
+   the app, it takes only draft releases on the other tracks: `android-play` then sends a
+   draft, with a warning, to roll out in Play Console. A draft stops the job when it runs again,
+   until it is rolled out, and so does a release there that Play hasn't published yet: Play
+   refuses the job until it has.
 5. A personal developer account runs a closed test before its first production release: at
    least 12 testers opted in for 14 days in a row. Until Play grants production access, set the
    CI/CD variable `LB_PLAY_TRACK` to `alpha` (the closed test track), and remove it once granted.

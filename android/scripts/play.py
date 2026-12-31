@@ -8,11 +8,11 @@
       Uploads a signed bundle and puts it on <track> (internal: our own testers, within minutes).
       A bundle Play already has (a job run again) isn't uploaded again. Play takes each version
       code once, so when Play's bundle isn't the one given, both commands warn and use Play's.
-  play.py promote --release <version> --version-code <code> --track <track> [--notes <file>]
-                  [--bundle <bundle.aab>]
-      Puts an uploaded build on <track>: production, or the closed test track before Play grants
-      production access. <file> holds its notes ("What's new"), one per line. A build Play
-      doesn't have yet (its internal job didn't upload it) is uploaded from <bundle>.
+  play.py promote --release <version> --track <track> --build <code> <bundle.aab>
+                  [--build <code> <bundle.aab> ...] [--notes <file>]
+      Puts a release's uploaded builds on <track> together: production, or the closed test track
+      before Play grants production access. <file> holds its notes ("What's new"), one per line.
+      A build Play doesn't have yet (its internal job didn't upload it) is uploaded from its bundle.
   play.py listing <listing dir> [--brand <dir>]
       Sends the store listing: <dir>/<language>/{title,short_description,full_description}.txt
       and <dir>/<language>/images/<type>/*.png (phoneScreenshots, tenInchScreenshots, ...), and
@@ -21,13 +21,13 @@
 
 Each command is one edit, committed at its end, so a failure changes nothing. A track's release
 keeps one build per CPU: a build replaces the one before it of its CPU (the version code's last
-digit, version_code.py) and keeps the other CPU's, so publishing arm64 before x64 never leaves
-Intel and AMD Chromebooks without a build. A release named like the one on the track is the same
+digit, version_code.py) and keeps the other CPU's, so an arm64 build uploaded before x64's never
+leaves Intel and AMD Chromebooks without one. A release named like the one on the track is the same
 release, which a later CPU's build joins. Those Chromebooks run arm64 builds too, and Play gives
 each device the highest version code it runs, so an arm64 build above the track's x64 one, or on
-a track without one, goes to them until x64's catches up: it warns, and publishing x64 first avoids
-it. A track holding a release that isn't completed (halted, in a staged rollout or a draft, all of
-them Play Console's) stops a command, rather than dropping that release.
+a track without one, goes to them until x64's catches up: it warns. A track holding a release that
+isn't completed (halted, in a staged rollout or a draft, all of them Play Console's) stops a
+command, rather than dropping that release.
 
 Play's API works only on an app with a build in Play Console: the first release's bundle is
 uploaded there by hand (android/README.md, "Release"). Until Play publishes the app it takes only
@@ -188,9 +188,9 @@ def cpu_digit(code):
     return int(code) % 10
 
 
-def release_on(track, release, code, notes):
-    """<track>'s releases with <code> on it as <release>: the newest completed release's builds,
-    with <code> in place of the one of its CPU."""
+def release_on(track, release, builds, notes):
+    """<track>'s releases with <builds>, <release>'s version codes, on it as <release>: the newest
+    completed release's builds, with each of <builds> in place of the one of its CPU."""
     for r in track.get("releases", []):
         if r.get("status") != "completed":
             raise PlayError(f"{track['track']} has a {r.get('status')} release, "
@@ -199,12 +199,15 @@ def release_on(track, release, code, notes):
     completed = [r for r in track.get("releases", []) if r.get("status") == "completed"]
     current = completed[0] if completed else {}
     codes = [int(c) for c in current.get("versionCodes", [])]
-    same_cpu = [c for c in codes if cpu_digit(c) == cpu_digit(code)]
-    if any(c > code for c in same_cpu):
-        raise PlayError(f"{track['track']} already has {max(same_cpu)}, newer than {code}")
-    codes = sorted([c for c in codes if cpu_digit(c) != cpu_digit(code)] + [code])
+    for build in builds:
+        same_cpu = [c for c in codes if cpu_digit(c) == cpu_digit(build)]
+        if any(c > build for c in same_cpu):
+            raise PlayError(f"{track['track']} already has {max(same_cpu)}, newer than {build}")
+    cpus = {cpu_digit(b) for b in builds}
+    kept = [c for c in codes if cpu_digit(c) not in cpus]
+    codes = sorted(kept + list(builds))
     # A build joins its own release as that is, and never renames a newer one back.
-    joins = current.get("name") == release or any(c // 10 > code // 10 for c in codes)
+    joins = current.get("name") == release or any(c // 10 > max(builds) // 10 for c in kept)
     new = {"name": current.get("name", release) if joins else release,
            "versionCodes": [str(c) for c in codes], "status": "completed"}
     if joins and current.get("releaseNotes"):
@@ -236,15 +239,16 @@ def notes_text(path):
 ARM64_DIGIT, X64_DIGIT = 4, 9  # version_code.py's ABI digits
 
 
-def commit_on(play, track, release, code, notes=""):
-    """Puts <code> on <track> as <release>, and commits the edit."""
+def commit_on(play, track, release, builds, notes=""):
+    """Puts <builds>, <release>'s version codes, on <track> as <release>, and commits the edit."""
     # A track nothing was ever released on is a 404.
     current = play.json("GET", f"/tracks/{track}", missing=True) or {}
     current.setdefault("track", track)
-    new = release_on(current, release, code, notes)
+    new = release_on(current, release, builds, notes)
     codes = [int(c) for c in new["releases"][0]["versionCodes"]]
     x64 = [c for c in codes if cpu_digit(c) == X64_DIGIT]
-    if cpu_digit(code) == ARM64_DIGIT and (not x64 or max(x64) < code):
+    arm64 = [b for b in builds if cpu_digit(b) == ARM64_DIGIT]
+    if arm64 and (not x64 or max(x64) < max(arm64)):
         print(f"warning: Intel and AMD Chromebooks get this arm64 build on {track}, under "
               f"translation, until x64's {release} joins it", file=sys.stderr)
     try:
@@ -290,7 +294,7 @@ def upload(play, args):
         warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
     else:
         add_bundle(play, args.bundle, args.version_code, args.release)
-    commit_on(play, args.track, args.release, args.version_code)
+    commit_on(play, args.track, args.release, [args.version_code])
     if known:
         print(f"{args.release} ({args.version_code}) is on the {args.track} track")
     else:
@@ -300,16 +304,15 @@ def upload(play, args):
 def promote(play, args):
     play.begin()
     bundles = play.bundles()
-    if args.version_code in bundles:
-        if args.bundle:
-            warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
-    else:
-        if not args.bundle:
-            raise PlayError(f"Play has no build {args.version_code}, and no --bundle to upload")
-        print(f"Play has no build {args.version_code} yet: uploading {args.bundle}")
-        add_bundle(play, args.bundle, args.version_code, args.release)
-    commit_on(play, args.track, args.release, args.version_code, notes_text(args.notes))
-    print(f"{args.release} ({args.version_code}) is on the {args.track} track")
+    for code, bundle in args.build:
+        if code in bundles:
+            warn_of_another_bundle(bundle, code, bundles[code])
+        else:
+            print(f"Play has no build {code} yet: uploading {bundle}")
+            add_bundle(play, bundle, code, args.release)
+    codes = [code for code, _ in args.build]
+    commit_on(play, args.track, args.release, codes, notes_text(args.notes))
+    print(f"{args.release} ({', '.join(map(str, codes))}) is on the {args.track} track")
 
 
 def check_screenshot(path):
@@ -391,6 +394,19 @@ def listing(play, args):
     print(f"sent the listing in {', '.join(content)}")
 
 
+class Build(argparse.Action):
+    """Collects each --build as (version code, bundle), one per CPU."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        code, bundle = values
+        if not code.isdecimal():
+            parser.error(f"{option_string}: {code} isn't a version code")
+        builds = getattr(namespace, self.dest) or []
+        if any(cpu_digit(c) == cpu_digit(code) for c, _ in builds):
+            parser.error(f"{option_string}: two builds of one CPU, the second {code}")
+        setattr(namespace, self.dest, builds + [(int(code), bundle)])
+
+
 def parse(argv):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
@@ -401,10 +417,9 @@ def parse(argv):
     u.add_argument("--track", default="internal")
     r = sub.add_parser("promote")
     r.add_argument("--release", required=True)
-    r.add_argument("--version-code", type=int, required=True)
     r.add_argument("--track", required=True)
+    r.add_argument("--build", nargs=2, metavar=("CODE", "BUNDLE"), action=Build, required=True)
     r.add_argument("--notes")
-    r.add_argument("--bundle")
     lst = sub.add_parser("listing")
     lst.add_argument("dir")
     lst.add_argument("--brand", default=BRAND_DIR)

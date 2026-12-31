@@ -1675,14 +1675,15 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    `little-browser/signing/fdroid-repo`, offering each CPU's newest two releases, with the store
    listing as its description). It needs only the package job, never Google Play, so the APK is
    out on the downloads host and in the F-Droid repository whether Play is set up or not. Then a
-   person runs `android-<cpu>-play` (`play-android.sh promote`), which moves the bundle the
-   internal job uploaded (or uploads the package job's, if Play hasn't got it) to Google Play's `LB_PLAY_TRACK`
+   person runs `android-play` (`play-android.sh promote`), the one job that waits for both CPUs'
+   publish jobs: it moves the bundles the internal jobs uploaded (or uploads the package jobs',
+   if Play hasn't got them) to Google Play's `LB_PLAY_TRACK`
    track (`play.py`: production when unset; the closed test track before Play grants production
-   access), with the notes its publish job put in `releases.json` as its "What's new", for
-   everyone at once, and sends the store listing again. A Play release
-   keeps one build per CPU, each replacing only its own CPU's older one, so Chromebooks of either
-   kind always have one; as Intel and AMD Chromebooks run arm64 builds too, and Play gives each
-   device the highest version code it runs, x64 goes to Play before arm64. A release Play
+   access), with the notes the publish jobs put in `releases.json` as its "What's new", for
+   everyone at once, and sends the store listing again. Both builds are one Play release, so
+   Google reviews it once, and Chromebooks of either kind get their own CPU's build: Intel and AMD
+   ones run arm64 builds too, and Play gives each device the highest version code it runs, which
+   is x64's of the two. A release Play
    Console halted, rolls out in stages or holds as a draft stops the job rather than being
    dropped. Run again after a failure, the publish job skips what the bucket shows it already did
    (the APK in `releases.json`, the APK in the F-Droid index); a file uploaded but not yet listed

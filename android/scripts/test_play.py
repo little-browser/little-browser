@@ -37,6 +37,7 @@ class FakePlay:
     released on, a 400 for a track release naming a build it doesn't have, a 403 for a version code
     uploaded before, and, while the app is a draft (<draft_app>), a 400 for committing a release
     that isn't one to a track other than internal. What an edit changes counts once committed.
+    An uploaded bundle has the version code <bundle_code>, or the one that gives for its bytes.
     Each bundle's file has the SHA-256 <sha256>; None leaves it out."""
 
     def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False, sha256=None):
@@ -65,10 +66,11 @@ class FakePlay:
         if path.startswith("UPLOAD/edits/e1/bundles?uploadType=resumable"):
             return 200, {"Location": "https://upload.example/session"}, b""
         if url == "https://upload.example/session":
-            if self.bundle_code in self.bundles:
+            code = self.bundle_code[body] if isinstance(self.bundle_code, dict) else self.bundle_code
+            if code in self.bundles:
                 return 403, {}, b'{"error": "APK specifies a version code that has already been used."}'
-            self.bundles.add(self.bundle_code)
-            return 200, {}, json.dumps({"versionCode": self.bundle_code}).encode()
+            self.bundles.add(code)
+            return 200, {}, json.dumps({"versionCode": code}).encode()
         if path == "API/edits/e1/bundles":
             return 200, {}, json.dumps({"bundles": [{"versionCode": c, **self.sha256}
                                                     for c in sorted(self.bundles)]}).encode()
@@ -124,6 +126,12 @@ class PlayTest(unittest.TestCase):
         with open(self.bundle, "wb") as f:
             f.write(b"bundle bytes")
 
+    def x64_bundle(self):
+        path = os.path.join(self.tmp, "x64.aab")
+        with open(path, "wb") as f:
+            f.write(b"x64 bundle bytes")
+        return path
+
     def run_play(self, fake, *argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -164,7 +172,7 @@ class PlayTest(unittest.TestCase):
             json.dump(dict(self.account, private_key="-----BEGIN PRIVATE KEY-----\nbroken\n"), f)
         os.environ["LB_PLAY_SERVICE_ACCOUNT_FILE"] = bad
         code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
-                                     "--version-code", "1", "--track", "production")
+                                     "--build", "1", self.bundle, "--track", "production")
         self.assertEqual(code, 1)
         self.assertIn("openssl couldn't sign in with the service account's key:", err)
 
@@ -174,7 +182,7 @@ class PlayTest(unittest.TestCase):
             f.write("{}")
         os.environ["LB_PLAY_SERVICE_ACCOUNT_FILE"] = bad
         code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
-                                     "--version-code", "1", "--track", "production")
+                                     "--build", "1", self.bundle, "--track", "production")
         self.assertEqual(code, 1)
         self.assertIn("isn't a service account's JSON key", err)
 
@@ -183,14 +191,14 @@ class PlayTest(unittest.TestCase):
             def request(self, method, url, headers, body):
                 return play.Http.request(self, method, "http://127.0.0.1:9/token", headers, body)
         code, _, err = self.run_play(Down(), "promote", "--release", "1.2.3.4-1",
-                                     "--version-code", "1", "--track", "production")
+                                     "--build", "1", self.bundle, "--track", "production")
         self.assertEqual(code, 1)
         self.assertIn("error: POST http://127.0.0.1:9/token:", err)
 
     def test_no_service_account(self):
         os.environ.pop("LB_PLAY_SERVICE_ACCOUNT_FILE")
         code, _, err = self.run_play(FakePlay(), "promote", "--release", "1.2.3.4-1",
-                                     "--version-code", "1", "--track", "production")
+                                     "--build", "1", self.bundle, "--track", "production")
         self.assertEqual(code, 1)
         self.assertIn("LB_PLAY_SERVICE_ACCOUNT_FILE names no service account key", err)
 
@@ -235,10 +243,10 @@ class PlayTest(unittest.TestCase):
     def test_another_bundle_under_a_version_code_play_has_warns(self):
         same = hashlib.sha256(b"bundle bytes").hexdigest()
         for sha256, warns in (("0" * 64, True), (same, False), (same.upper(), False), (None, False)):
-            for command in (("upload", self.bundle), ("promote", "--track", "alpha", "--bundle", self.bundle)):
+            for command in (("upload", self.bundle, "--version-code", str(ARM)),
+                            ("promote", "--track", "alpha", "--build", str(ARM), self.bundle)):
                 fake = FakePlay(bundles=[ARM], sha256=sha256)
-                code, _, err = self.run_play(fake, *command, "--release", "158.0.8127.107-3",
-                                             "--version-code", str(ARM))
+                code, _, err = self.run_play(fake, *command, "--release", "158.0.8127.107-3")
                 self.assertEqual(code, 0, err)
                 self.assertTrue(fake.committed)
                 self.assertEqual(f"the {ARM} Play has isn't {self.bundle}" in err, warns, (sha256, command))
@@ -248,8 +256,8 @@ class PlayTest(unittest.TestCase):
     def test_a_draft_app_gets_a_draft(self):
         for bundles in ([ARM], []):
             fake = FakePlay(draft_app=True, bundles=bundles)
-            code, _, err = self.run_play(fake, "promote", "--track", "alpha", "--bundle", self.bundle,
-                                         "--release", "158.0.8127.107-3", "--version-code", str(ARM))
+            code, _, err = self.run_play(fake, "promote", "--track", "alpha",
+                                         "--release", "158.0.8127.107-3", "--build", str(ARM), self.bundle)
             self.assertEqual(code, 0, err)
             release, = fake.tracks["alpha"]["releases"]
             self.assertEqual((release["status"], release["versionCodes"]), ("draft", [str(ARM)]))
@@ -273,7 +281,7 @@ class PlayTest(unittest.TestCase):
             fake = FakePlay(tracks=json.loads(json.dumps(tracks)), draft_app=draft_app, bundles=[ARM])
             fake.fail = fail
             code, _, err = self.run_play(fake, "promote", "--track", "alpha", "--release",
-                                         "158.0.8127.107-3", "--version-code", str(ARM))
+                                         "158.0.8127.107-3", "--build", str(ARM), self.bundle)
             self.assertEqual(code, 1)
             self.assertIn(":commit: ", err)
             self.assertEqual(fake.tracks, tracks)
@@ -304,20 +312,74 @@ class PlayTest(unittest.TestCase):
         fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": [
             {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM)], "status": "completed"}]}})
         code, out, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                       "--version-code", str(ARM), "--track", "alpha",
-                                       "--bundle", self.bundle)
+                                       "--build", str(ARM), self.bundle, "--track", "alpha")
         self.assertEqual(code, 0, err)
         self.assertIn(f"Play has no build {ARM} yet: uploading", out)
         self.assertEqual(fake.tracks["alpha"]["releases"][0]["versionCodes"], [str(ARM)])
         self.assertTrue(fake.committed)
 
-    def test_promote_without_the_build_or_a_bundle_stops(self):
-        fake = FakePlay()
-        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                     "--version-code", str(ARM), "--track", "alpha")
+    # A release's builds go to the track in one edit, so Play reviews them once.
+    def test_promote_puts_both_builds_in_one_release(self):
+        notes = os.path.join(self.tmp, "both-notes")
+        with open(notes, "w") as f:
+            f.write("Faster tabs.\n")
+        old = {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)],
+               "status": "completed", "releaseNotes": [{"language": "en-US", "text": "old"}]}
+        for releases, draft_app, status in (([old], False, "completed"), ([], False, "completed"),
+                                            ([], True, "draft")):
+            for has in ([ARM, X64], [ARM], []):
+                x64 = self.x64_bundle()
+                fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": releases}} if releases else {},
+                                bundles=has, draft_app=draft_app,
+                                bundle_code={b"bundle bytes": ARM, b"x64 bundle bytes": X64})
+                code, out, err = self.run_play(
+                    fake, "promote", "--release", "158.0.8127.107-3", "--track", "alpha", "--notes", notes,
+                    "--build", str(ARM), self.bundle, "--build", str(X64), x64)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(fake.tracks["alpha"]["releases"], [
+                    {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": status,
+                     "releaseNotes": [{"language": "en-US", "text": "• Faster tabs."}]}])
+                self.assertEqual(fake.paths().count(("POST", "API/edits")), 1)
+                self.assertEqual(fake.paths().count(("PUT", "https://upload.example/session")), 2 - len(has))
+                self.assertNotIn("Chromebooks", err)
+                self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is on the alpha track", out)
+
+    # The job run again, as after a listing that failed.
+    def test_promote_both_again_changes_nothing(self):
+        release = {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": "completed",
+                   "releaseNotes": [{"language": "en-US", "text": "edited in Play Console"}]}
+        got = play.release_on({"track": "alpha", "releases": [release]}, "158.0.8127.107-3", [ARM, X64], "new")
+        self.assertEqual(got["releases"], [release])
+
+    # One build the track has a newer one of stops the release, whichever CPU's it is.
+    def test_promote_both_over_a_newer_build_stops(self):
+        for newer, old in ((ARM, OLD_ARM), (X64, OLD_X64)):
+            track = {"track": "alpha", "releases": [
+                {"name": "158.0.8127.107-3", "versionCodes": [str(newer)], "status": "completed"}]}
+            with self.assertRaisesRegex(play.PlayError, f"alpha already has {newer}, newer than {old}"):
+                play.release_on(track, "158.0.8127.107-2", [OLD_ARM, OLD_X64], "")
+
+    # The second bundle isn't the release's: the first, already in the edit, isn't released alone.
+    def test_promote_commits_nothing_when_one_build_fails(self):
+        fake = FakePlay(bundle_code={b"bundle bytes": ARM, b"x64 bundle bytes": OLD_X64})
+        code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3", "--track", "alpha",
+                                     "--build", str(ARM), self.bundle,
+                                     "--build", str(X64), self.x64_bundle())
         self.assertEqual(code, 1)
-        self.assertIn(f"Play has no build {ARM}, and no --bundle to upload", err)
+        self.assertIn(f"has version code {OLD_X64}, not {X64}", err)
         self.assertFalse(fake.committed)
+        self.assertEqual(fake.tracks, {})
+
+    def test_builds_promote_doesnt_take(self):
+        for builds, message in (((), "--build"), ((str(ARM),), "expected 2 arguments"),
+                                (("arm64", self.bundle), "arm64 isn't a version code"),
+                                ((str(ARM), self.bundle, "--build", str(OLD_ARM), self.bundle),
+                                 f"two builds of one CPU, the second {OLD_ARM}")):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+                play.parse(["promote", "--release", "158.0.8127.107-3", "--track", "alpha",
+                            *(("--build", *builds) if builds else ())])
+            self.assertIn(message, err.getvalue())
 
     def test_promote_a_new_release_with_notes(self):
         notes = os.path.join(self.tmp, "notes")
@@ -328,7 +390,7 @@ class PlayTest(unittest.TestCase):
              "status": "completed", "releaseNotes": [{"language": "en-US", "text": "old"}]}]}},
             bundles=[ARM])
         code, out, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                       "--version-code", str(ARM), "--track", "production",
+                                       "--build", str(ARM), self.bundle, "--track", "production",
                                        "--notes", notes)
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.tracks["production"]["releases"], [
@@ -344,7 +406,7 @@ class PlayTest(unittest.TestCase):
              "status": "completed", "releaseNotes": [{"language": "en-US", "text": "first"}]}]}},
             bundles=[X64])
         code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                     "--version-code", str(X64), "--track", "production")
+                                     "--build", str(X64), self.bundle, "--track", "production")
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.tracks["production"]["releases"], [
             {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)],
@@ -354,13 +416,13 @@ class PlayTest(unittest.TestCase):
     def test_an_older_build_of_the_other_cpu_joins_the_newer_release(self):
         newer = {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed",
                  "releaseNotes": [{"language": "en-US", "text": "new"}]}
-        got = play.release_on({"track": "alpha", "releases": [newer]}, "158.0.8127.107-2", OLD_X64, "old")
+        got = play.release_on({"track": "alpha", "releases": [newer]}, "158.0.8127.107-2", [OLD_X64], "old")
         self.assertEqual(got["releases"], [dict(newer, versionCodes=[str(OLD_X64), str(ARM)])])
 
     def test_an_empty_track(self):
         fake = FakePlay(bundles=[ARM])
         code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                     "--version-code", str(ARM), "--track", "alpha")
+                                     "--build", str(ARM), self.bundle, "--track", "alpha")
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.tracks["alpha"], {"track": "alpha", "releases": [
             {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]})
@@ -371,7 +433,7 @@ class PlayTest(unittest.TestCase):
             {"name": "158.0.8127.107-3", "versionCodes": [str(ARM)], "status": "completed"}]}},
             bundles=[OLD_ARM])
         code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-2",
-                                     "--version-code", str(OLD_ARM), "--track", "production")
+                                     "--build", str(OLD_ARM), self.bundle, "--track", "production")
         self.assertEqual(code, 1)
         self.assertIn(f"production already has {ARM}, newer than {OLD_ARM}", err)
         self.assertFalse(fake.committed)
@@ -385,14 +447,14 @@ class PlayTest(unittest.TestCase):
                 {"name": "158.0.8127.107-1", "versionCodes": ["812710709"], "status": "completed"}]}
             with self.assertRaisesRegex(play.PlayError, f"production has a {status} release, "
                                         "158.0.8127.107-2: roll it out or discard it"):
-                play.release_on(track, "158.0.8127.107-3", ARM, "")
+                play.release_on(track, "158.0.8127.107-3", [ARM], "")
 
     def test_an_arm64_build_above_the_tracks_x64_warns(self):
         fake = FakePlay(tracks={"production": {"track": "production", "releases": [
             {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)],
              "status": "completed"}]}}, bundles=[ARM, X64])
         code, _, err = self.run_play(fake, "promote", "--release", "158.0.8127.107-3",
-                                     "--version-code", str(ARM), "--track", "production")
+                                     "--build", str(ARM), self.bundle, "--track", "production")
         self.assertEqual(code, 0, err)
         self.assertIn("Intel and AMD Chromebooks get this arm64 build on production", err)
         # x64 first: no warning, and none when arm64 then joins below it.
@@ -401,7 +463,7 @@ class PlayTest(unittest.TestCase):
                 "track": "production", "releases": [{"name": "158.0.8127.107-2",
                 "versionCodes": [str(OLD_ARM), str(X64 if cpu_code == ARM else OLD_X64)],
                 "status": "completed"}]}}, bundles=[ARM, X64]), "promote", "--release",
-                "158.0.8127.107-3", "--version-code", str(cpu_code), "--track", "production")
+                "158.0.8127.107-3", "--build", str(cpu_code), self.bundle, "--track", "production")
             self.assertEqual(code, 0, err)
             self.assertNotIn("Chromebooks", err)
 

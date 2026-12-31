@@ -74,9 +74,9 @@ class Jobs(unittest.TestCase):
         open(os.path.join(self.apk_dir, "LittleBrowser-android-arm64.apk"), "w").close()
         self.bundle(bundle_crash_files.MAP, bundle_crash_files.SYMBOLS + "arm64-v8a/libchrome.so.dbg")
 
-    def bundle(self, *names):
-        """The signed bundle, holding files called <names>."""
-        with zipfile.ZipFile(os.path.join(self.apk_dir, "LittleBrowser-android-arm64.aab"), "w") as z:
+    def bundle(self, *names, cpu="arm64"):
+        """<cpu>'s signed bundle, holding files called <names>."""
+        with zipfile.ZipFile(os.path.join(self.apk_dir, f"LittleBrowser-android-{cpu}.aab"), "w") as z:
             for name in names:
                 z.writestr(name, "")
 
@@ -241,7 +241,11 @@ class PlayTest(Jobs):
     def setUp(self):
         super().setUp()
         self.listed("s3/releases.json", [{"version": RELEASE, "notes": self.NOTES, "files": [
-            {"platform": "android", "arch": "arm64"}]}])
+            {"platform": "android", "arch": "arm64"}, {"platform": "android", "arch": "x64"}]}])
+
+    def x64_bundle(self):
+        """x64's bundle, which only the promote job has beside arm64's."""
+        self.bundle(bundle_crash_files.MAP, bundle_crash_files.SYMBOLS + "x86_64/libchrome.so.dbg", cpu="x64")
 
     def test_upload_to_the_internal_track(self):
         self.account()
@@ -281,14 +285,16 @@ class PlayTest(Jobs):
 
     def test_promote(self):
         self.account()
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
+        self.x64_bundle()
+        result = self.run_script("play-android.sh", "promote", RELEASE)
         self.assertEqual(result.returncode, 0, result.stderr)
         account = f"account={self.keys}/play-service-account.json"
         log = self.log()
         self.assertEqual(len(log), 2, log)
-        self.assertRegex(log[0], rf"^play.py promote --release {RELEASE} --version-code 812710724 "
-                                 rf"--track production --notes \S+ "
-                                 rf"--bundle {self.apk_dir}/LittleBrowser-android-arm64.aab {account}$")
+        # Both CPUs' builds in one release.
+        self.assertRegex(log[0], rf"^play.py promote --release {RELEASE} --track production --notes \S+ "
+                                 rf"--build 812710724 {self.apk_dir}/LittleBrowser-android-arm64.aab "
+                                 rf"--build 812710729 {self.apk_dir}/LittleBrowser-android-x64.aab {account}$")
         self.assertEqual(log[1], f"play.py listing {self.root}/android/listing {account}")
         with open(os.path.join(self.stub, "notes")) as f:
             self.assertEqual(f.read().splitlines(), self.NOTES)
@@ -296,21 +302,26 @@ class PlayTest(Jobs):
     # The internal job may have failed before it looked.
     def test_promote_warns_of_a_bundle_play_cant_read_crash_stacks_of(self):
         self.account()
+        self.x64_bundle()
         self.assertNotIn("crash stacks",
-                         self.run_script("play-android.sh", "promote", RELEASE, "arm64").stderr)
-        os.remove(os.path.join(self.stub, "log"))
-        self.bundle()
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"warning: Play Console can't read all of {RELEASE}'s crash stacks", result.stderr)
-        self.assertEqual([line.split()[1] for line in self.log()], ["promote", "listing"])
+                         self.run_script("play-android.sh", "promote", RELEASE).stderr)
+        for cpu, other in (("arm64", "x64"), ("x64", "arm64")):
+            os.remove(os.path.join(self.stub, "log"))
+            self.bundle(bundle_crash_files.MAP, bundle_crash_files.SYMBOLS + "abi/libchrome.so.dbg", cpu=other)
+            self.bundle(cpu=cpu)
+            result = self.run_script("play-android.sh", "promote", RELEASE)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"warning: Play Console can't read all of {RELEASE}'s {cpu} crash stacks", result.stderr)
+            self.assertNotIn(f"{RELEASE}'s {other} crash stacks", result.stderr)
+            self.assertEqual([line.split()[1] for line in self.log()], ["promote", "listing"])
 
     def test_a_failed_step_of_promote_fails(self):
         self.account()
+        self.x64_bundle()
         for step, ran in (("promote", ["promote"]), ("listing", ["promote", "listing"])):
             fails = os.path.join(self.stub, f"{step}-fails")
             open(fails, "w").close()
-            result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
+            result = self.run_script("play-android.sh", "promote", RELEASE)
             self.assertNotEqual(result.returncode, 0, step)
             self.assertEqual([line.split()[1] for line in self.log()], ran)
             os.remove(fails)
@@ -318,45 +329,56 @@ class PlayTest(Jobs):
 
     def test_the_closed_test_track(self):
         self.account()
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64", LB_PLAY_TRACK="alpha")
+        self.x64_bundle()
+        result = self.run_script("play-android.sh", "promote", RELEASE, LB_PLAY_TRACK="alpha")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--track alpha", self.log()[0])
 
-    # Play's notes are the website's: the APK is published first.
-    def test_promote_waits_for_the_published_apk(self):
+    # Play's notes are the website's: every CPU's APK is published first.
+    def test_promote_waits_for_the_published_apks(self):
         self.account()
-        self.listed("s3/releases.json", [{"version": RELEASE, "files": [
-            {"platform": "android", "arch": "x64"}]}])
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("android-arm64-publish publishes it first", result.stderr)
-        self.assertEqual(self.log(), [])
+        self.x64_bundle()
+        for published, waits_for in (("x64", "arm64"), ("arm64", "x64")):
+            self.listed("s3/releases.json", [{"version": RELEASE, "files": [
+                {"platform": "android", "arch": published}]}])
+            result = self.run_script("play-android.sh", "promote", RELEASE)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"android-{waits_for}-publish publishes it first", result.stderr)
+            self.assertEqual(self.log(), [])
 
     def test_promote_without_play_fails(self):
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64")
+        self.x64_bundle()
+        result = self.run_script("play-android.sh", "promote", RELEASE)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no Google Play service account key yet", result.stderr)
         self.assertEqual(self.log(), [])
 
     def test_a_dry_run_sends_nothing_to_play(self):
         self.account()
-        result = self.run_script("play-android.sh", "promote", RELEASE, "arm64", LB_DRY_RUN="1")
+        self.x64_bundle()
+        result = self.run_script("play-android.sh", "promote", RELEASE, LB_DRY_RUN="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.log(), [])
         self.assertIn("dry run: would run play.py promote --release 158.0.8127.107-3", result.stdout)
+        for code in (812710724, 812710729):
+            self.assertIn(f"--build {code} ", result.stdout)
         self.assertIn("Faster tabs.", result.stdout)
 
     def test_no_bundle(self):
         self.account()
-        os.remove(os.path.join(self.apk_dir, "LittleBrowser-android-arm64.aab"))
-        for step in ("upload", "promote"):
-            result = self.run_script("play-android.sh", step, RELEASE, "arm64")
-            self.assertNotEqual(result.returncode, 0, step)
-            self.assertIn("arm64.aab: the package job makes it", result.stderr)
+        for args, lacks in ((("promote", RELEASE), "x64"), (("upload", RELEASE, "x64"), "x64"),
+                            (("promote", RELEASE), "arm64"), (("upload", RELEASE, "arm64"), "arm64")):
+            if lacks == "arm64" and os.path.exists(f"{self.apk_dir}/LittleBrowser-android-arm64.aab"):
+                self.x64_bundle()
+                os.remove(f"{self.apk_dir}/LittleBrowser-android-arm64.aab")
+            result = self.run_script("play-android.sh", *args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn(f"{lacks}.aab: the package job makes it", result.stderr)
         self.assertEqual(self.log(), [])
 
     def test_usage(self):
-        for args in (("upload", RELEASE), ("ship", RELEASE, "arm64"), ("upload", RELEASE, "x86")):
+        for args in ((), ("upload", RELEASE), ("ship", RELEASE, "arm64"), ("upload", RELEASE, "x86"),
+                     ("promote",), ("promote", RELEASE, "arm64")):   # one CPU's build is no release
             result = self.run_script("play-android.sh", *args)
             self.assertNotEqual(result.returncode, 0, args)
             self.assertIn("usage: play-android.sh", result.stderr)

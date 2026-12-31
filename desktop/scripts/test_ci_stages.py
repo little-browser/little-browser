@@ -51,8 +51,7 @@ class CiStagesTest(unittest.TestCase):
                                 "android-arm64-publish", "android-x64-publish"],
                     "release": ["macos-arm64-release", "macos-x64-release", "android-arm64-release",
                                 "android-x64-release", "macos-arm64-homebrew", "macos-x64-homebrew"],
-                    "stores": ["android-arm64-internal", "android-x64-internal",
-                               "android-arm64-play", "android-x64-play"],
+                    "stores": ["android-arm64-internal", "android-x64-internal", "android-play"],
                     "deploy": ["site", "download-stats", "sync-store-dev", "sync-store-e2e",
                                "sync-store-prod"]}
         for stage, names in expected.items():

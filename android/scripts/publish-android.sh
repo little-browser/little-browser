@@ -15,7 +15,7 @@
 #      whether it is a security release, from LB_RELEASE_NOTES and LB_SECURITY_RELEASE);
 #   2. the APK in our F-Droid repository, done once the repository's index lists it
 #      (fdroid-repo.sh).
-# Google Play is the android-<cpu>-play job's, after this one (play-android.sh): the APK goes out
+# Google Play is the android-play job's, after every CPU's (play-android.sh): the APK goes out
 # whether Play is set up or not. LB_DRY_RUN=1 runs both steps as dry runs, which upload nothing.
 #
 # Reads android/build/LittleBrowser-android-<cpu>.apk (the package job's). Needs what

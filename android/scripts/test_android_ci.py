@@ -119,16 +119,26 @@ class AndroidCiTest(unittest.TestCase):
                      (f"android-{cpu}-internal", ".android-internal",
                       f"android-{cpu}-package"),
                      (f"android-{cpu}-publish", ".android-publish", f"android-{cpu}-package"),
-                     (f"android-{cpu}-play", ".android-play",
-                      f"android-{cpu}-publish, android-{cpu}-package"),
                      (f"android-{cpu}-release", ".release", f"android-{cpu}-publish")]
             for job, template, before in chain:
                 self.assertIn(f"extends: {template}", self.jobs[job], job)
                 self.assertRegex(self.jobs[job], rf"(?m)^  needs: \[{re.escape(before)}\]$", job)
-            for job in (f"android-{cpu}-package", f"android-{cpu}-internal", f"android-{cpu}-publish",
-                        f"android-{cpu}-play"):
+            for job in (f"android-{cpu}-package", f"android-{cpu}-internal", f"android-{cpu}-publish"):
                 self.assertEqual(self.field(job, "LB_ANDROID_CPU"), cpu, job)
             self.assertEqual(self.field(f"android-{cpu}-release", "LB_BUILD"), f"android-{cpu}")
+
+    # Google Play gets a release's builds together, once every CPU's APK is out.
+    def test_one_job_releases_every_cpu_on_play(self):
+        self.assertEqual([j for j in self.jobs if re.search(r"-play$", j)], ["android-play"])
+        cpus = re.findall(r"(?m)^android-(\w+)$", "\n".join(self.jobs))
+        cpus = [c for c in cpus if f"android-{c}-package" in self.jobs]
+        self.assertEqual(cpus, ["arm64", "x64"])
+        needs = re.search(r"(?m)^  needs: \[(.*)\]$", self.jobs["android-play"]).group(1).split(", ")
+        self.assertEqual(sorted(needs), sorted(f"android-{c}-{step}" for c in cpus
+                                               for step in ("publish", "package")))
+        with open(os.path.join(ANDROID, "scripts", "play-android.sh")) as f:
+            promoted = re.search(r'"promote 2 "\) CPUS=\((.*?)\)', f.read()).group(1).split()
+        self.assertEqual(promoted, cpus)
 
     def section(self, job, key):
         """<key>'s text in <job>, its own or the one it extends, without comments; "" for none."""
@@ -156,19 +166,23 @@ class AndroidCiTest(unittest.TestCase):
         readers = [path for path, text in scripts.items() if re.search(signed, text)]
         checked = []
         for job in self.jobs:
-            name = re.fullmatch(r"(android|macos)-(arm64|x64)-(?!package$)[\w-]+", job)
+            if re.fullmatch(r"\w+-(arm64|x64)(-package)?", job):   # makes them
+                continue
+            # A job without a CPU in its name reads every CPU's.
+            name = re.match(r"(android|macos)(?:-(arm64|x64))?-", job)
             script = self.section(job, "script")
             if not name or not (re.search(signed, script) or any(r in script for r in readers)):
                 continue
             needs = self.section(job, "needs")
-            self.assertRegex(needs, rf"(?<![\w-]){name[1]}-{name[2]}-package(?![\w-])", job)
+            for cpu in [name[2]] if name[2] else ("arm64", "x64"):
+                self.assertRegex(needs, rf"(?<![\w-]){name[1]}-{cpu}-package(?![\w-])", job)
             self.assertNotIn("artifacts: false", needs, job)
             # Either would replace the list above.
             self.assertNotIn("needs:", self.section(job, "rules"), job)
             self.assertEqual(self.section(job, "dependencies"), "", job)
             checked.append(job)
-        for job in ("android-arm64-internal", "android-arm64-play", "android-arm64-publish",
-                    "android-x64-internal", "android-x64-play", "android-x64-publish",
+        for job in ("android-arm64-internal", "android-arm64-publish", "android-play",
+                    "android-x64-internal", "android-x64-publish",
                     "macos-arm64-publish", "macos-x64-publish"):
             self.assertIn(job, checked)
         for cpu in ("arm64", "x64"):
@@ -179,8 +193,8 @@ class AndroidCiTest(unittest.TestCase):
     def test_package_and_publish(self):
         rule = self.tag_rule(".android")
         package, publish = self.jobs[".android-package"], self.jobs[".android-publish"]
-        internal, play = self.jobs[".android-internal"], self.jobs[".android-play"]
-        for job in (".android-package", ".android-internal", ".android-publish", ".android-play"):
+        internal, play = self.jobs[".android-internal"], self.jobs["android-play"]
+        for job in (".android-package", ".android-internal", ".android-publish", "android-play"):
             self.assertEqual(self.tag_rule(job), rule, job)
         self.assertNotIn("when: manual", package)               # internal testing starts at once
         self.assertNotIn("when: manual", internal)
@@ -194,7 +208,7 @@ class AndroidCiTest(unittest.TestCase):
         self.assertNotIn("play", package)                        # signing touches no Play
         self.assertNotIn("play", publish)
         self.assertIn('android/scripts/play-android.sh upload "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"', internal)
-        self.assertIn('android/scripts/play-android.sh promote "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"', play)
+        self.assertIn('android/scripts/play-android.sh promote "${CI_COMMIT_TAG#v}"\n', play)
         for block, mode in ((package, "package"), (publish, "publish"), (internal, "play"), (play, "play")):
             self.assertIn("tags: [lb-linux-protected]", block)
             self.assertIn(f"- android/scripts/release-host.sh {mode}", block)
@@ -212,7 +226,7 @@ class AndroidCiTest(unittest.TestCase):
         self.assertEqual(self.field("android-x64-package", "LB_ANDROID_SECRETS"),
                          "android-app-signing android-upload")
         self.assertEqual(self.field(".android-publish", "LB_ANDROID_SECRETS"), "fdroid-repo")
-        for job in (".android-internal", ".android-play"):
+        for job in (".android-internal", "android-play"):
             self.assertEqual(self.field(job, "LB_ANDROID_SECRETS"), "play-service-account", job)
         secrets = self.jobs[".android-secrets"]
         self.assertIn('AWS_ROLE_ARN="${LB_ANDROID_SIGNING_ROLE_ARN:?}"', secrets)
