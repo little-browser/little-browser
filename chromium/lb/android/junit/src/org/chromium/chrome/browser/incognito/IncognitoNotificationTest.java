@@ -5,13 +5,17 @@
 package org.chromium.chrome.browser.incognito;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -27,8 +31,10 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAppTask;
 import org.robolectric.shadows.ShadowNotificationManager;
 
 import org.chromium.base.ActivityState;
@@ -36,6 +42,7 @@ import org.chromium.base.ApplicationStatus;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.UnownedUserDataHost;
 import org.chromium.base.test.BaseRobolectricTestRunner;
+import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.ChromeTabbedActivity;
 import org.chromium.chrome.browser.app.notifications.ContextualNotificationPermissionRequesterImpl;
@@ -45,6 +52,8 @@ import org.chromium.chrome.browser.tabmodel.IncognitoTabHostRegistry;
 import org.chromium.chrome.browser.tabmodel.IncognitoTabModelObserver;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.ui.base.ActivityWindowAndroid;
+
+import app.littlebrowser.lb.shell.IncognitoNotice;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -169,17 +178,18 @@ public class IncognitoNotificationTest {
     }
 
     /** The intent that {@code pending}, through Chromium's receiver, passes on. */
-    private static Intent passesOn(PendingIntent pending) {
+    private static @Nullable Intent passesOn(PendingIntent pending) {
         Intent wrapper = Shadows.shadowOf(pending).getSavedIntent();
         PendingIntent inner =
                 wrapper.getParcelableExtra(
                         "notifications.NotificationIntentInterceptor.EXTRA_PENDING_INTENT");
-        return Shadows.shadowOf(inner).getSavedIntent();
+        return inner == null ? null : Shadows.shadowOf(inner).getSavedIntent();
     }
 
     // Swiped away, it closes the incognito tabs as a tap does (incognito-notification-swipe.patch);
     // it stays when the notifications are cleared all at once.
     @Test
+    @Config(sdk = 34)
     public void aSwipeClosesTheTabsAsATapDoes() {
         mNotifications.setNotificationsEnabled(true);
         firstTab();
@@ -192,6 +202,85 @@ public class IncognitoNotificationTest {
         assertEquals(tapped.getComponent(), swiped.getComponent());
         assertTrue(Shadows.shadowOf(shown.deleteIntent).isBroadcastIntent());
         assertTrue((shown.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+        // Android takes one without a time limit away after three days, as a swipe does.
+        assertEquals(IncognitoNotice.STAYS_MS, shown.getTimeoutAfter());
+    }
+
+    // Its words say nothing of a swipe there, so a swipe only takes it away.
+    @Test
+    @Config(sdk = 34, qualifiers = "it")
+    public void aSwipeClosesNothingWhereItDoesntSaySo() {
+        mNotifications.setNotificationsEnabled(true);
+        firstTab();
+        // Chromium's receiver counts every notification that goes.
+        assertNull(passesOn(notification().deleteIntent));
+        assertNotNull(passesOn(notification().contentIntent));
+    }
+
+    // Nor once the phone's language has changed: Android keeps what it was given for the same
+    // notification before.
+    @Test
+    @Config(sdk = 34, qualifiers = "en")
+    public void aSwipeClosesNothingInALanguageChangedTo() {
+        mNotifications.setNotificationsEnabled(true);
+        firstTab();
+        assertNotNull(passesOn(notification().deleteIntent));
+        lastTabClosed();
+        RuntimeEnvironment.setQualifiers("it");
+        firstTab();
+        assertNull(passesOn(notification().deleteIntent));
+        assertNotNull(passesOn(notification().contentIntent));
+        lastTabClosed();
+        RuntimeEnvironment.setQualifiers("en");
+        firstTab();
+        assertNotNull(passesOn(notification().deleteIntent));
+    }
+
+    private static ActivityManager.AppTask task(int id, List<ActivityManager.AppTask> tasks) {
+        ActivityManager.RecentTaskInfo info = new ActivityManager.RecentTaskInfo();
+        info.id = id;
+        info.baseIntent =
+                new Intent()
+                        .setClassName(
+                                ContextUtils.getApplicationContext(),
+                                ChromeTabbedActivity.class.getName());
+        info.baseActivity = info.baseIntent.getComponent();
+        ActivityManager.AppTask task = ShadowAppTask.newInstance();
+        Shadows.shadowOf(task).setTaskInfo(info);
+        tasks.add(task);
+        return task;
+    }
+
+    // Another app is in front: the browser's window behind it stays, with its pages, as its
+    // incognito tabs close; a window whose activity Android has ended leaves Recents, since its
+    // picture there may be old.
+    @Test
+    public void closingThemLeavesTheWindowBehindAlone() {
+        mNotifications.setNotificationsEnabled(true);
+        firstTab();
+        List<ActivityManager.AppTask> tasks = new ArrayList<>();
+        ActivityManager.AppTask behind = task(7, tasks);
+        ActivityManager.AppTask ended = task(8, tasks);
+        Shadows.shadowOf(
+                        (ActivityManager)
+                                ContextUtils.getApplicationContext()
+                                        .getSystemService(Context.ACTIVITY_SERVICE))
+                .setAppTasks(tasks);
+        doReturn(7).when(mActivity).getTaskId();
+        ApplicationStatus.onStateChangeForTesting(mActivity, ActivityState.PAUSED);
+        ApplicationStatus.onStateChangeForTesting(mActivity, ActivityState.STOPPED);
+        doAnswer(
+                        i -> {
+                            lastTabClosed();
+                            return null;
+                        })
+                .when(mHost)
+                .closeAllIncognitoTabs();
+        new IncognitoNotificationServiceImpl().onHandleIntent(new Intent());
+        verify(mHost).closeAllIncognitoTabs();
+        assertEquals(0, incognitoNotifications());
+        assertFalse(Shadows.shadowOf(behind).isFinishedAndRemoved());
+        assertTrue(Shadows.shadowOf(ended).isFinishedAndRemoved());
     }
 
     private void assertAsks(String title, String text) {
@@ -200,6 +289,8 @@ public class IncognitoNotificationTest {
         Bundle extras = notification().extras;
         assertEquals(title, String.valueOf(extras.getCharSequence(Notification.EXTRA_TITLE)));
         assertEquals(text, String.valueOf(extras.getCharSequence(Notification.EXTRA_TEXT)));
+        // Whole when it is pulled open: closed, it is cut to a line.
+        assertEquals(text, String.valueOf(extras.getCharSequence(Notification.EXTRA_BIG_TEXT)));
     }
 
     // It asks to close them, and says how.

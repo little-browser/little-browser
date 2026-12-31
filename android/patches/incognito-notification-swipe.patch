@@ -1,51 +1,91 @@
 # Little Browser (Android): the incognito tabs' notification asks to close them all, and swiping it
 # away closes them as tapping it does (docs/ux.md §10). Chromium closes them on a tap only, and says
 # "Incognito Tabs": from Android 14 on, a swipe takes it away and would leave the tabs open, with
-# nothing in the notification shade to say so. The words are lb_close_incognito_* in
-# chromium/lb/android/java/res, translated there.
+# nothing in the notification shade to say so. What it says, and where a swipe closes them, is
+# IncognitoNotice's, in chromium/lb/android. Android takes away a notification without a time limit
+# after three days, as a swipe does: it has a long one. Closing them leaves the browser's windows
+# alone, also those behind another app, which Chromium ends to clear their pictures in Recents. A
+# notification without an intent for a swipe has none left from before either, when the phone was in
+# another language.
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
 --- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
-@@ -6,6 +6,7 @@
+@@ -20,6 +20,8 @@
+ import org.chromium.components.browser_ui.notifications.NotificationWrapper;
+ import org.chromium.components.browser_ui.notifications.NotificationWrapperBuilder;
  
- import android.app.Notification;
- import android.content.Context;
-+import android.os.Build;
- 
- import org.chromium.base.ContextUtils;
- import org.chromium.build.annotations.NullMarked;
-@@ -29,11 +30,19 @@
++import app.littlebrowser.lb.shell.IncognitoNotice;
++
+ /** Manages the notification indicating that there are incognito tabs opened in Document mode. */
+ @NullMarked
+ public class IncognitoNotificationManager {
+@@ -29,11 +31,13 @@
      /** Shows the close all incognito notification. */
      public static void showIncognitoNotification() {
          Context context = ContextUtils.getApplicationContext();
 -        String actionMessage = context.getString(R.string.close_all_incognito_notification);
-+        // Little Browser: it asks, and says how to answer. From Android 14 on, even an ongoing
-+        // notification can be swiped away.
-+        boolean swipes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
-+        String actionMessage =
-+                context.getString(
-+                        swipes
-+                                ? app.littlebrowser.lb.shell.R.string.lb_close_incognito_swipe
-+                                : app.littlebrowser.lb.shell.R.string.lb_close_incognito_tap);
++        // Little Browser: it asks, and says how to answer.
++        IncognitoNotice notice = IncognitoNotice.of(context);
++        String actionMessage = notice.text();
  
          // From Android N, notification by default has the app name and title should not be the same
          // as app name.
 -        String title = context.getString(R.string.close_all_incognito_notification_title);
-+        String title =
-+                context.getString(app.littlebrowser.lb.shell.R.string.lb_close_incognito_title);
++        String title = notice.title();
  
          NotificationMetadata metadata =
                  new NotificationMetadata(
-@@ -51,6 +60,11 @@
-                                         metadata,
+@@ -52,12 +56,21 @@
                                          IncognitoNotificationServiceImpl
                                                  .getRemoveAllIncognitoTabsIntent(context)))
-+                        // Little Browser: swiped away, it closes them as a tap does, rather than
-+                        // leaving them open with nothing to say so.
-+                        .setDeleteIntent(
-+                                IncognitoNotificationServiceImpl.getRemoveAllIncognitoTabsIntent(
-+                                        context))
                          .setContentText(actionMessage)
++                        // Little Browser: whole when it is pulled open.
++                        .setBigTextStyle(actionMessage)
++                        .setTimeoutAfter(IncognitoNotice.STAYS_MS)
                          .setOngoing(true)
                          .setVisibility(Notification.VISIBILITY_SECRET)
+                         .setSmallIcon(R.drawable.ic_incognito)
+                         .setShowWhen(false)
+                         .setLocalOnly(true)
+                         .setGroup(NotificationConstants.GROUP_INCOGNITO);
++        // Little Browser: swiped away, it closes them as a tap does, rather than leaving them open
++        // with nothing to say so.
++        if (notice.swipeCloses()) {
++            builder.setDeleteIntent(
++                    IncognitoNotificationServiceImpl.getRemoveAllIncognitoTabsIntent(context));
++        }
+         NotificationWrapper notification = builder.buildNotificationWrapper();
+         BaseNotificationManagerProxyFactory.create().notify(notification);
+         NotificationUmaTracker.getInstance()
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationServiceImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationServiceImpl.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationServiceImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationServiceImpl.java
+@@ -112,8 +112,9 @@
+         Set<Integer> visibleTaskIds = new HashSet<>();
+         for (Activity activity : ApplicationStatus.getRunningActivities()) {
+             int activityState = ApplicationStatus.getStateForActivity(activity);
+-            if (activityState != ActivityState.STOPPED
+-                    && activityState != ActivityState.DESTROYED) {
++            // Little Browser: a window behind another app stays too, with its pages: its incognito
++            // tabs have closed by now, and its picture in Recents never shows them (SecureWindow).
++            if (activityState != ActivityState.DESTROYED) {
+                 visibleTaskIds.add(activity.getTaskId());
+             }
+         }
+diff --git a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/NotificationIntentInterceptor.java b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/NotificationIntentInterceptor.java
+--- a/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/NotificationIntentInterceptor.java
++++ b/chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/NotificationIntentInterceptor.java
+@@ -244,7 +244,11 @@
+             NotificationMetadata metadata,
+             @Nullable PendingIntentProvider pendingIntentProvider) {
+         PendingIntent pendingIntent = null;
+-        int flags = IntentUtils.getPendingIntentMutabilityFlag(/* mutable= */ false);
++        // Little Browser: and up to date, or Android gives back the one made for this notification
++        // before, which may have closed the incognito tabs (IncognitoNotice.swipeCloses).
++        int flags =
++                IntentUtils.getPendingIntentMutabilityFlag(/* mutable= */ false)
++                        | PendingIntent.FLAG_UPDATE_CURRENT;
+         if (pendingIntentProvider != null) {
+             pendingIntent = pendingIntentProvider.getPendingIntent();
+             flags = pendingIntentProvider.getFlags();

@@ -78,7 +78,8 @@ and `sitemap.xml` with each page's alternates. Never edit the copies, the marked
   missing, and `check` (a CI gate) fails until the language files are updated. Translate the new
   text into every language in the same change.
 - **Adding a language:** an entry in `LANGS` (URL directory, hreflang code, its own name) and in
-  `PLAY_LOCALES`, a `site-i18n/<code>.json`, and the same in `site.js`' `base` pattern.
+  `PLAY_LOCALES`, a `site-i18n/<code>.json`, the same in `site.js`' `base` pattern, and the Android
+  app's few translated words (`chromium/lb/android/java/res/values-<code>/strings.xml`).
 - `/privacy`, `/terms` and the 404 page stay English (legal text; one 404 file). Translated pages
   link to the English privacy policy and terms.
 - **Choosing a language:** every address is its own page with `hreflang` alternates, so search

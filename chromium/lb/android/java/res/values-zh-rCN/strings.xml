@@ -6,7 +6,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 <!-- The incognito tabs' notification (values/strings.xml says which languages have it). -->
 <resources>
-    <string name="lb_close_incognito_title">关闭无痕式标签页？</string>
-    <string name="lb_close_incognito_swipe">点按或滑动此通知即可关闭所有无痕式标签页。</string>
-    <string name="lb_close_incognito_tap">点按此通知即可关闭所有无痕式标签页。</string>
+    <string name="lb_close_incognito_title">关闭无痕模式标签页？</string>
+    <string name="lb_close_incognito_swipe">点按或滑动此通知即可关闭所有无痕模式标签页。</string>
+    <string name="lb_close_incognito_tap">点按此通知即可关闭所有无痕模式标签页。</string>
 </resources>

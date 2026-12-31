@@ -62,7 +62,9 @@ build is in `../../desktop/AGENTS.md`.
   100 columns. Format with the `.clang-format` here:
   `../../desktop/build/src/third_party/llvm-build/Release+Asserts/bin/clang-format -i <files>`.
 - UI strings are English literals; `lb` has no `.grd`. Keep them in one place per file so they
-  are easy to move into one.
+  are easy to move into one. Android's are resources, `android/java/res/values/strings.xml`, in
+  English too, but for the incognito tabs' notification, which shows over other apps: its words
+  are in the website's languages (`values-<language>/strings.xml`).
 - Use `base::WeakPtr` for anything posted or delayed. Windows and controllers can disappear
   in between.
 - **Dialogs.** Use `views::DialogDelegate` with `SetContentsView()`; `DialogDelegateView` is
