@@ -63,6 +63,7 @@ import app.littlebrowser.lb.spaces.SpaceStore.Space;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /** The spaces sheet: a row per space, then incognito and New space, and what tapping each does. */
 @RunWith(BaseRobolectricTestRunner.class)
@@ -161,25 +162,45 @@ public class SpacesSheetTest {
     // second line and handle.
     @Test
     public void theRowsRead() {
-        assertRowsRead();
+        assertRowsRead(0, 1);
     }
 
     @Test
     @Config(qualifiers = "night")
     public void theRowsReadInDarkMode() {
-        assertRowsRead();
+        assertRowsRead(0, 1);
     }
 
-    private void assertRowsRead() {
-        assertEquals(0xff, Color.alpha(background(0)));
-        assertEquals(Color.TRANSPARENT, background(1));
+    // Over the incognito tabs, whose row is the marked one, the sheet is the theme's too.
+    @Test
+    public void theRowsReadOverIncognito() {
+        doReturn(true).when(mSelector).isIncognitoSelected();
+        mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
+        assertRowsRead(2, 0);
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void theRowsReadOverIncognitoInDarkMode() {
+        doReturn(true).when(mSelector).isIncognitoSelected();
+        mSheet = new SpacesSheet(mActivity, mShell, mSheets, mDialogs);
+        assertRowsRead(2, 0);
+    }
+
+    private void assertRowsRead(int marked, int other) {
+        assertEquals(0xff, Color.alpha(background(marked)));
+        assertEquals(Color.TRANSPARENT, background(other));
         // Chromium's sheet under the rows.
         int sheet = ColorUtils.inNightMode(mActivity) ? 0xff2a2b30 : Color.WHITE;
-        for (int row = 0; row < 2; row++) {
-            int on = row == 0 ? background(0) : sheet;
-            TextView name = (TextView) texts(row).getChildAt(0);
-            TextView handle = (TextView) ((ViewGroup) rows().getChildAt(row)).getChildAt(2);
-            for (TextView text : new TextView[] {name, detail(row), handle}) {
+        for (int row : new int[] {marked, other}) {
+            int on = row == marked ? background(row) : sheet;
+            List<TextView> texts = new ArrayList<>();
+            texts.add((TextView) texts(row).getChildAt(0));
+            texts.add(detail(row));
+            // A space's handle; incognito's row has none.
+            ViewGroup views = (ViewGroup) rows().getChildAt(row);
+            if (row < 2) texts.add((TextView) views.getChildAt(2));
+            for (TextView text : texts) {
                 double contrast =
                         androidx.core.graphics.ColorUtils.calculateContrast(
                                 text.getCurrentTextColor(), on);
