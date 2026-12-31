@@ -50,6 +50,22 @@ hasn't been run as a browser yet (`docs/design.md` §11); Windows and iOS don't 
 - **Keep the feature set small.** Check `docs/design.md` and `docs/ux.md` before adding a feature.
   For optional features, the answer is usually "an extension can do it".
 
+## Before and during a change
+
+So that small faults turn up while the work is going on, not after it:
+
+1. **Try the area first.** Before writing code for something people see, use the current app around
+   it for about 10 minutes: light and dark, a restart, a theme change with tabs open, two profiles'
+   windows, incognito, and each kind of tab (pinned, asleep, in a group, today's). Note what is
+   already wrong.
+2. **Agree the extras up front.** Give the user one list: what they asked for, what you found
+   nearby, and what you suggest including. They choose once, at the start.
+3. **Later finds.** Fix a small fault on the same screen along the way, without asking, in its own
+   commit with its test. Raise anything bigger, or in another area, when you find it, not at the
+   end. Lost or mixed-up data, or a privacy problem, stops the work: tell the user straight away.
+4. **Repeat the same checks before the final review**, so the review confirms the work instead of
+   discovering things. Review each part as it is made, fixes to review findings included.
+
 ## Checks (the same ones CI runs, in `.gitlab-ci.yml`)
 
 ```bash
