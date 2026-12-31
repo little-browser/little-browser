@@ -11,6 +11,7 @@ import org.chromium.build.annotations.Nullable;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.SavedTab;
 import app.littlebrowser.lb.tabs.TabNames;
+import app.littlebrowser.lb.tabs.TabRules;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -139,6 +140,52 @@ public final class SpaceTabs {
             if (tabs.get(i).url.equals(url)) return i;
         }
         return -1;
+    }
+
+    /**
+     * Where a space's tab listed as {@code tab} at {@code index} is in {@code tabs} now, to act on
+     * it and on no other: the open tab it was, or the one with its sync id. A tab with neither (a
+     * pinned tab sync hasn't met) is the one with its address, pinned as it was, at that index if
+     * it is still there, else the first. -1 if it has gone.
+     */
+    public static int indexOfTab(List<TabInfo> tabs, int index, TabInfo tab) {
+        for (int i = 0; tab.id >= 0 && i < tabs.size(); i++) {
+            if (tabs.get(i).id == tab.id) return i;
+        }
+        if (!tab.syncId.isEmpty()) {
+            for (int i = 0; i < tabs.size(); i++) {
+                if (tabs.get(i).syncId.equals(tab.syncId)) return i;
+            }
+            return -1;
+        }
+        if (index >= 0 && index < tabs.size() && isSamePage(tabs.get(index), tab)) return index;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (isSamePage(tabs.get(i), tab)) return i;
+        }
+        return -1;
+    }
+
+    private static boolean isSamePage(TabInfo a, TabInfo b) {
+        return a.syncId.isEmpty() && a.pinned == b.pinned && a.url.equals(b.url);
+    }
+
+    /**
+     * A space's saved tabs once the one at {@code index} is closed. If that was the space's shown
+     * tab, another is, by the rule for a shown tab that goes to sleep (lb-core's
+     * choose_tab_to_show): the one used last, a today tab before a pinned one, which would have to
+     * wake, and none out of a collapsed group if there is another.
+     */
+    public static List<SavedTab> without(List<SavedTab> saved, int index) {
+        List<SavedTab> kept = new ArrayList<>(saved);
+        SavedTab closed = kept.remove(index);
+        if (!closed.active || kept.isEmpty()) return kept;
+        List<TabRules.Candidate> others = new ArrayList<>(kept.size());
+        for (SavedTab tab : kept) {
+            boolean hidden = !tab.groupId.isEmpty() && tab.groupCollapsed;
+            others.add(new TabRules.Candidate(tab.pinned, tab.lastUsedMs, hidden));
+        }
+        kept.get(Math.max(0, TabRules.chooseTabToShow(others))).active = true;
+        return kept;
     }
 
     /** The link a pinned tab is synced by: its pinned link, else its address. */

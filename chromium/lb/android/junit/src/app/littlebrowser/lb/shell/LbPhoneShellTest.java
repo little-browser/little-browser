@@ -1503,6 +1503,24 @@ public class LbPhoneShellTest {
             if (index < 0 && !tabs.isEmpty()) index = 0;
         }
 
+        /**
+         * A user's close goes as in Chromium, before start: the shell first (a pinned tab may only
+         * sleep), else the tabs close.
+         */
+        Window closesAsChromium() {
+            doAnswer(
+                            i -> {
+                                TabClosureParams params = i.getArgument(0);
+                                if (!LbPhoneShell.interceptClose(model, params, i.getArgument(1))) {
+                                    close(params.tabs);
+                                }
+                                return null;
+                            })
+                    .when(remover)
+                    .closeTabs(any(TabClosureParams.class), anyBoolean());
+            return this;
+        }
+
         List<String> urls() {
             List<String> urls = new ArrayList<>();
             for (Tab tab : tabs) urls.add(tab.getUrl().getSpec());
@@ -2135,6 +2153,98 @@ public class LbPhoneShellTest {
         w.shell.archiveUnusedTabs();
         assertFalse(mArchive.savedSpacesArchived.contains("w"));
         assertTrue(mArchive.savedSpacesArchived.contains("c"));
+    }
+
+    // ✕ on another space's page of home: the space's saved tabs lose that one, and home lists the
+    // others. The space's shown tab gone, another of its tabs is.
+    @Test
+    public void closingATabOfASavedSpaceTakesItFromItsSavedTabs() {
+        useFakes();
+        SpaceStore.SavedTab c1 = looseSaved("https://c1/", "s1");
+        c1.active = true;
+        SpaceStore.SavedTab c2 = looseSaved("https://c2/", "s2");
+        mFakeStore.of("c").addAll(List.of(c1, c2, looseSaved("https://c3/", "s3")));
+        mFakeStore.of("c").get(2).lastUsedMs = 5;
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        home.scrollToSpace("c");
+        AllTabsViewTest.layOut(home);
+        int items = AllTabsViewTest.itemsShown(home);
+        List<TabInfo> listed = w.shell.savedTabsOf("c");
+        w.shell.closeInSpace("c", 0, listed.get(0));
+        assertEquals(List.of("https://c2/", "https://c3/"), mFakeStore.urls("c"));
+        assertFalse(mFakeStore.of("c").get(0).active);
+        assertTrue(mFakeStore.of("c").get(1).active);
+        AllTabsViewTest.layOut(home);
+        assertEquals("c", AllTabsViewTest.pageShown(home));
+        assertEquals(items - 1, AllTabsViewTest.itemsShown(home));
+        // Twice, from a page drawn before the first: nothing else goes.
+        w.shell.closeInSpace("c", 0, listed.get(0));
+        assertEquals(List.of("https://c2/", "https://c3/"), mFakeStore.urls("c"));
+        // The window's own space and its tabs are left alone.
+        assertEquals("a", w.shell.currentSpaceId());
+        assertEquals(List.of("https://mine/"), w.urls());
+        // The closed one stays closed once the space is shown.
+        w.shell.switchTo("c");
+        assertEquals(List.of("https://c2/", "https://c3/"), w.urls());
+    }
+
+    // The space on screen is open in another window: home lists its tabs as they are there, and ✕
+    // is that window's own: a pinned tab that is awake goes to sleep, a sleeping one goes.
+    @Test
+    public void closingATabOfASpaceAnotherWindowShowsClosesItThere() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        Tab pin = other.tab("https://pin/", true);
+        Tab theirs = other.tab("https://theirs/", false);
+        Tab blank = other.tab("chrome-native://newtab/", false);
+        other.restored(theirs, pin, blank);
+        other.closesAsChromium().start();
+        String space = other.shell.currentSpaceId();
+        List<TabInfo> listed = w.shell.savedTabsOf(space);
+        // A blank tab isn't listed, as it isn't saved.
+        assertEquals(2, listed.size());
+        assertEquals(theirs.getId(), listed.get(0).id);
+        assertFalse(listed.get(1).asleep);
+        w.shell.closeInSpace(space, 1, listed.get(1));
+        verify(pin).discard();
+        assertTrue(other.tabs.contains(pin));
+        listed = w.shell.savedTabsOf(space);
+        assertTrue(listed.get(1).asleep);
+        w.shell.closeInSpace(space, 1, listed.get(1));
+        assertFalse(other.tabs.contains(pin));
+        w.shell.closeInSpace(space, 0, listed.get(0));
+        assertFalse(other.tabs.contains(theirs));
+        assertEquals(List.of("https://mine/"), w.urls());
+    }
+
+    // That window is going, and has saved its tabs for the last time: they go from there. One still
+    // restoring may be about to show the space, whose saved tabs are left alone until it has.
+    @Test
+    public void closingATabOfAWindowThatComesOrGoes() {
+        useFakes();
+        mFakeStore.of("w").add(looseSaved("https://w1/", "s1"));
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        doReturn(false).when(other.selector).isTabStateInitialized();
+        other.restored(other.tab("https://w1/", false)).start();
+        TabInfo listed = w.shell.savedTabsOf("w").get(0);
+        w.shell.closeInSpace("w", 0, listed);
+        assertEquals(List.of("https://w1/"), mFakeStore.urls("w"));
+        for (TabModelSelectorObserver o : new ArrayList<>(other.selectorObservers)) {
+            o.onTabStateInitialized();
+        }
+        assertEquals("w", other.shell.currentSpaceId());
+        for (TabModelSelectorObserver o : new ArrayList<>(other.selectorObservers)) {
+            o.onDestroyed();
+        }
+        w.shell.closeInSpace("w", 0, listed);
+        assertEquals(List.of(), mFakeStore.urls("w"));
     }
 
     // The incognito tabs' page shows no space: its panel has no Archive now.

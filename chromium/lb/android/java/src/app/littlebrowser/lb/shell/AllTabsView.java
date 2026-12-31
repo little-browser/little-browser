@@ -506,10 +506,12 @@ final class AllTabsView {
     }
 
     /**
-     * A place on home: the tab {@code tab} (-1: none) or, that gone, the item {@code at}, on the
-     * page of {@code space}; its button tagged {@code button}, or (null) the item itself.
+     * A place on home: the open tab {@code tab} (-1: none, or a saved one) or, that gone, the item
+     * {@code at}, a tab if {@code onTab}, on the page of {@code space}; its button tagged {@code
+     * button}, or (null) the item itself.
      */
-    private record Place(Object space, int tab, int at, @Nullable Object button) {}
+    private record Place(
+            Object space, int tab, int at, boolean onTab, @Nullable Object button) {}
 
     private @Nullable Place placeOf(@Nullable View view) {
         for (int i = 0; view != null && i < mPager.getChildCount(); i++) {
@@ -519,8 +521,13 @@ final class AllTabsView {
             int at = page.getChildAdapterPosition(row);
             // On its way out already: the place kept before stands.
             if (at < 0) return null;
-            int tab = page.getAdapter() instanceof PageAdapter rows ? rows.tabIdAt(at) : -1;
-            return new Place(page.getTag(), tab, at, view == row ? null : view.getTag());
+            int tab = -1;
+            boolean onTab = false;
+            if (page.getAdapter() instanceof PageAdapter rows) {
+                tab = rows.tabIdAt(at);
+                onTab = rows.isTabAt(at);
+            }
+            return new Place(page.getTag(), tab, at, onTab, view == row ? null : view.getTag());
         }
         return null;
     }
@@ -579,7 +586,7 @@ final class AllTabsView {
             int at = rows.placeOf(place.tab());
             if (at < 0) {
                 at =
-                        place.tab() >= 0
+                        place.onTab()
                                 ? AllTabsPage.nearestTab(rows.mItems, place.at())
                                 : Math.min(place.at(), rows.getItemCount() - 1);
             }
@@ -1286,9 +1293,9 @@ final class AllTabsView {
                 case PINNED_TAB, CARD -> {
                     TabInfo tab = mTabs.get(item.tab);
                     if (item.asCard) {
-                        bindCard(view, tab);
+                        bindCard(view, item.tab, tab);
                     } else {
-                        bindRow(view, tab, item.indented);
+                        bindRow(view, item.tab, tab, item.indented);
                     }
                     bindTab(view, item.tab, tab);
                 }
@@ -1300,7 +1307,7 @@ final class AllTabsView {
          * icon, the title on one line and ✕. No tab is marked as the shown one: home is for
          * picking.
          */
-        private void bindRow(LinearLayout view, TabInfo tab, boolean indented) {
+        private void bindRow(LinearLayout view, int index, TabInfo tab, boolean indented) {
             Context context = view.getContext();
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
@@ -1321,8 +1328,9 @@ final class AllTabsView {
             title.setPaddingRelative(dp(10), 0, dp(4), 0);
             title.setAlpha(faded ? FADED : 1f);
             view.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
-            TextView close = closeButton(context, tab);
-            if (close != null) view.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            view.addView(
+                    closeButton(context, index, tab),
+                    new LinearLayout.LayoutParams(dp(36), dp(36)));
         }
 
         /**
@@ -1330,7 +1338,7 @@ final class AllTabsView {
          * tabs aren't loaded, and show the site's initial) with ✕ in its top end corner, then the
          * site's icon and the title, and the site under them.
          */
-        private void bindCard(LinearLayout view, TabInfo tab) {
+        private void bindCard(LinearLayout view, int index, TabInfo tab) {
             Context context = view.getContext();
             view.setPadding(0, 0, 0, 0);
             view.setMinimumHeight(dp(CARD_PREVIEW_DP));
@@ -1367,15 +1375,12 @@ final class AllTabsView {
             // ✕ is beside the preview, not in it: a sleeping tab's preview is faded, its − isn't.
             FrameLayout top = new FrameLayout(context);
             top.addView(frame, new FrameLayout.LayoutParams(match(), match()));
-            TextView close = closeButton(context, tab);
-            if (close != null) {
-                // On a disc of the card's colour, to read on any page.
-                close.setTextColor(ink(0xff));
-                close.setBackground(closeDisc());
-                top.addView(
-                        close,
-                        new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
-            }
+            TextView close = closeButton(context, index, tab);
+            // On a disc of the card's colour, to read on any page.
+            close.setTextColor(ink(0xff));
+            close.setBackground(closeDisc());
+            top.addView(
+                    close, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
             view.addView(top, new LinearLayout.LayoutParams(match(), height));
             LinearLayout caption = new LinearLayout(context);
             caption.setOrientation(LinearLayout.HORIZONTAL);
@@ -1402,12 +1407,10 @@ final class AllTabsView {
         }
 
         /**
-         * A row's or card's ✕: closes the tab as its menu's Close does (a pinned tab goes to
-         * sleep); a sleeping pinned tab's is − and removes it. Null for a tab that isn't open:
-         * another space's are saved.
+         * A row's or card's ✕, on every space's page: closes the tab as its menu's Close does (a
+         * pinned tab goes to sleep); a sleeping pinned tab's is − and removes it.
          */
-        private @Nullable TextView closeButton(Context context, TabInfo tab) {
-            if (tab.id < 0 || !(mShownSpace || mIncognito)) return null;
+        private TextView closeButton(Context context, int index, TabInfo tab) {
             boolean asleep = Home.fades(tab.pinned, tab.asleep);
             TextView close = text(context, asleep ? "−" : "✕", 14);
             close.setGravity(Gravity.CENTER);
@@ -1420,7 +1423,11 @@ final class AllTabsView {
             close.setBackground(ripple(context));
             close.setOnClickListener(
                     v -> {
-                        mShell.closeFromHome(tab.id, mIncognito);
+                        if (mShownSpace || mIncognito) {
+                            mShell.closeFromHome(tab.id, mIncognito);
+                        } else {
+                            mShell.closeInSpace(mSpaceId, index, tab);
+                        }
                         refresh();
                     });
             return close;
@@ -1467,7 +1474,6 @@ final class AllTabsView {
             if (mShownSpace) offerMenu(view, tab);
             // The arrows go between a tab and its ✕, one inside the other, only here.
             View close = view.findViewWithTag("close");
-            if (close == null) return;
             view.setOnKeyListener(
                     (v, key, event) -> {
                         if (goesTo(/* end= */ true, v, key, event)) return close.requestFocus();
@@ -1493,10 +1499,13 @@ final class AllTabsView {
             return Home.isArrowTo(end, rightToLeft, key, event);
         }
 
+        boolean isTabAt(int place) {
+            return place >= 0 && place < mItems.size() && mItems.get(place).isTab();
+        }
+
         /** The id of the tab at {@code place}; -1 where there is none, or none that is open. */
         int tabIdAt(int place) {
-            if (place < 0 || place >= mItems.size() || !mItems.get(place).isTab()) return -1;
-            return mTabs.get(mItems.get(place).tab).id;
+            return isTabAt(place) ? mTabs.get(mItems.get(place).tab).id : -1;
         }
 
         /** Where the open tab {@code id} is; -1 if it isn't here. */

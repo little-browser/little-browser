@@ -1573,9 +1573,7 @@ public class LbPhoneShell {
     void archiveNow() {
         String space = spaceOnScreen();
         if (space.isEmpty()) return;
-        LbPhoneShell owner = space.equals(mSpaceId) ? this : otherShowing(space);
-        // A window that is going has saved its tabs for the last time: they go from there.
-        if (owner != null && owner.mModelsGone) owner = null;
+        LbPhoneShell owner = openIn(space);
         if (owner != null) {
             owner.archiveOwnTabsNow();
         } else if (!windowRestoring(space)) {
@@ -4285,9 +4283,25 @@ public class LbPhoneShell {
         return mSelector;
     }
 
-    /** The saved tabs of a space that isn't shown, for its page in the all-tabs view. */
+    /**
+     * The tabs of a space this window doesn't show, for its page in home: as they are open,
+     * asleep or not, in the window that shows it, else the saved ones.
+     */
     List<TabInfo> savedTabsOf(String spaceId) {
-        return SpaceTabs.fromSaved(SpaceStore.tabs(spaceId));
+        LbPhoneShell owner = openIn(spaceId);
+        if (owner == null) return SpaceTabs.fromSaved(SpaceStore.tabs(spaceId));
+        List<TabInfo> tabs = owner.snapshot();
+        tabs.removeIf(tab -> tab.syncId.isEmpty() && SpaceStore.isBlankUrl(tab.url));
+        return tabs;
+    }
+
+    /**
+     * The window space {@code id}'s tabs are open in, this or another; null if they are only saved
+     * (a window that is going has saved its tabs for the last time).
+     */
+    private @Nullable LbPhoneShell openIn(String id) {
+        LbPhoneShell owner = id.equals(mSpaceId) ? this : otherShowing(id);
+        return owner == null || owner.mModelsGone ? null : owner;
     }
 
     /**
@@ -4371,6 +4385,27 @@ public class LbPhoneShell {
                 .closeTabs(
                         TabClosureParams.closeTab(tab).allowUndo(false).build(),
                         /* allowDialog= */ false);
+    }
+
+    /**
+     * Home's ✕ on {@code tab}, listed at {@code index} on the page of a space this window doesn't
+     * show, {@code spaceId}: closed in the window that shows the space, as that window's own ✕
+     * does; a space no window shows loses it from its saved tabs, unless one is about to show it.
+     */
+    void closeInSpace(String spaceId, int index, TabInfo tab) {
+        LbPhoneShell owner = openIn(spaceId);
+        if (owner != null) {
+            List<TabInfo> open = owner.snapshot();
+            int at = SpaceTabs.indexOfTab(open, index, tab);
+            if (at >= 0) owner.closeFromHome(open.get(at).id, /* incognito= */ false);
+        } else if (!windowRestoring(spaceId)) {
+            List<SpaceStore.SavedTab> saved = SpaceStore.tabs(spaceId);
+            int at = SpaceTabs.indexOfTab(SpaceTabs.fromSaved(saved), index, tab);
+            if (at >= 0) {
+                SpaceStore.writeTabs(spaceId, SpaceTabs.without(saved, at));
+            }
+        }
+        refreshHomes();
     }
 
     /**

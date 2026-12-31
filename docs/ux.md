@@ -669,7 +669,8 @@ closing the last incognito tab shows the regular tabs, with home gone). A row's 
 card has the top of its page above the icon and title, with ✕ on a small disc in the card's top
 right corner (left in a right-to-left language), and, for a web page, its site without "www." under
 them. A sleeping pinned tab is faded and its ✕ is a − (remove). Another space's tabs are saved, not
-open: no ✕ there. A space with no tabs (blank new tabs aren't kept, and a new tab's own home doesn't
+open, so its pinned tabs are all asleep there; ✕ and − take a tab out of that space without leaving
+the page. A space with no tabs (blank new tabs aren't kept, and a new tab's own home doesn't
 list that tab) shows, under its two empty headings, its icon, "No tabs in ‹space›" and **＋ New tab**
 (in the accent), which does what ＋ does.
 **Hold a tab** and it lifts: drag it to reorder, the others making room as it goes; into the other

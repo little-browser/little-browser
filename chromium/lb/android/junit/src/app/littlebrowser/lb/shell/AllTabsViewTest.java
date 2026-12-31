@@ -293,16 +293,29 @@ public class AllTabsViewTest {
         view.dismiss();
     }
 
-    // Another space's tabs are saved, not open: no ✕ there, as no hold menu.
+    // Another space's page has the same ✕ as the shown space's, for a tab that is only saved too:
+    // it says which space, and where the tab was listed there.
     @Test
-    public void anotherSpacesTabsHaveNoClose() {
-        doReturn(new ArrayList<>(Arrays.asList(new TabInfo(-1, "https://w.example/", "W", false))))
-                .when(mShell)
-                .savedTabsOf("b");
+    public void anotherSpacesTabsCloseThere() {
+        TabInfo pin = new TabInfo(-1, "https://p.example/", "P", true);
+        pin.asleep = true;
+        TabInfo saved = new TabInfo(-1, "https://w.example/", "W", false);
+        saved.asleep = true;
+        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).savedTabsOf("b");
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
         AllTabsView view = new AllTabsView(mActivity, mShell);
         view.show(/* forNewTab= */ false);
-        View card = bind(pageAdapter(view, 1), 2);
-        assertNull(card.findViewWithTag("close"));
+        // "Pinned", P's row, "Tabs", W's card.
+        TextView remove = (TextView) bind(pageAdapter(view, 1), 1).findViewWithTag("close");
+        assertEquals("−", remove.getText().toString());
+        remove.performClick();
+        verify(mShell).closeInSpace("b", 0, pin);
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, 1), 3);
+        assertCloseInTopCorner(card, "✕");
+        card.findViewWithTag("close").performClick();
+        verify(mShell).closeInSpace("b", 1, saved);
+        verify(mShell, never()).closeFromHome(org.mockito.ArgumentMatchers.anyInt(), anyBoolean());
         view.dismiss();
     }
 
@@ -1065,19 +1078,18 @@ public class AllTabsViewTest {
 
     /** The space whose page the pager shows. */
     static String pageShown(AllTabsView view) {
-        RecyclerView pager = pager(view);
-        LinearLayoutManager pages = (LinearLayoutManager) pager.getLayoutManager();
-        return (String)
-                pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition()).getTag();
+        return (String) pageInView(view).getTag();
+    }
+
+    private static RecyclerView pageInView(AllTabsView view) {
+        LinearLayoutManager pages = (LinearLayoutManager) pager(view).getLayoutManager();
+        return (RecyclerView)
+                pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition());
     }
 
     /** How many items (headings and tabs) the page shown lists. */
     static int itemsShown(AllTabsView view) {
-        LinearLayoutManager pages = (LinearLayoutManager) pager(view).getLayoutManager();
-        RecyclerView page =
-                (RecyclerView)
-                        pages.findViewByPosition(pages.findFirstCompletelyVisibleItemPosition());
-        return page.getAdapter().getItemCount();
+        return pageInView(view).getAdapter().getItemCount();
     }
 
     // The spaces reordered, or one before it deleted, home stays on the space in view; that one
@@ -1749,6 +1761,38 @@ public class AllTabsViewTest {
         View focused = view.viewForTesting().findFocus();
         assertEquals("close", focused.getTag());
         assertEquals("Close B", focused.getContentDescription());
+        view.dismiss();
+    }
+
+    // The same on another space's page, whose saved tabs have no ids: the tab after the closed one
+    // has the keyboard, not the heading in its place.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = PHONE)
+    public void aSavedTabClosedLeavesTheKeyboardToTheNext() {
+        setTouchMode(false);
+        TabInfo pin = new TabInfo(-1, "https://p/", "P", true);
+        TabInfo saved = new TabInfo(-1, "https://w/", "W", false);
+        doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).savedTabsOf("b");
+        AllTabsView view = homeOfTwoTabs();
+        view.scrollToSpace("b");
+        drawFrames();
+        // "Pinned", P, "Tabs", W.
+        View close =
+                pageInView(view)
+                        .findViewHolderForAdapterPosition(1)
+                        .itemView
+                        .findViewWithTag("close");
+        assertEquals("Close P", close.getContentDescription());
+        assertTrue(close.requestFocus());
+        doReturn(new int[] {-1, -1, 0, 0}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).savedTabsOf("b");
+        view.refresh();
+        drawFrames();
+        View focused = view.viewForTesting().findFocus();
+        assertEquals("close", focused.getTag());
+        assertEquals("Close W", focused.getContentDescription());
         view.dismiss();
     }
 

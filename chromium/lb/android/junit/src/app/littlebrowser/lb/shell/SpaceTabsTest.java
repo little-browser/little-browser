@@ -8,8 +8,13 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.AdditionalMatchers.aryEq;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -25,6 +30,7 @@ import org.chromium.base.test.BaseRobolectricTestRunner;
 import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.spaces.SpaceStore.SavedTab;
 import app.littlebrowser.lb.tabs.TabNames;
+import app.littlebrowser.lb.tabs.TabRules;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,10 +42,12 @@ public class SpaceTabsTest {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private SpaceStore.Natives mStore;
+    @Mock private TabRules.Natives mRules;
 
     @Before
     public void setUp() {
         SpaceStore.setNativesForTesting(mStore);
+        TabRules.setNativesForTesting(mRules);
         // The shared rule (IsBlankTabUrl), as far as these tests need it.
         doAnswer(i -> ((String) i.getArgument(0)).startsWith("chrome-native://newtab"))
                 .when(mStore)
@@ -165,6 +173,91 @@ public class SpaceTabsTest {
         assertEquals(1, SpaceTabs.indexOfTab(tabs, 2, "https://m/"));
         assertEquals(1, SpaceTabs.indexOfTab(tabs, 7, "https://m/"));
         assertEquals(-1, SpaceTabs.indexOfTab(tabs, 0, "https://x/"));
+    }
+
+    private static TabInfo listed(int id, String url, boolean pinned, String syncId) {
+        TabInfo tab = new TabInfo(id, url, "T " + url, pinned);
+        tab.syncId = syncId;
+        return tab;
+    }
+
+    // The tab a ✕ is on is the open tab it was listed as, or the one with its sync id, wherever it
+    // is now and whatever it shows; gone, no other tab stands in for it.
+    @Test
+    public void aListedTabIsTheOneWithItsIds() {
+        List<TabInfo> open =
+                Arrays.asList(
+                        listed(4, "https://a/", false, "s4"), listed(5, "https://a/", false, "s5"));
+        assertEquals(1, SpaceTabs.indexOfTab(open, 0, listed(5, "https://was/", false, "s5")));
+        // Saved as it was listed, open in a window now.
+        assertEquals(1, SpaceTabs.indexOfTab(open, 0, listed(-1, "https://was/", false, "s5")));
+        // Open as it was listed, only saved now.
+        List<TabInfo> saved =
+                Arrays.asList(
+                        listed(-1, "https://a/", false, "s4"),
+                        listed(-1, "https://b/", false, "s5"));
+        assertEquals(1, SpaceTabs.indexOfTab(saved, 0, listed(5, "https://was/", false, "s5")));
+        assertEquals(-1, SpaceTabs.indexOfTab(saved, 0, listed(-1, "https://a/", false, "gone")));
+        assertEquals(-1, SpaceTabs.indexOfTab(List.of(), 0, listed(-1, "https://a/", false, "")));
+    }
+
+    // Without a sync id, it is the tab with its address, pinned as it was: the one in its place if
+    // there are several, and never one that has an id.
+    @Test
+    public void aListedTabWithoutASyncIdIsTheOneWithItsAddress() {
+        TabInfo pin = listed(-1, "https://p/", true, "");
+        List<TabInfo> saved =
+                Arrays.asList(
+                        listed(-1, "https://p/", true, "s"),
+                        listed(-1, "https://p/", true, ""),
+                        listed(-1, "https://p/", true, ""),
+                        listed(-1, "https://p/", false, ""));
+        assertEquals(2, SpaceTabs.indexOfTab(saved, 2, pin));
+        assertEquals(1, SpaceTabs.indexOfTab(saved, 0, pin));
+        assertEquals(1, SpaceTabs.indexOfTab(saved, 3, pin));
+        assertEquals(1, SpaceTabs.indexOfTab(saved, 9, pin));
+        assertEquals(-1, SpaceTabs.indexOfTab(saved, 0, listed(-1, "https://x/", true, "")));
+    }
+
+    // A saved tab closed leaves the others as they are, and the space's shown tab shown.
+    @Test
+    public void closingASavedTabKeepsTheShownOne() {
+        SavedTab a = new SavedTab("https://a/", "A", false);
+        SavedTab b = new SavedTab("https://b/", "B", false);
+        b.active = true;
+        List<SavedTab> saved = Arrays.asList(a, b);
+        assertEquals(List.of(b), SpaceTabs.without(saved, 0));
+        assertTrue(b.active);
+        assertEquals(2, saved.size());
+        verify(mRules, never()).chooseTabToShow(any(), any(), any());
+        assertEquals(List.of(), SpaceTabs.without(List.of(b), 0));
+    }
+
+    // The shown one closed: the shared rule picks the next, told which tabs would have to wake
+    // (pinned ones), when each was used, and which a collapsed group hides.
+    @Test
+    public void closingTheShownSavedTabShowsAnother() {
+        SavedTab pin = new SavedTab("https://p/", "P", true);
+        pin.lastUsedMs = 9;
+        SavedTab hidden = new SavedTab("https://h/", "H", false);
+        hidden.groupId = "g";
+        hidden.groupCollapsed = true;
+        hidden.lastUsedMs = 8;
+        SavedTab shown = new SavedTab("https://s/", "S", false);
+        shown.active = true;
+        SavedTab next = new SavedTab("https://n/", "N", false);
+        next.lastUsedMs = 7;
+        doReturn(2)
+                .when(mRules)
+                .chooseTabToShow(
+                        aryEq(new boolean[] {true, false, false}),
+                        aryEq(new long[] {9, 8, 7}),
+                        aryEq(new boolean[] {false, true, false}));
+        List<SavedTab> kept = SpaceTabs.without(Arrays.asList(pin, hidden, shown, next), 2);
+        assertEquals(List.of(pin, hidden, next), kept);
+        assertTrue(next.active);
+        assertFalse(pin.active);
+        assertFalse(hidden.active);
     }
 
     // A pinned tab syncs by its pinned link, else by its address.
