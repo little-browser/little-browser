@@ -102,7 +102,7 @@ public class AllTabsViewTest {
         doReturn(new ArrayList<>(Arrays.asList(new TabInfo(1, "https://a/", "A", false))))
                 .when(mShell)
                 .snapshot();
-        doReturn(new ArrayList<TabInfo>()).when(mShell).savedTabsOf("b");
+        doReturn(new ArrayList<TabInfo>()).when(mShell).tabsOfSpace("b");
     }
 
     // A tab's row and card each have ✕, which closes it as its menu's Close does.
@@ -301,7 +301,7 @@ public class AllTabsViewTest {
         pin.asleep = true;
         TabInfo saved = new TabInfo(-1, "https://w.example/", "W", false);
         saved.asleep = true;
-        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).savedTabsOf("b");
+        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).tabsOfSpace("b");
         doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
         doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
         AllTabsView view = new AllTabsView(mActivity, mShell);
@@ -1071,7 +1071,7 @@ public class AllTabsViewTest {
         List<Space> spaces = new ArrayList<>();
         for (String id : ids) {
             spaces.add(new Space(id, id, "🏠", 220, "Default"));
-            doReturn(new ArrayList<TabInfo>()).when(mShell).savedTabsOf(id);
+            doReturn(new ArrayList<TabInfo>()).when(mShell).tabsOfSpace(id);
         }
         doReturn(spaces).when(mShell).spaces();
     }
@@ -1780,7 +1780,7 @@ public class AllTabsViewTest {
         TabInfo saved = new TabInfo(-1, "https://w/", "W", false);
         doAnswer(i -> i.getArgument(0)).when(mPinnedGroups).normalize(any());
         doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
-        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).savedTabsOf("b");
+        doReturn(new ArrayList<>(Arrays.asList(pin, saved))).when(mShell).tabsOfSpace("b");
         AllTabsView view = homeOfTwoTabs();
         view.scrollToSpace("b");
         drawFrames();
@@ -1793,7 +1793,7 @@ public class AllTabsViewTest {
         assertEquals("Close P", close.getContentDescription());
         assertTrue(close.requestFocus());
         doReturn(new int[] {-1, -1, 0, 0}).when(mPinnedGroups).rows(any(), any(), any(), any());
-        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).savedTabsOf("b");
+        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).tabsOfSpace("b");
         view.refresh();
         drawFrames();
         View focused = view.viewForTesting().findFocus();
@@ -1987,7 +1987,7 @@ public class AllTabsViewTest {
         doReturn(true).when(mShell).showHoldMenu(any(), any(), any());
         doReturn(new ArrayList<>(Arrays.asList(new TabInfo(-1, "https://w/", "W", false))))
                 .when(mShell)
-                .savedTabsOf("b");
+                .tabsOfSpace("b");
         AllTabsView view = homeOfTwoTabs();
         RecyclerView.Adapter<RecyclerView.ViewHolder> rows = pageAdapter(view, 0);
         RecyclerView.ViewHolder holder = rows.createViewHolder(new RecyclerView(mActivity), 0);
@@ -2167,7 +2167,7 @@ public class AllTabsViewTest {
     @Test
     public void everySpacesCardsHaveTheirPreview() {
         TabInfo saved = new TabInfo(-1, "https://w.example/", "W", false);
-        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).savedTabsOf("b");
+        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).tabsOfSpace("b");
         android.graphics.Bitmap page =
                 android.graphics.Bitmap.createBitmap(
                         4, 4, android.graphics.Bitmap.Config.ARGB_8888);
@@ -2272,7 +2272,7 @@ public class AllTabsViewTest {
     @Test
     public void aRefreshStaysOnThePageInView() {
         doReturn("b").when(mShell).currentSpaceId();
-        doReturn(new ArrayList<TabInfo>()).when(mShell).savedTabsOf("a");
+        doReturn(new ArrayList<TabInfo>()).when(mShell).tabsOfSpace("a");
         ArrayList<TabInfo> many = new ArrayList<>();
         for (int i = 0; i < 60; i++) {
             many.add(new TabInfo(i, "https://t" + i + "/", "T" + i, false));

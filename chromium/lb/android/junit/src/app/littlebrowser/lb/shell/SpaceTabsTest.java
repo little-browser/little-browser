@@ -274,6 +274,50 @@ public class SpaceTabsTest {
         assertEquals("https://mail/", SpaceTabs.pinnedLink(saved));
     }
 
+    // A pinned tab's ✕ puts it to sleep, once: asleep since it was listed, there is nothing left to
+    // do. What was listed asleep, or isn't pinned, is closed.
+    @Test
+    public void aPinnedTabThatFellAsleepSinceItWasListed() {
+        TabInfo awake = listed(5, "https://a/", true, "s5");
+        TabInfo asleep = listed(5, "https://a/", true, "s5");
+        asleep.asleep = true;
+        assertTrue(SpaceTabs.sleptSince(awake, asleep));
+        assertFalse(SpaceTabs.sleptSince(asleep, asleep));
+        assertFalse(SpaceTabs.sleptSince(awake, awake));
+        assertFalse(SpaceTabs.sleptSince(asleep, awake));
+        TabInfo today = listed(6, "https://b/", false, "s6");
+        TabInfo unloaded = listed(6, "https://b/", false, "s6");
+        unloaded.asleep = true;
+        assertFalse(SpaceTabs.sleptSince(today, unloaded));
+    }
+
+    // Blank tabs aren't saved, nor listed on another window's home, unless sync knows them; one
+    // listed there is counted among all of its window's tabs.
+    @Test
+    public void whichTabsAreSavedAndWhereTheyAre() {
+        TabInfo a = listed(1, "https://a/", false, "");
+        TabInfo blank = listed(2, "chrome-native://newtab/", false, "");
+        TabInfo wentBlank = listed(3, "chrome-native://newtab/", false, "s3");
+        TabInfo b = listed(4, "https://b/", false, "s4");
+        assertTrue(SpaceTabs.isSaved(a));
+        assertFalse(SpaceTabs.isSaved(blank));
+        assertTrue(SpaceTabs.isSaved(wentBlank));
+        List<TabInfo> all = List.of(blank, a, wentBlank, blank, b);
+        assertEquals(1, SpaceTabs.indexAmongAll(all, 0));
+        assertEquals(2, SpaceTabs.indexAmongAll(all, 1));
+        assertEquals(4, SpaceTabs.indexAmongAll(all, 2));
+        assertEquals(-1, SpaceTabs.indexAmongAll(all, 3));
+        assertEquals(-1, SpaceTabs.indexAmongAll(all, -1));
+    }
+
+    // A tab that was open and has gone is no other: not one with its address either.
+    @Test
+    public void anOpenTabThatHasGoneIsNoOther() {
+        List<TabInfo> open = List.of(listed(6, "https://a/", true, ""));
+        assertEquals(-1, SpaceTabs.indexOfTab(open, 0, listed(5, "https://a/", true, "")));
+        assertEquals(0, SpaceTabs.indexOfTab(open, 0, listed(-1, "https://a/", true, "")));
+    }
+
     // A tab has its preview by an id that is the same open, saved and after a restart; a pinned tab
     // sync hasn't met, by its space and link, whatever page it has gone on to; a blank tab has none.
     @Test

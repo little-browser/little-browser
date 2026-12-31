@@ -668,11 +668,11 @@ closes it as its menu's Close does, home staying up even when that tab was the o
 closing the last incognito tab shows the regular tabs, with home gone). A row's ✕ is at its end; a
 card has the top of its page above the icon and title, with ✕ on a small disc in the card's top
 right corner (left in a right-to-left language), and, for a web page, its site without "www." under
-them. A sleeping pinned tab is faded and its ✕ is a − (remove). Another space's tabs are saved, not
-open, so its pinned tabs are all asleep there; ✕ and − take a tab out of that space without leaving
-the page. A space with no tabs (blank new tabs aren't kept, and a new tab's own home doesn't
-list that tab) shows, under its two empty headings, its icon, "No tabs in ‹space›" and **＋ New tab**
-(in the accent), which does what ＋ does.
+them. A sleeping pinned tab is faded and its ✕ is a − (remove). Another space's page lists its
+tabs as they are in the window that shows it or, if none does, as saved, the pinned ones asleep; ✕
+and − work there too, and home stays on that page. A space with no tabs (blank new tabs aren't
+kept, and a new tab's own home doesn't list that tab) shows, under its two empty headings, its icon,
+"No tabs in ‹space›" and **＋ New tab** (in the accent), which does what ＋ does.
 **Hold a tab** and it lifts: drag it to reorder, the others making room as it goes; into the other
 section, it pins or unpins (it takes that section's shape, row or card, on the way), and held near
 the list's top or bottom it scrolls the list. Let go without moving for its menu: pin / unpin,

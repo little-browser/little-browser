@@ -27,13 +27,18 @@ public final class SpaceTabs {
     private SpaceTabs() {}
 
     /**
-     * What is saved for {@code tabs}, in order. A blank page isn't saved, unless sync knows its
-     * tab: that went to a blank page, and is still the tab the other devices have.
+     * Whether {@code tab} is saved with its space. A blank page isn't, unless sync knows its tab:
+     * that went to a blank page, and is still the tab the other devices have.
      */
+    public static boolean isSaved(TabInfo tab) {
+        return !tab.syncId.isEmpty() || !SpaceStore.isBlankUrl(tab.url);
+    }
+
+    /** What is saved for {@code tabs}, in order. */
     public static List<SavedTab> toSaved(List<TabInfo> tabs) {
         List<SavedTab> saved = new ArrayList<>(tabs.size());
         for (TabInfo tab : tabs) {
-            if (SpaceStore.isBlankUrl(tab.url) && tab.syncId.isEmpty()) continue;
+            if (!isSaved(tab)) continue;
             SavedTab record = new SavedTab(tab.url, tab.title, tab.pinned);
             record.active = tab.active;
             record.groupId = tab.groupId;
@@ -144,9 +149,9 @@ public final class SpaceTabs {
 
     /**
      * Where a space's tab listed as {@code tab} at {@code index} is in {@code tabs} now, to act on
-     * it and on no other: the open tab it was, or the one with its sync id. A tab with neither (a
-     * pinned tab sync hasn't met) is the one with its address, pinned as it was, at that index if
-     * it is still there, else the first. -1 if it has gone.
+     * it and on no other: the open tab it was, or the one with its sync id. A saved tab without
+     * one (a pinned tab sync hasn't met) is the one with its address, pinned as it was, at that
+     * index if it is still there, else the first. -1 if it has gone.
      */
     public static int indexOfTab(List<TabInfo> tabs, int index, TabInfo tab) {
         for (int i = 0; tab.id >= 0 && i < tabs.size(); i++) {
@@ -158,6 +163,8 @@ public final class SpaceTabs {
             }
             return -1;
         }
+        // It was open, and is gone: another tab with its address is another tab.
+        if (tab.id >= 0) return -1;
         if (index >= 0 && index < tabs.size() && isSamePage(tabs.get(index), tab)) return index;
         for (int i = 0; i < tabs.size(); i++) {
             if (isSamePage(tabs.get(i), tab)) return i;
@@ -167,6 +174,26 @@ public final class SpaceTabs {
 
     private static boolean isSamePage(TabInfo a, TabInfo b) {
         return a.syncId.isEmpty() && a.pinned == b.pinned && a.url.equals(b.url);
+    }
+
+    /**
+     * Whether a pinned tab listed as awake, {@code was}, has gone to sleep since, as {@code is}:
+     * what its ✕ was to do is done, and would now remove it.
+     */
+    public static boolean sleptSince(TabInfo was, TabInfo is) {
+        return was.pinned && !was.asleep && is.asleep;
+    }
+
+    /**
+     * Where the {@code index}th of the tabs that are saved ({@link #isSaved}) is among all of
+     * {@code tabs}; -1 if there are fewer.
+     */
+    public static int indexAmongAll(List<TabInfo> tabs, int index) {
+        int saved = 0;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (isSaved(tabs.get(i)) && saved++ == index) return i;
+        }
+        return -1;
     }
 
     /**

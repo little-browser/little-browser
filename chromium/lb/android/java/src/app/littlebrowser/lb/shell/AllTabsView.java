@@ -875,7 +875,7 @@ final class AllTabsView {
             List<TabInfo> tabs =
                     mIncognito
                             ? incognitoTabs()
-                            : shown ? mShell.snapshot() : mShell.savedTabsOf(spaceId);
+                            : shown ? mShell.snapshot() : mShell.tabsOfSpace(spaceId);
             // A new tab's own home doesn't list that tab.
             AllTabsPage.Look look = look();
             List<AllTabsPage.Item> items =

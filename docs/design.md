@@ -708,8 +708,9 @@ no general CRDT library (and Chromium vendors none); lb-core has its own small m
   field, so pinning or unpinning a tab, or moving it to another space, changes its one record. A
   pinned tab's link is its pinned link, a today tab's the page it shows. A tab's id is saved with it
   in its space's saved tabs (`TabCustom::sync_id`), and on desktop in the session too, so a tab
-  keeps it across restarts; a window gives a today tab one as it saves it, sync gives a pinned tab
-  its record's, and a tab from another device takes its record's id. Both parts of a space, pinned
+  keeps it across restarts; a window gives a today tab one as it saves it (on Android a pinned tab
+  too: its page preview is saved under it), sync gives a pinned tab its record's, and a tab from
+  another device takes its record's id. Both parts of a space, pinned
   and today, go up together, so a tab moved between them is never missing from both. When a space's
   tabs go up, a tab whose id the records never had (made here since, one whose id was lost, every
   tab of a device meeting the group) or that has none first takes over a record of its space and

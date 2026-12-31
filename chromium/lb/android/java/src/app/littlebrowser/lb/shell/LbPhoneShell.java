@@ -304,8 +304,8 @@ public class LbPhoneShell {
         boolean pinnedGroupCollapsed;
         boolean asleep;
         boolean hidden;
-        // The id sync knows the tab by: a today tab's from giveTodayTabsSyncIds, a pinned tab's
-        // from sync (its record's); kept as the tab is pinned or unpinned.
+        // The id sync knows the tab by: from giveTabsSyncIds, or its record's;
+        // kept as the tab is pinned or unpinned.
         String syncId = "";
         // When it was last shown (auto-archive): Chromium's timestamp once it is shown; until
         // then, for a tab made from a saved one, the saved tab's, or the later one its sync
@@ -576,6 +576,8 @@ public class LbPhoneShell {
                 public void onDestroyed() {
                     saveNow();
                     mModelsGone = true;
+                    // The other windows' homes list its tabs as saved from here on.
+                    refreshHomes();
                 }
             };
 
@@ -904,7 +906,7 @@ public class LbPhoneShell {
 
     /**
      * Chromium is about to show its tab switcher (the Hub) in {@code activity}: shows the all-tabs
-     * view instead and returns true, or false where the shell doesn't run (tablets).
+     * view instead and returns true, or false where the shell doesn't run.
      */
     public static boolean showAllTabs(@Nullable Activity activity) {
         LbPhoneShell shell = activity == null ? null : sShells.get(activity);
@@ -1262,8 +1264,9 @@ public class LbPhoneShell {
         List<SpaceStore.SavedTab> records = SpaceStore.tabs(from);
         int[] match = SpaceTabs.matchRestored(records, urls, syncIds);
         boolean opens = SpaceTabs.opensSavedTabs(match, records.size());
-        // One the window had saved that no saved tab is any more: sync closed it (another device
-        // did) while no window showed the space.
+        // One the window had saved that no saved tab is any more: it went while no window showed
+        // the space (closed on its page in another window's home or on another device, or
+        // archived).
         List<Tab> closed = new ArrayList<>();
         for (int i = 0; i < match.length; i++) {
             if (match[i] < 0 && !syncIds.get(i).isEmpty()) closed.add(restored.get(i));
@@ -1370,11 +1373,11 @@ public class LbPhoneShell {
     }
 
     /**
-     * How many tabs space {@code spaceId} has, as the spaces sheet says: its pages, open (the
-     * shown space's) or saved, without new tabs that show nothing yet.
+     * How many tabs space {@code spaceId} has, as the spaces sheet says: its pages, open (here or
+     * in another window) or saved, without new tabs that show nothing yet.
      */
     int tabCountOf(String spaceId) {
-        List<TabInfo> tabs = spaceId.equals(mSpaceId) ? snapshot() : savedTabsOf(spaceId);
+        List<TabInfo> tabs = spaceId.equals(mSpaceId) ? snapshot() : tabsOfSpace(spaceId);
         int count = 0;
         for (TabInfo tab : tabs) {
             if (!Home.isNewTabPage(tab.url)) count++;
@@ -1436,7 +1439,7 @@ public class LbPhoneShell {
     void saveNow() {
         mHandler.removeCallbacks(mSave);
         if (!mRestored || mModelsGone || mSpaceId.isEmpty()) return;
-        giveTodayTabsSyncIds();
+        giveTabsSyncIds();
         List<TabInfo> tabs = snapshot();
         SpaceStore.writeTabs(mSpaceId, SpaceTabs.toSaved(tabs));
         // The same tabs by Chromium's ids, for when it restores them (onRestored).
@@ -1449,7 +1452,8 @@ public class LbPhoneShell {
         }
         SpaceStore.writeWindowTabs(mSpaceId, tabIds, syncIds);
         deletePreviewsLater();
-        if (mAllTabs != null) mAllTabs.refresh();
+        // The other windows' homes list these tabs too.
+        refreshHomes();
     }
 
     /**
@@ -1559,10 +1563,10 @@ public class LbPhoneShell {
         if (archived > 0) refreshHomes();
     }
 
-    /** Every window's home lists the spaces' saved tabs again. */
+    /** Every window's home, where it is up, lists the spaces' tabs again. */
     private static void refreshHomes() {
         for (LbPhoneShell shell : sShells.values()) {
-            if (shell.mAllTabs != null) shell.mAllTabs.refresh();
+            if (shell.mAllTabs != null && !shell.mModelsGone) shell.mAllTabs.refresh();
         }
     }
 
@@ -2400,9 +2404,7 @@ public class LbPhoneShell {
             String space = Sync.sentTabSpace(spaceId, mSpaceId);
             List<TabInfo> sent = new ArrayList<>();
             sent.add(info);
-            LbPhoneShell owner = space.equals(mSpaceId) ? this : otherShowing(space);
-            // A window that is going saved its tabs last: the page joins those.
-            if (owner != null && owner.mModelsGone) owner = null;
+            LbPhoneShell owner = openIn(space);
             if (owner != null) {
                 owner.createTabs(sent);
                 owner.scheduleSave();
@@ -2709,27 +2711,23 @@ public class LbPhoneShell {
     }
 
     /**
-     * Gives each today tab without a sync id, or with an earlier tab's (a copy), a new one, before
-     * the space is saved: sync knows the tab by it, whatever page it shows. A blank tab isn't
-     * saved, and gets none.
+     * Gives each tab without a sync id, or with an earlier tab's (a copy), a new one, before the
+     * space is saved: sync knows the tab by it, and TabPreviews its picture, whatever page it
+     * shows. A blank tab isn't saved, and gets none.
      */
-    private void giveTodayTabsSyncIds() {
+    private void giveTabsSyncIds() {
         TabModel model = regularModel();
-        List<Tab> grouped = new ArrayList<>();
+        List<Tab> tabs = new ArrayList<>();
         for (int i = 0; i < model.getCount(); i++) {
             Tab tab = model.getTabAt(i);
-            if (tab != null
-                    && !tab.getIsPinned()
-                    && !SpaceStore.isBlankUrl(tab.getUrl().getSpec())) {
-                grouped.add(tab);
-            }
+            if (tab != null && !SpaceStore.isBlankUrl(tab.getUrl().getSpec())) tabs.add(tab);
         }
-        if (grouped.isEmpty()) return;
-        String[] ids = new String[grouped.size()];
-        for (int i = 0; i < ids.length; i++) ids[i] = extra(grouped.get(i)).syncId;
+        if (tabs.isEmpty()) return;
+        String[] ids = new String[tabs.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = extra(tabs.get(i)).syncId;
         boolean[] needs = SpaceStore.needsNewSyncIds(ids);
         for (int i = 0; i < ids.length && i < needs.length; i++) {
-            if (needs[i]) extra(grouped.get(i)).syncId = UUID.randomUUID().toString();
+            if (needs[i]) extra(tabs.get(i)).syncId = UUID.randomUUID().toString();
         }
     }
 
@@ -3123,7 +3121,7 @@ public class LbPhoneShell {
         String url = tab.getUrl().getSpec();
         if (SpaceStore.isBlankUrl(url)) return;
         // A tab just opened has no id of its own until the space is saved.
-        giveTodayTabsSyncIds();
+        giveTabsSyncIds();
         String key = SpaceTabs.previewKey(mSpaceId, info(tab, /* active= */ true));
         previews.cacheTabThumbnailWithCallback(
                 tab,
@@ -4294,11 +4292,11 @@ public class LbPhoneShell {
      * The tabs of a space this window doesn't show, for its page in home: as they are open,
      * asleep or not, in the window that shows it, else the saved ones.
      */
-    List<TabInfo> savedTabsOf(String spaceId) {
+    List<TabInfo> tabsOfSpace(String spaceId) {
         LbPhoneShell owner = openIn(spaceId);
         if (owner == null) return SpaceTabs.fromSaved(SpaceStore.tabs(spaceId));
         List<TabInfo> tabs = owner.snapshot();
-        tabs.removeIf(tab -> tab.syncId.isEmpty() && SpaceStore.isBlankUrl(tab.url));
+        tabs.removeIf(tab -> !SpaceTabs.isSaved(tab));
         return tabs;
     }
 
@@ -4330,12 +4328,18 @@ public class LbPhoneShell {
             }
         }
         if (owner != null) {
-            owner.showTab(spaceId, index, url);
+            // The tabs of a window that shows the space are listed without its blank ones
+            // (tabsOfSpace); any other window of the profile finds it among the saved tabs.
+            int at =
+                    spaceId.equals(owner.mSpaceId)
+                            ? SpaceTabs.indexAmongAll(owner.snapshot(), index)
+                            : index;
+            owner.showTab(spaceId, at, url);
             bringToFront(owner);
             return;
         }
         boolean open = spaceId.equals(mSpaceId);
-        if (!open && SpaceTabs.indexOfTab(savedTabsOf(spaceId), index, url) < 0) return;
+        if (!open && SpaceTabs.indexOfTab(tabsOfSpace(spaceId), index, url) < 0) return;
         switchTo(spaceId);
         if (!spaceId.equals(mSpaceId)) return;
         List<TabInfo> tabs = snapshot();
@@ -4437,16 +4441,52 @@ public class LbPhoneShell {
         if (owner != null) {
             List<TabInfo> open = owner.snapshot();
             int at = SpaceTabs.indexOfTab(open, index, tab);
-            if (at >= 0) owner.closeFromHome(open.get(at).id, /* incognito= */ false);
+            if (at >= 0 && !SpaceTabs.sleptSince(tab, open.get(at))) {
+                owner.closeFromAnotherHome(open.get(at));
+            }
         } else if (!windowRestoring(spaceId)) {
             List<SpaceStore.SavedTab> saved = SpaceStore.tabs(spaceId);
-            int at = SpaceTabs.indexOfTab(SpaceTabs.fromSaved(saved), index, tab);
-            if (at >= 0) {
+            List<TabInfo> tabs = SpaceTabs.fromSaved(saved);
+            int at = SpaceTabs.indexOfTab(tabs, index, tab);
+            if (at >= 0 && !SpaceTabs.sleptSince(tab, tabs.get(at))) {
                 SpaceStore.writeTabs(spaceId, SpaceTabs.without(saved, at));
                 deletePreviewsLater();
             }
         }
         refreshHomes();
+    }
+
+    /**
+     * Another window's home closes {@code tab} of this one, which is behind it: as this one's own
+     * ✕ does, but with no question (Chromium asks one for a group's last tab), which nobody would
+     * see here; without leaving the incognito tabs or their page, if shown; and saved at once, since
+     * leaving the app saves only the window in front.
+     */
+    private void closeFromAnotherHome(TabInfo tab) {
+        boolean incognito = mSelector.isIncognitoSelected();
+        boolean incognitoPage =
+                incognito && mAllTabs != null && mAllTabs.isShown() && mAllTabs.isIncognito();
+        if (tab.pinned) {
+            closeFromHome(tab.id, /* incognito= */ false);
+        } else {
+            TabModel model = regularModel();
+            Tab open = model.getTabById(tab.id);
+            if (open == null) return;
+            model.getTabRemover()
+                    .closeTabs(
+                            TabClosureParams.closeTab(open).allowUndo(false).build(),
+                            /* allowDialog= */ false);
+        }
+        // A tab shown in the closed one's place shows the regular tabs, and home's page of the
+        // incognito ones goes.
+        if (incognito && !mSelector.isIncognitoSelected()) {
+            if (incognitoPage) {
+                openIncognitoTabs();
+            } else {
+                selectModelUnderHome(/* incognito= */ true);
+            }
+        }
+        saveNow();
     }
 
     /**
@@ -4485,10 +4525,7 @@ public class LbPhoneShell {
      * may make it after a question, when nothing else would redraw home.
      */
     private void refreshHomeAfterClose() {
-        mHandler.post(
-                () -> {
-                    if (mAllTabs != null) mAllTabs.refresh();
-                });
+        mHandler.post(LbPhoneShell::refreshHomes);
     }
 
     /** Whether the shown tab is closing (noteClosing). */
@@ -4536,8 +4573,8 @@ public class LbPhoneShell {
     }
 
     /**
-     * The tabs search looks through: the shown space's, then the other spaces' saved ones in the
-     * spaces' order, as the sidebar lists them.
+     * The tabs search looks through: the shown space's, then the other spaces' in the spaces'
+     * order, as the sidebar lists them.
      */
     List<SearchTabs.Entry> searchEntries() {
         List<SearchTabs.Entry> entries = new ArrayList<>();
@@ -4549,7 +4586,7 @@ public class LbPhoneShell {
                     || !Matching.listsSpaceTabs(mWindowProfile, space.profile)) {
                 continue;
             }
-            List<TabInfo> saved = savedTabsOf(space.id);
+            List<TabInfo> saved = tabsOfSpace(space.id);
             for (int i = 0; i < saved.size(); i++) entries.add(entry(space.id, i, saved.get(i)));
         }
         return entries;
