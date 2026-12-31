@@ -115,4 +115,16 @@ public class TabNamesTest {
         assertTrue(Custom.NONE.isEmpty());
         assertFalse(mCustom.isEmpty());
     }
+
+    @Test
+    public void aCardNamesTheSiteOfWebPagesOnly() {
+        assertEquals("kp.ru", TabNames.siteOf("https://www.kp.ru/daily/"));
+        assertEquals("news.example.com", TabNames.siteOf("http://news.example.com/a?b"));
+        assertEquals("wwwx.org", TabNames.siteOf("https://wwwx.org/"));
+        // The browser's own pages have no site: no "newtab" under a new tab's title.
+        assertEquals("", TabNames.siteOf("chrome-native://newtab/"));
+        assertEquals("", TabNames.siteOf("chrome://settings"));
+        assertEquals("", TabNames.siteOf("about:blank"));
+        assertEquals("", TabNames.siteOf(""));
+    }
 }

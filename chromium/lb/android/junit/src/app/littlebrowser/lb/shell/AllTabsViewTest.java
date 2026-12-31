@@ -2146,12 +2146,12 @@ public class AllTabsViewTest {
     private void previewIs(android.graphics.Bitmap bitmap) {
         doAnswer(
                         i -> {
-                            i.<org.chromium.base.Callback<android.graphics.Bitmap>>getArgument(2)
+                            i.<org.chromium.base.Callback<android.graphics.Bitmap>>getArgument(1)
                                     .onResult(bitmap);
                             return null;
                         })
                 .when(mShell)
-                .loadPreview(any(), any(), any());
+                .loadPreview(any(), any());
     }
 
     /** What card {@code position} of page {@code page} shows over its site's initial, or null. */
@@ -2179,7 +2179,7 @@ public class AllTabsViewTest {
                     (android.graphics.drawable.BitmapDrawable) previewOn(view, i, 2);
             assertSame(page, shown.getBitmap());
         }
-        verify(mShell).loadPreview(eq("b"), eq(saved), any());
+        verify(mShell).loadPreview(eq(saved), any());
         previewIs(null);
         assertNull(previewOn(view, 1, 2));
         view.dismiss();
@@ -2190,7 +2190,7 @@ public class AllTabsViewTest {
     public void anIncognitoCardHasNoPreview() {
         AllTabsView view = incognitoHome();
         assertNotNull(view.viewForTesting().findViewWithTag("initial"));
-        verify(mShell, never()).loadPreview(any(), any(), any());
+        verify(mShell, never()).loadPreview(any(), any());
         view.dismiss();
     }
 

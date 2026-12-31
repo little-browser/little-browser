@@ -228,6 +228,11 @@ public final class SpaceStore {
         SpaceStoreJni.get().removeOfProfile(dir);
     }
 
+    /** The sync ids of the saved tabs of space {@code spaceId}, in order; empty for one without. */
+    public static String[] tabSyncIds(String spaceId) {
+        return SpaceStoreJni.get().tabSyncIds(spaceId);
+    }
+
     /** The saved tabs of the space with {@code id}, in order. */
     public static List<SavedTab> tabs(String spaceId) {
         Natives n = SpaceStoreJni.get();

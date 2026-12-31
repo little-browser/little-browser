@@ -12,7 +12,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -53,6 +52,7 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.base.test.RobolectricUtil;
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabObscuringHandler;
@@ -72,6 +72,7 @@ import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
 import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
 import org.chromium.content_public.browser.LoadUrlParams;
+import org.chromium.content_public.browser.NavigationHandle;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.url.GURL;
@@ -1373,7 +1374,10 @@ public class LbPhoneShellTest {
             doReturn(gurl).when(tab).getUrl();
             doReturn("Title " + url).when(tab).getTitle();
             doReturn(TabLaunchType.FROM_RESTORE).when(tab).getLaunchType();
-            doReturn(mock(WebContents.class)).when(tab).getWebContents();
+            WebContents contents = mock(WebContents.class);
+            // The page it shows; its address, before it, once another is typed.
+            doReturn(gurl).when(contents).getLastCommittedUrl();
+            doReturn(contents).when(tab).getWebContents();
             doAnswer(i -> pinned.contains(tab)).when(tab).getIsPinned();
             doAnswer(i -> groupOf.get(tab)).when(tab).getTabGroupId();
             if (isPinned) pinned.add(tab);
@@ -1735,6 +1739,7 @@ public class LbPhoneShellTest {
         SpaceStore.setNativesForTesting(mFakeStore);
         TabNames.setNativesForTesting(new FakeTabNames());
         TabRules.setNativesForTesting(mRules);
+        doReturn(true).when(mRules).hasPainted(any());
         // lb-core's lists_space_tabs: a window lists its own profile's spaces' tabs.
         Matching.setNativesForTesting(
                 new Matching.Natives() {
@@ -2329,12 +2334,6 @@ public class LbPhoneShellTest {
         assertEquals(items, AllTabsViewTest.itemsShown(home));
     }
 
-    private static GURL address(String url) {
-        GURL gurl = mock(GURL.class);
-        doReturn(url).when(gurl).getSpec();
-        return gurl;
-    }
-
     // A tab listed on another space's page is shown by its place among that window's tabs, blank
     // ones, which aren't listed, counted: it has gone on to another page since it was listed.
     @Test
@@ -2428,7 +2427,7 @@ public class LbPhoneShellTest {
                         ? w.shell.snapshot()
                         : w.shell.tabsOfSpace(space);
         List<Bitmap> got = new ArrayList<>();
-        w.shell.loadPreview(space, tabs.get(index), got::add);
+        w.shell.loadPreview(tabs.get(index), got::add);
         RobolectricUtil.runAllBackgroundAndUi();
         assertEquals(1, got.size());
         return got.get(0);
@@ -2447,9 +2446,7 @@ public class LbPhoneShellTest {
         assertNull(preview(w, "a", 0));
         Bitmap taken = picture();
         capturesGive(taken);
-        int[] done = {0};
-        w.shell.capturePreview(() -> done[0]++);
-        assertEquals(1, done[0]);
+        w.shell.capturePreview();
         assertSame(taken, preview(w, "a", 0));
         assertNull(preview(w, "a", 1));
         w.shell.switchTo("c");
@@ -2472,7 +2469,7 @@ public class LbPhoneShellTest {
         w.select(1);
         Bitmap taken = picture();
         capturesGive(taken);
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         w.shell.saveNow();
         assertSame(taken, preview(w, "a", 1));
         w.shell.switchTo("c");
@@ -2490,9 +2487,9 @@ public class LbPhoneShellTest {
         w.captures = mThumbnails;
         w.closesAsChromium().start();
         capturesGive(picture());
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         w.select(1);
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         List<SpaceStore.SavedTab> before = new ArrayList<>(mFakeStore.of("a"));
         assertNotNull(preview(w, "a", 0));
         assertNotNull(preview(w, "a", 1));
@@ -2513,7 +2510,7 @@ public class LbPhoneShellTest {
         mFakeStore.of("a").clear();
         w.add(w.tab("https://c1/", false));
         w.select(w.tabs.size() - 1);
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         w.shell.saveNow();
         w.shell.switchTo("a");
         before = new ArrayList<>(mFakeStore.of("c"));
@@ -2541,7 +2538,7 @@ public class LbPhoneShellTest {
         other.select(1);
         Bitmap taken = picture();
         capturesGive(taken);
-        other.shell.capturePreview(null);
+        other.shell.capturePreview();
         w.shell.saveNow();
         org.robolectric.shadows.ShadowLooper.idleMainLooper(
                 1, java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -2560,19 +2557,19 @@ public class LbPhoneShellTest {
         doReturn(false).when(w.selector).isTabStateInitialized();
         w.start();
         capturesGive(picture());
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         for (TabModelSelectorObserver o : new ArrayList<>(w.selectorObservers)) {
             o.onTabStateInitialized();
         }
         doReturn(true).when(tab).isIncognitoBranded();
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         doReturn(false).when(tab).isIncognitoBranded();
         w.select(1);
-        w.shell.capturePreview(null);
+        w.shell.capturePreview();
         verify(mThumbnails, never()).cacheTabThumbnailWithCallback(any(), anyBoolean(), any());
         w.select(0);
         doReturn(true).when(tab).isDestroyed();
-        w.shell.capturePreview(() -> fail());
+        w.shell.capturePreview();
         verify(mThumbnails).cacheTabThumbnailWithCallback(eq(tab), eq(true), any());
         assertNull(preview(w, "a", 0));
     }
@@ -2590,10 +2587,337 @@ public class LbPhoneShellTest {
         AllTabsView home = w.shell.homeForTesting();
         AllTabsViewTest.layOut(home);
         assertNotNull(AllTabsViewTest.firstPreview(home));
-        TabPreviews.get().clear();
+        TabPreviews.get().onBrowsingDataDeleted(new int[] {BrowsingDataType.HISTORY}, true);
         RobolectricUtil.runAllBackgroundAndUi();
         AllTabsViewTest.layOut(home);
         assertNull(AllTabsViewTest.firstPreview(home));
+    }
+
+    /** What Chromium's captures were asked for, to be answered later. */
+    private List<Callback<Bitmap>> capturesWait() {
+        List<Callback<Bitmap>> asked = new ArrayList<>();
+        doAnswer(i -> asked.add(i.getArgument(2)))
+                .when(mThumbnails)
+                .cacheTabThumbnailWithCallback(any(), eq(true), any());
+        return asked;
+    }
+
+    private static GURL address(String url) {
+        GURL gurl = mock(GURL.class);
+        doReturn(url).when(gurl).getSpec();
+        return gurl;
+    }
+
+    private static void waitForCapture() {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+        RobolectricUtil.runAllBackgroundAndUi();
+    }
+
+    // A site typed over a page is the tab's address at once, while the old page still shows: the
+    // picture is the old page's, and is the new site's only once that shows.
+    @Test
+    public void aPreviewIsOfThePageThatShows() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a.example/", false);
+        w.restored(tab);
+        w.captures = mThumbnails;
+        w.start();
+        Bitmap taken = picture();
+        capturesGive(taken);
+        GURL a = address("https://a.example/");
+        GURL b = address("https://b.example/");
+        doReturn(b).when(tab).getUrl();
+        w.shell.capturePreview();
+        assertNull(preview(w, "a", 0));
+        doReturn(a).when(tab).getUrl();
+        assertSame(taken, preview(w, "a", 0));
+        WebContents contents = tab.getWebContents();
+        doReturn(b).when(tab).getUrl();
+        doReturn(b).when(contents).getLastCommittedUrl();
+        w.shell.capturePreview();
+        assertSame(taken, preview(w, "a", 0));
+    }
+
+    // A tab that shows no page of its own right now keeps the preview it has: one still blank as it
+    // loads, one that isn't loaded, an error, a crashed page. Chromium's own pages are there at once.
+    @Test
+    public void aTabThatShowsNoPageKeepsItsPreview() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a.example/", false);
+        w.restored(tab);
+        w.captures = mThumbnails;
+        w.start();
+        Bitmap taken = picture();
+        capturesGive(taken);
+        w.shell.capturePreview();
+        capturesGive(picture());
+        WebContents contents = tab.getWebContents();
+        doReturn(false).when(mRules).hasPainted(contents);
+        w.shell.capturePreview();
+        doReturn(true).when(mRules).hasPainted(contents);
+        doReturn(null).when(tab).getWebContents();
+        w.shell.capturePreview();
+        doReturn(contents).when(tab).getWebContents();
+        doReturn(true).when(tab).isShowingErrorPage();
+        w.shell.capturePreview();
+        doReturn(false).when(tab).isShowingErrorPage();
+        doReturn(true).when(tab).isShowingCustomView();
+        w.shell.capturePreview();
+        doReturn(false).when(tab).isShowingCustomView();
+        assertSame(taken, preview(w, "a", 0));
+        verify(mThumbnails, times(1)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+        doReturn(false).when(mRules).hasPainted(contents);
+        doReturn(true).when(tab).isNativePage();
+        w.shell.capturePreview();
+        assertNotEquals(taken, preview(w, "a", 0));
+    }
+
+    // Chromium had nothing to capture (the window went behind another app): the tab keeps its
+    // preview.
+    @Test
+    public void noCaptureKeepsTheOldPreview() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        w.captures = mThumbnails;
+        w.start();
+        Bitmap taken = picture();
+        capturesGive(taken);
+        w.shell.capturePreview();
+        capturesGive(null);
+        w.shell.capturePreview();
+        assertSame(taken, preview(w, "a", 0));
+    }
+
+    // A capture may take seconds. Browsing data deleted meanwhile, or the tab gone on to another
+    // site, it isn't kept.
+    @Test
+    public void aCaptureThatComesTooLateIsDropped() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a.example/", false);
+        w.restored(tab);
+        w.captures = mThumbnails;
+        w.start();
+        List<Callback<Bitmap>> asked = capturesWait();
+        w.shell.capturePreview();
+        TabPreviews.get().onBrowsingDataDeleted(new int[] {BrowsingDataType.CACHE}, true);
+        asked.get(0).onResult(picture());
+        assertNull(preview(w, "a", 0));
+        w.shell.capturePreview();
+        GURL b = address("https://b.example/");
+        WebContents contents = tab.getWebContents();
+        doReturn(b).when(tab).getUrl();
+        doReturn(b).when(contents).getLastCommittedUrl();
+        asked.get(1).onResult(picture());
+        assertNull(preview(w, "a", 0));
+        w.shell.capturePreview();
+        asked.get(2).onResult(picture());
+        assertNotNull(preview(w, "a", 0));
+    }
+
+    // Home is up as a capture comes: its card shows it, in every window.
+    @Test
+    public void homeShowsACaptureThatComesLate() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        w.captures = mThumbnails;
+        w.start();
+        List<Callback<Bitmap>> asked = capturesWait();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        AllTabsViewTest.layOut(home);
+        assertNull(AllTabsViewTest.firstPreview(home));
+        asked.get(0).onResult(picture());
+        AllTabsViewTest.layOut(home);
+        assertNotNull(AllTabsViewTest.firstPreview(home));
+    }
+
+    // The shown tab's preview is taken a while after it is shown (it may have loaded before, in the
+    // background), after its page loads, and after it goes on within the page or back, which load
+    // nothing; the tab left before that isn't captured from the one shown now.
+    @Test
+    public void theShownTabIsCapturedOnceItHasDrawn() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a = w.tab("https://a1/", false);
+        Tab b = w.tab("https://a2/", false);
+        w.restored(a, b);
+        w.captures = mThumbnails;
+        w.start();
+        waitForCapture();
+        org.mockito.Mockito.clearInvocations(mThumbnails);
+        w.select(1);
+        verify(mThumbnails, never()).cacheTabThumbnailWithCallback(any(), anyBoolean(), any());
+        waitForCapture();
+        verify(mThumbnails, times(1)).cacheTabThumbnailWithCallback(eq(b), eq(true), any());
+
+        List<TabObserver> onB = observersOf(b);
+        for (TabObserver o : onB) o.onPageLoadFinished(b, b.getUrl());
+        waitForCapture();
+        verify(mThumbnails, times(2)).cacheTabThumbnailWithCallback(eq(b), eq(true), any());
+        NavigationHandle navigation = mock(NavigationHandle.class);
+        for (TabObserver o : onB) o.onDidFinishNavigationInPrimaryMainFrame(b, navigation);
+        waitForCapture();
+        verify(mThumbnails, times(2)).cacheTabThumbnailWithCallback(eq(b), eq(true), any());
+        doReturn(true).when(navigation).hasCommitted();
+        for (TabObserver o : onB) o.onDidFinishNavigationInPrimaryMainFrame(b, navigation);
+        waitForCapture();
+        verify(mThumbnails, times(3)).cacheTabThumbnailWithCallback(eq(b), eq(true), any());
+
+        // b loads and a is shown: one capture, of a.
+        for (TabObserver o : onB) o.onPageLoadFinished(b, b.getUrl());
+        w.select(0);
+        waitForCapture();
+        verify(mThumbnails, times(1)).cacheTabThumbnailWithCallback(eq(a), eq(true), any());
+        verify(mThumbnails, times(3)).cacheTabThumbnailWithCallback(eq(b), eq(true), any());
+    }
+
+    // A page that keeps changing its address without loading anything, as a map does while it moves,
+    // is captured all the same; one that goes to another page is once that has had its time to draw.
+    @Test
+    public void aPageThatKeepsChangingItsAddressIsCaptured() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a1/", false);
+        w.restored(tab);
+        w.captures = mThumbnails;
+        w.start();
+        waitForCapture();
+        org.mockito.Mockito.clearInvocations(mThumbnails);
+        NavigationHandle navigation = mock(NavigationHandle.class);
+        doReturn(true).when(navigation).hasCommitted();
+        for (boolean within : new boolean[] {false, true}) {
+            doReturn(within).when(navigation).isSameDocument();
+            for (int i = 0; i < 4; i++) {
+                for (TabObserver o : observersOf(tab)) {
+                    o.onDidFinishNavigationInPrimaryMainFrame(tab, navigation);
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                        500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+            verify(mThumbnails, times(within ? 1 : 0))
+                    .cacheTabThumbnailWithCallback(eq(tab), eq(true), any());
+        }
+    }
+
+    private static List<TabObserver> observersOf(Tab tab) {
+        ArgumentCaptor<TabObserver> watching = ArgumentCaptor.forClass(TabObserver.class);
+        verify(tab, org.mockito.Mockito.atLeastOnce()).addObserver(watching.capture());
+        return watching.getAllValues();
+    }
+
+    // The spaces sheet and the search lead to other tabs, and a hidden tab can't be captured: its
+    // preview is taken as they open, but over home, which took it itself.
+    @Test
+    public void theTabIsCapturedBeforeItMayBeLeft() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        w.captures = mThumbnails;
+        android.view.ViewGroup toolbar = toolbar(w.activity);
+        w.start(toolbar.getChildAt(0));
+        org.mockito.Mockito.clearInvocations(mThumbnails);
+        assertTrue(LbPhoneShell.onSpaceButton(w.activity));
+        verify(mThumbnails, times(1)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+        moveFocus(w.activity, null, addressIn(toolbar));
+        verify(mThumbnails, times(2)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        verify(mThumbnails, times(3)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+        assertTrue(LbPhoneShell.onSpaceButton(w.activity));
+        verify(mThumbnails, times(3)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+    }
+
+    // A tablet's sidebar lists the tabs, without pictures: none is taken but as home opens. While
+    // the sidebar is hidden home may be next, as on a phone.
+    @Test
+    public void noPreviewIsTakenWhileTheSidebarListsTheTabs() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false), w.tab("https://a2/", false));
+        w.captures = mThumbnails;
+        SidebarSpacesTest.Rail rail = new SidebarSpacesTest.Rail(w.activity);
+        rail.decorate();
+        w.start();
+        w.select(1);
+        waitForCapture();
+        assertTrue(LbPhoneShell.onSpaceButton(w.activity));
+        verify(mThumbnails, never()).cacheTabThumbnailWithCallback(any(), anyBoolean(), any());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        verify(mThumbnails, times(1)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+        rail.rail.setVisibility(View.GONE);
+        w.select(0);
+        waitForCapture();
+        verify(mThumbnails, times(2)).cacheTabThumbnailWithCallback(any(), eq(true), any());
+    }
+
+    /** A picture no tab has: whether it is there says whether the clean-up ran. */
+    private static void putStray() {
+        TabPreviews.get().put("stray", "", picture());
+    }
+
+    private static boolean strayIsThere() {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        boolean[] there = {false};
+        TabPreviews.get().load("stray", "", bitmap -> there[0] = bitmap != null);
+        RobolectricUtil.runAllBackgroundAndUi();
+        return there[0];
+    }
+
+    // The clean-up reads every space's tabs: it runs as a tab goes, not at each save of a page or
+    // title that changed.
+    @Test
+    public void previewsAreCleanedUpOnlyWhenATabWent() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab a = w.tab("https://a1/", false);
+        w.restored(a, w.tab("https://a2/", false), w.tab("https://p/", true)).start();
+        assertFalse(strayIsThere());
+        putStray();
+        doReturn("Another title").when(a).getTitle();
+        w.shell.saveNow();
+        w.add(w.tab("https://a3/", false));
+        w.shell.saveNow();
+        assertTrue(strayIsThere());
+        w.close(List.of(a));
+        w.shell.saveNow();
+        assertFalse(strayIsThere());
+    }
+
+    // The tabs that go from spaces no window shows are cleaned up after too: archived there (on the
+    // timer, and with Archive now), closed on another device, and gone with their profile, though
+    // its window goes with it.
+    @Test
+    public void previewsAreCleanedUpAfterTabsNoWindowShows() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false)).start();
+        mArchive.archiveSaved = id -> 1;
+        assertFalse(strayIsThere());
+        putStray();
+        w.shell.archiveUnusedTabs();
+        assertFalse(strayIsThere());
+
+        putStray();
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.homeForTesting().scrollToSpace("c");
+        w.shell.onPanelAction(PagePanel.Action.ARCHIVE_NOW);
+        assertEquals(List.of("c"), mArchive.savedSpacesArchivedNow);
+        assertFalse(strayIsThere());
+
+        putStray();
+        LbPhoneShell.PINNED_TABS_SHELL.saveShownSpaces();
+        assertFalse(strayIsThere());
+
+        putStray();
+        doReturn(true).when(mProfiles).canDelete("Default");
+        assertTrue(LbPhoneShell.deleteProfile("Default"));
+        w.shell.destroy();
+        assertFalse(strayIsThere());
     }
 
     // The incognito tabs' page shows no space: its panel has no Archive now.

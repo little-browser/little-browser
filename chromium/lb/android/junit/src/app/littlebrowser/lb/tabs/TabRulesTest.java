@@ -6,6 +6,8 @@ package app.littlebrowser.lb.tabs;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
@@ -145,6 +147,14 @@ public class TabRulesTest {
                 .pageInput(contents);
         assertEquals(3, TabRules.pageInput(contents));
         verify(mNatives).pageInput(contents);
+    }
+
+    @Test
+    public void whetherAPageHasDrawnIsTheNativeSides() {
+        WebContents drawn = mock(WebContents.class);
+        doReturn(true).when(mNatives).hasPainted(drawn);
+        assertTrue(TabRules.hasPainted(drawn));
+        assertFalse(TabRules.hasPainted(mock(WebContents.class)));
     }
 
     // A Peek's tab change: each argument reaches its own native argument, in order, and the

@@ -262,8 +262,8 @@ Each step ends with its tests and docs, and is usable on a device.
    Archived tabs and Archive Now, with auto-archive. The cards' previews are ours (`TabPreviews`):
    Chromium's captures of the shown tab, saved under the tab's sync id, since Chromium's tab ids
    change with every space switch; Chromium's own thumbnail cache writes none to disk
-   (`no-thumbnails-on-disk.patch`), and deleting browsing data deletes them
-   (`tab-previews-cleared.patch`).
+   (`no-thumbnails-on-disk.patch`), and deleting browsing data, a site's data or pages from
+   history deletes them (`tab-previews-cleared.patch`).
 4. **Peek, little window, first run.** In place: the Peek sheet opening as a tab without
    reloading, the little window for links from other apps with its two toolbar actions, the
    search engine and password-manager questions, no reopening.

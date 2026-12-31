@@ -322,6 +322,11 @@ public final class SidebarSpaces {
         return sidebar instanceof SidebarSpaces ? (SidebarSpaces) sidebar : null;
     }
 
+    /** Whether it is on screen, listing the tabs beside the page. */
+    boolean isShown() {
+        return mRail.isShown();
+    }
+
     private SidebarSpaces(
             Activity activity,
             ViewGroup rail,

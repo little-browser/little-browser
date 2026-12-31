@@ -1,6 +1,20 @@
 # Little Browser (Android): Chromium's Java for browsing data depends on ours, for
-# app.littlebrowser.lb.tabs.TabPreviews (native half of tab-previews-cleared.patch).
+# app.littlebrowser.lb.tabs.TabPreviews, and history says which pages it deletes for their age
+# (native half of tab-previews-cleared.patch).
 
+diff --git a/chrome/browser/android/history/history_deletion_info.cc b/chrome/browser/android/history/history_deletion_info.cc
+--- a/chrome/browser/android/history/history_deletion_info.cc
++++ b/chrome/browser/android/history/history_deletion_info.cc
+@@ -26,7 +26,8 @@
+   return Java_HistoryDeletionInfo_create(
+       env, base::android::ToJavaArrayOfStrings(env, deleted_urls),
+       deletion_info->time_range().IsValid(),
+-      deletion_info->time_range().IsAllTime());
++      deletion_info->time_range().IsAllTime(),
++      deletion_info->is_from_expiration());  // Little Browser
+ }
+ 
+ DEFINE_JNI(HistoryDeletionInfo)
 diff --git a/chrome/browser/browsing_data/android/BUILD.gn b/chrome/browser/browsing_data/android/BUILD.gn
 --- a/chrome/browser/browsing_data/android/BUILD.gn
 +++ b/chrome/browser/browsing_data/android/BUILD.gn

@@ -4,6 +4,8 @@
 
 package app.littlebrowser.lb.tabs;
 
+import android.net.Uri;
+
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.jni_zero.CalledByNative;
@@ -205,6 +207,18 @@ public final class TabNames {
     /** Replaces the native side, for tests in other packages (the shell's). */
     public static void setNativesForTesting(Natives natives) {
         TabNamesJni.setInstanceForTesting(natives);
+    }
+
+    /**
+     * The site a card names under its title: a web page's host without "www.", or empty for the
+     * browser's own pages (a new tab, chrome:// pages) and anything without a host.
+     */
+    public static String siteOf(String url) {
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (host == null || !("http".equals(scheme) || "https".equals(scheme))) return "";
+        return host.startsWith("www.") ? host.substring(4) : host;
     }
 
     @NativeMethods

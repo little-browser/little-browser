@@ -23,6 +23,7 @@ import org.chromium.base.ApiCompatibilityUtils;
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.ResettersForTesting;
+import org.chromium.base.ThreadUtils;
 import org.chromium.base.Token;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
@@ -90,7 +91,7 @@ import java.util.function.Supplier;
 public class LbPhoneShell {
     private static final String ACTIVE_SPACE_PREF = "lb.active_space";
     private static final long SAVE_DELAY_MS = 1000;
-    // How long after a page loads its preview is taken, so it has drawn.
+    // How long after a tab is shown, or its page loads, its preview is taken, so it has drawn.
     private static final long PREVIEW_DELAY_MS = 1500;
     private static final Map<Activity, LbPhoneShell> sShells = new WeakHashMap<>();
 
@@ -174,7 +175,7 @@ public class LbPhoneShell {
     private final String mWindowProfile;
     // The ⋯ menu's Import bookmarks…, into this window's profile.
     private final ImportBookmarks mImportBookmarks;
-    private final Runnable mCaptureShown = () -> capturePreview(null);
+    private final Runnable mCaptureShown = this::captureUnlessListedBeside;
     // First run's questions for this window's profile, the search engine and then the password
     // manager, asked once the window has focus: after Chromium's first-run screens, which are an
     // activity of their own (docs/ux.md §12, On phones).
@@ -202,6 +203,7 @@ public class LbPhoneShell {
         boolean wasTyping = mTyping || isAddress(oldFocus);
         mTyping = typing;
         if (typing && !isAddress(oldFocus)) {
+            captureBeforeLeaving();
             // Begun before the window was made again (a theme change): what was typed is back too.
             boolean resumed = NewTabSearch.takeResumed(mActivity);
             boolean forNewTab =
@@ -304,8 +306,8 @@ public class LbPhoneShell {
         boolean pinnedGroupCollapsed;
         boolean asleep;
         boolean hidden;
-        // The id sync knows the tab by: from giveTabsSyncIds, or its record's;
-        // kept as the tab is pinned or unpinned.
+        // The id sync knows the tab by, and TabPreviews its picture: from giveTabsSyncIds, or its
+        // record's; kept as the tab is pinned or unpinned.
         String syncId = "";
         // When it was last shown (auto-archive): Chromium's timestamp once it is shown; until
         // then, for a tab made from a saved one, the saved tab's, or the later one its sync
@@ -320,6 +322,9 @@ public class LbPhoneShell {
     }
 
     private final Runnable mSave = this::saveNow;
+
+    /** The sync ids of the tabs saved last; null before the first save. */
+    private @Nullable Set<String> mSavedIds;
 
     private final TabObserver mTabObserver =
             new TabObserver() {
@@ -353,11 +358,7 @@ public class LbPhoneShell {
                 public void onPageLoadFinished(Tab tab, GURL url) {
                     extra(tab).asleep = false;
                     scheduleSave();
-                    // The shown page's preview, once it has drawn.
-                    if (tab == mSelector.getCurrentTab()) {
-                        mHandler.removeCallbacks(mCaptureShown);
-                        mHandler.postDelayed(mCaptureShown, PREVIEW_DELAY_MS);
-                    }
+                    if (tab == mSelector.getCurrentTab()) capturePreviewSoon();
                 }
             };
 
@@ -527,6 +528,13 @@ public class LbPhoneShell {
                         Tab tab, NavigationHandle navigation) {
                     updateSidebarToolbar();
                     updatePanel();
+                    // Going back, or on within the page, may load nothing. A page that keeps
+                    // changing its address (a map does, as it moves) doesn't put it off each time.
+                    if (navigation.hasCommitted()
+                            && !(navigation.isSameDocument()
+                                    && mHandler.hasCallbacks(mCaptureShown))) {
+                        capturePreviewSoon();
+                    }
                 }
 
                 @Override
@@ -551,6 +559,8 @@ public class LbPhoneShell {
             if (mShownTab != null) mShownTab.removeObserver(mShownTabObserver);
             mShownTab = tab;
             if (tab != null) tab.addObserver(mShownTabObserver);
+            // It may have loaded before it was shown. The other tab's isn't taken from this one.
+            capturePreviewSoon();
         }
         updateSidebarToolbar();
         updateLoadProgress(/* shownTabChanged= */ true);
@@ -701,7 +711,7 @@ public class LbPhoneShell {
         decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
         mSheets.addObserver(mSheetObserver);
         SpaceStore.addObserver(mSpacesObserver);
-        TabPreviews.get().setOnCleared(LbPhoneShell::refreshHomes);
+        TabPreviews.get().setOnDeleted(LbPhoneShell::refreshHomes);
         if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
         // The tab shown already, if any: its load and the sidebar's toolbar follow it.
         watchShownTab();
@@ -1451,7 +1461,10 @@ public class LbPhoneShell {
             syncIds[i] = tabs.get(i).syncId;
         }
         SpaceStore.writeWindowTabs(mSpaceId, tabIds, syncIds);
-        deletePreviewsLater();
+        // Most saves are of a page or a title that changed: no tab went.
+        Set<String> saved = new HashSet<>(Arrays.asList(syncIds));
+        if (mSavedIds == null || !saved.containsAll(mSavedIds)) deletePreviewsLater();
+        mSavedIds = saved;
         // The other windows' homes list these tabs too.
         refreshHomes();
     }
@@ -1560,7 +1573,10 @@ public class LbPhoneShell {
             archived += ArchiveStore.archiveSavedTabs(space.id);
         }
         archiveTabs(/* now= */ false);
-        if (archived > 0) refreshHomes();
+        if (archived > 0) {
+            deletePreviewsLater();
+            refreshHomes();
+        }
     }
 
     /** Every window's home, where it is up, lists the spaces' tabs again. */
@@ -1583,6 +1599,7 @@ public class LbPhoneShell {
             owner.archiveOwnTabsNow();
         } else if (!windowRestoring(space)) {
             ArchiveStore.archiveSavedTabsNow(space);
+            deletePreviewsLater();
         }
         refreshHomes();
     }
@@ -2027,6 +2044,7 @@ public class LbPhoneShell {
         SpaceStore.removeOfProfile(dir);
         Profiles.delete(dir);
         changedEverywhere();
+        deletePreviewsLater();
         return true;
     }
 
@@ -2546,6 +2564,9 @@ public class LbPhoneShell {
                 @Override
                 public void saveShownSpaces() {
                     for (LbPhoneShell shell : new ArrayList<>(sShells.values())) shell.saveNow();
+                    // Sync saves the spaces' tabs next, also of those no window shows: one may
+                    // have closed on another device.
+                    deletePreviewsLater();
                 }
 
                 @Override
@@ -3104,34 +3125,77 @@ public class LbPhoneShell {
         mAllTabs.show(
                 Home.showsFor(isPhone(), mSelector.isIncognitoSelected(), isShownNewTabPage()));
         // The page just left is the one whose preview is most likely out of date.
-        capturePreview(
-                () -> {
-                    if (mAllTabs != null) mAllTabs.refresh();
-                });
+        capturePreview();
+    }
+
+    /** The shown tab's preview is taken in a while, once its page has drawn. */
+    private void capturePreviewSoon() {
+        mHandler.removeCallbacks(mCaptureShown);
+        mHandler.postDelayed(mCaptureShown, PREVIEW_DELAY_MS);
     }
 
     /**
-     * Captures the shown tab's preview (TabPreviews), then runs {@code then} (on success only). An
-     * incognito tab has none, nor does a blank one.
+     * What is opening may show another tab or space, and a tab that is hidden or closed can't be
+     * captured any more: its preview is taken now. Home, if it is up, took it as it opened.
      */
-    void capturePreview(@Nullable Runnable then) {
+    private void captureBeforeLeaving() {
+        if (mAllTabs == null || !mAllTabs.isShown()) captureUnlessListedBeside();
+    }
+
+    /**
+     * Pictures of pages are for home's cards: while a tablet's sidebar lists the tabs, which shows
+     * none, only home opening takes one.
+     */
+    private void captureUnlessListedBeside() {
+        SidebarSpaces sidebar = SidebarSpaces.of(mActivity);
+        if (sidebar == null || !sidebar.isShown()) capturePreview();
+    }
+
+    /**
+     * Captures the shown tab's preview (TabPreviews); home, where it is up, shows it. An incognito
+     * tab has none, nor does a blank one, and a tab that shows no page of its own right now (still
+     * blank, an error) keeps the one it has.
+     */
+    void capturePreview() {
         Tab tab = mSelector.getCurrentTab();
         TabContentManager previews = mPreviews.get();
         if (!mRestored || tab == null || previews == null || tab.isIncognitoBranded()) return;
-        String url = tab.getUrl().getSpec();
-        if (SpaceStore.isBlankUrl(url)) return;
+        String url = drawnPage(tab);
+        if (url.isEmpty() || SpaceStore.isBlankUrl(url)) return;
         // A tab just opened has no id of its own until the space is saved.
         giveTabsSyncIds();
-        String key = SpaceTabs.previewKey(mSpaceId, info(tab, /* active= */ true));
+        String id = extra(tab).syncId;
+        String site = TabNames.siteOf(url);
+        int deletions = TabPreviews.get().deletions();
         previews.cacheTabThumbnailWithCallback(
                 tab,
                 /* returnBitmap= */ true,
                 bitmap -> {
-                    // Closed meanwhile: its preview went with it.
-                    if (bitmap == null || tab.isDestroyed()) return;
-                    TabPreviews.get().put(key, TabInfo.siteOf(url), bitmap);
-                    if (then != null) then.run();
+                    // It may have taken seconds. The tab closed meanwhile, and its preview with
+                    // it; browsing data was deleted; or the tab went on to another site, and
+                    // which of the two the picture is of can't be told.
+                    if (bitmap == null
+                            || tab.isDestroyed()
+                            || deletions != TabPreviews.get().deletions()
+                            || !site.equals(TabNames.siteOf(drawnPage(tab)))) {
+                        return;
+                    }
+                    TabPreviews.get().put(id, site, bitmap);
+                    refreshHomes();
                 });
+    }
+
+    /**
+     * The address of the page {@code tab} has drawn; empty if it shows none: it isn't loaded or
+     * hasn't drawn yet, or shows an error or that the page crashed. Not the tab's own address,
+     * which is that of a page typed in as soon as it starts loading, the last one still drawn.
+     */
+    private static String drawnPage(Tab tab) {
+        WebContents contents = tab.getWebContents();
+        if (contents == null || tab.isShowingCustomView() || tab.isShowingErrorPage()) return "";
+        // Chromium's own pages (its bookmarks, say) are views, there at once.
+        if (!tab.isNativePage() && !TabRules.hasPainted(contents)) return "";
+        return contents.getLastCommittedUrl().getSpec();
     }
 
     /**
@@ -3597,7 +3661,7 @@ public class LbPhoneShell {
         state.domain =
                 mSidebarToolbar != null
                         ? mSidebarToolbar.address().toString()
-                        : TabInfo.siteOf(url);
+                        : TabNames.siteOf(url);
         state.secure =
                 tab.getWebContents() != null
                         && org.chromium.components.security_state.SecurityStateModel
@@ -4276,6 +4340,7 @@ public class LbPhoneShell {
 
     private boolean showSpaces() {
         if (!mRestored) return false;
+        captureBeforeLeaving();
         new SpacesSheet(mActivity, this, mSheets, mDialogs).show();
         return true;
     }
@@ -4350,23 +4415,23 @@ public class LbPhoneShell {
     }
 
     /**
-     * The page preview of {@code tab} of space {@code spaceId}, open or saved (docs/ux.md §10:
-     * cards with page previews); null when there is none yet.
+     * The page preview of {@code tab}, open or saved (docs/ux.md §10: cards with page previews);
+     * null when there is none yet.
      */
-    void loadPreview(String spaceId, TabInfo tab, Callback<@Nullable Bitmap> callback) {
-        TabPreviews.get()
-                .load(SpaceTabs.previewKey(spaceId, tab), TabInfo.siteOf(tab.url), callback);
+    void loadPreview(TabInfo tab, Callback<@Nullable Bitmap> callback) {
+        TabPreviews.get().load(tab.syncId, TabNames.siteOf(tab.url), callback);
     }
 
-    private final Runnable mDeletePreviews = LbPhoneShell::deletePreviewsOfClosedTabs;
+    private static final Runnable sDeletePreviews = LbPhoneShell::deletePreviewsOfClosedTabs;
 
     /**
      * Tabs may have closed: their previews go, once whatever is changing the spaces and their tabs
-     * is done.
+     * is done. The app's, not a window's: a window may be going with them.
      */
-    private void deletePreviewsLater() {
-        mHandler.removeCallbacks(mDeletePreviews);
-        mHandler.post(mDeletePreviews);
+    private static void deletePreviewsLater() {
+        Handler handler = ThreadUtils.getUiThreadHandler();
+        handler.removeCallbacks(sDeletePreviews);
+        handler.post(sDeletePreviews);
     }
 
     /**
@@ -4376,16 +4441,12 @@ public class LbPhoneShell {
     private static void deletePreviewsOfClosedTabs() {
         Set<String> kept = new HashSet<>();
         for (Space space : SpaceStore.spaces()) {
-            for (TabInfo tab : SpaceTabs.fromSaved(SpaceStore.tabs(space.id))) {
-                kept.add(SpaceTabs.previewKey(space.id, tab));
-            }
+            kept.addAll(List.of(SpaceStore.tabSyncIds(space.id)));
         }
         // What the windows show may not be saved yet.
         for (LbPhoneShell shell : sShells.values()) {
             if (!shell.mRestored || shell.mModelsGone) continue;
-            for (TabInfo tab : shell.snapshot()) {
-                kept.add(SpaceTabs.previewKey(shell.mSpaceId, tab));
-            }
+            for (TabInfo tab : shell.snapshot()) kept.add(tab.syncId);
         }
         TabPreviews.get().keepOnly(kept);
     }
@@ -4560,7 +4621,7 @@ public class LbPhoneShell {
         // its deleted spaces (lb::ArchiveOfProfile).
         List<ArchiveStore.Entry> archive = ArchiveStore.readForProfile(mWindowProfile);
         for (ArchiveStore.Entry entry : SearchTabs.pickArchived(query, archive)) {
-            String host = TabInfo.siteOf(entry.url);
+            String host = TabNames.siteOf(entry.url);
             if (host.isEmpty()) host = entry.url;
             String[] ids = ArchiveStore.rowIds(archive, entry.row);
             rows.add(

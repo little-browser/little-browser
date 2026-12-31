@@ -4,8 +4,6 @@
 
 package app.littlebrowser.lb.shell;
 
-import android.net.Uri;
-
 import org.chromium.build.annotations.NullMarked;
 
 import app.littlebrowser.lb.tabs.TabNames;
@@ -71,18 +69,6 @@ public final class TabInfo {
 
     public boolean inGroup() {
         return !groupId.isEmpty();
-    }
-
-    /**
-     * The site a card names under its title: a web page's host without "www.", or empty for the
-     * browser's own pages (a new tab, chrome:// pages) and anything without a host.
-     */
-    public static String siteOf(String url) {
-        Uri uri = Uri.parse(url);
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        if (host == null || !("http".equals(scheme) || "https".equals(scheme))) return "";
-        return host.startsWith("www.") ? host.substring(4) : host;
     }
 
     @Override

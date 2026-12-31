@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 
 import androidx.annotation.VisibleForTesting;
+import androidx.core.util.AtomicFile;
 
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
@@ -18,6 +19,7 @@ import org.chromium.base.task.SequencedTaskRunner;
 import org.chromium.base.task.TaskTraits;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -26,8 +28,10 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -38,10 +42,11 @@ import java.util.Set;
  * in the app's own storage and in no backup, so that a tab that isn't loaded (after a restart, in
  * another space) has its picture. Incognito tabs have none.
  *
- * <p>A tab is named by a key that stays its own across restarts (SpaceTabs.previewKey). Its
+ * <p>A tab is named by its sync id, which stays its own across restarts and space switches. Its
  * picture is of a page of one site, and is only shown for a page of that site: sync may have taken
- * a tab that isn't loaded elsewhere. A picture goes with its tab ({@link #keepOnly}), and all go
- * when browsing data is deleted ({@link #clear}, tab-previews-cleared.patch).
+ * a tab that isn't loaded elsewhere. A picture goes with its tab ({@link #keepOnly}), and with the
+ * browsing data it shows: all of them as history, cache or site data is deleted, a site's as that
+ * site's data or a page of it is (tab-previews-cleared.patch).
  *
  * <p>UI thread only; the files are used in order, one at a time, on a background sequence.
  */
@@ -50,8 +55,9 @@ public final class TabPreviews {
     /** How many previews are kept in memory: a few screens of cards. */
     public static final int CAPACITY = 24;
 
-    // A file's picture covers a card without being enlarged (home's cards are half a phone wide
-    // and AllTabsView.CARD_PREVIEW_DP high), and shows no more of a tall page than a card may.
+    // A file's picture is no larger than covers a card (home's cards are half a phone wide and
+    // AllTabsView.CARD_PREVIEW_DP high), which Chromium's captures of a phone's pages aren't, only
+    // a tablet's; and it shows no more of a tall page than a card may.
     private static final int COVERS_WIDTH = 600;
     private static final int COVERS_HEIGHT = 500;
     private static final float TALLEST = 1.25f;
@@ -77,10 +83,16 @@ public final class TabPreviews {
     /** The tabs the files were last checked against; null once one was written since. */
     private @Nullable Set<String> mFilesKeptFor;
 
-    /** Counts {@link #clear}, so that a picture read before it isn't shown after. */
-    private int mCleared;
+    /** The sites whose pictures {@link #deleteSites} is about to delete. */
+    private final Set<String> mSitesToDelete = new HashSet<>();
 
-    private @Nullable Runnable mOnCleared;
+    /**
+     * Counts the times pictures were deleted with browsing data, so that one read or asked for
+     * before isn't shown or kept after.
+     */
+    private int mDeletions;
+
+    private @Nullable Runnable mOnDeleted;
 
     @VisibleForTesting
     TabPreviews() {}
@@ -97,9 +109,9 @@ public final class TabPreviews {
         sInstance = null;
     }
 
-    /** {@code onCleared} runs once the previews are deleted with browsing data: home shows them. */
-    public void setOnCleared(Runnable onCleared) {
-        mOnCleared = onCleared;
+    /** {@code onDeleted} runs once pictures were deleted with browsing data: home shows them. */
+    public void setOnDeleted(Runnable onDeleted) {
+        mOnDeleted = onDeleted;
     }
 
     /**
@@ -123,7 +135,7 @@ public final class TabPreviews {
             got.onResult(pictureOf(known, site));
             return;
         }
-        int cleared = mCleared;
+        int deletions = mDeletions;
         mFiles.execute(
                 () -> {
                     File file = file(tab, site);
@@ -134,7 +146,7 @@ public final class TabPreviews {
                             TaskTraits.UI_DEFAULT,
                             () -> {
                                 boolean captured = mMemory.containsKey(tab);
-                                if (!captured && saved != null && cleared == mCleared) {
+                                if (!captured && saved != null && deletions == mDeletions) {
                                     mMemory.put(tab, new Preview(site, saved));
                                 }
                                 got.onResult(pictureOf(mMemory.get(tab), site));
@@ -144,6 +156,14 @@ public final class TabPreviews {
 
     private static @Nullable Bitmap pictureOf(@Nullable Preview preview, String site) {
         return preview != null && preview.site.equals(site) ? preview.picture : null;
+    }
+
+    /**
+     * How often pictures were deleted with browsing data: a picture asked for before the last
+     * time, and only here after, isn't to be kept.
+     */
+    public int deletions() {
+        return mDeletions;
     }
 
     /** Deletes the pictures of every tab but {@code tabs}: the others have closed. */
@@ -160,12 +180,71 @@ public final class TabPreviews {
                 });
     }
 
-    /** Deletes every picture. */
-    public void clear() {
+    /**
+     * Browsing data of {@code types} (BrowsingDataType) is being deleted, whatever its time period:
+     * the pictures show what was visited, and are taken again as the tabs are shown. Not when
+     * Chromium itself deletes its cache, as it does when the phone's language changes.
+     */
+    public void onBrowsingDataDeleted(int[] types, boolean byUser) {
+        if (!byUser) return;
+        for (int type : types) {
+            if (type == BrowsingDataType.HISTORY
+                    || type == BrowsingDataType.CACHE
+                    || type == BrowsingDataType.SITE_DATA) {
+                deleteAll();
+                return;
+            }
+        }
+    }
+
+    /** The data of the site with {@code host} is being deleted, in Site settings or the like. */
+    public void onSiteDataDeleted(@Nullable String host) {
+        if (host != null) deleteSites(List.of(TabNames.siteOf("https://" + host)));
+    }
+
+    /**
+     * The pages with {@code urls} were deleted from history, here or on another synced device;
+     * {@code allTime} with none: every page. {@code expired}: for their age, which history does by
+     * itself, and which says nothing of a site's other pages.
+     */
+    public void onHistoryDeleted(String[] urls, boolean allTime, boolean expired) {
+        if (expired) return;
+        if (allTime && urls.length == 0) {
+            deleteAll();
+            return;
+        }
+        List<String> sites = new ArrayList<>(urls.length);
+        for (String url : urls) sites.add(TabNames.siteOf(url));
+        deleteSites(sites);
+    }
+
+    private void deleteAll() {
         mMemory.clear();
-        mCleared++;
+        mDeletions++;
         mFiles.execute(() -> deleteFiles(name -> true));
-        if (mOnCleared != null) mOnCleared.run();
+        if (mOnDeleted != null) mOnDeleted.run();
+    }
+
+    /** Deletes the pictures of {@code sites}, at once for all that are deleted together. */
+    private void deleteSites(List<String> sites) {
+        boolean due = !mSitesToDelete.isEmpty();
+        mSitesToDelete.addAll(sites);
+        if (due || mSitesToDelete.isEmpty()) return;
+        PostTask.postTask(
+                TaskTraits.UI_DEFAULT,
+                () -> {
+                    Set<String> deleted = new HashSet<>(mSitesToDelete);
+                    mSitesToDelete.clear();
+                    mMemory.values().removeIf(preview -> deleted.contains(preview.site));
+                    mDeletions++;
+                    mFiles.execute(
+                            () -> {
+                                Set<String> names = new HashSet<>();
+                                for (String site : deleted) names.add(nameOf(site));
+                                deleteFiles(name -> names.contains(siteIn(name)));
+                            });
+                    if (mOnDeleted != null) mOnDeleted.run();
+                });
     }
 
     // ------------------------------------------------------------------ files, in the background
@@ -190,15 +269,20 @@ public final class TabPreviews {
         File dir = file.getParentFile();
         if (dir == null || !(dir.isDirectory() || dir.mkdirs())) return;
         // Whole or not at all: the app may end at any time.
-        File unfinished = new File(dir, file.getName() + ".new");
-        boolean written;
-        try (FileOutputStream out = new FileOutputStream(unfinished)) {
+        AtomicFile whole = new AtomicFile(file);
+        boolean written = false;
+        try {
+            FileOutputStream out = whole.startWrite();
             written = shrink(picture).compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out);
+            if (written) {
+                whole.finishWrite(out);
+            } else {
+                // No room left: the picture is in memory, for as long as the app runs.
+                whole.failWrite(out);
+            }
         } catch (IOException e) {
-            // No room left: the picture is in memory, for as long as the app runs.
-            written = false;
+            // Nor can a file be made.
         }
-        written = written && unfinished.renameTo(file);
         // The tab's older picture, of another site or that couldn't be replaced, is out of date.
         String name = nameOf(tab);
         String current = written ? file.getName() : "";
@@ -223,6 +307,14 @@ public final class TabPreviews {
     private static String tabIn(String name) {
         int end = name.indexOf('-');
         return end < 0 ? "" : name.substring(0, end);
+    }
+
+    /** The site's part of file name {@code name}, as {@link #nameOf} makes it. */
+    private static String siteIn(String name) {
+        // Also of a file the app ended in the middle of writing, which has an ending more.
+        int start = name.indexOf('-');
+        int end = name.indexOf('.', start + 1);
+        return start < 0 || end < 0 ? "" : name.substring(start + 1, end);
     }
 
     /** {@code key}, which another device may have made up, as a part of a file name. */

@@ -25,6 +25,7 @@ import org.chromium.build.annotations.Nullable;
 
 import app.littlebrowser.lb.spaces.ArchiveStore;
 import app.littlebrowser.lb.spaces.ArchiveStore.Entry;
+import app.littlebrowser.lb.tabs.TabNames;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -103,7 +104,7 @@ final class ArchivedTabsScreen {
             String[] ids = ArchiveStore.rowIds(archive, first.row);
             String title =
                     first.inGroup() ? groupTitle(context, first, ids.length) : first.displayTitle;
-            String where = first.inGroup() ? first.displayTitle : TabInfo.siteOf(first.url);
+            String where = first.inGroup() ? first.displayTitle : TabNames.siteOf(first.url);
             if (where.isEmpty()) where = first.url;
             String space = spaceNames.get(first.space);
             String subtitle =

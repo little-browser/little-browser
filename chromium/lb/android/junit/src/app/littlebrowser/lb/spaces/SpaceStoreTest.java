@@ -140,6 +140,13 @@ public class SpaceStoreTest {
     }
 
     @Test
+    public void aSpacesSyncIdsComeAlone() {
+        doReturn(new String[] {"s1", ""}).when(mNatives).tabSyncIds("a");
+        assertArrayEquals(new String[] {"s1", ""}, SpaceStore.tabSyncIds("a"));
+        verify(mNatives, never()).tabUrls(anyString());
+    }
+
+    @Test
     public void dropIndexIsTheNativeRule() {
         int[] centres = {10, 30, 50};
         doReturn(2).when(mNatives).dropIndex(centres, 0, 55);

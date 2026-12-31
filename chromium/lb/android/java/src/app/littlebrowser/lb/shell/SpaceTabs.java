@@ -215,16 +215,6 @@ public final class SpaceTabs {
         return kept;
     }
 
-    /**
-     * What {@code tab} of space {@code spaceId} has its preview by (TabPreviews), the same open or
-     * saved: its sync id, which stays its own across restarts and space switches, or, for a pinned
-     * tab without one, its space and link. Empty for a today tab without one: a blank tab.
-     */
-    public static String previewKey(String spaceId, TabInfo tab) {
-        if (!tab.syncId.isEmpty()) return tab.syncId;
-        return tab.pinned ? spaceId + " " + pinnedLink(tab.url, tab.custom) : "";
-    }
-
     /** The link a pinned tab is synced by: its pinned link, else its address. */
     public static String pinnedLink(String url, TabNames.Custom custom) {
         return custom.pinnedUrl.isEmpty() ? url : custom.pinnedUrl;

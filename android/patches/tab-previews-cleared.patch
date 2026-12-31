@@ -1,7 +1,79 @@
-# Little Browser (Android): deleting history, cache or site data deletes the saved pictures of tabs'
-# pages (app.littlebrowser.lb.tabs.TabPreviews, docs/ux.md §10) too. Every screen that deletes
-# browsing data does it through this bridge.
+# Little Browser (Android): deleting browsing data deletes the saved pictures of tabs' pages
+# (app.littlebrowser.lb.tabs.TabPreviews, docs/ux.md §10) too, which decides which. Three places
+# hear of it all: the bridge every screen that deletes browsing data uses; Website, for the data of
+# one site or of all in Site settings, page info and Android's own settings; and the history
+# service's deletions, for pages deleted in History, in the address's suggestions or on another
+# synced device.
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionBridge.java b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionBridge.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionBridge.java
+@@ -18,6 +18,8 @@
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileKeyedMap;
+ 
++import app.littlebrowser.lb.tabs.TabPreviews;
++
+ /** The JNI bridge for Android to receive notifications about history deletions. */
+ @NullMarked
+ public class HistoryDeletionBridge implements Destroyable {
+@@ -65,6 +67,12 @@
+     @VisibleForTesting
+     void onURLsDeleted(HistoryDeletionInfo historyDeletionInfo) {
+         for (Observer observer : mObservers) observer.onURLsDeleted(historyDeletionInfo);
++        // Little Browser: home's pictures of those sites' pages go too.
++        TabPreviews.get()
++                .onHistoryDeleted(
++                        historyDeletionInfo.getDeletedURLs(),
++                        historyDeletionInfo.isTimeRangeForAllTime(),
++                        historyDeletionInfo.isFromExpiration());
+     }
+ 
+     @NativeMethods
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionInfo.java b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionInfo.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionInfo.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryDeletionInfo.java
+@@ -18,18 +18,27 @@
+     private final String[] mDeletedURLs;
+     private final boolean mIsTimeRangeValid;
+     private final boolean mIsTimeRangeForAllTime;
++    private final boolean mIsFromExpiration;  // Little Browser
+ 
+     @CalledByNative
+     private static HistoryDeletionInfo create(
+-            String[] deletedURLs, boolean isTimeRangeValid, boolean isTimeRangeForAllTime) {
+-        return new HistoryDeletionInfo(deletedURLs, isTimeRangeValid, isTimeRangeForAllTime);
++            String[] deletedURLs,
++            boolean isTimeRangeValid,
++            boolean isTimeRangeForAllTime,
++            boolean isFromExpiration) {
++        return new HistoryDeletionInfo(
++                deletedURLs, isTimeRangeValid, isTimeRangeForAllTime, isFromExpiration);
+     }
+ 
+     HistoryDeletionInfo(
+-            String[] deletedURLs, boolean isTimeRangeValid, boolean isTimeRangeForAllTime) {
++            String[] deletedURLs,
++            boolean isTimeRangeValid,
++            boolean isTimeRangeForAllTime,
++            boolean isFromExpiration) {
+         mDeletedURLs = deletedURLs;
+         mIsTimeRangeValid = isTimeRangeValid;
+         mIsTimeRangeForAllTime = isTimeRangeForAllTime;
++        mIsFromExpiration = isFromExpiration;
+     }
+ 
+     /**
+@@ -52,4 +61,9 @@
+     public boolean isTimeRangeForAllTime() {
+         return mIsTimeRangeForAllTime;
+     }
++
++    /** Little Browser: whether history deleted them by itself, for their age. */
++    public boolean isFromExpiration() {
++        return mIsFromExpiration;
++    }
+ }
 diff --git a/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java b/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
 --- a/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
 +++ b/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
@@ -14,20 +86,34 @@ diff --git a/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/b
  /**
   * Communicates between ClearBrowsingData, ImportantSitesUtils (C++) and ClearBrowsingDataFragment
   * (Java UI).
-@@ -118,6 +120,16 @@
+@@ -118,6 +120,9 @@
              @TimePeriod int timePeriod,
              String[] excludedDomains,
              String @Nullable [] ignoredDomains) {
-+        // Little Browser: the pictures of pages on home's tab cards show what was visited, whatever
-+        // the time period: they are taken again as the tabs are shown.
-+        for (int type : dataTypes) {
-+            if (type == BrowsingDataType.HISTORY
-+                    || type == BrowsingDataType.CACHE
-+                    || type == BrowsingDataType.SITE_DATA) {
-+                TabPreviews.get().clear();
-+                break;
-+            }
-+        }
++        // Little Browser: and home's pictures of pages. Every screen that deletes browsing data
++        // waits to hear that it is done; Chromium's own clearing of its cache doesn't.
++        TabPreviews.get().onBrowsingDataDeleted(dataTypes, /* byUser= */ listener != null);
          BrowsingDataBridgeJni.get()
                  .clearBrowsingData(
                          mProfile, listener, dataTypes, timePeriod, excludedDomains, ignoredDomains);
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/Website.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/Website.java
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/Website.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/Website.java
+@@ -23,6 +23,8 @@
+ import org.chromium.components.url_formatter.UrlFormatter;
+ import org.chromium.content_public.browser.BrowserContextHandle;
+ import org.chromium.url.GURL;
++
++import app.littlebrowser.lb.tabs.TabPreviews;
+ 
+ import java.util.ArrayList;
+ import java.util.Collection;
+@@ -504,6 +506,8 @@
+     public void clearAllStoredData(
+             SiteSettingsDelegate siteSettingsDelegate, final StoredDataClearedCallback callback) {
+         var browserContextHandle = siteSettingsDelegate.getBrowserContextHandle();
++        // Little Browser: and home's pictures of its pages.
++        TabPreviews.get().onSiteDataDeleted(getAddress().getHost());
+ 
+         if (siteSettingsDelegate.isBrowsingDataModelFeatureEnabled()) {
+             siteSettingsDelegate.getBrowsingDataModel(

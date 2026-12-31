@@ -35,16 +35,4 @@ public class TabInfoTest {
         tab.groupId = "g";
         assertTrue(tab.inGroup());
     }
-
-    @Test
-    public void aCardNamesTheSiteOfWebPagesOnly() {
-        assertEquals("kp.ru", TabInfo.siteOf("https://www.kp.ru/daily/"));
-        assertEquals("news.example.com", TabInfo.siteOf("http://news.example.com/a?b"));
-        assertEquals("wwwx.org", TabInfo.siteOf("https://wwwx.org/"));
-        // The browser's own pages have no site: no "newtab" under a new tab's title.
-        assertEquals("", TabInfo.siteOf("chrome-native://newtab/"));
-        assertEquals("", TabInfo.siteOf("chrome://settings"));
-        assertEquals("", TabInfo.siteOf("about:blank"));
-        assertEquals("", TabInfo.siteOf(""));
-    }
 }

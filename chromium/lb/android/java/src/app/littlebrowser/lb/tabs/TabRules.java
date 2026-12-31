@@ -170,6 +170,14 @@ public final class TabRules {
         return TabRulesJni.get().pageInput(contents);
     }
 
+    /**
+     * Whether the page {@code contents} shows has drawn something of its own yet: false while a
+     * tab just brought up, or a page just gone to, is still blank.
+     */
+    public static boolean hasPainted(WebContents contents) {
+        return TabRulesJni.get().hasPainted(contents);
+    }
+
     /** Replaces the native side, for tests in other packages (the shell's). */
     public static void setNativesForTesting(Natives natives) {
         TabRulesJni.setInstanceForTesting(natives);
@@ -192,6 +200,8 @@ public final class TabRules {
         int chooseTabToShow(boolean[] asleep, long[] lastFocused, boolean[] inCollapsedGroup);
 
         int pageInput(WebContents contents);
+
+        boolean hasPainted(WebContents contents);
 
         int peekTabAction(boolean tabInWindow, boolean tabShown, boolean peekShown);
     }

@@ -6,6 +6,7 @@ package app.littlebrowser.lb.tabs;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -22,6 +23,7 @@ import org.robolectric.annotation.GraphicsMode;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.test.BaseRobolectricTestRunner;
 import org.chromium.base.test.RobolectricUtil;
+import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
 
 import java.io.File;
 import java.io.IOException;
@@ -153,14 +155,15 @@ public class TabPreviewsTest {
     @Test
     public void aClosedTabsPictureGoes() throws IOException {
         mPreviews.put("t1", SITE, picture(Color.RED));
-        mPreviews.put("t2", SITE, picture(Color.GREEN));
         File left = new File(dir(), files().get(0).getName() + ".new");
         assertTrue(left.createNewFile());
+        mPreviews.put("t2", SITE, picture(Color.GREEN));
         File other = new File(dir(), "leftover");
         assertTrue(other.createNewFile());
         mPreviews.keepOnly(Set.of("t2", "t3"));
         assertNull(load("t1", SITE));
         assertNotNull(load("t2", SITE));
+        assertFalse(left.exists());
         assertFalse(other.exists());
         restart();
         assertNull(load("t1", SITE));
@@ -186,17 +189,89 @@ public class TabPreviewsTest {
         mPreviews.put("t2", SITE, picture(Color.GREEN));
         restart();
         int[] told = {0};
-        mPreviews.setOnCleared(() -> told[0]++);
+        mPreviews.setOnDeleted(() -> told[0]++);
         assertNotNull(load("t2", SITE));
         List<Bitmap> got = new ArrayList<>();
         mPreviews.load("t1", SITE, got::add);
-        mPreviews.clear();
+        int before = mPreviews.deletions();
+        mPreviews.onBrowsingDataDeleted(new int[] {BrowsingDataType.HISTORY}, /* byUser= */ true);
         assertEquals(1, told[0]);
+        assertNotEquals(before, mPreviews.deletions());
         RobolectricUtil.runAllBackgroundAndUi();
         assertEquals(1, got.size());
         assertNull(got.get(0));
         assertNull(load("t1", SITE));
         assertNull(load("t2", SITE));
+        assertTrue(files().isEmpty());
+    }
+
+    // What shows where someone was takes them along: history, cached images, site data. Nothing
+    // else does, nor Chromium's own clearing of its cache (the phone's language changed).
+    @Test
+    public void whichBrowsingDataTakesThemAlong() {
+        int[] takes = {BrowsingDataType.HISTORY, BrowsingDataType.CACHE, BrowsingDataType.SITE_DATA};
+        for (int type : takes) {
+            mPreviews.put("t1", SITE, picture(Color.RED));
+            mPreviews.onBrowsingDataDeleted(new int[] {type}, /* byUser= */ false);
+            mPreviews.onBrowsingDataDeleted(
+                    new int[] {BrowsingDataType.FORM_DATA, BrowsingDataType.SITE_SETTINGS},
+                    /* byUser= */ true);
+            assertNotNull(load("t1", SITE));
+            assertEquals(1, files().size());
+            mPreviews.onBrowsingDataDeleted(
+                    new int[] {BrowsingDataType.FORM_DATA, type}, /* byUser= */ true);
+            assertNull(load("t1", SITE));
+            assertTrue(files().isEmpty());
+        }
+    }
+
+    // A site's data deleted: its pictures go, in memory and on the device, one being read too, and
+    // no other site's. Many sites deleted together redraw home once.
+    @Test
+    public void deletingASitesDataDeletesItsPictures() throws IOException {
+        mPreviews.put("t1", SITE, picture(Color.RED));
+        mPreviews.put("t2", "other.example", picture(Color.GREEN));
+        mPreviews.put("t3", SITE, picture(Color.RED));
+        restart();
+        int[] told = {0};
+        mPreviews.setOnDeleted(() -> told[0]++);
+        for (File file : files()) assertTrue(new File(file.getPath() + ".new").createNewFile());
+        assertNotNull(load("t3", SITE));
+        List<Bitmap> got = new ArrayList<>();
+        mPreviews.load("t1", SITE, got::add);
+        mPreviews.onSiteDataDeleted("www." + SITE);
+        mPreviews.onSiteDataDeleted("third.example");
+        mPreviews.onSiteDataDeleted(null);
+        RobolectricUtil.runAllBackgroundAndUi();
+        assertEquals(1, told[0]);
+        assertNull(load("t1", SITE));
+        assertNull(load("t3", SITE));
+        // The other site's, and what a write the app ended in left of it.
+        assertEquals(2, files().size());
+        restart();
+        assertNull(load("t1", SITE));
+        assertColor(Color.GREEN, load("t2", "other.example"));
+    }
+
+    // Pages deleted from history take the pictures of their sites along, and all of history every
+    // picture; pages history drops for their age, none.
+    @Test
+    public void deletingPagesFromHistoryDeletesTheirSitesPictures() {
+        mPreviews.put("t1", SITE, picture(Color.RED));
+        mPreviews.put("t2", "other.example", picture(Color.GREEN));
+        String[] page = {"https://" + SITE + "/a?b"};
+        mPreviews.onHistoryDeleted(page, /* allTime= */ false, /* expired= */ true);
+        RobolectricUtil.runAllBackgroundAndUi();
+        assertNotNull(load("t1", SITE));
+        mPreviews.onHistoryDeleted(new String[0], /* allTime= */ false, /* expired= */ false);
+        RobolectricUtil.runAllBackgroundAndUi();
+        assertNotNull(load("t1", SITE));
+        mPreviews.onHistoryDeleted(page, /* allTime= */ true, /* expired= */ false);
+        RobolectricUtil.runAllBackgroundAndUi();
+        assertNull(load("t1", SITE));
+        assertNotNull(load("t2", "other.example"));
+        mPreviews.onHistoryDeleted(new String[0], /* allTime= */ true, /* expired= */ false);
+        assertNull(load("t2", "other.example"));
         assertTrue(files().isEmpty());
     }
 

@@ -4,7 +4,7 @@
 
 // The native side of app.littlebrowser.lb.tabs.TabRules: lb-core's tab rules through their C++
 // binding (lb/core_bridge/tabs.rs), which only converts types. The rules are tested in lb-core;
-// PageInput reads the page state they take.
+// PageInput reads the page state they take, and HasPainted what Chromium's Java can't tell.
 
 #include <jni.h>
 
@@ -115,6 +115,12 @@ static int32_t JNI_TabRules_PageInput(JNIEnv* env, const JavaRef<jobject>& java_
     input |= 2;
   }
   return input;
+}
+
+// Whether the page shown has drawn something of its own, since it was navigated to.
+static bool JNI_TabRules_HasPainted(JNIEnv* env, const JavaRef<jobject>& java_contents) {
+  content::WebContents* contents = content::WebContents::FromJavaWebContents(java_contents);
+  return contents && contents->CompletedFirstVisuallyNonEmptyPaint();
 }
 
 }  // namespace lb

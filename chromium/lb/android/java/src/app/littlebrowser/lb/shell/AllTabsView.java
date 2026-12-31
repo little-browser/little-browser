@@ -1352,7 +1352,7 @@ final class AllTabsView {
             FrameLayout frame = new FrameLayout(context);
             frame.setBackgroundColor(colors().previewFrame);
             TextView initial =
-                    text(context, previewInitial(TabInfo.siteOf(tab.url), titleOf(tab)), 28);
+                    text(context, previewInitial(TabNames.siteOf(tab.url), titleOf(tab)), 28);
             initial.setGravity(Gravity.CENTER);
             initial.setTextColor(ink(0x66));
             initial.setTag("initial");
@@ -1363,7 +1363,6 @@ final class AllTabsView {
                 TopCropImageView preview = new TopCropImageView(context);
                 frame.addView(preview, new FrameLayout.LayoutParams(match(), match()));
                 mShell.loadPreview(
-                        mSpaceId,
                         tab,
                         bitmap -> {
                             if (bitmap != null) preview.setImageBitmap(bitmap);
@@ -1395,7 +1394,7 @@ final class AllTabsView {
             title.setPaddingRelative(dp(6), 0, 0, 0);
             caption.addView(title, new LinearLayout.LayoutParams(0, wrap(), 1));
             view.addView(caption);
-            String site = TabInfo.siteOf(tab.url);
+            String site = TabNames.siteOf(tab.url);
             TextView host = text(context, site, 12);
             host.setSingleLine(true);
             host.setEllipsize(TextUtils.TruncateAt.END);
@@ -1435,7 +1434,7 @@ final class AllTabsView {
         private ImageView siteIcon(Context context, TabInfo tab) {
             ImageView icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            String letter = previewInitial(TabInfo.siteOf(tab.url), titleOf(tab));
+            String letter = previewInitial(TabNames.siteOf(tab.url), titleOf(tab));
             icon.setImageDrawable(new LetterTile(letter, colors(), dp(5), dp(11)));
             icon.setClipToOutline(true);
             mShell.loadFavicon(
@@ -1552,7 +1551,7 @@ final class AllTabsView {
         String title =
                 mIncognito ? tab.title : TabNames.titleToShow(tab.custom, tab.title, tab.asleep);
         if (!title.isEmpty()) return title;
-        String site = TabInfo.siteOf(tab.url);
+        String site = TabNames.siteOf(tab.url);
         return site.isEmpty() ? tab.url : site;
     }
 
