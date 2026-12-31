@@ -1,0 +1,33 @@
+# Little Browser (Android): deleting history, cache or site data deletes the saved pictures of tabs'
+# pages (app.littlebrowser.lb.tabs.TabPreviews, docs/ux.md §10) too. Every screen that deletes
+# browsing data does it through this bridge.
+
+diff --git a/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java b/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
+--- a/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
++++ b/chrome/browser/browsing_data/android/java/src/org/chromium/chrome/browser/browsing_data/BrowsingDataBridge.java
+@@ -16,6 +16,8 @@
+ import org.chromium.chrome.browser.profiles.ProfileKeyedMap;
+ import org.chromium.components.browsing_data.content.BrowsingDataModel;
+ 
++import app.littlebrowser.lb.tabs.TabPreviews;
++
+ /**
+  * Communicates between ClearBrowsingData, ImportantSitesUtils (C++) and ClearBrowsingDataFragment
+  * (Java UI).
+@@ -118,6 +120,16 @@
+             @TimePeriod int timePeriod,
+             String[] excludedDomains,
+             String @Nullable [] ignoredDomains) {
++        // Little Browser: the pictures of pages on home's tab cards show what was visited, whatever
++        // the time period: they are taken again as the tabs are shown.
++        for (int type : dataTypes) {
++            if (type == BrowsingDataType.HISTORY
++                    || type == BrowsingDataType.CACHE
++                    || type == BrowsingDataType.SITE_DATA) {
++                TabPreviews.get().clear();
++                break;
++            }
++        }
+         BrowsingDataBridgeJni.get()
+                 .clearBrowsingData(
+                         mProfile, listener, dataTypes, timePeriod, excludedDomains, ignoredDomains);

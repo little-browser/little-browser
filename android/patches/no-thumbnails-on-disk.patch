@@ -1,7 +1,8 @@
-# Little Browser (Android): tab previews are kept in memory only (docs/ux.md §10). Chromium's
-# thumbnail cache writes each tab's preview to disk, as ETC1 for the compositor and as a JPEG for
+# Little Browser (Android): home saves the tab previews it shows itself, and deletes them with their
+# tabs and with browsing data (app.littlebrowser.lb.tabs.TabPreviews, docs/ux.md §10). Chromium's
+# thumbnail cache writes each tab's preview to disk too, as ETC1 for the compositor and as a JPEG for
 # the tab switcher; neither is written, and the JPEG isn't made at all. The compositor keeps its
-# in-memory copies, and the all-tabs view keeps its own (app.littlebrowser.lb.shell.TabPreviews).
+# in-memory copies.
 
 diff --git a/chrome/browser/thumbnail/cc/thumbnail_cache.cc b/chrome/browser/thumbnail/cc/thumbnail_cache.cc
 --- a/chrome/browser/thumbnail/cc/thumbnail_cache.cc
@@ -21,7 +22,7 @@ diff --git a/chrome/browser/thumbnail/cc/thumbnail_cache.cc b/chrome/browser/thu
 -      &ThumbnailCache::PostWriteEtc1Task, weak_factory_.GetWeakPtr());
 -  etc1_helper_.Write(tab_id, compressed_data, scale, content_size,
 -                     std::move(post_write_task));
-+  // Little Browser: previews stay in memory, never on disk (docs/ux.md §10).
++  // Little Browser: no file; home saves its own previews (TabPreviews, docs/ux.md §10).
  }
  
  void ThumbnailCache::WriteJpegThumbnailIfNecessary(
@@ -35,7 +36,7 @@ diff --git a/chrome/browser/thumbnail/cc/thumbnail_cache.cc b/chrome/browser/thu
 -      tracker->MarkJpegFailed();
 -    }
 -    return;
-+  // Little Browser: previews stay in memory, never on disk (docs/ux.md §10).
++  // Little Browser: no file; home saves its own previews (TabPreviews, docs/ux.md §10).
 +  if (tracker) {
 +    tracker->MarkJpegFailed();
    }

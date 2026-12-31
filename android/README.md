@@ -63,7 +63,7 @@ defaults the desktop build has:
 | `no-discover-feed` | The Discover feed (`discover-pa.googleapis.com`) on the new tab page |
 | `no-google-doodle` | Doodle and logo downloads from `www.google.com` on every new tab |
 | `no-google-favicon-server` | Favicons from `t0.gstatic.com`, which would learn the sites behind tiles and bookmarks |
-| `no-thumbnails-on-disk` | Tab previews written to disk: they stay in memory (docs/ux.md §10) |
+| `no-thumbnails-on-disk` | The files of Chromium's thumbnail cache; home saves its own tab previews, one small picture a tab (docs/ux.md §10), and `tab-previews-cleared` deletes them with browsing data |
 | `translate-off-by-default` | Translate offers (they fetch from `translate.googleapis.com`) and the ranker model |
 | `welcome-terms-url`, `welcome-terms` | The welcome screen's terms link opens our terms of use (littlebrowser.app/terms), not Google's |
 | `no-account-button` | The Google account button on the new tab page's bar, which only led to sign-in |

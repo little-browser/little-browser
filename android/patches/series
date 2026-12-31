@@ -65,7 +65,9 @@ post-profile-init-once.patch        # a profile after the first gets only the pe
 last-used-profile-loaded.patch      # the last used profile is never loaded synchronously: the initial one until it is (native half of the next)
 profile-windows.patch               # a window per profile: its profile from its intent; opening another profile's window
 no-reopen-closed.patch              # closing is final: no Undo bar, no Recently closed, no Ctrl+Shift+T
-no-thumbnails-on-disk.patch         # tab previews stay in memory: the thumbnail cache writes no files
+no-thumbnails-on-disk.patch         # Chromium's thumbnail cache writes no files: home saves its own tab previews (TabPreviews)
+tab-previews-cleared-deps.patch     # Chromium's browsing data Java depends on ours (native half of the next)
+tab-previews-cleared.patch          # deleting browsing data deletes home's saved tab previews
 no-chromium-tab-archive.patch       # Chromium's archive of inactive and duplicate tabs is off: auto-archive is ours
 little-window.patch                 # links from other apps open in a little window (Custom Tab) with Copy URL and Open in ‹space›
 peek-open-as-tab-native.patch       # the tab doesn't type the page again, which Peek's sheet typed (native half of the next)

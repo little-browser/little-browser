@@ -1081,6 +1081,12 @@ public class AllTabsViewTest {
         return (String) pageInView(view).getTag();
     }
 
+    /** The preview on the first card of the page shown, or null. */
+    static android.graphics.drawable.Drawable firstPreview(AllTabsView view) {
+        View initial = pageInView(view).findViewWithTag("initial");
+        return ((ImageView) ((ViewGroup) initial.getParent()).getChildAt(1)).getDrawable();
+    }
+
     private static RecyclerView pageInView(AllTabsView view) {
         LinearLayoutManager pages = (LinearLayoutManager) pager(view).getLayoutManager();
         return (RecyclerView)
@@ -2136,6 +2142,57 @@ public class AllTabsViewTest {
     }
 
     // ------------------------------------------------------------------ previews
+
+    private void previewIs(android.graphics.Bitmap bitmap) {
+        doAnswer(
+                        i -> {
+                            i.<org.chromium.base.Callback<android.graphics.Bitmap>>getArgument(2)
+                                    .onResult(bitmap);
+                            return null;
+                        })
+                .when(mShell)
+                .loadPreview(any(), any(), any());
+    }
+
+    /** What card {@code position} of page {@code page} shows over its site's initial, or null. */
+    private android.graphics.drawable.Drawable previewOn(AllTabsView view, int page, int position) {
+        ViewGroup card = (ViewGroup) bind(pageAdapter(view, page), position);
+        ViewGroup frame = (ViewGroup) ((ViewGroup) card.getChildAt(0)).getChildAt(0);
+        assertEquals("initial", frame.getChildAt(0).getTag());
+        return frame.getChildCount() < 2 ? null : ((ImageView) frame.getChildAt(1)).getDrawable();
+    }
+
+    // Every space's cards have their page's preview, a space's whose tabs are only saved too; a tab
+    // without one shows its site's initial.
+    @Test
+    public void everySpacesCardsHaveTheirPreview() {
+        TabInfo saved = new TabInfo(-1, "https://w.example/", "W", false);
+        doReturn(new ArrayList<>(Arrays.asList(saved))).when(mShell).savedTabsOf("b");
+        android.graphics.Bitmap page =
+                android.graphics.Bitmap.createBitmap(
+                        4, 4, android.graphics.Bitmap.Config.ARGB_8888);
+        previewIs(page);
+        AllTabsView view = new AllTabsView(mActivity, mShell);
+        view.show(/* forNewTab= */ false);
+        for (int i = 0; i < 2; i++) {
+            android.graphics.drawable.BitmapDrawable shown =
+                    (android.graphics.drawable.BitmapDrawable) previewOn(view, i, 2);
+            assertSame(page, shown.getBitmap());
+        }
+        verify(mShell).loadPreview(eq("b"), eq(saved), any());
+        previewIs(null);
+        assertNull(previewOn(view, 1, 2));
+        view.dismiss();
+    }
+
+    // An incognito tab's card has the site's initial, and no preview is asked for.
+    @Test
+    public void anIncognitoCardHasNoPreview() {
+        AllTabsView view = incognitoHome();
+        assertNotNull(view.viewForTesting().findViewWithTag("initial"));
+        verify(mShell, never()).loadPreview(any(), any(), any());
+        view.dismiss();
+    }
 
     // A preview covers its card's, whichever way the window was turned when it was captured: its
     // top kept, its sides cut evenly.

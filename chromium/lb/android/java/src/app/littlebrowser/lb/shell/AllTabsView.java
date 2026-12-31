@@ -1334,9 +1334,8 @@ final class AllTabsView {
         }
 
         /**
-         * A tab as a card: a rounded tile (HomeColors) with its preview (the shown space's; others'
-         * tabs aren't loaded, and show the site's initial) with ✕ in its top end corner, then the
-         * site's icon and the title, and the site under them.
+         * A tab as a card: a rounded tile (HomeColors) with its page's preview, loaded or not, and
+         * ✕ in its top end corner, then the site's icon and the title, and the site under them.
          */
         private void bindCard(LinearLayout view, int index, TabInfo tab) {
             Context context = view.getContext();
@@ -1348,7 +1347,7 @@ final class AllTabsView {
             margins(view, dp(5), dp(5));
             boolean faded = Home.fades(tab.pinned, tab.asleep);
             int height = dp(CARD_PREVIEW_DP);
-            // A tab not loaded since a restart has no preview yet (they are kept in memory): its
+            // A tab not shown on this device yet has no preview, nor has an incognito one: its
             // site's initial stands in, under the preview that covers it once there is one.
             FrameLayout frame = new FrameLayout(context);
             frame.setBackgroundColor(colors().previewFrame);
@@ -1360,13 +1359,12 @@ final class AllTabsView {
             // A picture's stand-in: the title says what the tab is.
             initial.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             frame.addView(initial, new FrameLayout.LayoutParams(match(), match()));
-            if (!mIncognito && mShownSpace && tab.id >= 0) {
+            if (!mIncognito) {
                 TopCropImageView preview = new TopCropImageView(context);
                 frame.addView(preview, new FrameLayout.LayoutParams(match(), match()));
                 mShell.loadPreview(
-                        tab.id,
-                        dp(180),
-                        height,
+                        mSpaceId,
+                        tab,
                         bitmap -> {
                             if (bitmap != null) preview.setImageBitmap(bitmap);
                         });

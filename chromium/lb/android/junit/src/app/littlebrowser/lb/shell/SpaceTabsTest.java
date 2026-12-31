@@ -274,6 +274,23 @@ public class SpaceTabsTest {
         assertEquals("https://mail/", SpaceTabs.pinnedLink(saved));
     }
 
+    // A tab has its preview by an id that is the same open, saved and after a restart; a pinned tab
+    // sync hasn't met, by its space and link, whatever page it has gone on to; a blank tab has none.
+    @Test
+    public void aTabsPreviewIsKeptUnderWhatStaysItsOwn() {
+        TabInfo open = listed(5, "https://a/", false, "s5");
+        assertEquals("s5", SpaceTabs.previewKey("x", open));
+        TabInfo saved = SpaceTabs.fromSaved(SpaceTabs.toSaved(List.of(open))).get(0);
+        assertEquals("s5", SpaceTabs.previewKey("x", saved));
+        assertEquals("s6", SpaceTabs.previewKey("x", listed(6, "https://a/", true, "s6")));
+        TabInfo pin = listed(7, "https://mail/inbox", true, "");
+        assertEquals("x https://mail/inbox", SpaceTabs.previewKey("x", pin));
+        pin.custom = new TabNames.Custom("", "https://mail/", false, "");
+        assertEquals("x https://mail/", SpaceTabs.previewKey("x", pin));
+        assertEquals("y https://mail/", SpaceTabs.previewKey("y", pin));
+        assertEquals("", SpaceTabs.previewKey("x", listed(8, "chrome-native://newtab/", false, "")));
+    }
+
     // The live pinned tabs none of the synced ones is close, in order.
     @Test
     public void livePinnedTabsNoSyncedOneIsClose() {

@@ -61,6 +61,7 @@ import app.littlebrowser.lb.spaces.SpaceStore.Space;
 import app.littlebrowser.lb.sync.Sync;
 import app.littlebrowser.lb.tabs.PinnedGroups;
 import app.littlebrowser.lb.tabs.TabNames;
+import app.littlebrowser.lb.tabs.TabPreviews;
 import app.littlebrowser.lb.tabs.TabRules;
 import app.littlebrowser.lb.toolbar.AddressHint;
 
@@ -171,8 +172,6 @@ public class LbPhoneShell {
     private final @Nullable TabObscuringHandler mObscuring;
     // The profile this window shows (Profiles.WINDOW_EXTRA), and so the spaces it shows.
     private final String mWindowProfile;
-    // The all-tabs view's previews, in memory only (docs/ux.md §10).
-    private final TabPreviews mTabPreviews = new TabPreviews();
     // The ⋯ menu's Import bookmarks…, into this window's profile.
     private final ImportBookmarks mImportBookmarks;
     private final Runnable mCaptureShown = () -> capturePreview(null);
@@ -700,6 +699,7 @@ public class LbPhoneShell {
         decor.getViewTreeObserver().addOnGlobalFocusChangeListener(mTypingListener);
         mSheets.addObserver(mSheetObserver);
         SpaceStore.addObserver(mSpacesObserver);
+        TabPreviews.get().setOnCleared(LbPhoneShell::refreshHomes);
         if (decor.hasWindowFocus()) maybeAskFirstRunQuestions();
         // The tab shown already, if any: its load and the sidebar's toolbar follow it.
         watchShownTab();
@@ -1448,6 +1448,7 @@ public class LbPhoneShell {
             syncIds[i] = tabs.get(i).syncId;
         }
         SpaceStore.writeWindowTabs(mSpaceId, tabIds, syncIds);
+        deletePreviewsLater();
         if (mAllTabs != null) mAllTabs.refresh();
     }
 
@@ -1983,6 +1984,8 @@ public class LbPhoneShell {
     private final Runnable mSpacesObserver = this::showSpacesAgain;
 
     private void showSpacesAgain() {
+        // One may have gone, with its tabs.
+        deletePreviewsLater();
         updateSpaceButton();
         if (mAllTabs != null) mAllTabs.refresh();
     }
@@ -2972,7 +2975,6 @@ public class LbPhoneShell {
 
     /** Drops what the shell keeps for a tab leaving the window; returns its extras, if any. */
     private @Nullable TabExtra forget(Tab tab) {
-        mTabPreviews.remove(tab.getId());
         unobserve(tab);
         return mExtras.remove(tab.getId());
     }
@@ -3111,20 +3113,25 @@ public class LbPhoneShell {
     }
 
     /**
-     * Captures the shown tab's preview into memory, then runs {@code then} (on success only).
-     * Chromium's thumbnail cache keeps none on disk (no-thumbnails-on-disk.patch).
+     * Captures the shown tab's preview (TabPreviews), then runs {@code then} (on success only). An
+     * incognito tab has none, nor does a blank one.
      */
     void capturePreview(@Nullable Runnable then) {
         Tab tab = mSelector.getCurrentTab();
         TabContentManager previews = mPreviews.get();
-        if (tab == null || previews == null || tab.isIncognitoBranded()) return;
-        int id = tab.getId();
+        if (!mRestored || tab == null || previews == null || tab.isIncognitoBranded()) return;
+        String url = tab.getUrl().getSpec();
+        if (SpaceStore.isBlankUrl(url)) return;
+        // A tab just opened has no id of its own until the space is saved.
+        giveTodayTabsSyncIds();
+        String key = SpaceTabs.previewKey(mSpaceId, info(tab, /* active= */ true));
         previews.cacheTabThumbnailWithCallback(
                 tab,
                 /* returnBitmap= */ true,
                 bitmap -> {
-                    if (bitmap == null) return;
-                    mTabPreviews.put(id, bitmap);
+                    // Closed meanwhile: its preview went with it.
+                    if (bitmap == null || tab.isDestroyed()) return;
+                    TabPreviews.get().put(key, TabInfo.siteOf(url), bitmap);
                     if (then != null) then.run();
                 });
     }
@@ -4339,11 +4346,44 @@ public class LbPhoneShell {
     }
 
     /**
-     * The page preview of tab {@code tabId} (docs/ux.md §10: cards with page previews), from
-     * memory; null when there is none yet. The card scales it to {@code width} by {@code height}.
+     * The page preview of {@code tab} of space {@code spaceId}, open or saved (docs/ux.md §10:
+     * cards with page previews); null when there is none yet.
      */
-    void loadPreview(int tabId, int width, int height, Callback<@Nullable Bitmap> callback) {
-        callback.onResult(mTabPreviews.get(tabId));
+    void loadPreview(String spaceId, TabInfo tab, Callback<@Nullable Bitmap> callback) {
+        TabPreviews.get()
+                .load(SpaceTabs.previewKey(spaceId, tab), TabInfo.siteOf(tab.url), callback);
+    }
+
+    private final Runnable mDeletePreviews = LbPhoneShell::deletePreviewsOfClosedTabs;
+
+    /**
+     * Tabs may have closed: their previews go, once whatever is changing the spaces and their tabs
+     * is done.
+     */
+    private void deletePreviewsLater() {
+        mHandler.removeCallbacks(mDeletePreviews);
+        mHandler.post(mDeletePreviews);
+    }
+
+    /**
+     * Deletes the previews of the tabs that are gone from every space, however they went (closed
+     * here or on another device, archived, or with their space or profile).
+     */
+    private static void deletePreviewsOfClosedTabs() {
+        Set<String> kept = new HashSet<>();
+        for (Space space : SpaceStore.spaces()) {
+            for (TabInfo tab : SpaceTabs.fromSaved(SpaceStore.tabs(space.id))) {
+                kept.add(SpaceTabs.previewKey(space.id, tab));
+            }
+        }
+        // What the windows show may not be saved yet.
+        for (LbPhoneShell shell : sShells.values()) {
+            if (!shell.mRestored || shell.mModelsGone) continue;
+            for (TabInfo tab : shell.snapshot()) {
+                kept.add(SpaceTabs.previewKey(shell.mSpaceId, tab));
+            }
+        }
+        TabPreviews.get().keepOnly(kept);
     }
 
     private org.chromium.chrome.browser.ui.favicon.@Nullable FaviconHelper mFavicons;
@@ -4403,6 +4443,7 @@ public class LbPhoneShell {
             int at = SpaceTabs.indexOfTab(SpaceTabs.fromSaved(saved), index, tab);
             if (at >= 0) {
                 SpaceStore.writeTabs(spaceId, SpaceTabs.without(saved, at));
+                deletePreviewsLater();
             }
         }
         refreshHomes();

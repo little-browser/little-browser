@@ -696,7 +696,11 @@ a new incognito tab (with none open, one is made first, to type in); Back over i
 is open. While incognito tabs are open, a notification offers to close them all from the
 notification shade (the first incognito tab asks for notification permission if the app hasn't it,
 and the notification shows once it is allowed).
-Previews are kept in memory only.
+**A preview** is the top of the page as it was when the tab was last shown, in every space and after
+a restart; a tab not shown yet, or that sync has taken to another site since, has its site's initial
+in place of one. Previews are saved on the device, in the app's own storage, never in a backup or in
+sync. One is deleted with its tab, and all of them when browsing history, cookies and site data, or
+cached images and files are deleted. An incognito tab has none, not even in memory.
 
 **Notification permission** is asked only when something needs it: the first incognito tab, a
 download, whose progress shows in the notification shade, or a site you allow to send notifications.

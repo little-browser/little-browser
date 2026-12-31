@@ -12,6 +12,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -50,6 +51,7 @@ import org.chromium.base.TokenJni;
 import org.chromium.base.supplier.ObservableSuppliers;
 import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
 import org.chromium.base.test.BaseRobolectricTestRunner;
+import org.chromium.base.test.RobolectricUtil;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
@@ -85,6 +87,7 @@ import app.littlebrowser.lb.spaces.SpaceStore;
 import app.littlebrowser.lb.sync.Sync;
 import app.littlebrowser.lb.tabs.PinnedGroups;
 import app.littlebrowser.lb.tabs.TabNames;
+import app.littlebrowser.lb.tabs.TabPreviews;
 import app.littlebrowser.lb.tabs.TabRules;
 import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 
@@ -143,6 +146,7 @@ public class LbPhoneShellTest {
         Profiles.setNativesForTesting(mProfileNatives);
         app.littlebrowser.lb.tabs.LoadProgressJni.setInstanceForTesting(
                 new LoadProgressLineTest.Rules());
+        TabPreviews.restartForTesting();
         mMoves = new ArrayList<>();
         LbPhoneShell.setWindowMoverForTesting((from, taskId) -> mMoves.add(taskId));
         Sync.Natives sync = mock(Sync.Natives.class);
@@ -479,36 +483,6 @@ public class LbPhoneShellTest {
         assertFalse(
                 LbPhoneShell.interceptClose(
                         mRegular, TabClosureParams.closeAllTabs().build(), true));
-        shell.destroy();
-    }
-
-    // A card's preview is the shown tab's capture, kept in memory: none before one is taken,
-    // and Chromium's thumbnails on disk are never read (docs/ux.md §10).
-    @Test
-    public void previewsAreCapturesKeptInMemory() {
-        LbPhoneShell shell =
-                LbPhoneShell.create(
-                        mActivity, mSelector, mSheets, mDialogs, null, () -> mThumbnails);
-        List<Bitmap> got = new ArrayList<>();
-        shell.loadPreview(5, 160, 90, got::add);
-        assertEquals(1, got.size());
-        assertEquals(null, got.get(0));
-
-        doReturn(mTab).when(mSelector).getCurrentTab();
-        doReturn(5).when(mTab).getId();
-        Bitmap capture = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
-        doAnswer(
-                        invocation -> {
-                            Callback<Bitmap> callback = invocation.getArgument(2);
-                            callback.onResult(capture);
-                            return null;
-                        })
-                .when(mThumbnails)
-                .cacheTabThumbnailWithCallback(eq(mTab), eq(true), any());
-        shell.capturePreview(null);
-        shell.loadPreview(5, 160, 90, got::add);
-        assertEquals(capture, got.get(1));
-        verify(mThumbnails, never()).getTabThumbnailWithCallback(anyInt(), any(), any());
         shell.destroy();
     }
 
@@ -1179,6 +1153,8 @@ public class LbPhoneShellTest {
         final List<Tab> secret = new ArrayList<>();
         final List<TabModelSelectorObserver> selectorObservers = new ArrayList<>();
         int index = -1;
+        // What captures its pages for previews, set before start; null: nothing does.
+        @Nullable TabContentManager captures;
         LbPhoneShell shell;
 
         Window(Activity activity) {
@@ -1418,7 +1394,7 @@ public class LbPhoneShellTest {
         Window start(@Nullable View spaceButton) {
             shell =
                     LbPhoneShell.create(
-                            activity, selector, mSheets, mDialogs, spaceButton, () -> null);
+                            activity, selector, mSheets, mDialogs, spaceButton, () -> captures);
             mWindows.add(this);
             return this;
         }
@@ -2245,6 +2221,196 @@ public class LbPhoneShellTest {
         }
         w.shell.closeInSpace("w", 0, listed);
         assertEquals(List.of(), mFakeStore.urls("w"));
+    }
+
+    /** {@code w}'s captures give {@code picture}: Chromium's thumbnail of the shown tab. */
+    private void capturesGive(Bitmap picture) {
+        doAnswer(
+                        i -> {
+                            i.<Callback<Bitmap>>getArgument(2).onResult(picture);
+                            return null;
+                        })
+                .when(mThumbnails)
+                .cacheTabThumbnailWithCallback(any(), eq(true), any());
+    }
+
+    private static Bitmap picture() {
+        return Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+    }
+
+    /** The preview {@code w}'s home has for the tab at {@code index} of {@code space}. */
+    private static @Nullable Bitmap preview(Window w, String space, int index) {
+        List<TabInfo> tabs =
+                space.equals(w.shell.currentSpaceId())
+                        ? w.shell.snapshot()
+                        : w.shell.savedTabsOf(space);
+        List<Bitmap> got = new ArrayList<>();
+        w.shell.loadPreview(space, tabs.get(index), got::add);
+        RobolectricUtil.runAllBackgroundAndUi();
+        assertEquals(1, got.size());
+        return got.get(0);
+    }
+
+    // A card's preview is Chromium's capture of its tab, never read from Chromium's own cache. It
+    // stays the tab's as the space is left, whose tabs are only saved then, and once it is shown
+    // again, though Chromium's tabs are other ones.
+    @Test
+    public void aTabKeepsItsPreviewAcrossSpaces() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false), w.tab("https://a2/", false));
+        w.captures = mThumbnails;
+        w.start();
+        assertNull(preview(w, "a", 0));
+        Bitmap taken = picture();
+        capturesGive(taken);
+        int[] done = {0};
+        w.shell.capturePreview(() -> done[0]++);
+        assertEquals(1, done[0]);
+        assertSame(taken, preview(w, "a", 0));
+        assertNull(preview(w, "a", 1));
+        w.shell.switchTo("c");
+        assertSame(taken, preview(w, "a", 0));
+        w.shell.switchTo("a");
+        assertSame(taken, preview(w, "a", 0));
+        assertNull(preview(w, "a", 1));
+        verify(mThumbnails, never()).getTabThumbnailWithCallback(anyInt(), any(), any());
+    }
+
+    // A tab just opened isn't saved yet: its preview is under the id it is then saved with.
+    @Test
+    public void aNewTabsPreviewIsItsOwnOnceSaved() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        w.captures = mThumbnails;
+        w.start();
+        w.add(w.tab("https://new/", false));
+        w.select(1);
+        Bitmap taken = picture();
+        capturesGive(taken);
+        w.shell.capturePreview(null);
+        w.shell.saveNow();
+        assertSame(taken, preview(w, "a", 1));
+        w.shell.switchTo("c");
+        assertEquals("https://new/", mFakeStore.urls("a").get(1));
+        assertSame(taken, preview(w, "a", 1));
+    }
+
+    // A tab closed in any way loses its preview, though one with its id comes back (restored from
+    // another device, say): in the shown space, in another one, and with its space.
+    @Test
+    public void aClosedTabsPreviewGoes() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false), w.tab("https://a2/", false));
+        w.captures = mThumbnails;
+        w.closesAsChromium().start();
+        capturesGive(picture());
+        w.shell.capturePreview(null);
+        w.select(1);
+        w.shell.capturePreview(null);
+        List<SpaceStore.SavedTab> before = new ArrayList<>(mFakeStore.of("a"));
+        assertNotNull(preview(w, "a", 0));
+        assertNotNull(preview(w, "a", 1));
+        w.shell.closeFromHome(w.tabs.get(0).getId(), /* incognito= */ false);
+        w.shell.saveNow();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        w.shell.switchTo("c");
+        mFakeStore.tabs.put("a", new ArrayList<>(before));
+        assertNull(preview(w, "a", 0));
+        assertNotNull(preview(w, "a", 1));
+        // ✕ on that space's page.
+        w.shell.closeInSpace("a", 1, w.shell.savedTabsOf("a").get(1));
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        mFakeStore.tabs.put("a", new ArrayList<>(before));
+        assertNull(preview(w, "a", 1));
+
+        // c's tab, then c itself.
+        mFakeStore.of("a").clear();
+        w.add(w.tab("https://c1/", false));
+        w.select(w.tabs.size() - 1);
+        w.shell.capturePreview(null);
+        w.shell.saveNow();
+        w.shell.switchTo("a");
+        before = new ArrayList<>(mFakeStore.of("c"));
+        int last = before.size() - 1;
+        assertNotNull(preview(w, "c", last));
+        mFakeStore.remove("c");
+        w.shell.spacesChanged();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        mFakeStore.add("c", "Default");
+        mFakeStore.tabs.put("c", before);
+        assertNull(preview(w, "c", last));
+    }
+
+    // Two windows: what the other one shows keeps its previews, though it hasn't saved it yet.
+    @Test
+    public void anotherWindowsPreviewsStay() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        other.restored(other.tab("https://theirs/", false));
+        other.captures = mThumbnails;
+        other.start();
+        other.add(other.tab("https://new/", false));
+        other.select(1);
+        Bitmap taken = picture();
+        capturesGive(taken);
+        other.shell.capturePreview(null);
+        w.shell.saveNow();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                1, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertSame(taken, preview(w, other.shell.currentSpaceId(), 1));
+    }
+
+    // No picture is taken of an incognito tab or of a blank one, nor kept of one that closed before
+    // it came, nor before the window knows its tabs.
+    @Test
+    public void whatHasNoPreview() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab tab = w.tab("https://a1/", false);
+        w.restored(tab, w.tab("chrome-native://newtab/", false));
+        w.captures = mThumbnails;
+        doReturn(false).when(w.selector).isTabStateInitialized();
+        w.start();
+        capturesGive(picture());
+        w.shell.capturePreview(null);
+        for (TabModelSelectorObserver o : new ArrayList<>(w.selectorObservers)) {
+            o.onTabStateInitialized();
+        }
+        doReturn(true).when(tab).isIncognitoBranded();
+        w.shell.capturePreview(null);
+        doReturn(false).when(tab).isIncognitoBranded();
+        w.select(1);
+        w.shell.capturePreview(null);
+        verify(mThumbnails, never()).cacheTabThumbnailWithCallback(any(), anyBoolean(), any());
+        w.select(0);
+        doReturn(true).when(tab).isDestroyed();
+        w.shell.capturePreview(() -> fail());
+        verify(mThumbnails).cacheTabThumbnailWithCallback(eq(tab), eq(true), any());
+        assertNull(preview(w, "a", 0));
+    }
+
+    // Browsing data deleted from Settings, over home: home shows its cards without previews.
+    @Test
+    public void homeDropsThePreviewsDeletedWithBrowsingData() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://a1/", false));
+        w.captures = mThumbnails;
+        w.start();
+        capturesGive(picture());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        AllTabsViewTest.layOut(home);
+        assertNotNull(AllTabsViewTest.firstPreview(home));
+        TabPreviews.get().clear();
+        RobolectricUtil.runAllBackgroundAndUi();
+        AllTabsViewTest.layOut(home);
+        assertNull(AllTabsViewTest.firstPreview(home));
     }
 
     // The incognito tabs' page shows no space: its panel has no Archive now.
