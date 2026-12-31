@@ -27,7 +27,9 @@ release, which a later CPU's build joins. Those Chromebooks run arm64 builds too
 each device the highest version code it runs, so an arm64 build above the track's x64 one, or on
 a track without one, goes to them until x64's catches up: it warns. A track holding a release that
 isn't completed (halted, in a staged rollout or a draft, all of them Play Console's) stops a
-command, rather than dropping that release.
+command, rather than dropping that release. promote leaves a track that already has exactly the
+builds it is given, and nothing newer, as it is, unless that release was halted: the Play job run
+again, after its listing failed, goes on to the listing.
 
 Play's API works only on an app with a build in Play Console: the first release's bundle is
 uploaded there by hand (android/README.md, "Release"). Until Play publishes the app it takes only
@@ -239,11 +241,25 @@ def notes_text(path):
 ARM64_DIGIT, X64_DIGIT = 4, 9  # version_code.py's ABI digits
 
 
-def commit_on(play, track, release, builds, notes=""):
-    """Puts <builds>, <release>'s version codes, on <track> as <release>, and commits the edit."""
-    # A track nothing was ever released on is a 404.
-    current = play.json("GET", f"/tracks/{track}", missing=True) or {}
-    current.setdefault("track", track)
+def track_on(play, track):
+    """<track> as Play has it; one nothing was ever released on is a 404."""
+    return {"track": track, **(play.json("GET", f"/tracks/{track}", missing=True) or {})}
+
+
+def status_of(track, builds):
+    """The status of the release on <track> that holds exactly <builds>, whatever its name, when
+    the track has no newer build; None without one."""
+    releases = [({int(c) for c in r.get("versionCodes", [])}, r.get("status"))
+                for r in track.get("releases", [])]
+    if any(c > max(builds) for codes, _ in releases for c in codes):
+        return None
+    return next((status for codes, status in releases if codes == set(builds)), None)
+
+
+def commit_on(play, current, release, builds, notes=""):
+    """Puts <builds>, <release>'s version codes, on the track <current> as <release>, and commits
+    the edit. Returns the release's status there."""
+    track = current["track"]
     new = release_on(current, release, builds, notes)
     codes = [int(c) for c in new["releases"][0]["versionCodes"]]
     x64 = [c for c in codes if cpu_digit(c) == X64_DIGIT]
@@ -264,6 +280,7 @@ def commit_on(play, track, release, builds, notes=""):
         play.commit()
         print(f"warning: Play hasn't published the app yet, so {release} is a draft on {track}: "
               "roll it out in Play Console (android/README.md, \"Release\")", file=sys.stderr)
+    return new["releases"][0]["status"]
 
 
 def add_bundle(play, path, code, release):
@@ -297,7 +314,7 @@ def upload(play, args):
         warn_of_another_bundle(args.bundle, args.version_code, bundles[args.version_code])
     else:
         add_bundle(play, args.bundle, args.version_code, args.release)
-    commit_on(play, args.track, args.release, [args.version_code])
+    commit_on(play, track_on(play, args.track), args.release, [args.version_code])
     if known:
         print(f"{args.release} ({args.version_code}) is on the {args.track} track")
     else:
@@ -314,8 +331,19 @@ def promote(play, args):
             print(f"Play has no build {code} yet: uploading {bundle}", flush=True)
             add_bundle(play, bundle, code, args.release)
     codes = [code for code, _ in args.build]
-    commit_on(play, args.track, args.release, codes, notes_text(args.notes))
-    print(f"{args.release} ({', '.join(map(str, codes))}) is on the {args.track} track")
+    named = f"{args.release} ({', '.join(map(str, codes))})"
+    track = track_on(play, args.track)
+    status = status_of(track, codes)
+    if status in ("completed", "inProgress", "draft"):
+        # The job run again, for the listing: a person may have edited, staged or rolled out the
+        # release since. A halted one stops it below.
+        print(f"{named} is already on the {args.track} track: left as it is")
+        if status == "draft":
+            print(f"warning: {args.release} is still a draft on {args.track}: roll it out in Play "
+                  "Console", file=sys.stderr)
+        return
+    status = commit_on(play, track, args.release, codes, notes_text(args.notes))
+    print(f"{named} is {'a draft ' if status == 'draft' else ''}on the {args.track} track")
 
 
 def check_screenshot(path):

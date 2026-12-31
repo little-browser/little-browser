@@ -319,9 +319,12 @@ except `android-play` (5), which is one for both:
    jobs too, for the bundles): `play-android.sh promote` moves the builds to Google Play's
    `LB_PLAY_TRACK` track as one release, so Google reviews both together, with the notes the publish
    jobs put in `releases.json` (uploading a bundle first if Play doesn't have it), and sends the
-   store listing. With `LB_DRY_RUN=1` it only says what it would send. A
-   track holding a release Play Console halted, rolled out in stages or left as a draft stops it:
-   that is a person's decision, which it never overwrites.
+   store listing. With `LB_DRY_RUN=1` it only says what it would send. Run again, as after a
+   listing that failed, it leaves its own release on the track as it is, whether a draft, rolled
+   out in stages or to everyone, and sends the listing. A halted release stops it, and so does
+   another release that Play Console rolls out in stages or holds as a draft: that is a person's
+   decision, which it never overwrites. By default, a change sent through Google's API takes back
+   what is in review and sends it all again, so run it again once the review is over.
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
    code it runs, so without x64's build in the release they would get arm64's, under translation.
    On the internal track, where each CPU's job sends its build when it is ready, they do until
@@ -378,9 +381,8 @@ Console:
    to the internal testing track in Play Console and roll it out, then run the internal job
    again: `play.py` finds the bundle there and only puts it on the track. Until Play has published
    the app, it takes only draft releases on the other tracks: `android-play` then sends a
-   draft, with a warning, to roll out in Play Console. A draft stops the job when it runs again,
-   until it is rolled out, and so does a release there that Play hasn't published yet: Play
-   refuses the job until it has.
+   draft, with a warning, to roll out in Play Console. The next release's job stops at a draft
+   left there, and Play refuses it while the release rolled out isn't published yet.
 5. A personal developer account runs a closed test before its first production release: at
    least 12 testers opted in for 14 days in a row. Until Play grants production access, set the
    CI/CD variable `LB_PLAY_TRACK` to `alpha` (the closed test track), and remove it once granted.

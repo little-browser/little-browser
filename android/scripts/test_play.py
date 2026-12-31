@@ -359,14 +359,57 @@ class PlayTest(unittest.TestCase):
                     self.assertEqual(fake.paths().count(("POST", "API/edits")), 1)
                     self.assertEqual(fake.paths().count(("PUT", "https://upload.example/session")), 2 - len(has))
                     self.assertNotIn("Chromebooks", err)
-                    self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is on the alpha track", out)
+                    self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is "
+                                  f"{'a draft ' if draft_app else ''}on the alpha track\n", out)
 
-    # The job run again, as after a listing that failed.
-    def test_promote_both_again_changes_nothing(self):
-        release = {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": "completed",
-                   "releaseNotes": [{"language": "en-US", "text": "edited in Play Console"}]}
-        got = play.release_on({"track": "alpha", "releases": [release]}, "158.0.8127.107-3", [ARM, X64], "new")
-        self.assertEqual(got["releases"], [release])
+    def promote_both(self, fake):
+        return self.run_play(fake, "promote", "--release", "158.0.8127.107-3", "--track", "alpha",
+                             "--build", str(ARM), self.bundle, "--build", str(X64), self.x64_bundle())
+
+    # The job run again after its listing failed: what it released, or a person made of it in Play
+    # Console, stays, and the job goes on to the listing. On an app Play hasn't published, that is
+    # its own draft, or that draft rolled out, which Play would refuse from us.
+    def test_promote_again_leaves_the_release_as_it_is(self):
+        older = {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_ARM), str(OLD_X64)], "status": "completed"}
+        for status, draft_app in (("draft", True), ("completed", True), ("completed", False),
+                                  ("inProgress", False), ("draft", False)):
+            for name in ("158.0.8127.107-3", "Named in Play Console"):
+                with self.subTest(status=status, draft_app=draft_app, name=name):
+                    release = {"name": name, "versionCodes": [str(X64), str(ARM)], "status": status,
+                               "releaseNotes": [{"language": "de-DE", "text": "edited in Play Console"}]}
+                    tracks = {"alpha": {"track": "alpha", "releases": [release, older]}}
+                    fake = FakePlay(tracks=json.loads(json.dumps(tracks)), draft_app=draft_app)
+                    code, out, err = self.promote_both(fake)
+                    self.assertEqual(code, 0, err)
+                    self.assertEqual(fake.tracks, tracks)
+                    self.assertFalse(fake.committed)
+                    self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is already on the alpha track", out)
+                    self.assertEqual("is still a draft on alpha: roll it out" in err, status == "draft")
+
+    def test_the_draft_the_job_made_is_left_when_it_runs_again(self):
+        fake = FakePlay(draft_app=True, bundles=[ARM, X64])
+        for says in ("is a draft on the alpha track", "is already on the alpha track"):
+            code, out, err = self.promote_both(fake)
+            self.assertEqual(code, 0, err)
+            self.assertIn(says, out)
+            self.assertEqual(fake.tracks["alpha"]["releases"][0]["status"], "draft")
+
+    # Halted by a person, holding one of the builds only, or under a newer release: not left as
+    # though it were done.
+    def test_promote_again_stops_at_another_release(self):
+        ours = {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": "completed"}
+        newer = {"name": "158.0.8127.107-4", "versionCodes": [str(ARM + 10), str(X64 + 10)], "status": "completed"}
+        for releases, message in (([dict(ours, status="halted")], "alpha has a halted release"),
+                                  ([dict(ours, versionCodes=[str(ARM)], status="draft")], "alpha has a draft release"),
+                                  ([dict(newer, status="draft"), ours], "alpha has a draft release, 158.0.8127.107-4"),
+                                  ([newer, ours], f"alpha already has {ARM + 10}, newer than {ARM}")):
+            with self.subTest(releases=releases):
+                fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": releases}},
+                                bundles=[ARM, X64])
+                code, _, err = self.promote_both(fake)
+                self.assertEqual(code, 1)
+                self.assertIn(message, err)
+                self.assertFalse(fake.committed)
 
     # One build the track has a newer one of stops the release, whichever CPU's it is.
     def test_promote_both_over_a_newer_build_stops(self):
