@@ -1681,13 +1681,14 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    track (`play.py`: production when unset; the closed test track before Play grants production
    access), with the notes the publish jobs put in `releases.json` as its "What's new", for
    everyone at once, and sends the store listing again. Both builds are one Play release, so
-   Google reviews them together, and Chromebooks of either kind get their own CPU's build: Intel and AMD
-   ones run arm64 builds too, and Play gives each device the highest version code it runs, which
-   is x64's of the two. Run again, the job leaves its own release there as it is and sends the
-   listing; a halted release, or another one that Play Console rolls out in stages or holds as a
-   draft, stops it rather than being dropped. Run again after a failure, the publish job skips what the bucket shows it already did
-   (the APK in `releases.json`, the APK in the F-Droid index); a file uploaded but not yet listed
-   is listed, when it is the same file. With `LB_DRY_RUN=1` neither job uploads anything.
+   Google reviews them together, and Chromebooks of either kind get their own CPU's build: Intel
+   and AMD ones run arm64 builds too, and Play gives each device the highest version code it
+   runs, which is x64's of the two. Run again, the job leaves its own release there as it is and
+   sends the listing; a halted release, or another one that Play Console rolls out in stages or
+   holds as a draft, stops it rather than being dropped. Run again after a failure, the publish
+   job skips what the bucket shows it already did (the APK in `releases.json`, the APK in the
+   F-Droid index); a file uploaded but not yet listed is listed, when it is the same file. With
+   `LB_DRY_RUN=1` neither job uploads anything.
    A release's files are never replaced or deleted; the F-Droid repository keeps copies of each
    CPU's newest two APKs only, deleting older ones once its new index is served. Later: the exact build arguments and an SBOM
    alongside. Nothing is rebuilt.

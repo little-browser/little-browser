@@ -317,14 +317,15 @@ except `android-play` (5), which is one for both:
    `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
 5. `android-play`, one job for both CPUs (manual, after both publish jobs; it needs the package
    jobs too, for the bundles): `play-android.sh promote` moves the builds to Google Play's
-   `LB_PLAY_TRACK` track as one release, so Google reviews both together, with the notes the publish
-   jobs put in `releases.json` (uploading a bundle first if Play doesn't have it), and sends the
-   store listing. With `LB_DRY_RUN=1` it only says what it would send. Run again, as after a
-   listing that failed, it leaves its own release on the track as it is, whether a draft, rolled
-   out in stages or to everyone, and sends the listing. A halted release stops it, and so does
-   another release that Play Console rolls out in stages or holds as a draft: that is a person's
-   decision, which it never overwrites. By default, a change sent through Google's API takes back
-   what is in review and sends it all again, so run it again once the review is over.
+   `LB_PLAY_TRACK` track as one release, so Google reviews both together, with the notes the
+   publish jobs put in `releases.json` (uploading a bundle first if Play doesn't have it), and
+   sends the store listing. With `LB_DRY_RUN=1` it only says what it would send. Run again, as
+   after a listing that failed, it leaves its own release on the track as it is, whether a
+   draft, rolled out in stages or to everyone, and sends the listing. A halted release stops it,
+   and so does another release that Play Console rolls out in stages or holds as a draft: that
+   is a person's decision, which it never overwrites. By default, a change sent through Google's
+   API takes back what is in review and sends it all again, so run it again once the review is
+   over.
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
    code it runs, so without x64's build in the release they would get arm64's, under translation.
    On the internal track, where each CPU's job sends its build when it is ready, they do until
