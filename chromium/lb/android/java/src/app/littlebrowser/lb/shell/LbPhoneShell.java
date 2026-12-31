@@ -356,7 +356,9 @@ public class LbPhoneShell {
 
                 @Override
                 public void onPageLoadFinished(Tab tab, GURL url) {
-                    extra(tab).asleep = false;
+                    // Putting a tab to sleep loads an empty page in the place of its own, which is
+                    // to be loaded again: it still sleeps.
+                    if (!tab.needsReload()) extra(tab).asleep = false;
                     scheduleSave();
                     if (tab == mSelector.getCurrentTab()) capturePreviewSoon();
                 }

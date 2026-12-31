@@ -2203,6 +2203,26 @@ public class LbPhoneShellTest {
         assertEquals(List.of("https://mine/"), w.urls());
     }
 
+    // Chromium tells of a page loaded as it unloads one: the empty page left in its place, with the
+    // tab's own to be loaded again. The tab closed by its ✕ sleeps on, until its page loads.
+    @Test
+    public void aPinnedTabSleepsOnAsItsPageUnloads() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pin = w.tab("https://pin/", true);
+        w.restored(pin, w.tab("https://a1/", false));
+        w.closesAsChromium().start();
+        assertFalse(w.shell.snapshot().get(0).asleep);
+        w.shell.closeFromHome(pin.getId(), /* incognito= */ false);
+        verify(pin).discard();
+        doReturn(true).when(pin).needsReload();
+        for (TabObserver o : observersOf(pin)) o.onPageLoadFinished(pin, pin.getUrl());
+        assertTrue(w.shell.snapshot().get(0).asleep);
+        doReturn(false).when(pin).needsReload();
+        for (TabObserver o : observersOf(pin)) o.onPageLoadFinished(pin, pin.getUrl());
+        assertFalse(w.shell.snapshot().get(0).asleep);
+    }
+
     // A tab closed there from here, where nobody sees that window: Chromium's question for a group's
     // last tab isn't asked, the incognito tabs it shows stay, and it is saved at once, since leaving
     // the app saves only the window in front.
