@@ -210,11 +210,14 @@ class AndroidCiTest(unittest.TestCase):
         self.assertNotIn("play", publish)
         self.assertIn('android/scripts/play-android.sh upload "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"', internal)
         self.assertIn('android/scripts/play-android.sh promote "${CI_COMMIT_TAG#v}"\n', play)
-        for block, mode in ((package, "package"), (publish, "publish"), (internal, "play"), (play, "play")):
-            self.assertIn("tags: [lb-linux-protected]", block)
-            self.assertIn(f"- android/scripts/release-host.sh {mode}", block)
-            self.assertIn("- !reference [.android-secrets, script]", block)
-            self.assertIn("rm -rf /tmp/lb-keys", block)
+        for job, mode in ((".android-package", "package"), (".android-publish", "publish"),
+                          (".android-internal", "play"), ("android-play", "play")):
+            self.assertEqual(self.section(job, "tags").strip(), "[lb-linux-protected]", job)
+            self.assertIn("aud: sts.amazonaws.com", self.section(job, "id_tokens"), job)
+            before = self.section(job, "before_script")
+            self.assertIn(f"- android/scripts/release-host.sh {mode}\n", before, job)
+            self.assertIn("- !reference [.android-secrets, script]", before, job)
+            self.assertIn("- rm -rf /tmp/lb-keys ", self.section(job, "after_script"), job)
         self.assertIn('android/scripts/package-android.sh "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"', package)
         self.assertIn('android/scripts/publish-android.sh "${CI_COMMIT_TAG#v}" "$LB_ANDROID_CPU"', publish)
         self.assertIn("android/build/LittleBrowser-android-$LB_ANDROID_CPU.aab", package)
