@@ -76,18 +76,18 @@ for CPU in "${CPUS[@]}"; do
 done
 jq -r --arg v "$RELEASE" '.releases[] | select(.version == $v) | .notes // [] | .[]' \
   "$TMP/releases.json" > "$TMP/notes"
+# The internal job fails over this, unless it failed at Play first: then this job sends the bundle.
+for CPU in "${CPUS[@]}"; do
+  python3 "$ANDROID_DIR/scripts/bundle_crash_files.py" check "$(aab "$CPU")" ||
+    echo "warning: Play Console can't read all of $RELEASE's $CPU crash stacks (android/README.md, \"Release\")" >&2
+done
 if [ "${LB_DRY_RUN:-0}" = 1 ]; then
-  echo "dry run: would run play.py ${PROMOTE[*]}, with these notes:"
+  echo "dry run: would run play.py ${PROMOTE[*]}, with these notes (play.py cuts them to Play's 500 characters):"
   cat "$TMP/notes"
   echo "dry run: and send the store listing (play.py listing $ANDROID_DIR/listing)"
   exit 0
 fi
 echo "Google Play's $TRACK track"
 export LB_PLAY_SERVICE_ACCOUNT_FILE="$ACCOUNT"
-# The internal job fails over this, unless it failed at Play first: then this job sends the bundle.
-for CPU in "${CPUS[@]}"; do
-  python3 "$ANDROID_DIR/scripts/bundle_crash_files.py" check "$(aab "$CPU")" ||
-    echo "warning: Play Console can't read all of $RELEASE's $CPU crash stacks (android/README.md, \"Release\")" >&2
-done
 python3 "$ANDROID_DIR/scripts/play.py" "${PROMOTE[@]}"
 python3 "$ANDROID_DIR/scripts/play.py" listing "$ANDROID_DIR/listing"

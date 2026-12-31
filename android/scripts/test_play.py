@@ -522,12 +522,14 @@ class PlayTest(unittest.TestCase):
     # A release Play Console holds back (halted, a staged rollout, a draft) is a person's
     # decision, which a track update would drop.
     def test_a_release_that_isnt_completed_stops(self):
-        for status in ("halted", "inProgress", "draft"):
+        for status, way_on in (("halted", "resume it in Play Console if its build is good"),
+                               ("inProgress", "finish its rollout in Play Console first"),
+                               ("draft", "roll it out or discard it")):
             track = {"track": "production", "releases": [
                 {"name": "158.0.8127.107-2", "versionCodes": [str(OLD_X64)], "status": status},
                 {"name": "158.0.8127.107-1", "versionCodes": ["812710709"], "status": "completed"}]}
             with self.assertRaisesRegex(play.PlayError, f"production has a {status} release, "
-                                        "158.0.8127.107-2: roll it out or discard it"):
+                                        f"158.0.8127.107-2: {way_on}"):
                 play.release_on(track, "158.0.8127.107-3", [ARM], "")
 
     def test_an_arm64_build_above_the_tracks_x64_warns(self):

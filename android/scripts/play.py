@@ -190,14 +190,21 @@ def cpu_digit(code):
     return int(code) % 10
 
 
+# What a person can do in Play Console about a release that isn't completed. A halted one was
+# stopped for a reason, and Play offers no discarding of it or of a staged one.
+WAY_ON = {"halted": "resume it in Play Console if its build is good; if not, release a fixed one there by hand",
+          "inProgress": "finish its rollout in Play Console first, or, if its build is bad, halt it and release "
+                        "a fixed one there by hand"}
+
+
 def release_on(track, release, builds, notes):
     """<track>'s releases with <builds>, <release>'s version codes, on it as <release>: the newest
     completed release's builds, with each of <builds> in place of the one of its CPU."""
     for r in track.get("releases", []):
         if r.get("status") != "completed":
             raise PlayError(f"{track['track']} has a {r.get('status')} release, "
-                            f"{r.get('name') or ', '.join(r.get('versionCodes', []))}: roll it out "
-                            "or discard it in Play Console first")
+                            f"{r.get('name') or ', '.join(r.get('versionCodes', []))}: "
+                            + WAY_ON.get(r.get("status"), "roll it out or discard it in Play Console first"))
     completed = [r for r in track.get("releases", []) if r.get("status") == "completed"]
     current = completed[0] if completed else {}
     codes = [int(c) for c in current.get("versionCodes", [])]
