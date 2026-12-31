@@ -693,9 +693,11 @@ with "Close all" and its own rows / cards switch, ＋ for a new incognito tab; w
 you open here is saved." and **＋ New incognito tab**). While it shows, the bar is the incognito tabs': the tab
 count counts them, the space button shows 🕶, and the address is blank, typing in it searching for
 a new incognito tab (with none open, one is made first, to type in); Back over it shows the incognito tab shown last, or the space's tabs when none
-is open. While incognito tabs are open, a notification offers to close them all from the
-notification shade (the first incognito tab asks for notification permission if the app hasn't it,
-and the notification shows once it is allowed).
+is open. While incognito tabs are open, a notification in the notification shade asks "Close
+incognito tabs?": a tap closes them all, and so does swiping it away, which Android 14 and later
+allow (the first incognito tab asks for notification permission if the app hasn't it, and the
+notification shows once it is allowed). It is in the phone's language, also where the rest of our
+words are in English.
 **A preview** is the top of the page as it was when the tab was last shown, in every space and after
 a restart; a tab not shown yet, or that sync has taken to another site since, has its site's initial
 in place of one. Previews are saved on the device, in the app's own storage, never in a backup or in

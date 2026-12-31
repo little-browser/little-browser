@@ -1,0 +1,51 @@
+# Little Browser (Android): the incognito tabs' notification asks to close them all, and swiping it
+# away closes them as tapping it does (docs/ux.md §10). Chromium closes them on a tap only, and says
+# "Incognito Tabs": from Android 14 on, a swipe takes it away and would leave the tabs open, with
+# nothing in the notification shade to say so. The words are lb_close_incognito_* in
+# chromium/lb/android/java/res, translated there.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoNotificationManager.java
+@@ -6,6 +6,7 @@
+ 
+ import android.app.Notification;
+ import android.content.Context;
++import android.os.Build;
+ 
+ import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.NullMarked;
+@@ -29,11 +30,19 @@
+     /** Shows the close all incognito notification. */
+     public static void showIncognitoNotification() {
+         Context context = ContextUtils.getApplicationContext();
+-        String actionMessage = context.getString(R.string.close_all_incognito_notification);
++        // Little Browser: it asks, and says how to answer. From Android 14 on, even an ongoing
++        // notification can be swiped away.
++        boolean swipes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
++        String actionMessage =
++                context.getString(
++                        swipes
++                                ? app.littlebrowser.lb.shell.R.string.lb_close_incognito_swipe
++                                : app.littlebrowser.lb.shell.R.string.lb_close_incognito_tap);
+ 
+         // From Android N, notification by default has the app name and title should not be the same
+         // as app name.
+-        String title = context.getString(R.string.close_all_incognito_notification_title);
++        String title =
++                context.getString(app.littlebrowser.lb.shell.R.string.lb_close_incognito_title);
+ 
+         NotificationMetadata metadata =
+                 new NotificationMetadata(
+@@ -51,6 +60,11 @@
+                                         metadata,
+                                         IncognitoNotificationServiceImpl
+                                                 .getRemoveAllIncognitoTabsIntent(context)))
++                        // Little Browser: swiped away, it closes them as a tap does, rather than
++                        // leaving them open with nothing to say so.
++                        .setDeleteIntent(
++                                IncognitoNotificationServiceImpl.getRemoveAllIncognitoTabsIntent(
++                                        context))
+                         .setContentText(actionMessage)
+                         .setOngoing(true)
+                         .setVisibility(Notification.VISIBILITY_SECRET)

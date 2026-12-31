@@ -10,6 +10,11 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
     <string name="lb_spaces">Spaces</string>
     <string name="lb_space_subtitle">Profile: %1$s · %2$s</string>
     <string name="lb_incognito_subtitle">%1$d open · nothing is saved</string>
+    <!-- The incognito tabs' notification, in the notification shade over other apps: in English
+         (values-en) and the website's languages; any other has Chromium's own words for it. -->
+    <string name="lb_close_incognito_title">@string/close_all_incognito_notification_title</string>
+    <string name="lb_close_incognito_swipe">@string/close_all_incognito_notification</string>
+    <string name="lb_close_incognito_tap">@string/close_all_incognito_notification</string>
     <string name="lb_manage_spaces">Manage spaces in Settings</string>
     <string name="lb_space_button">Space: %1$s</string>
     <string name="lb_new_space">New space</string>

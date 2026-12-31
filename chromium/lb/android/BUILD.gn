@@ -185,7 +185,23 @@ android_resources("shell_java_resources") {
     "java/res/layout/lb_card_preference.xml",
     "java/res/values/ids.xml",
     "java/res/values/strings.xml",
+    "java/res/values-be/strings.xml",
+    "java/res/values-de/strings.xml",
+    "java/res/values-el/strings.xml",
+    "java/res/values-en/strings.xml",
+    "java/res/values-es/strings.xml",
+    "java/res/values-fr/strings.xml",
+    "java/res/values-hi/strings.xml",
+    "java/res/values-ja/strings.xml",
+    "java/res/values-pt-rBR/strings.xml",
+    "java/res/values-ru/strings.xml",
+    "java/res/values-uk/strings.xml",
+    "java/res/values-vi/strings.xml",
+    "java/res/values-zh-rCN/strings.xml",
   ]
+
+  # Chromium's words for the incognito tabs' notification, in the languages ours aren't in.
+  deps = [ "//chrome/browser/ui/android/strings:ui_strings_grd" ]
 }
 
 android_library("shell_java") {
