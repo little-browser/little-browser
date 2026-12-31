@@ -30,6 +30,7 @@ import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent.HeightM
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
 import org.chromium.ui.modaldialog.ModalDialogManager;
+import org.chromium.ui.util.ColorUtils;
 
 import app.littlebrowser.lb.profiles.Profiles;
 import app.littlebrowser.lb.spaces.SpaceStore;
@@ -52,6 +53,7 @@ final class SpacesSheet implements BottomSheetContent {
     private final ScrollView mView;
     private final LinearLayout mList;
     private final int mSpaceCount;
+    private final boolean mDark;
     // The row being dragged by its handle, where it started, and where the finger went down, in
     // the list's coordinates and the screen's.
     private @Nullable View mDragged;
@@ -68,6 +70,8 @@ final class SpacesSheet implements BottomSheetContent {
         mShell = shell;
         mSheets = sheets;
         mDialogs = dialogs;
+        // Chromium's sheet under the rows is the theme's, also over the incognito tabs.
+        mDark = ColorUtils.inNightMode(activity);
         mView = new ScrollView(activity);
         // Its title, then the rows (docs/ux.md §10, the spaces sheet).
         LinearLayout column = new LinearLayout(activity);
@@ -104,7 +108,7 @@ final class SpacesSheet implements BottomSheetContent {
                 TextView handle = new TextView(activity);
                 handle.setText("☰");
                 handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-                handle.setTextColor(DIM);
+                handle.setTextColor(PagePanel.dimColor(mDark));
                 handle.setPadding(dp(12), dp(10), dp(12), dp(10));
                 handle.setContentDescription(
                         activity.getString(R.string.lb_reorder_space, space.name));
@@ -156,12 +160,10 @@ final class SpacesSheet implements BottomSheetContent {
         list.addView(manage);
     }
 
-    /** The rows' second line's colour. */
-    private static final int DIM = 0xFF5F6368;
-
     /**
      * A row: {@code icon}, then {@code name} in bold with {@code detail} under it, if any; on a
-     * light blue while {@code current}. Rounded, the height of a finger.
+     * light blue while {@code current}, a dark one in dark mode. Rounded, the height of a finger.
+     * The text's colours are set, not left to the theme, so they read on it.
      */
     private LinearLayout row(View icon, String name, @Nullable String detail, boolean current) {
         LinearLayout row = new LinearLayout(mActivity);
@@ -172,7 +174,7 @@ final class SpacesSheet implements BottomSheetContent {
         android.graphics.drawable.GradientDrawable background =
                 new android.graphics.drawable.GradientDrawable();
         background.setCornerRadius(dp(14));
-        background.setColor(current ? 0xFFEEF2FC : Color.TRANSPARENT);
+        background.setColor(current ? (mDark ? 0xFF2E3648 : 0xFFEEF2FC) : Color.TRANSPARENT);
         row.setBackground(background);
         row.setSelected(current);
         row.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -183,12 +185,13 @@ final class SpacesSheet implements BottomSheetContent {
         label.setText(name);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         label.setTypeface(null, Typeface.BOLD);
+        label.setTextColor(PagePanel.textColor(mDark));
         texts.addView(label);
         if (detail != null) {
             TextView small = new TextView(mActivity);
             small.setText(detail);
             small.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            small.setTextColor(DIM);
+            small.setTextColor(PagePanel.dimColor(mDark));
             texts.addView(small);
         }
         row.addView(texts, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));

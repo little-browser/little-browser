@@ -735,11 +735,21 @@ final class PagePanel implements BottomSheetContent {
     }
 
     private int textColor() {
-        return mDark ? 0xFFE6E6E9 : 0xFF1F1F1F;
+        return textColor(mDark);
     }
 
     private int dimColor() {
-        return mDark ? 0xFF9AA0A6 : 0xFF5F6368;
+        return dimColor(mDark);
+    }
+
+    /** A sheet's text, on its own background in the light theme or a {@code dark} one. */
+    static int textColor(boolean dark) {
+        return dark ? 0xFFE6E6E9 : 0xFF1F1F1F;
+    }
+
+    /** A sheet's second lines and lesser icons. */
+    static int dimColor(boolean dark) {
+        return dark ? 0xFF9AA0A6 : 0xFF5F6368;
     }
 
     private int iconColor() {

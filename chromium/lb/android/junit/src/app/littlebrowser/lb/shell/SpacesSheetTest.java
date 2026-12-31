@@ -20,6 +20,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.SubMenu;
@@ -38,6 +40,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowPopupMenu;
 
 import org.chromium.base.Callback;
@@ -52,6 +55,7 @@ import org.chromium.components.browser_ui.settings.SettingsNavigation;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 import org.chromium.ui.modaldialog.ModalDialogProperties;
 import org.chromium.ui.modelutil.PropertyModel;
+import org.chromium.ui.util.ColorUtils;
 
 import app.littlebrowser.lb.profiles.Profiles;
 import app.littlebrowser.lb.spaces.SpaceStore;
@@ -151,6 +155,43 @@ public class SpacesSheetTest {
         assertFalse(rows().getChildAt(1).isSelected());
         // The disc: the space's icon.
         assertEquals("🏠", ((TextView) ((ViewGroup) rows().getChildAt(0)).getChildAt(0)).getText());
+    }
+
+    // The shown space's row is on a colour, the others on the sheet: each reads on it, its name,
+    // second line and handle.
+    @Test
+    public void theRowsRead() {
+        assertRowsRead();
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void theRowsReadInDarkMode() {
+        assertRowsRead();
+    }
+
+    private void assertRowsRead() {
+        assertEquals(0xff, Color.alpha(background(0)));
+        assertEquals(Color.TRANSPARENT, background(1));
+        // Chromium's sheet under the rows.
+        int sheet = ColorUtils.inNightMode(mActivity) ? 0xff2a2b30 : Color.WHITE;
+        for (int row = 0; row < 2; row++) {
+            int on = row == 0 ? background(0) : sheet;
+            TextView name = (TextView) texts(row).getChildAt(0);
+            TextView handle = (TextView) ((ViewGroup) rows().getChildAt(row)).getChildAt(2);
+            for (TextView text : new TextView[] {name, detail(row), handle}) {
+                double contrast =
+                        androidx.core.graphics.ColorUtils.calculateContrast(
+                                text.getCurrentTextColor(), on);
+                assertTrue(text.getText() + " " + contrast, contrast >= 4.5);
+            }
+        }
+    }
+
+    private int background(int row) {
+        return ((GradientDrawable) rows().getChildAt(row).getBackground())
+                .getColor()
+                .getDefaultColor();
     }
 
     // Incognito's row says how many are open; it is the marked one while they are shown.
