@@ -49,11 +49,7 @@ s3_json() {
     echo "$3" > "$2"
   fi
 }
-listed() {
-  jq -e --arg v "$RELEASE" --arg a "$CPU" \
-    'any(.releases[]; .version == $v and any(.files[]; .platform == "android" and .arch == $a))' \
-    "$TMP/releases.json" >/dev/null
-}
+listed() { lists_build "$TMP/releases.json" "$RELEASE" android "$CPU"; }
 
 s3_json releases.json "$TMP/releases.json" '{"releases":[]}'
 if listed; then

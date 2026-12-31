@@ -6,6 +6,7 @@ desktop platform entries (desktop/platforms/*.sh)."""
 
 import hashlib
 import io
+import json
 import os
 import re
 import shlex
@@ -254,6 +255,33 @@ class BrandingValueTest(unittest.TestCase):
 
     def test_an_unknown_key_is_empty(self):
         self.assertEqual(bash("branding_value NO_SUCH_KEY").stdout, "")
+
+
+@unittest.skipUnless(shutil.which("jq"), "needs jq")
+class ListsBuildTest(unittest.TestCase):
+    RELEASES = {"releases": [
+        {"version": "2", "files": [{"platform": "macos", "arch": "arm64"}, {"platform": "android", "arch": "x64"}]},
+        {"version": "1", "files": [{"platform": "android", "arch": "arm64"}]}]}
+
+    def lists(self, releases, *build):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "releases.json")
+            with open(path, "w") as f:
+                json.dump(releases, f)
+            result = bash(f"lists_build {shlex.quote(path)} {' '.join(build)}", check=False)
+        self.assertEqual(result.stdout + result.stderr, "")
+        return result.returncode == 0
+
+    def test_a_published_build(self):
+        for build in (("2", "macos", "arm64"), ("2", "android", "x64"), ("1", "android", "arm64")):
+            self.assertTrue(self.lists(self.RELEASES, *build), build)
+
+    # Another version's, another platform's, another CPU's, or two halves of different files.
+    def test_a_build_that_isnt_published(self):
+        for build in (("2", "android", "arm64"), ("2", "macos", "x64"), ("1", "android", "x64"),
+                      ("1", "macos", "arm64"), ("3", "android", "arm64")):
+            self.assertFalse(self.lists(self.RELEASES, *build), build)
+        self.assertFalse(self.lists({"releases": []}, "1", "android", "arm64"))
 
 
 class VersionPinsTest(unittest.TestCase):

@@ -18,6 +18,13 @@ branding_value() {
   sed -n "s/^$1=//p" "$file"
 }
 
+# lists_build <releases.json> <version> <platform> <arch>: whether the release <version> lists its
+# file for that platform and architecture, which says that it is published.
+lists_build() {
+  jq -e --arg v "$2" --arg p "$3" --arg a "$4" \
+    'any(.releases[]; .version == $v and any(.files[]; .platform == $p and .arch == $a))' "$1" >/dev/null
+}
+
 # Strip comments and blank lines from a list file.
 clean_list() { sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' "$1"; }
 

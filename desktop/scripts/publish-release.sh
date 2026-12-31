@@ -94,9 +94,7 @@ if ! aws s3 cp --only-show-errors "s3://$LB_DOWNLOADS_BUCKET/releases.json" "$TM
 fi
 
 PUBLISHED_ALREADY="$KEY is already published; a release is never replaced. Tag a new revision instead."
-if jq -e --arg v "$VERSION" --arg p "$PLATFORM" --arg a "$ARCH" \
-    'any(.releases[]; .version == $v and any(.files[]; .platform == $p and .arch == $a))' \
-    "$TMP/current.json" >/dev/null; then
+if lists_build "$TMP/current.json" "$VERSION" "$PLATFORM" "$ARCH"; then
   die "$PUBLISHED_ALREADY"
 fi
 if aws s3api head-object --bucket "$LB_DOWNLOADS_BUCKET" --key "$KEY" --query Metadata.sha256 \

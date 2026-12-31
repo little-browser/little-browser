@@ -68,9 +68,7 @@ aws s3 cp --only-show-errors "s3://$LB_DOWNLOADS_BUCKET/releases.json" "$TMP/rel
 PROMOTE=(promote --release "$RELEASE" --track "$TRACK" --notes "$TMP/notes")
 for CPU in "${CPUS[@]}"; do
   CODE="$(code "$CPU")"
-  jq -e --arg v "$RELEASE" --arg a "$CPU" \
-    'any(.releases[]; .version == $v and any(.files[]; .platform == "android" and .arch == $a))' \
-    "$TMP/releases.json" >/dev/null ||
+  lists_build "$TMP/releases.json" "$RELEASE" android "$CPU" ||
     die "releases.json doesn't list $RELEASE's android-$CPU APK: android-$CPU-publish publishes it first"
   PROMOTE+=(--build "$CODE" "$(aab "$CPU")")
 done
