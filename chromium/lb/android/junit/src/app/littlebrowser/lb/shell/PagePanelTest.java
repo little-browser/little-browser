@@ -382,6 +382,28 @@ public class PagePanelTest {
                         .length);
     }
 
+    // The panel is dark on an incognito page in the light theme too: Desktop site's box shows on it.
+    @Test
+    public void theDesktopSiteBoxShowsOnAnIncognitoPagesPanel() {
+        PagePanel.State state = page();
+        assertEquals(0, boxColor(state));
+        state.incognito = true;
+        android.widget.TextView label =
+                (android.widget.TextView)
+                        ((android.view.ViewGroup) panel(state).itemView(Action.DESKTOP_SITE))
+                                .getChildAt(1);
+        assertEquals(label.getCurrentTextColor(), boxColor(state));
+    }
+
+    private int boxColor(PagePanel.State state) {
+        android.view.ViewGroup row =
+                (android.view.ViewGroup) panel(state).itemView(Action.DESKTOP_SITE);
+        android.widget.CheckBox box =
+                (android.widget.CheckBox) row.getChildAt(row.getChildCount() - 1);
+        android.content.res.ColorStateList tint = box.getButtonTintList();
+        return tint == null ? 0 : tint.getDefaultColor();
+    }
+
     @Test
     public void thePanelHasAGrabHandle() {
         assertTrue(panel(page()).showHandlebar());

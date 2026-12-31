@@ -441,6 +441,8 @@ final class PagePanel implements BottomSheetContent {
             box.setClickable(false);
             box.setFocusable(false);
             box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            // The panel is dark on an incognito page in the light theme too, whose own box isn't.
+            if (state.incognito) box.setButtonTintList(ColorStateList.valueOf(textColor()));
             row.addView(box);
         }
         return row;
