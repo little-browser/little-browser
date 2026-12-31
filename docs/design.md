@@ -1681,7 +1681,7 @@ on the macOS runner. A patch to a widely included header can cost almost as much
    track (`play.py`: production when unset; the closed test track before Play grants production
    access), with the notes the publish jobs put in `releases.json` as its "What's new", for
    everyone at once, and sends the store listing again. Both builds are one Play release, so
-   Google reviews it once, and Chromebooks of either kind get their own CPU's build: Intel and AMD
+   Google reviews them together, and Chromebooks of either kind get their own CPU's build: Intel and AMD
    ones run arm64 builds too, and Play gives each device the highest version code it runs, which
    is x64's of the two. A release Play
    Console halted, rolls out in stages or holds as a draft stops the job rather than being

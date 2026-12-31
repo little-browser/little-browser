@@ -283,7 +283,8 @@ exactly: no fuzz.
 
 ## Release
 
-A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for each CPU:
+A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs these jobs, one per CPU
+except `android-play` (5), which is one for both:
 
 1. `android-<cpu>`: `build.sh` with `LB_RELEASE`, which puts the revision into the
    version code (GN's `lb_android_version_code`, `release-version-code.patch`), `{Chromium build}{3-digit patch}{revision − 1}{ABI digit}` (`version_code.py`;
@@ -316,7 +317,7 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    `releases.json`, the APK listed in the F-Droid index. With `LB_DRY_RUN=1` it uploads nothing.
 5. `android-play`, one job for both CPUs (manual, after both publish jobs; it needs the package
    jobs too, for the bundles): `play-android.sh promote` moves the builds to Google Play's
-   `LB_PLAY_TRACK` track as one release, which Google reviews once, with the notes the publish
+   `LB_PLAY_TRACK` track as one release, so Google reviews both together, with the notes the publish
    jobs put in `releases.json` (uploading a bundle first if Play doesn't have it), and sends the
    store listing. With `LB_DRY_RUN=1` it only says what it would send. A
    track holding a release Play Console halted, rolled out in stages or left as a draft stops it:
@@ -324,8 +325,11 @@ A release tag (`v<Chromium version>-<revision>`, docs/design.md §13) runs, for 
    Intel and AMD Chromebooks run arm64 builds too, and Play gives each device the highest version
    code it runs, so without x64's build in the release they would get arm64's, under translation.
    On the internal track, where each CPU's job sends its build when it is ready, they do until
-   x64's joins it (`play.py` warns when that happens). When one CPU's build can't be made, the
-   other goes to the track by hand, in Play Console.
+   x64's joins it (`play.py` warns when that happens).
+   When one CPU's build can't be made, or the media check holds it back (docs/media-check.md), the
+   job can't release the other: that one goes to the track by hand, in Play Console. If it is
+   x64's, include arm64's last build in the same release, as phones can't run x64's. If it is
+   arm64's, Intel and AMD Chromebooks get it too, under translation.
 6. `android-<cpu>-release`, after the publish job: GitLab's release for the tag lists the build.
 
 People who download the APK add our F-Droid repository once, in F-Droid or another client

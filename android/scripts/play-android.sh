@@ -15,8 +15,8 @@
 #   android/scripts/play-android.sh promote <release>
 #       The manual `android-play` job, after publish-android.sh for every CPU: their bundles move
 #       to LB_PLAY_TRACK (production by default; Play's closed test track, "alpha", until Play
-#       grants production access) as one release, which Google reviews once, with the notes from
-#       releases.json, and the store listing is sent again (android/listing). A bundle Play
+#       grants production access) as one release, so Google reviews both together, with the notes
+#       from releases.json, and the store listing is sent again (android/listing). A bundle Play
 #       doesn't have is uploaded first. With LB_DRY_RUN=1 it only says what it would send.
 #
 # Reads android/build/LittleBrowser-android-<cpu>.aab and the service account key in
@@ -67,11 +67,11 @@ trap 'rm -rf "${TMP:?}"' EXIT
 aws s3 cp --only-show-errors "s3://$LB_DOWNLOADS_BUCKET/releases.json" "$TMP/releases.json"
 PROMOTE=(promote --release "$RELEASE" --track "$TRACK" --notes "$TMP/notes")
 for CPU in "${CPUS[@]}"; do
+  CODE="$(code "$CPU")"
   jq -e --arg v "$RELEASE" --arg a "$CPU" \
     'any(.releases[]; .version == $v and any(.files[]; .platform == "android" and .arch == $a))' \
     "$TMP/releases.json" >/dev/null ||
     die "releases.json doesn't list $RELEASE's android-$CPU APK: android-$CPU-publish publishes it first"
-  CODE="$(code "$CPU")"
   PROMOTE+=(--build "$CODE" "$(aab "$CPU")")
 done
 jq -r --arg v "$RELEASE" '.releases[] | select(.version == $v) | .notes // [] | .[]' \

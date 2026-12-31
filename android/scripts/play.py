@@ -267,7 +267,10 @@ def commit_on(play, track, release, builds, notes=""):
 
 
 def add_bundle(play, path, code, release):
-    play_code = play.upload_bundle(path)
+    try:
+        play_code = play.upload_bundle(path)
+    except PlayError as e:
+        raise PlayError(f"{path}: {e}")
     if play_code != code:
         raise PlayError(f"{path} has version code {play_code}, not {code}: "
                         f"not release {release}'s build")
@@ -308,7 +311,7 @@ def promote(play, args):
         if code in bundles:
             warn_of_another_bundle(bundle, code, bundles[code])
         else:
-            print(f"Play has no build {code} yet: uploading {bundle}")
+            print(f"Play has no build {code} yet: uploading {bundle}", flush=True)
             add_bundle(play, bundle, code, args.release)
     codes = [code for code, _ in args.build]
     commit_on(play, args.track, args.release, codes, notes_text(args.notes))

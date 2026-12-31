@@ -2,8 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The Android CI jobs in .gitlab-ci.yml: one per CPU Google Play serves (arm64 for phones,
-tablets and Arm Chromebooks, x64 for Intel and AMD Chromebooks), each a CPU build.sh builds."""
+"""The Android build and release jobs in .gitlab-ci.yml: one per CPU Google Play serves (arm64 for
+phones, tablets and Arm Chromebooks, x64 for Intel and AMD Chromebooks), each a CPU build.sh builds,
+and android-play, which releases them all on Google Play."""
 
 import os
 import re

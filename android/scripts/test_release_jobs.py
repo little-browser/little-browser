@@ -364,6 +364,15 @@ class PlayTest(Jobs):
             self.assertIn(f"--build {code} ", result.stdout)
         self.assertIn("Faster tabs.", result.stdout)
 
+    # Its form comes first: releases.json lists no such release either.
+    def test_promote_a_release_with_the_tags_v(self):
+        self.account()
+        self.x64_bundle()
+        result = self.run_script("play-android.sh", "promote", f"v{RELEASE}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"v{RELEASE} is not <Chromium version>-<revision 1 to 10>", result.stderr)
+        self.assertEqual(self.log(), [])
+
     def test_no_bundle(self):
         self.account()
         for args, lacks in ((("promote", RELEASE), "x64"), (("upload", RELEASE, "x64"), "x64"),

@@ -2,7 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """The stages of .gitlab-ci.yml after the builds, and the jobs in each: a release tag's jobs are
-named <platform>-<cpu>-<step>, and our own services deploy in a stage of their own:
+named <platform>-<cpu>-<step> (android-play, which releases every CPU's build, has no CPU), and our
+own services deploy in a stage of their own:
 python3 -I -m unittest discover -s desktop/scripts"""
 
 import os

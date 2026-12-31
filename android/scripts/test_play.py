@@ -10,6 +10,7 @@ import http.server
 import io
 import json
 import os
+import re
 import struct
 import shutil
 import subprocess
@@ -38,10 +39,11 @@ class FakePlay:
     uploaded before, and, while the app is a draft (<draft_app>), a 400 for committing a release
     that isn't one to a track other than internal. What an edit changes counts once committed.
     An uploaded bundle has the version code <bundle_code>, or the one that gives for its bytes.
-    Each bundle's file has the SHA-256 <sha256>; None leaves it out."""
+    Each bundle's file has the SHA-256 <sha256>, or the one that gives for its version code; None
+    leaves it out."""
 
     def __init__(self, tracks=None, bundle_code=ARM, bundles=(), draft_app=False, sha256=None):
-        self.sha256 = {} if sha256 is None else {"sha256": sha256}
+        self.sha256 = sha256
         self.tracks = tracks or {}
         self.bundle_code = bundle_code
         self.bundles = set(bundles) | {int(c) for t in self.tracks.values()
@@ -72,8 +74,10 @@ class FakePlay:
             self.bundles.add(code)
             return 200, {}, json.dumps({"versionCode": code}).encode()
         if path == "API/edits/e1/bundles":
-            return 200, {}, json.dumps({"bundles": [{"versionCode": c, **self.sha256}
-                                                    for c in sorted(self.bundles)]}).encode()
+            sha256 = self.sha256 if isinstance(self.sha256, dict) else dict.fromkeys(self.bundles, self.sha256)
+            return 200, {}, json.dumps({"bundles": [
+                {"versionCode": c, **({"sha256": sha256[c]} if sha256.get(c) else {})}
+                for c in sorted(self.bundles)]}).encode()
         if path.startswith("API/edits/e1/tracks/"):
             track = path.rsplit("/", 1)[1]
             if method == "GET":
@@ -251,6 +255,18 @@ class PlayTest(unittest.TestCase):
                 self.assertTrue(fake.committed)
                 self.assertEqual(f"the {ARM} Play has isn't {self.bundle}" in err, warns, (sha256, command))
 
+    def test_promote_compares_each_build_with_its_own_bundle(self):
+        files = {ARM: self.bundle, X64: self.x64_bundle()}
+        same = {ARM: hashlib.sha256(b"bundle bytes").hexdigest(),
+                X64: hashlib.sha256(b"x64 bundle bytes").hexdigest()}
+        for others in ((), (ARM,), (X64,), (ARM, X64)):
+            fake = FakePlay(bundles=files, sha256={**same, **dict.fromkeys(others, "0" * 64)})
+            code, _, err = self.run_play(fake, "promote", "--track", "alpha", "--release", "158.0.8127.107-3",
+                                         "--build", str(ARM), self.bundle, "--build", str(X64), files[X64])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(re.findall(r"the (\d+) Play has isn't (.+?),", err),
+                             [(str(c), files[c]) for c in others], others)
+
     # Play has never published the app: it refuses the release at the commit, and takes it as a
     # draft from the same edit, whose bundle it still has.
     def test_a_draft_app_gets_a_draft(self):
@@ -328,21 +344,22 @@ class PlayTest(unittest.TestCase):
         for releases, draft_app, status in (([old], False, "completed"), ([], False, "completed"),
                                             ([], True, "draft")):
             for has in ([ARM, X64], [ARM], []):
-                x64 = self.x64_bundle()
-                fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": releases}} if releases else {},
-                                bundles=has, draft_app=draft_app,
-                                bundle_code={b"bundle bytes": ARM, b"x64 bundle bytes": X64})
-                code, out, err = self.run_play(
-                    fake, "promote", "--release", "158.0.8127.107-3", "--track", "alpha", "--notes", notes,
-                    "--build", str(ARM), self.bundle, "--build", str(X64), x64)
-                self.assertEqual(code, 0, err)
-                self.assertEqual(fake.tracks["alpha"]["releases"], [
-                    {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": status,
-                     "releaseNotes": [{"language": "en-US", "text": "• Faster tabs."}]}])
-                self.assertEqual(fake.paths().count(("POST", "API/edits")), 1)
-                self.assertEqual(fake.paths().count(("PUT", "https://upload.example/session")), 2 - len(has))
-                self.assertNotIn("Chromebooks", err)
-                self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is on the alpha track", out)
+                with self.subTest(releases=releases, draft_app=draft_app, has=has):
+                    x64 = self.x64_bundle()
+                    fake = FakePlay(tracks={"alpha": {"track": "alpha", "releases": releases}} if releases else {},
+                                    bundles=has, draft_app=draft_app,
+                                    bundle_code={b"bundle bytes": ARM, b"x64 bundle bytes": X64})
+                    code, out, err = self.run_play(
+                        fake, "promote", "--release", "158.0.8127.107-3", "--track", "alpha", "--notes", notes,
+                        "--build", str(ARM), self.bundle, "--build", str(X64), x64)
+                    self.assertEqual(code, 0, err)
+                    self.assertEqual(fake.tracks["alpha"]["releases"], [
+                        {"name": "158.0.8127.107-3", "versionCodes": [str(ARM), str(X64)], "status": status,
+                         "releaseNotes": [{"language": "en-US", "text": "• Faster tabs."}]}])
+                    self.assertEqual(fake.paths().count(("POST", "API/edits")), 1)
+                    self.assertEqual(fake.paths().count(("PUT", "https://upload.example/session")), 2 - len(has))
+                    self.assertNotIn("Chromebooks", err)
+                    self.assertIn(f"158.0.8127.107-3 ({ARM}, {X64}) is on the alpha track", out)
 
     # The job run again, as after a listing that failed.
     def test_promote_both_again_changes_nothing(self):
@@ -358,6 +375,26 @@ class PlayTest(unittest.TestCase):
                 {"name": "158.0.8127.107-3", "versionCodes": [str(newer)], "status": "completed"}]}
             with self.assertRaisesRegex(play.PlayError, f"alpha already has {newer}, newer than {old}"):
                 play.release_on(track, "158.0.8127.107-2", [OLD_ARM, OLD_X64], "")
+
+    # The job sends both bundles, so the log says whose Play refused, after the line saying it is sent.
+    def test_a_refused_bundle_is_named(self):
+        class Refuses(FakePlay):
+            def request(self, method, url, headers, body):
+                data = body.read() if hasattr(body, "read") else body
+                if url == "https://upload.example/session" and data == b"x64 bundle bytes":
+                    return 403, {}, b'{"error": "The bundle was not signed."}'
+                return super().request(method, url, headers, data)
+
+        # One log, as in CI, where stdout is buffered and stderr isn't.
+        log = io.BytesIO()
+        out, err = io.TextIOWrapper(log), io.TextIOWrapper(log, write_through=True)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = play.main(["promote", "--release", "158.0.8127.107-3", "--track", "alpha", "--build", str(ARM),
+                              self.bundle, "--build", str(X64), self.x64_bundle()], http=Refuses())
+        out.flush()
+        self.assertEqual(code, 1)
+        self.assertIn("x64.aab: PUT https://upload.example/session: 403",
+                      log.getvalue().decode().splitlines()[-1])
 
     # The second bundle isn't the release's: the first, already in the edit, isn't released alone.
     def test_promote_commits_nothing_when_one_build_fails(self):
@@ -376,10 +413,11 @@ class PlayTest(unittest.TestCase):
                                 ((str(ARM), self.bundle, "--build", str(OLD_ARM), self.bundle),
                                  f"two builds of one CPU, the second {OLD_ARM}")):
             err = io.StringIO()
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
-                play.parse(["promote", "--release", "158.0.8127.107-3", "--track", "alpha",
-                            *(("--build", *builds) if builds else ())])
-            self.assertIn(message, err.getvalue())
+            with self.subTest(builds=builds):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+                    play.parse(["promote", "--release", "158.0.8127.107-3", "--track", "alpha",
+                                *(("--build", *builds) if builds else ())])
+                self.assertIn(message, err.getvalue())
 
     def test_promote_a_new_release_with_notes(self):
         notes = os.path.join(self.tmp, "notes")
