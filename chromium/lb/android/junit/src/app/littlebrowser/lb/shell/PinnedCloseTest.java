@@ -6,13 +6,10 @@ package app.littlebrowser.lb.shell;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import org.junit.Before;
@@ -30,7 +27,6 @@ import app.littlebrowser.lb.tabs.TabRules;
 import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -63,16 +59,71 @@ public class PinnedCloseTest {
                 .when(mRules)
                 .decideClose(
                         anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
-                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
+                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
     }
 
     @Test
-    public void aShownPinnedTabSleepsAndAnotherShows() {
-        outcome(CloseOutcome.SLEEP);
-        PinnedClose.Decision d = PinnedClose.decide(mPinned, true, false, mOthers, mLastShown);
-        assertFalse(d.close);
-        assertTrue(d.sleep);
-        assertEquals(1, d.show);
+    public void theRulesOutcomeComesBackAsIs() {
+        for (int outcome :
+                new int[] {
+                    CloseOutcome.CLOSE,
+                    CloseOutcome.SLEEP,
+                    CloseOutcome.SLEEP_ASKING_FIRST,
+                    CloseOutcome.ALREADY_SLEEPING
+                }) {
+            outcome(outcome);
+            assertEquals(outcome, PinnedClose.decide(mPinned, false, false));
+        }
+    }
+
+    // The state lb-core decides on: a user close of the tab as it is.
+    @Test
+    public void theStatePassedIsTheTabsOwn() {
+        TabInfo today = new TabInfo(4, "https://t/", "T", false);
+        today.asleep = true;
+        PinnedClose.decide(today, /* closedAlready= */ false, /* pageAgreed= */ false);
+        verify(mRules)
+                .decideClose(
+                        eq(true), eq(false), eq(false), eq(false), eq(true), eq(false), eq(false),
+                        eq(false), eq(false));
+    }
+
+    // What became of an earlier close reaches lb-core too: the tab's own state doesn't tell it.
+    @Test
+    public void anEarlierCloseReachesTheRule() {
+        PinnedClose.decide(mPinned, /* closedAlready= */ true, /* pageAgreed= */ false);
+        verify(mRules)
+                .decideClose(
+                        eq(true), eq(false), eq(true), eq(false), eq(false), eq(true), eq(false),
+                        eq(false), eq(false));
+        PinnedClose.decide(mPinned, /* closedAlready= */ false, /* pageAgreed= */ true);
+        verify(mRules)
+                .decideClose(
+                        eq(true), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false),
+                        eq(false), eq(true));
+    }
+
+    // Each half of what tells that a page may hold unsaved input reaches lb-core as its own.
+    @Test
+    public void unsavedInputReachesTheRule() {
+        mPinned.asksBeforeLeaving = true;
+        PinnedClose.decide(mPinned, false, false);
+        verify(mRules)
+                .decideClose(
+                        eq(true), eq(false), eq(true), eq(false), eq(false), eq(false), eq(true),
+                        eq(false), eq(false));
+        mPinned.asksBeforeLeaving = false;
+        mPinned.hadUserEdits = true;
+        PinnedClose.decide(mPinned, false, false);
+        verify(mRules)
+                .decideClose(
+                        eq(true), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false),
+                        eq(true), eq(false));
+    }
+
+    @Test
+    public void theTabToShowIsAskedWithEachOthersState() {
+        assertEquals(1, PinnedClose.tabToShow(mOthers, mLastShown));
         ArgumentCaptor<boolean[]> asleep = ArgumentCaptor.forClass(boolean[].class);
         ArgumentCaptor<long[]> last = ArgumentCaptor.forClass(long[].class);
         ArgumentCaptor<boolean[]> collapsed = ArgumentCaptor.forClass(boolean[].class);
@@ -80,69 +131,5 @@ public class PinnedCloseTest {
         assertArrayEquals(new boolean[] {false, true}, asleep.getValue());
         assertArrayEquals(new long[] {10, 20}, last.getValue());
         assertArrayEquals(new boolean[] {true, false}, collapsed.getValue());
-    }
-
-    // A tab that isn't shown changes nothing about which tab shows.
-    @Test
-    public void aPinnedTabNotShownSleepsInPlace() {
-        outcome(CloseOutcome.SLEEP);
-        PinnedClose.Decision d = PinnedClose.decide(mPinned, false, false, mOthers, mLastShown);
-        assertTrue(d.sleep);
-        assertEquals(-1, d.show);
-        verify(mRules, never()).chooseTabToShow(any(), any(), any());
-    }
-
-    @Test
-    public void hidingKeepsThePageLoaded() {
-        outcome(CloseOutcome.HIDE);
-        PinnedClose.Decision d = PinnedClose.decide(mPinned, true, false, mOthers, mLastShown);
-        assertFalse(d.close);
-        assertFalse(d.sleep);
-        assertTrue(d.hide);
-        assertEquals(1, d.show);
-    }
-
-    @Test
-    public void alreadySleepingDoesNothing() {
-        outcome(CloseOutcome.ALREADY_SLEEPING);
-        PinnedClose.Decision d =
-                PinnedClose.decide(mPinned, false, false, Collections.emptyList(), new long[0]);
-        assertFalse(d.close);
-        assertFalse(d.sleep);
-        assertFalse(d.hide);
-    }
-
-    @Test
-    public void otherOutcomesCloseAsUsual() {
-        for (int outcome : new int[] {CloseOutcome.CLOSE, CloseOutcome.CLOSE_ASKING_FIRST}) {
-            outcome(outcome);
-            assertTrue(PinnedClose.decide(mPinned, true, false, mOthers, mLastShown).close);
-        }
-    }
-
-    // The state lb-core decides on: a user close of the tab as it is.
-    @Test
-    public void theStatePassedIsTheTabsOwn() {
-        outcome(CloseOutcome.CLOSE);
-        TabInfo today = new TabInfo(4, "https://t/", "T", false);
-        today.asleep = true;
-        PinnedClose.decide(today, false, true, mOthers, mLastShown);
-        verify(mRules)
-                .decideClose(
-                        eq(true), eq(false), eq(false), eq(false), eq(true), eq(false), eq(true),
-                        eq(false), eq(false), eq(false));
-    }
-
-    // A page that may hold unsaved input passes it on, so lb-core can say to only hide it.
-    @Test
-    public void unsavedInputReachesTheRule() {
-        outcome(CloseOutcome.HIDE);
-        mPinned.asksBeforeLeaving = true;
-        mPinned.hadUserEdits = true;
-        assertTrue(PinnedClose.decide(mPinned, true, false, mOthers, mLastShown).hide);
-        verify(mRules)
-                .decideClose(
-                        eq(true), eq(false), eq(true), eq(false), eq(false), eq(true), eq(false),
-                        eq(false), eq(true), eq(true));
     }
 }

@@ -19,22 +19,22 @@ pub struct PinnedCloseState {
     pub split: bool,
     /// Its page isn't loaded.
     pub asleep: bool,
-    /// The window's active tab.
-    pub shown: bool,
-    /// An earlier close only hid it ([`PinnedCloseOutcome::Hide`]), or let its page ask before
-    /// leaving ([`PinnedCloseOutcome::CloseAskingFirst`]).
-    pub hidden_by_earlier_close: bool,
-    /// Closed already, and its sleep hasn't run yet.
-    pub sleep_pending: bool,
+    /// Closed already, while it was awake: its sleep hasn't run yet, or ran so lately that this
+    /// close can only be the rest of that one (the second click of a double click on its "✕",
+    /// which is "−" by then).
+    pub closed_already: bool,
     /// Its page has a beforeunload handler. Many pages register one and never ask, so this alone
     /// doesn't mean the page holds unsaved input.
     pub asks_before_leaving: bool,
     /// The user has typed into the page (forms or contenteditable).
     pub had_user_edits: bool,
+    /// Its page was asked first ([`PinnedCloseOutcome::SleepAskingFirst`]) and may be left: the
+    /// close goes on, with the tab as it is by now.
+    pub page_agreed: bool,
 }
 
 impl Default for PinnedCloseState {
-    /// The user closing the shown, awake pinned tab, with nothing typed into it.
+    /// The user closing an awake pinned tab, with nothing typed into it.
     fn default() -> Self {
         Self {
             user_gesture: true,
@@ -42,11 +42,10 @@ impl Default for PinnedCloseState {
             pinned: true,
             split: false,
             asleep: false,
-            shown: true,
-            hidden_by_earlier_close: false,
-            sleep_pending: false,
+            closed_already: false,
             asks_before_leaving: false,
             had_user_edits: false,
+            page_agreed: false,
         }
     }
 }
@@ -55,13 +54,13 @@ impl Default for PinnedCloseState {
 pub enum PinnedCloseOutcome {
     /// Closes as usual.
     Close,
-    /// Closes as usual, the page asks first; its follow-up close isn't stopped.
-    CloseAskingFirst,
     /// Stays in place and unloads.
     Sleep,
-    /// Stays in place, loaded: unloading could lose unsaved input.
-    Hide,
-    /// Closed again before its sleep ran: nothing more to do.
+    /// Stays in place; its page, which may hold unsaved input, is asked before it is left (as
+    /// before a close: "Leave site?"). It sleeps once the page agrees, and stays as it is if the
+    /// user stays.
+    SleepAskingFirst,
+    /// It sleeps already, or is about to: nothing more to do.
     AlreadySleeping,
 }
 
@@ -72,34 +71,40 @@ pub fn may_hold_unsaved_input(state: &PinnedCloseState) -> bool {
 }
 
 /// What closing a tab does (docs/ux.md §6, Pinned). The user closing an awake pinned tab puts it
-/// to sleep; one that may hold unsaved input is only hidden, and closing it again, or while it
-/// isn't shown, really closes it. Anything else closes as usual.
+/// to sleep, however often it is closed; one that may hold unsaved input is asked first, and once
+/// it agrees this decides again, with `page_agreed`. Anything else closes as usual.
 pub fn decide_pinned_close(state: &PinnedCloseState) -> PinnedCloseOutcome {
-    // A sleeping pinned tab closes for good (its "−" button). So does one in a split view, which
-    // closes out of the split, and one being closed by the browser itself.
-    if !state.user_gesture || state.closing_all || !state.pinned || state.split || state.asleep {
+    // The browser itself closes it, or it isn't pinned (any more, when its page was asked).
+    if !state.user_gesture || state.closing_all || !state.pinned {
         return PinnedCloseOutcome::Close;
     }
-    // A close already hid it: this one is real.
-    if state.hidden_by_earlier_close {
-        return PinnedCloseOutcome::CloseAskingFirst;
-    }
-    let unsaved = may_hold_unsaved_input(state);
-    // Not shown, so there is nothing to hide, and it can't be unloaded.
-    if !state.shown && unsaved {
-        return PinnedCloseOutcome::CloseAskingFirst;
-    }
-    if state.sleep_pending {
+    // What the first close does stands.
+    if state.closed_already {
         return PinnedCloseOutcome::AlreadySleeping;
     }
-    if unsaved {
-        PinnedCloseOutcome::Hide
+    // Closed while awake and on its own, it isn't to go, whatever became of it while its page was
+    // asked: asleep already, it stays so, and a split view made since comes apart.
+    if state.page_agreed {
+        return if state.asleep {
+            PinnedCloseOutcome::AlreadySleeping
+        } else {
+            PinnedCloseOutcome::Sleep
+        };
+    }
+    // A sleeping pinned tab closes for good (its "−" button). So does one in a split view, which
+    // closes out of the split.
+    if state.split || state.asleep {
+        return PinnedCloseOutcome::Close;
+    }
+    if may_hold_unsaved_input(state) {
+        PinnedCloseOutcome::SleepAskingFirst
     } else {
         PinnedCloseOutcome::Sleep
     }
 }
 
-/// One of the window's other tabs, as seen when the shown tab goes to sleep.
+/// One of the window's other tabs, as seen when the shown tab goes to sleep. Those that go to sleep
+/// together with it aren't among them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TabToShowCandidate {
     pub asleep: bool,
@@ -420,7 +425,6 @@ mod tests {
     #[test]
     fn closing_an_awake_pinned_tab_sleeps_it() {
         assert_eq!(close(|_| {}), PinnedCloseOutcome::Sleep);
-        assert_eq!(close(|s| s.shown = false), PinnedCloseOutcome::Sleep);
     }
 
     #[test]
@@ -430,6 +434,25 @@ mod tests {
         assert_eq!(close(|s| s.pinned = false), PinnedCloseOutcome::Close);
         assert_eq!(close(|s| s.split = true), PinnedCloseOutcome::Close);
         assert_eq!(close(|s| s.asleep = true), PinnedCloseOutcome::Close);
+    }
+
+    // Whatever its page holds, and closed again or not: only a sleeping one is deleted by it.
+    #[test]
+    fn the_user_closing_an_awake_pinned_tab_never_deletes_it() {
+        for bits in 0..16 {
+            let state = PinnedCloseState {
+                closed_already: bits & 1 != 0,
+                asks_before_leaving: bits & 2 != 0,
+                had_user_edits: bits & 4 != 0,
+                page_agreed: bits & 8 != 0,
+                ..PinnedCloseState::default()
+            };
+            assert_ne!(
+                decide_pinned_close(&state),
+                PinnedCloseOutcome::Close,
+                "{state:?}"
+            );
+        }
     }
 
     #[test]
@@ -446,49 +469,83 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_that_may_hold_unsaved_input_is_hidden_then_closed() {
-        let unsaved = |s: &mut PinnedCloseState| {
-            s.asks_before_leaving = true;
-            s.had_user_edits = true;
-        };
-        assert_eq!(close(unsaved), PinnedCloseOutcome::Hide);
+    fn a_page_that_may_hold_unsaved_input_is_asked_first() {
         assert_eq!(
             close(|s| {
-                unsaved(s);
-                s.hidden_by_earlier_close = true;
-            }),
-            PinnedCloseOutcome::CloseAskingFirst
-        );
-        assert_eq!(
-            close(|s| {
-                unsaved(s);
-                s.shown = false;
-            }),
-            PinnedCloseOutcome::CloseAskingFirst
-        );
-    }
-
-    #[test]
-    fn an_earlier_hide_makes_the_next_close_real_even_without_input() {
-        assert_eq!(
-            close(|s| s.hidden_by_earlier_close = true),
-            PinnedCloseOutcome::CloseAskingFirst
-        );
-    }
-
-    #[test]
-    fn closing_again_before_the_sleep_runs_does_nothing_more() {
-        assert_eq!(
-            close(|s| s.sleep_pending = true),
-            PinnedCloseOutcome::AlreadySleeping
-        );
-        assert_eq!(
-            close(|s| {
-                s.sleep_pending = true;
                 s.asks_before_leaving = true;
                 s.had_user_edits = true;
             }),
+            PinnedCloseOutcome::SleepAskingFirst
+        );
+        // Not one with only a handler (many register one and never ask), or only typing.
+        assert_eq!(
+            close(|s| s.asks_before_leaving = true),
+            PinnedCloseOutcome::Sleep
+        );
+        assert_eq!(
+            close(|s| s.had_user_edits = true),
+            PinnedCloseOutcome::Sleep
+        );
+    }
+
+    // What its page's agreeing does, with the tab as it is by then.
+    #[test]
+    fn a_page_that_agreed_lets_its_tab_sleep() {
+        let answered = |f: fn(&mut PinnedCloseState)| {
+            close(|s| {
+                s.asks_before_leaving = true;
+                s.had_user_edits = true;
+                s.page_agreed = true;
+                f(s);
+            })
+        };
+        // It isn't asked again.
+        assert_eq!(answered(|_| {}), PinnedCloseOutcome::Sleep);
+        // Asleep by then, or about to be: closed while awake, it stays.
+        assert_eq!(
+            answered(|s| s.asleep = true),
             PinnedCloseOutcome::AlreadySleeping
+        );
+        assert_eq!(
+            answered(|s| s.closed_already = true),
+            PinnedCloseOutcome::AlreadySleeping
+        );
+        // Put in a split view meanwhile, it still isn't deleted.
+        assert_eq!(answered(|s| s.split = true), PinnedCloseOutcome::Sleep);
+        // Unpinned, or its window closing: it closes, as such a tab does.
+        assert_eq!(answered(|s| s.pinned = false), PinnedCloseOutcome::Close);
+        assert_eq!(
+            answered(|s| s.closing_all = true),
+            PinnedCloseOutcome::Close
+        );
+    }
+
+    // A double click, or closed again while its page is asked: the second close neither asks nor
+    // deletes, also once the first has put the tab to sleep.
+    #[test]
+    fn closing_again_right_away_does_nothing_more() {
+        for bits in 0..16 {
+            let state = PinnedCloseState {
+                closed_already: true,
+                asleep: bits & 1 != 0,
+                split: bits & 2 != 0,
+                asks_before_leaving: bits & 4 != 0,
+                had_user_edits: bits & 8 != 0,
+                ..PinnedCloseState::default()
+            };
+            assert_eq!(
+                decide_pinned_close(&state),
+                PinnedCloseOutcome::AlreadySleeping,
+                "{state:?}"
+            );
+        }
+        // Closes that aren't the user's go through all the same.
+        assert_eq!(
+            close(|s| {
+                s.closed_already = true;
+                s.user_gesture = false;
+            }),
+            PinnedCloseOutcome::Close
         );
     }
 

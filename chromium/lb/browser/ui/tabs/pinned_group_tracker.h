@@ -92,8 +92,7 @@ class PinnedGroupTracker {
   // Puts the group's awake tabs to sleep together, as closing a pinned tab does; once they all
   // sleep, removes the group with its tabs (lb::DecidePinnedGroupClose).
   void Close(const std::string& id);
-  // Whether the menu's Close is Remove: every tab sleeps, or is only hidden as its page may hold
-  // unsaved input.
+  // Whether the menu's Close is Remove: every tab sleeps.
   bool AllTabsAsleep(const std::string& id) const;
 
   // A today group (a Chromium tab group) becomes a pinned group with its title, colour and

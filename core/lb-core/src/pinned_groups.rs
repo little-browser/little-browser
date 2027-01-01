@@ -87,8 +87,6 @@ pub fn restored_tab_group(saved: &str, before: &str, after: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PinnedGroupTab {
     pub asleep: bool,
-    /// A close only hid it, as its page may hold unsaved input: the next close really closes it.
-    pub hidden_after_close: bool,
 }
 
 /// What a pinned group's Close does: `tabs` are the indexes it acts on.
@@ -99,16 +97,14 @@ pub struct PinnedGroupClose {
     pub tabs: Vec<usize>,
 }
 
-/// What a pinned group's Close does. While any of its tabs is awake, it puts those to sleep, and a
-/// tab only hidden by an earlier close stays hidden. Once every tab sleeps or is hidden, it is
-/// Remove: the group goes with all its tabs.
+/// What a pinned group's Close does. While any of its tabs is awake, it puts those to sleep. Once
+/// they all sleep, it is Remove: the group goes with all its tabs.
 pub fn decide_pinned_group_close(tabs: &[PinnedGroupTab]) -> PinnedGroupClose {
-    let resting = |tab: &PinnedGroupTab| tab.asleep || tab.hidden_after_close;
-    let remove = tabs.iter().all(resting);
+    let remove = tabs.iter().all(|tab| tab.asleep);
     PinnedGroupClose {
         remove,
         tabs: (0..tabs.len())
-            .filter(|&i| remove || !resting(&tabs[i]))
+            .filter(|&i| remove || !tabs[i].asleep)
             .collect(),
     }
 }
@@ -302,32 +298,25 @@ mod tests {
         assert_eq!(restored_tab_group("", "", ""), "");
     }
 
-    fn group_tab(asleep: bool, hidden_after_close: bool) -> PinnedGroupTab {
-        PinnedGroupTab {
-            asleep,
-            hidden_after_close,
-        }
+    fn group_tab(asleep: bool) -> PinnedGroupTab {
+        PinnedGroupTab { asleep }
     }
 
     #[test]
     fn group_close_sleeps_awake_tabs() {
         assert_eq!(
-            decide_pinned_group_close(&[
-                group_tab(false, false),
-                group_tab(true, false),
-                group_tab(false, true)
-            ]),
+            decide_pinned_group_close(&[group_tab(false), group_tab(true), group_tab(false)]),
             PinnedGroupClose {
                 remove: false,
-                tabs: vec![0]
+                tabs: vec![0, 2]
             }
         );
     }
 
     #[test]
-    fn group_close_removes_once_all_rest() {
+    fn group_close_removes_once_all_sleep() {
         assert_eq!(
-            decide_pinned_group_close(&[group_tab(true, false), group_tab(false, true)]),
+            decide_pinned_group_close(&[group_tab(true), group_tab(true)]),
             PinnedGroupClose {
                 remove: true,
                 tabs: vec![0, 1]

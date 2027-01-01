@@ -24,6 +24,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import static app.littlebrowser.lb.shell.PinnedPages.observersOf;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -43,7 +45,10 @@ import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.Robolectric;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
+import org.chromium.base.ActivityState;
+import org.chromium.base.ApplicationStatus;
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.IntentUtils;
@@ -97,6 +102,7 @@ import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -159,6 +165,7 @@ public class LbPhoneShellTest {
                 () -> mOnDisk = mFakeStore == null ? null : new HashMap<>(mFakeStore.windowTabs));
         TabPreviews.restartForTesting();
         RemadeWindows.clearForTesting();
+        PinnedSleeper.clearForTesting();
         mMoves = new ArrayList<>();
         LbPhoneShell.setWindowMoverForTesting((from, taskId) -> mMoves.add(taskId));
         Sync.Natives sync = mock(Sync.Natives.class);
@@ -484,10 +491,10 @@ public class LbPhoneShellTest {
         assertFalse(LbPhoneShell.showAllTabs(mActivity));
     }
 
-    // Closes that aren't the user closing one tab are Chromium's: close all, or no dialog allowed
-    // (the browser closing tabs itself).
+    // Closes that aren't the user closing these tabs are Chromium's: close all, or no dialog
+    // allowed (the browser closing tabs itself).
     @Test
-    public void onlyAUserClosingOneTabIsIntercepted() {
+    public void onlyTabsTheUserClosesAreIntercepted() {
         LbPhoneShell shell = LbPhoneShell.create(mActivity, mSelector, mSheets, mDialogs, null, () -> null);
         assertFalse(
                 LbPhoneShell.interceptClose(
@@ -1225,6 +1232,7 @@ public class LbPhoneShellTest {
                     .getTabById(anyInt());
             doAnswer(
                             i -> {
+                                showRegularTabs();
                                 select(i.getArgument(0));
                                 return null;
                             })
@@ -1489,6 +1497,8 @@ public class LbPhoneShellTest {
                                 if (toIncognito == incognitoSelected[0]) return null;
                                 incognitoSelected[0] = toIncognito;
                                 models.set(toIncognito ? incognito : model);
+                                // With the tab shown last gone, the first.
+                                if (!toIncognito && shown() == null && !tabs.isEmpty()) index = 0;
                                 Tab again = selector.getCurrentTab();
                                 if (again == null) return null;
                                 for (TabModelObserver o :
@@ -1510,6 +1520,11 @@ public class LbPhoneShellTest {
             }
         }
 
+        /** Chromium shows the regular tabs before it selects one of them. */
+        private void showRegularTabs() {
+            if (selector.isIncognitoSelected()) selector.selectModel(false);
+        }
+
         void select(int at) {
             select(at, TabSelectionType.FROM_USER);
         }
@@ -1524,13 +1539,29 @@ public class LbPhoneShellTest {
 
         /** Closes tabs as Chromium does: willCloseTabs, then they are gone. */
         void close(List<Tab> closing) {
+            close(closing, /* next= */ null);
+        }
+
+        /** {@code next}: the tab to show then, if the close recommends one. */
+        void close(List<Tab> closing, @Nullable Tab next) {
             Tab shownTab = shown();
             for (TabModelObserver o : new ArrayList<>(observers)) {
                 o.willCloseTabs(new ArrayList<>(closing), false, false);
             }
             tabs.removeAll(closing);
             index = shownTab == null ? -1 : tabs.indexOf(shownTab);
-            if (index < 0 && !tabs.isEmpty()) index = 0;
+            if (next != null && next == shownTab) return;
+            boolean behind = selector.isIncognitoSelected();
+            if (next != null || (behind && secret.isEmpty())) {
+                // With no incognito tab to show, the first regular one, whichever has closed.
+                showRegularTabs();
+                if (!tabs.isEmpty()) {
+                    select(next == null ? 0 : tabs.indexOf(next), TabSelectionType.FROM_CLOSE);
+                }
+            } else if (behind || index < 0) {
+                // An open incognito tab stays, but which regular one was shown last is forgotten.
+                index = tabs.isEmpty() ? -1 : 0;
+            }
         }
 
         /**
@@ -1542,7 +1573,7 @@ public class LbPhoneShellTest {
                             i -> {
                                 TabClosureParams params = i.getArgument(0);
                                 if (!LbPhoneShell.interceptClose(model, params, i.getArgument(1))) {
-                                    close(params.tabs);
+                                    close(params.tabs, params.recommendedNextTab);
                                 }
                                 return null;
                             })
@@ -1815,28 +1846,20 @@ public class LbPhoneShellTest {
                         return windowProfile.equals(spaceProfile);
                     }
                 });
-        // lb-core's pinned close, as far as these tests need it.
+        PinnedPages.useRule(mRules);
+        // An awake one before a sleeping one, then the one shown last (ties: the first).
         doAnswer(
                         i -> {
-                            boolean pinned = i.getArgument(2);
-                            boolean asleep = i.getArgument(4);
-                            boolean hiddenBefore = i.getArgument(6);
-                            boolean asks = i.getArgument(8);
-                            boolean edits = i.getArgument(9);
-                            if (!pinned || asleep || hiddenBefore) return CloseOutcome.CLOSE;
-                            return asks && edits ? CloseOutcome.HIDE : CloseOutcome.SLEEP;
-                        })
-                .when(mRules)
-                .decideClose(
-                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
-                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
-        // The one shown last (ties: the first).
-        doAnswer(
-                        i -> {
+                            boolean[] asleep = i.getArgument(0);
                             long[] last = i.getArgument(1);
                             int best = -1;
                             for (int k = 0; k < last.length; k++) {
-                                if (best < 0 || last[k] > last[best]) best = k;
+                                if (best < 0
+                                        || (asleep[k] == asleep[best]
+                                                ? last[k] > last[best]
+                                                : asleep[best])) {
+                                    best = k;
+                                }
                             }
                             return best;
                         })
@@ -1878,6 +1901,19 @@ public class LbPhoneShellTest {
                         })
                 .when(mPinnedGroups)
                 .groupAfterMove(any(), any(), any(), anyBoolean());
+        // lb-core's close of a pinned group: its awake tabs, or, once all sleep, the whole group.
+        doAnswer(
+                        i -> {
+                            boolean[] asleep = i.getArgument(0);
+                            List<Integer> close = new ArrayList<>();
+                            for (int k = 0; k < asleep.length; k++) if (!asleep[k]) close.add(k);
+                            boolean remove = close.isEmpty();
+                            for (int k = 0; remove && k < asleep.length; k++) close.add(k);
+                            close.add(0, remove ? 1 : 0);
+                            return close.stream().mapToInt(k -> k).toArray();
+                        })
+                .when(mPinnedGroups)
+                .close(any());
         Profiles.setNativesForTesting(mProfiles);
         doReturn(new String[] {"Default", "Profile 1"}).when(mProfiles).dirs();
         doReturn(new String[] {"", "Work"}).when(mProfiles).names();
@@ -2246,6 +2282,7 @@ public class LbPhoneShellTest {
         assertTrue(other.tabs.contains(pin));
         listed = w.shell.tabsOfSpace(space);
         assertTrue(listed.get(1).asleep);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(PinnedSleeper.DOUBLE_TAP_MS));
         w.shell.closeInSpace(space, 1, listed.get(1));
         assertFalse(other.tabs.contains(pin));
         w.shell.closeInSpace(space, 0, listed.get(0));
@@ -2287,15 +2324,6 @@ public class LbPhoneShellTest {
         other.restored(pin, theirs);
         other.switchesModels(other.tab("https://secret/", false)).closesAsChromium().start();
         other.selector.selectModel(true);
-        // Chromium shows the regular tabs as one of them is selected.
-        doAnswer(
-                        i -> {
-                            other.select(i.getArgument(0));
-                            other.selector.selectModel(false);
-                            return null;
-                        })
-                .when(other.model)
-                .setIndex(anyInt(), anyInt());
         String space = other.shell.currentSpaceId();
         w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
         verify(pin).discard();
@@ -2320,14 +2348,6 @@ public class LbPhoneShellTest {
                     some ? new Tab[] {other.tab("https://secret/", false)} : new Tab[0]);
             other.closesAsChromium().start();
             other.shell.openIncognitoTabs();
-            doAnswer(
-                            i -> {
-                                other.select(i.getArgument(0));
-                                other.selector.selectModel(false);
-                                return null;
-                            })
-                    .when(other.model)
-                    .setIndex(anyInt(), anyInt());
             String space = other.shell.currentSpaceId();
             w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
             verify(pin).discard();
@@ -2341,6 +2361,78 @@ public class LbPhoneShellTest {
             // The next one's tabs are its own, not an older window's.
             mFakeStore.windowTabs.clear();
         }
+    }
+
+    // Closing a tab for good there, the shown one or another, wakes no sleeping tab: that window
+    // still shows the tab it did, or an awake one, under its incognito tabs, some open or none.
+    @Test
+    public void closingATabBehindTheIncognitoTabsWakesNone() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        for (boolean some : new boolean[] {true, false}) {
+            Window other = new Window("Profile 1");
+            Tab asleep = other.tab("https://pin/", true);
+            Tab another = other.tab("https://pin2/", true);
+            Tab shown = other.tab("https://shown/", false);
+            Tab closed = other.tab("https://closed/", false);
+            Tab awake = other.tab("https://awake/", false);
+            doReturn(90L).when(awake).getTimestampMillis();
+            other.restored(asleep, another, shown, closed, awake);
+            other.switchesModels(
+                    some ? new Tab[] {other.tab("https://secret/", false)} : new Tab[0]);
+            other.closesAsChromium().start();
+            other.select(other.tabs.indexOf(shown));
+            LbPhoneShell.TabExtra first = other.shell.extra(asleep);
+            LbPhoneShell.TabExtra second = other.shell.extra(another);
+            first.asleep = true;
+            second.asleep = true;
+            other.shell.openIncognitoTabs();
+            String space = other.shell.currentSpaceId();
+            for (Tab closing : new Tab[] {closed, shown}) {
+                int at = other.tabs.indexOf(closing);
+                w.shell.closeInSpace(space, at, w.shell.tabsOfSpace(space).get(at));
+                assertFalse(other.tabs.contains(closing));
+                assertSame(closing == shown ? awake : shown, other.shown());
+                assertTrue(first.asleep && second.asleep);
+                assertTrue(other.selector.isIncognitoSelected());
+                assertTrue(homeIsShown(other));
+                assertTrue(other.shell.homeForTesting().isIncognito());
+            }
+            // While Chromium has an incognito tab to show, nor does a sleeping one that was shown
+            // last as it closes itself, or as the awake one closes with only sleeping ones left.
+            for (Tab closing : some ? new Tab[] {asleep, awake} : new Tab[0]) {
+                int at = other.tabs.indexOf(closing);
+                other.index = at;
+                w.shell.closeInSpace(space, at, w.shell.tabsOfSpace(space).get(at));
+                assertFalse(other.tabs.contains(closing));
+                assertTrue(first.asleep && second.asleep);
+                assertTrue(other.selector.isIncognitoSelected());
+            }
+            other.shell.destroy();
+            other.shell = null;
+            mFakeStore.windowTabs.clear();
+        }
+    }
+
+    // Nor does it end a search for a new incognito tab being typed there, as showing a tab does.
+    @Test
+    public void closingATabBehindTheIncognitoTabsKeepsWhatIsTyped() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        Tab shown = other.tab("https://shown/", false);
+        other.restored(shown, other.tab("https://awake/", false));
+        other.switchesModels(other.tab("https://secret/", false)).closesAsChromium().start();
+        other.selector.selectModel(true);
+        app.littlebrowser.lb.search.NewTabSearch.start(other.activity);
+        String space = other.shell.currentSpaceId();
+        w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
+        assertFalse(other.tabs.contains(shown));
+        assertTrue(other.selector.isIncognitoSelected());
+        verify(other.selector, never()).selectModel(false);
+        app.littlebrowser.lb.search.NewTabSearch.end(other.activity);
     }
 
     // Home here was drawn before the tab there changed: ✕ of a pinned tab that was awake doesn't
@@ -2875,12 +2967,6 @@ public class LbPhoneShellTest {
             verify(mThumbnails, times(within ? 1 : 0))
                     .cacheTabThumbnailWithCallback(eq(tab), eq(true), any());
         }
-    }
-
-    private static List<TabObserver> observersOf(Tab tab) {
-        ArgumentCaptor<TabObserver> watching = ArgumentCaptor.forClass(TabObserver.class);
-        verify(tab, org.mockito.Mockito.atLeastOnce()).addObserver(watching.capture());
-        return watching.getAllValues();
     }
 
     // The spaces sheet and the search lead to other tabs, and a hidden tab can't be captured: its
@@ -5849,10 +5935,11 @@ public class LbPhoneShellTest {
         assertEquals("https://new/", load.getValue().getUrl());
     }
 
-    // A pinned page that may hold typed input only hides; the next tab shown is the one Chromium
-    // says was shown last.
+    // A pinned page that may hold typed input is asked before its tab sleeps, and nothing changes
+    // until it says so; then it sleeps as any other, home (if it is up) shows it at once, and the
+    // next tab shown is the one Chromium says was shown last.
     @Test
-    public void aPinnedPageWithTypedInputOnlyHides() {
+    public void aPinnedPageWithTypedInputIsAskedBeforeItSleeps() {
         useFakes();
         Window w = new Window("Default");
         Tab pinned = w.tab("https://mail/", true);
@@ -5860,15 +5947,503 @@ public class LbPhoneShellTest {
         Tab newer = w.tab("https://newer/", false);
         doReturn(50L).when(older).getTimestampMillis();
         doReturn(90L).when(newer).getTimestampMillis();
-        w.restored(pinned, older, newer).start();
+        w.restored(pinned, older, newer).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        // One pinned row, in no group.
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        AllTabsView home = w.shell.homeForTesting();
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        verify(pinned).setSuppressBeforeUnloadAutoClose(true);
+        verify(pinned.getWebContents()).dispatchBeforeUnload(false);
+        RobolectricUtil.runAllBackgroundAndUi();
+        verify(pinned, never()).discard();
+        assertSame(pinned, w.shown());
+        assertFalse(w.shell.snapshot().get(0).asleep);
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned).discard();
+        assertSame(newer, w.shown());
+        assertTrue(w.shell.snapshot().get(0).asleep);
+        assertTrue(home.isShown());
+        assertTrue(textsIn(home.viewForTesting()).contains("−"));
+    }
+
+    // The user stays on a page that asked: its tab stays shown and awake. Closing it again asks
+    // again, however often, and never removes it from the pinned tabs.
+    @Test
+    public void stayingOnAPinnedPageKeepsItsTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        w.restored(pinned, w.tab("https://other/", false)).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        for (int closes = 1; closes <= 3; closes++) {
+            w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+            verify(pinned.getWebContents(), times(closes)).dispatchBeforeUnload(false);
+            PinnedPages.answer(pinned, /* leave= */ false);
+            verify(pinned, never()).discard();
+            assertSame(pinned, w.shown());
+            assertFalse(w.shell.snapshot().get(0).asleep);
+        }
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned).discard();
+        assertTrue(w.tabs.contains(pinned));
+    }
+
+    // One answer for two closes puts the tab to sleep once, and doesn't remove it.
+    @Test
+    public void closingAPinnedTabAgainWhileItsPageIsAskedSleepsOnce() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        w.restored(w.tab("https://other/", false), pinned).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned).discard();
+        assertTrue(w.tabs.contains(pinned));
+    }
+
+    // Unpinned while its page was asked (by another device), the tab closes for good once the page
+    // is left, as an unpinned tab does.
+    @Test
+    public void aTabUnpinnedWhileItsPageIsAskedCloses() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        w.restored(pinned, w.tab("https://other/", false)).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        w.pinned.remove(pinned);
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned, never()).discard();
+        assertEquals(List.of("https://other/"), w.urls());
+    }
+
+    // Closing a pinned tab behind the page leaves the page alone, though another was shown later;
+    // one that has gone from the window by the time its page answers is left alone too.
+    @Test
+    public void closingAPinnedTabBehindShowsNoOther() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab behind = w.tab("https://behind/", true);
+        Tab asked = w.tab("https://asked/", true);
+        Tab shown = w.tab("https://shown/", false);
+        Tab later = w.tab("https://later/", false);
+        doReturn(10L).when(shown).getTimestampMillis();
+        doReturn(90L).when(later).getTimestampMillis();
+        w.restored(behind, asked, shown, later).closesAsChromium().start();
+        w.select(2);
+        w.shell.closeFromHome(behind.getId(), /* incognito= */ false);
+        verify(behind).discard();
+        assertSame(shown, w.shown());
+
+        PinnedPages.holdTypedInput(mRules);
+        w.shell.closeFromHome(asked.getId(), /* incognito= */ false);
+        // Moved to another space, say.
+        w.tabs.remove(asked);
+        w.index = w.tabs.indexOf(shown);
+        PinnedPages.answer(asked, /* leave= */ true);
+        verify(asked, never()).discard();
+        assertSame(shown, w.shown());
+    }
+
+    private static boolean homeIsShown(Window w) {
+        AllTabsView home = w.shell.homeForTesting();
+        return home != null && home.isShown();
+    }
+
+    // Chromium shows the tab whose page asks, which takes home away: once the page is left, home
+    // is back, over the page it was over. Staying on the page, the user sees that; closing the tab
+    // from there then brings no home.
+    @Test
+    public void homeIsBackOnceAPageBehindItIsLeft() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        Tab shown = w.tab("https://shown/", false);
+        w.restored(pinned, w.tab("https://other/", false), shown).closesAsChromium().start();
+        doReturn(90L).when(shown).getTimestampMillis();
+        PinnedPages.holdTypedInput(mRules);
+        // One pinned row, in no group.
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        for (boolean leave : new boolean[] {true, false}) {
+            // Awake, behind the page under home.
+            w.select(0);
+            w.select(2);
+            assertTrue(LbPhoneShell.showAllTabs(w.activity));
+            assertTrue(homeIsShown(w));
+            w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+            w.select(0);
+            assertFalse(homeIsShown(w));
+            PinnedPages.answer(pinned, leave);
+            assertEquals(leave, homeIsShown(w));
+            assertSame(leave ? shown : pinned, w.shown());
+        }
+        verify(pinned).discard();
+
+        w.shell.onHoldMenu(pinned.getId(), HoldMenu.Action.CLOSE, "");
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned, times(2)).discard();
+        assertSame(shown, w.shown());
+        assertFalse(homeIsShown(w));
+    }
+
+    // A page opened from home before the closed tab's page has answered stays in view, whether
+    // that shows its question over it or needs none; so does the page under home, once the user has
+    // sent home away.
+    @Test
+    public void homeDoesNotCoverAPageOpenedMeanwhile() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab opened = w.tab("https://opened/", false);
+        Tab unasked = w.tab("https://unasked/", true);
+        Tab asked = w.tab("https://asked/", true);
+        Tab under = w.tab("https://under/", true);
+        doReturn(90L).when(opened).getTimestampMillis();
+        w.restored(w.tab("https://other/", false), opened, unasked, asked, under);
+        w.closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        // Three pinned rows, in no group.
+        doReturn(new int[] {-1, 0, 0, 1, -1, 0, 1, 1, -1, 0, 2, 1})
+                .when(mPinnedGroups)
+                .rows(any(), any(), any(), any());
+        for (Tab closed : new Tab[] {unasked, asked, under}) {
+            w.select(0);
+            assertTrue(LbPhoneShell.showAllTabs(w.activity));
+            w.shell.closeFromHome(closed.getId(), /* incognito= */ false);
+            if (closed == under) {
+                w.shell.homeForTesting().dismiss();
+            } else {
+                w.select(1);
+            }
+            assertFalse(homeIsShown(w));
+            if (closed == asked) w.select(w.tabs.indexOf(asked));
+            PinnedPages.answer(closed, /* leave= */ true);
+            verify(closed).discard();
+            assertSame(w.tabs.get(closed == under ? 0 : 1), w.shown());
+            assertFalse(homeIsShown(w));
+        }
+    }
+
+    // Nor does home, or the tab shown instead of the closed one, cover an incognito tab opened
+    // meanwhile, though the closed tab is still the one shown of the regular tabs.
+    @Test
+    public void homeDoesNotCoverAnIncognitoTabOpenedMeanwhile() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        Tab secret = w.tab("https://secret/", false);
+        w.restored(pinned, w.tab("https://other/", false)).switchesModels(secret);
+        w.closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        // One pinned row, in no group.
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        w.shell.openIncognitoTabs();
+        assertTrue(homeIsShown(w));
+        for (TabModelObserver o : new ArrayList<>(w.incognitoObservers)) {
+            o.didSelectTab(secret, TabSelectionType.FROM_USER, secret.getId());
+        }
+        assertFalse(homeIsShown(w));
+        PinnedPages.answer(pinned, /* leave= */ true);
+        verify(pinned).discard();
+        assertFalse(homeIsShown(w));
+        assertTrue(w.selector.isIncognitoSelected());
+    }
+
+    /**
+     * A window whose first tab, {@code pinned}, holds typed input and was closed from home, and
+     * whose incognito tabs the user went to before its page answered: to one open, or to home's
+     * {@code page} of them.
+     */
+    private Window asksBehindIncognito(boolean page) {
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://mail/", true);
+        w.restored(pinned, w.tab("https://other/", false), w.tab("https://opened/", false));
+        w.switchesModels(w.tab("https://secret/", false)).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        // One pinned row, in no group.
+        doReturn(new int[] {-1, 0, 0, 1}).when(mPinnedGroups).rows(any(), any(), any(), any());
+        assertTrue(LbPhoneShell.showAllTabs(w.activity));
+        w.shell.closeFromHome(pinned.getId(), /* incognito= */ false);
+        w.shell.openIncognitoTabs();
+        if (!page) w.shell.homeForTesting().dismiss();
+        assertTrue(w.selector.isIncognitoSelected());
+        assertEquals(page, homeIsShown(w));
+        return w;
+    }
+
+    // Chromium shows the tab whose page asks over the incognito tabs, or over home's page of them:
+    // they are back once the page is left. Staying on the page, the user sees that.
+    @Test
+    public void theIncognitoTabsAreBackOnceAPageBehindThemIsLeft() {
+        useFakes();
+        for (boolean page : new boolean[] {false, true}) {
+            for (boolean leave : new boolean[] {true, false}) {
+                Window w = asksBehindIncognito(page);
+                Tab pinned = w.tabs.get(0);
+                w.model.setIndex(0, TabSelectionType.FROM_USER);
+                assertFalse(w.selector.isIncognitoSelected());
+                assertFalse(homeIsShown(w));
+                PinnedPages.answer(pinned, leave);
+                verify(pinned, times(leave ? 1 : 0)).discard();
+                assertEquals(leave, w.selector.isIncognitoSelected());
+                assertEquals(leave && page, homeIsShown(w));
+                if (leave && page) assertTrue(w.shell.homeForTesting().isIncognito());
+                if (!leave) assertSame(pinned, w.shown());
+                w.shell.destroy();
+                w.shell = null;
+                mFakeStore.windowTabs.clear();
+            }
+        }
+    }
+
+    // They aren't if the user has left them since: for another tab, or for the space's page of home
+    // before the page asked, which is back then.
+    @Test
+    public void incognitoTabsTheUserLeftStayAway() {
+        useFakes();
+        Window opens = asksBehindIncognito(/* page= */ false);
+        opens.model.setIndex(0, TabSelectionType.FROM_USER);
+        opens.model.setIndex(2, TabSelectionType.FROM_USER);
+        PinnedPages.answer(opens.tabs.get(0), /* leave= */ true);
+        verify(opens.tabs.get(0)).discard();
+        assertFalse(opens.selector.isIncognitoSelected());
+        assertFalse(homeIsShown(opens));
+        assertSame(opens.tabs.get(2), opens.shown());
+        opens.shell.destroy();
+        opens.shell = null;
+        mFakeStore.windowTabs.clear();
+
+        Window leaves = asksBehindIncognito(/* page= */ true);
+        leaves.shell.showSpace(leaves.shell.currentSpaceId());
+        assertFalse(leaves.selector.isIncognitoSelected());
+        leaves.model.setIndex(0, TabSelectionType.FROM_USER);
+        PinnedPages.answer(leaves.tabs.get(0), /* leave= */ true);
+        verify(leaves.tabs.get(0)).discard();
+        assertFalse(leaves.selector.isIncognitoSelected());
+        assertTrue(homeIsShown(leaves));
+        assertFalse(leaves.shell.homeForTesting().isIncognito());
+    }
+
+    // Unpinned while its page was asked, the tab closes for good under the incognito tabs, and they
+    // stay; home's page of them too, with none open.
+    @Test
+    public void aTabThatClosesBehindTheIncognitoTabsLeavesThem() {
+        useFakes();
+        for (boolean page : new boolean[] {false, true}) {
+            Window w = asksBehindIncognito(page);
+            Tab asked = w.tabs.get(0);
+            w.pinned.remove(asked);
+            if (page) w.secret.clear();
+            PinnedPages.answer(asked, /* leave= */ true);
+            assertFalse(w.tabs.contains(asked));
+            assertTrue(w.selector.isIncognitoSelected());
+            assertEquals(page, homeIsShown(w));
+            w.shell.destroy();
+            w.shell = null;
+            mFakeStore.windowTabs.clear();
+        }
+    }
+
+    // A double tap on ✕ puts the tab to sleep and leaves it there, on home's own page and on
+    // another window's; a later tap on its − removes it.
+    @Test
+    public void aDoubleTapOnAPinnedTabsCloseKeepsTheTab() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab mine = w.tab("https://mine/", true);
+        w.restored(w.tab("https://t/", false), mine).closesAsChromium().start();
+        Window other = new Window("Profile 1");
+        Tab theirs = other.tab("https://theirs/", true);
+        other.restored(theirs, other.tab("https://t/", false)).closesAsChromium().start();
+        String space = other.shell.currentSpaceId();
+        for (int taps = 1; taps <= 2; taps++) {
+            w.shell.closeFromHome(mine.getId(), /* incognito= */ false);
+            w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
+        }
+        verify(mine).discard();
+        verify(theirs).discard();
+        assertTrue(w.tabs.contains(mine));
+        assertTrue(other.tabs.contains(theirs));
+        ShadowSystemClock.advanceBy(Duration.ofMillis(PinnedSleeper.DOUBLE_TAP_MS));
+        w.shell.closeFromHome(mine.getId(), /* incognito= */ false);
+        w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
+        assertFalse(w.tabs.contains(mine));
+        assertFalse(other.tabs.contains(theirs));
+    }
+
+    // Several tabs selected (on a tablet) and closed together: today's close, the pinned ones that
+    // are awake go to sleep, and none stays selected. None of them is shown instead of another,
+    // though one was shown last. Closing one tab leaves a selection alone.
+    @Test
+    public void selectedPinnedTabsSleepAsTheOthersClose() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pa = w.tab("https://pa/", true);
+        Tab pb = w.tab("https://pb/", true);
+        Tab today = w.tab("https://today/", false);
+        Tab other = w.tab("https://other/", false);
+        doReturn(90L).when(pb).getTimestampMillis();
+        doReturn(50L).when(other).getTimestampMillis();
+        w.restored(pa, pb, today, other).closesAsChromium().start();
+        w.remover.closeTabs(TabClosureParams.closeTabs(List.of(pa, today, pb)).build(), true);
+        assertEquals(List.of("https://pa/", "https://pb/", "https://other/"), w.urls());
+        verify(pa).discard();
+        verify(pb).discard();
+        assertSame(other, w.shown());
+        verify(w.model).clearMultiSelection(true);
+
+        // Selected with today tabs alone, nothing of it is the shell's.
+        w.remover.closeTabs(TabClosureParams.closeTabs(List.of(other)).build(), true);
+        assertEquals(List.of("https://pa/", "https://pb/"), w.urls());
+        verify(w.model).clearMultiSelection(anyBoolean());
+    }
+
+    // Two pages of selected pinned tabs ask, one after the other: none of the tabs is shown
+    // instead of another before both have answered, and the today tab doesn't wait for them.
+    @Test
+    public void selectedPinnedTabsAreAskedInTurn() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pa = w.tab("https://pa/", true);
+        Tab pb = w.tab("https://pb/", true);
+        Tab today = w.tab("https://today/", false);
+        Tab other = w.tab("https://other/", false);
+        doReturn(90L).when(pb).getTimestampMillis();
+        w.restored(pa, pb, today, other).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        w.remover.closeTabs(TabClosureParams.closeTabs(List.of(pa, pb, today)).build(), true);
+        assertEquals(List.of("https://pa/", "https://pb/", "https://other/"), w.urls());
+        verify(pb.getWebContents(), never()).dispatchBeforeUnload(anyBoolean());
+        PinnedPages.answer(pa, /* leave= */ true);
+        verify(pa, never()).discard();
+        assertSame(pa, w.shown());
+        w.select(1);
+        PinnedPages.answer(pb, /* leave= */ true);
+        verify(pa).discard();
+        verify(pb).discard();
+        assertSame(other, w.shown());
+    }
+
+    // While one pinned page is asked, another tab goes to sleep: the one about to sleep isn't shown
+    // in its place, though it was shown last.
+    @Test
+    public void aTabAboutToSleepIsNotShownInstead() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab asked = w.tab("https://asked/", true);
+        Tab quiet = w.tab("https://quiet/", true);
+        Tab other = w.tab("https://other/", false);
+        doReturn(90L).when(asked).getTimestampMillis();
+        w.restored(asked, quiet, other).closesAsChromium().start();
+        WebContents page = asked.getWebContents();
         doReturn(TabRules.ASKS_BEFORE_LEAVING | TabRules.HAD_USER_EDITS)
                 .when(mRules)
-                .pageInput(any());
-        assertTrue(
-                LbPhoneShell.interceptClose(
-                        w.model, TabClosureParams.closeTab(pinned).build(), true));
-        verify(pinned, never()).discard();
-        assertEquals(newer, w.shown());
+                .pageInput(page);
+        w.select(1);
+        w.shell.closeFromHome(asked.getId(), /* incognito= */ false);
+        w.shell.closeFromHome(quiet.getId(), /* incognito= */ false);
+        verify(quiet).discard();
+        assertSame(other, w.shown());
+    }
+
+    /** {@code front} is the window the user is in, {@code behind} one they left. */
+    private static void inFront(Window front, Window behind) {
+        ApplicationStatus.onStateChangeForTesting(behind.activity, ActivityState.STOPPED);
+        ApplicationStatus.onStateChangeForTesting(front.activity, ActivityState.RESUMED);
+    }
+
+    // Closed from another window's home, a pinned tab's page is asked as in its own window, which
+    // Chromium brings to the front for it. Once the page is left, the window the tab was closed
+    // from is back in front; staying on the page, the user stays with it.
+    @Test
+    public void aPinnedPageInAWindowBehindIsAskedToo() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        Tab pin = other.tab("https://pin/", true);
+        other.restored(pin, other.tab("https://theirs/", false)).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        String space = other.shell.currentSpaceId();
+        for (boolean leave : new boolean[] {false, true}) {
+            inFront(w, other);
+            w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
+            verify(pin, never()).discard();
+            assertEquals(List.of(), mMoves);
+            inFront(other, w);
+            PinnedPages.answer(pin, leave);
+        }
+        verify(pin.getWebContents(), times(2)).dispatchBeforeUnload(false);
+        verify(pin).discard();
+        assertTrue(other.tabs.contains(pin));
+        assertEquals(List.of(w.activity.getTaskId()), mMoves);
+        // Saved: leaving the app saves only the window in front.
+        assertTrue(mFakeStore.urls(space).contains("https://pin/"));
+    }
+
+    // One with nothing to ask sleeps where it is: no window comes to the front, nor does one if the
+    // page is left without a question shown, or both windows are in view, side by side.
+    @Test
+    public void closingInAnotherWindowMovesNone() {
+        useFakes();
+        Window w = new Window("Default");
+        w.restored(w.tab("https://mine/", false)).start();
+        Window other = new Window("Profile 1");
+        Tab quiet = other.tab("https://quiet/", true);
+        Tab unasked = other.tab("https://unasked/", true);
+        Tab beside = other.tab("https://beside/", true);
+        other.restored(quiet, unasked, beside, other.tab("https://theirs/", false));
+        other.closesAsChromium().start();
+        String space = other.shell.currentSpaceId();
+        inFront(w, other);
+        w.shell.closeInSpace(space, 0, w.shell.tabsOfSpace(space).get(0));
+        verify(quiet).discard();
+        PinnedPages.holdTypedInput(mRules);
+        w.shell.closeInSpace(space, 1, w.shell.tabsOfSpace(space).get(1));
+        PinnedPages.answer(unasked, /* leave= */ true);
+        verify(unasked).discard();
+        ApplicationStatus.onStateChangeForTesting(other.activity, ActivityState.RESUMED);
+        w.shell.closeInSpace(space, 2, w.shell.tabsOfSpace(space).get(2));
+        PinnedPages.answer(beside, /* leave= */ true);
+        verify(beside).discard();
+        assertEquals(List.of(), mMoves);
+    }
+
+    // The window goes while a page of it is asked, or waits to be: nothing more is done in it, and
+    // another window's page gets its turn.
+    @Test
+    public void aWindowGoneWhileItsPageIsAskedHoldsUpNoOther() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab mine = w.tab("https://mine/", true);
+        w.restored(mine, w.tab("https://t/", false)).closesAsChromium().start();
+        Window other = new Window("Profile 1");
+        Tab asked = other.tab("https://asked/", true);
+        Tab waits = other.tab("https://waits/", true);
+        other.restored(asked, waits, other.tab("https://t/", false)).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        assertTrue(LbPhoneShell.showAllTabs(other.activity));
+        other.shell.closeFromHome(asked.getId(), /* incognito= */ false);
+        other.shell.closeFromHome(waits.getId(), /* incognito= */ false);
+        w.shell.closeFromHome(mine.getId(), /* incognito= */ false);
+        for (TabModelSelectorObserver o : new ArrayList<>(other.selectorObservers)) {
+            o.onDestroyed();
+        }
+        other.shell.destroy();
+        other.shell = null;
+        for (TabObserver o : observersOf(asked)) o.onDestroyed(asked);
+        RobolectricUtil.runAllBackgroundAndUi();
+        verify(asked, never()).discard();
+        verify(waits, never()).discard();
+        verify(waits.getWebContents(), never()).dispatchBeforeUnload(anyBoolean());
+        PinnedPages.answer(mine, /* leave= */ true);
+        verify(mine).discard();
     }
 
     // Shown after a switch, a pinned tab is awake at once: closing it puts it to sleep, rather
@@ -6693,8 +7268,8 @@ public class LbPhoneShellTest {
         verify(v.model).setTabGroupCollapsed(made, false);
     }
 
-    // Ungroup frees a group's tabs; a pinned group's Close Group puts its awake tabs to sleep
-    // one by one, and a today group's Delete Group closes its tabs for good, in one go.
+    // Ungroup frees a group's tabs; a pinned group's Close Group puts its awake tabs to sleep, and
+    // a today group's Delete Group closes its tabs for good, in one go.
     @Test
     public void ungroupCloseAndDeleteActOnTheWholeGroup() {
         useFakes();
@@ -6714,10 +7289,13 @@ public class LbPhoneShellTest {
         w.restored(pa, pb, g1, g2).start();
         // Asleep: pb (restored unloaded).
         doReturn(true).when(pb).isFrozen();
+        // The menu was drawn once all slept: its Remove Group does nothing while one is awake.
+        w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.REMOVE, "");
         w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.CLOSE, "");
+        verify(w.remover, never()).closeTabs(any(TabClosureParams.class), anyBoolean());
+        verify(pa).discard();
+        verify(pb, never()).discard();
         ArgumentCaptor<TabClosureParams> closes = ArgumentCaptor.forClass(TabClosureParams.class);
-        verify(w.remover).closeTabs(closes.capture(), eq(true));
-        assertEquals(List.of(pa), closes.getValue().tabs);
 
         org.chromium.chrome.browser.tabmodel.TabUngrouper ungrouper =
                 mock(org.chromium.chrome.browser.tabmodel.TabUngrouper.class);
@@ -6734,6 +7312,41 @@ public class LbPhoneShellTest {
         w.shell.onGroupMenu(w.shell.snapshot().get(0), GroupMenu.Action.UNGROUP, "");
         assertEquals("", w.shell.snapshot().get(0).groupId);
         assertEquals("", w.shell.snapshot().get(1).groupId);
+    }
+
+    // A pinned group's Close Group: its pages that may hold typed input are asked one after the
+    // other, then its tabs sleep together, none shown instead of another. Remove Group, once all
+    // sleep, takes them away; a Close Group from before they slept doesn't.
+    @Test
+    public void aPinnedGroupClosesTogetherAndIsRemovedOnceItSleeps() {
+        useFakes();
+        for (String url : new String[] {"https://pa/", "https://pb/"}) {
+            SpaceStore.SavedTab tab = saved(url, true);
+            tab.groupId = "g";
+            mFakeStore.of("a").add(tab);
+        }
+        Window w = new Window("Default");
+        Tab pa = w.tab("https://pa/", true);
+        Tab pb = w.tab("https://pb/", true);
+        Tab other = w.tab("https://other/", false);
+        doReturn(90L).when(pb).getTimestampMillis();
+        w.restored(pa, pb, other).closesAsChromium().start();
+        PinnedPages.holdTypedInput(mRules);
+        TabInfo first = w.shell.snapshot().get(0);
+        w.shell.onGroupMenu(first, GroupMenu.Action.CLOSE, "");
+        verify(pb.getWebContents(), never()).dispatchBeforeUnload(anyBoolean());
+        PinnedPages.answer(pa, /* leave= */ true);
+        verify(pa, never()).discard();
+        w.select(1);
+        PinnedPages.answer(pb, /* leave= */ true);
+        verify(pa).discard();
+        verify(pb).discard();
+        assertSame(other, w.shown());
+
+        w.shell.onGroupMenu(first, GroupMenu.Action.CLOSE, "");
+        assertEquals(List.of("https://pa/", "https://pb/", "https://other/"), w.urls());
+        w.shell.onGroupMenu(first, GroupMenu.Action.REMOVE, "");
+        assertEquals(List.of("https://other/"), w.urls());
     }
 
     // A split pinned group (an older saved list) is made whole when the space is restored.

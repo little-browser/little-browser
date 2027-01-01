@@ -129,13 +129,11 @@ GroupDrop DecideGroupDrop(bool pinned_group, std::optional<int> tabs_heading_mid
 // A pinned group's tab, as the group's Close sees it.
 struct PinnedGroupTab {
   bool asleep = false;
-  // A close only hid it, as its page may hold unsaved input: the next close really closes it.
-  bool hidden_after_close = false;
 };
 
 // What a pinned group's Close does (docs/ux.md §6.1). While any of its tabs is awake, it puts
-// those to sleep, and a tab only hidden by an earlier close stays hidden. Once every tab sleeps or
-// is hidden, it is Remove: the group goes with all its tabs. `tabs` are the indexes it acts on.
+// those to sleep. Once they all sleep, it is Remove: the group goes with all its tabs. `tabs` are
+// the indexes it acts on.
 struct PinnedGroupClose {
   bool remove = false;
   std::vector<size_t> tabs;

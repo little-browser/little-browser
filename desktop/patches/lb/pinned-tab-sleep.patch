@@ -2,8 +2,9 @@
 # click) goes to sleep instead of closing: it keeps its place, its page unloads, and clicking it
 # loads the page again. A sleeping pinned tab looks faded, and its close button becomes "−", which
 # removes it. The decision and the sleep live in lb/browser/ui/tabs/pinned_tab_sleep.cc; here
-# every close passes through it, a tab replaced in a split view really closes, the tab row draws
-# the sleeping look, and a discarded tab drops the old page's media, capture and device alerts.
+# every close passes through it, so does the answer of a page asked before it is left, a tab
+# replaced in a split view really closes, the tab row draws the sleeping look, and a discarded tab
+# drops the old page's media, capture and device alerts.
 # The second click of a double click on "✕" lands on the "−" it has just become, and is ignored.
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
@@ -61,3 +62,26 @@
  }
  
  void TabAlertController::OnCapabilityTypesChanged(
+--- a/chrome/browser/ui/unload_controller.cc
++++ b/chrome/browser/ui/unload_controller.cc
+@@ -52,6 +52,7 @@
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "lb/browser/ui/tabs/pinned_tab_sleep.h"  // Little Browser
+ #include "lb/browser/ui/views/sidebar/sidebar_controller.h"  // Little Browser
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -462,6 +463,12 @@
+     }
+   }
+ 
++  // Little Browser: a closed pinned tab whose page was asked goes to sleep
++  // instead of closing (lb/browser/ui/tabs/pinned_tab_sleep.h).
++  if (lb::SleepOnceAsked(contents, proceed, is_attempting_to_close_browser())) {
++    return false;
++  }
++
+   if (!is_attempting_to_close_browser()) {
+     if (!proceed) {
+       contents->SetClosedByUserGesture(false);

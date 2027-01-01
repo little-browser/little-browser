@@ -13,11 +13,9 @@
 
 #include "base/android/jni_array.h"
 #include "base/android/scoped_java_ref.h"
-#include "base/memory/weak_ptr.h"
-#include "components/performance_manager/public/graph/page_node.h"
-#include "components/performance_manager/public/performance_manager.h"
 #include "content/public/browser/web_contents.h"
 #include "lb/android/jni_headers/TabRules_jni.h"
+#include "lb/browser/tabs/page_input.h"
 #include "lb/core_bridge/tabs.rs.h"
 
 namespace lb {
@@ -30,35 +28,31 @@ static int32_t JNI_TabRules_DecideClose(JNIEnv* env,
                                         bool pinned,
                                         bool split,
                                         bool asleep,
-                                        bool shown,
-                                        bool hidden_by_earlier_close,
-                                        bool sleep_pending,
+                                        bool closed_already,
                                         bool asks_before_leaving,
-                                        bool had_user_edits) {
+                                        bool had_user_edits,
+                                        bool page_agreed) {
   const core::PinnedCloseState state{
       .user_gesture = user_gesture,
       .closing_all = closing_all,
       .pinned = pinned,
       .split = split,
       .asleep = asleep,
-      .shown = shown,
-      .hidden_by_earlier_close = hidden_by_earlier_close,
-      .sleep_pending = sleep_pending,
+      .closed_already = closed_already,
       .asks_before_leaving = asks_before_leaving,
       .had_user_edits = had_user_edits,
+      .page_agreed = page_agreed,
   };
   // TabRules.CloseOutcome's values, by name: the bridge's enum may be reordered.
   switch (core::decide_pinned_close(state)) {
     case core::PinnedCloseOutcome::Close:
       return 0;
-    case core::PinnedCloseOutcome::CloseAskingFirst:
-      return 1;
     case core::PinnedCloseOutcome::Sleep:
+      return 1;
+    case core::PinnedCloseOutcome::SleepAskingFirst:
       return 2;
-    case core::PinnedCloseOutcome::Hide:
-      return 3;
     case core::PinnedCloseOutcome::AlreadySleeping:
-      return 4;
+      return 3;
   }
   return 0;
 }
@@ -101,20 +95,14 @@ static int32_t JNI_TabRules_PeekTabAction(JNIEnv* env,
   return 0;
 }
 
-// Whether the page may hold unsaved input, read as the desktop's pinned close does
-// (lb/browser/ui/tabs/pinned_tab_sleep.cc): TabRules.ASKS_BEFORE_LEAVING | HAD_USER_EDITS.
+// Whether the page may hold unsaved input: TabRules.ASKS_BEFORE_LEAVING | HAD_USER_EDITS.
 static int32_t JNI_TabRules_PageInput(JNIEnv* env, const JavaRef<jobject>& java_contents) {
   content::WebContents* contents = content::WebContents::FromJavaWebContents(java_contents);
   if (!contents) {
     return 0;
   }
-  int32_t input = contents->NeedToFireBeforeUnload() ? 1 : 0;
-  const base::WeakPtr<performance_manager::PageNode> page =
-      performance_manager::PerformanceManager::GetPrimaryPageNodeForWebContents(contents);
-  if (page && (page->HadUserEdits() || page->HadFormInteraction())) {
-    input |= 2;
-  }
-  return input;
+  const PageInput input = ReadPageInput(*contents);
+  return (input.asks_before_leaving ? 1 : 0) | (input.had_user_edits ? 2 : 0);
 }
 
 // Whether the page shown has drawn something of its own, since it was navigated to.

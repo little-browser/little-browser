@@ -97,13 +97,10 @@ static ScopedJavaLocalRef<jintArray> JNI_PinnedGroups_Menu(JNIEnv* env, bool all
 
 static ScopedJavaLocalRef<jintArray> JNI_PinnedGroups_Close(
     JNIEnv* env,
-    const JavaRef<jbooleanArray>& java_asleep,
-    const JavaRef<jbooleanArray>& java_hidden_after_close) {
-  const std::vector<bool> asleep = ToBools(env, java_asleep);
-  const std::vector<bool> hidden = ToBools(env, java_hidden_after_close);
+    const JavaRef<jbooleanArray>& java_asleep) {
   std::vector<PinnedGroupTab> tabs;
-  for (size_t i = 0; i < asleep.size() && i < hidden.size(); ++i) {
-    tabs.push_back({asleep[i], hidden[i]});
+  for (const bool asleep : ToBools(env, java_asleep)) {
+    tabs.push_back({.asleep = asleep});
   }
   const PinnedGroupClose close = DecidePinnedGroupClose(tabs);
   std::vector<int> result = {close.remove ? 1 : 0};

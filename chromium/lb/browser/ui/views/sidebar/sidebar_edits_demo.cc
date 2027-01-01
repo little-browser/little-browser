@@ -26,6 +26,8 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom.h"
+#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -35,6 +37,7 @@
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_menu_model.h"
 #include "chrome/browser/ui/tabs/tab_menu_model_delegate.h"
@@ -83,6 +86,7 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/spaces/spaces_menu.h"
+#include "lb/browser/tabs/page_input.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/tabs/tab_drop_split.h"
 #include "lb/browser/tabs/tab_names.h"
@@ -125,6 +129,7 @@ constexpr char kOtherAppsMode[] = "other-apps";
 // --lb-sidebar-demo=pinned-fresh --lb-demo-url=<url>: <url> is an HTTP page the cache may keep
 // for long (Cache-Control: max-age) whose title changes with each response.
 constexpr char kFreshMode[] = "pinned-fresh";
+constexpr char kAsksMode[] = "pinned-asks";
 constexpr char kToolbarMode[] = "sidebar-toolbar";
 constexpr char kDropSplitMode[] = "tab-drop-split";
 constexpr char kDropSplitMouseMode[] = "tab-drop-split-mouse";
@@ -1669,6 +1674,552 @@ void RunPinnedFreshDemo(BrowserWindowInterface* browser) {
   run.tab = tabs::TabInterface::GetFromContents(contents)->GetHandle();
   PostDemoTask(base::BindOnce(&FreshLoaded), base::Seconds(3));
 }
+
+// ---------------------------------------------------------------- pinned-asks
+
+// A page that listens for being left, as many do, with a field to type into: with `asks` it asks
+// first ("Leave site?"); without, it never does.
+GURL PageThatListens(bool asks) {
+  return GURL(
+      std::string("data:text/html,<title>") + (asks ? "Asks" : "Quiet") +
+      "</title><textarea id=t></textarea><script>addEventListener('beforeunload',(e)=>{if(" +
+      (asks ? "true" : "false") + "){e.preventDefault();e.returnValue='';}});</script>");
+}
+
+class PinnedAsksDemo {
+ public:
+  // The object is never deleted (the demo runs once per launch), so base::Unretained is safe.
+  void Start(BrowserWindowInterface* browser) {
+    FailDemoAfter(kAsksMode, base::Minutes(2));
+    browser_ = browser->GetWeakPtr();
+    other_ = Add(GURL("data:text/html,<title>Other</title>Other"));
+    untouched_ = Add(PageThatListens(/*asks=*/true));
+    quiet_ = AddPinned(/*asks=*/false);
+    asks_ = AddPinned(/*asks=*/true);
+    // A page that never asks sleeps at once, whatever was typed into it.
+    TypeInto({quiet_}, &PinnedAsksDemo::CloseQuiet);
+  }
+
+ private:
+  using Step = void (PinnedAsksDemo::*)();
+
+  TabStripModel* model() { return browser_->GetTabStripModel(); }
+  int IndexOf(tabs::TabHandle tab) { return model()->GetIndexOfTab(tab.Get()); }
+  tabs::TabHandle Add(const GURL& url) {
+    return tabs::TabInterface::GetFromContents(
+               chrome::AddAndReturnTabAt(browser_.get(), url, -1, /*foreground=*/true))
+        ->GetHandle();
+  }
+  tabs::TabHandle AddPinned(bool asks) {
+    const tabs::TabHandle tab = Add(PageThatListens(asks));
+    model()->SetTabPinned(IndexOf(tab), true);
+    return tab;
+  }
+  bool Shown(tabs::TabHandle tab) { return model()->GetActiveTab() == tab.Get(); }
+  // In its place among the pinned tabs, asleep, with another tab shown.
+  bool Sleeps(tabs::TabHandle tab) {
+    return tab.Get() && tab.Get()->IsPinned() && IsAsleep(*tab.Get()) && !Shown(tab);
+  }
+  // As it was: pinned, and its page loaded, with what was typed into it.
+  bool Stays(tabs::TabHandle tab) {
+    return tab.Get() && tab.Get()->IsPinned() && !IsAsleep(*tab.Get()) &&
+           ReadPageInput(*tab.Get()->GetContents()).had_user_edits;
+  }
+  bool ShownAndStays(tabs::TabHandle tab) { return Shown(tab) && Stays(tab); }
+  bool IsGone(tabs::TabHandle tab) { return !tab.Get(); }
+  // Its ✕; or a close that isn't the user's (an extension's, sync's).
+  void CloseRow(tabs::TabHandle tab, uint32_t close_types = TabCloseTypes::CLOSE_USER_GESTURE) {
+    model()->CloseWebContentsAt(IndexOf(tab), close_types);
+  }
+  void CommandW() { chrome::ExecuteCommand(browser_.get(), IDC_CLOSE_TAB); }
+  // Unloads every other tab, so that those are the last to show instead of a tab that sleeps.
+  void UnloadAllBut(const std::vector<tabs::TabHandle>& tabs) {
+    for (tabs::TabInterface* tab : *model()) {
+      if (!std::ranges::contains(tabs, tab->GetHandle()) && !IsAsleep(*tab)) {
+        resource_coordinator::TabLifecycleUnitExternal::FromWebContents(tab->GetContents())
+            ->DiscardTab(::mojom::LifecycleUnitDiscardReason::EXTERNAL);
+      }
+    }
+    tabs_ = model()->count();
+  }
+
+  // Runs `next` once `done` holds for `tab`; the demo fails if it doesn't in time.
+  void WaitFor(const std::string& what,
+               bool (PinnedAsksDemo::*done)(tabs::TabHandle),
+               tabs::TabHandle tab,
+               Step next) {
+    WaitForDemo(base::BindRepeating(&PinnedAsksDemo::GoneOr, base::Unretained(this),
+                                    base::BindRepeating(done, base::Unretained(this), tab)),
+                base::BindOnce(&PinnedAsksDemo::Go, base::Unretained(this), next),
+                base::BindOnce(&PinnedAsksDemo::TimedOut, base::Unretained(this), what),
+                base::Seconds(8));
+  }
+  bool GoneOr(base::RepeatingCallback<bool()> done) { return !browser_ || done.Run(); }
+  void Go(Step next) {
+    if (!browser_) {
+      ReportDemo(kAsksMode, false, "the window closed");
+      return;
+    }
+    (this->*next)();
+  }
+  void TimedOut(const std::string& what) {
+    checks_.Expect(false, "waiting for " + what);
+    Finish();
+  }
+  // Runs `next` in a while, for what must not happen: a page's half a second to answer is over.
+  void After(Step next, base::TimeDelta delay = base::Milliseconds(700)) {
+    PostDemoTask(base::BindOnce(&PinnedAsksDemo::Go, base::Unretained(this), next), delay);
+  }
+
+  // Shows each of `tabs` (waking it), types into its page, and runs `next` once Chromium knows.
+  void TypeInto(std::vector<tabs::TabHandle> tabs, Step next) {
+    to_type_ = std::move(tabs);
+    after_typing_ = next;
+    TypeIntoNext();
+  }
+  void TypeIntoNext() {
+    if (to_type_.empty()) {
+      return Go(after_typing_);
+    }
+    const tabs::TabHandle tab = to_type_.front();
+    to_type_.erase(to_type_.begin());
+    if (!tab.Get()) {
+      return TimedOut("a tab that went away");
+    }
+    model()->ActivateTab(tab.Get());
+    tab.Get()->GetContents()->GetController().LoadIfNecessary();
+    typed_ = false;
+    WaitFor("typing", &PinnedAsksDemo::Typed, tab, &PinnedAsksDemo::TypeIntoNext);
+  }
+  bool Typed(tabs::TabHandle tab) {
+    content::WebContents* contents = tab.Get() ? tab.Get()->GetContents() : nullptr;
+    if (!contents || IsAsleep(*tab.Get()) || contents->IsLoading()) {
+      return false;
+    }
+    if (!typed_) {
+      typed_ = true;
+      contents->GetPrimaryMainFrame()->ExecuteJavaScriptForTests(
+          u"t.focus(); true",
+          base::BindOnce(
+              [](base::WeakPtr<content::WebContents> page, base::Value) {
+                if (page) {
+                  TypeForDemo(page.get());
+                }
+              },
+              contents->GetWeakPtr()),
+          content::ISOLATED_WORLD_ID_GLOBAL);
+      return false;
+    }
+    return ReadPageInput(*contents).had_user_edits;
+  }
+
+  // Waits for the question of `tab`'s page.
+  void AwaitQuestion(tabs::TabHandle tab, Step next) {
+    WaitFor("the question", &PinnedAsksDemo::Asks, tab, next);
+  }
+  bool Asks(tabs::TabHandle tab) {
+    return tab.Get() && PageWithDialogForDemo() == tab.Get()->GetContents();
+  }
+  void Leave() { AnswerPageDialogForDemo(/*accept=*/true); }
+  void Stay() { AnswerPageDialogForDemo(/*accept=*/false); }
+
+  void CloseQuiet() {
+    CommandW();
+    WaitFor("the page that never asks to sleep", &PinnedAsksDemo::Sleeps, quiet_,
+            &PinnedAsksDemo::TypeAsks);
+  }
+
+  // One that asks, does; Cancel leaves the tab as it was, and its next close asks again.
+  void TypeAsks() {
+    checks_.Check(!PageWithDialogForDemo(), "sleeps_without_a_question");
+    TypeInto({asks_}, &PinnedAsksDemo::CloseAsks);
+  }
+  void CloseAsks() {
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::StayOnce);
+  }
+  void StayOnce() {
+    checks_.Check(ShownAndStays(asks_), "shown_while_asked");
+    Stay();
+    After(&PinnedAsksDemo::CloseAfterStay);
+  }
+  void CloseAfterStay() {
+    checks_.Check(ShownAndStays(asks_) && !PageWithDialogForDemo(), "cancel_keeps_it");
+    CloseRow(asks_);
+    AwaitQuestion(asks_, &PinnedAsksDemo::LeaveOnce);
+  }
+  void LeaveOnce() {
+    Leave();
+    WaitFor("the page left to sleep", &PinnedAsksDemo::Sleeps, asks_, &PinnedAsksDemo::ClickTwice);
+  }
+
+  // The second click of a double click on its "✕" comes once the tab sleeps and its button is
+  // "−": it doesn't remove the tab.
+  void ClickTwice() {
+    CloseRow(asks_);
+    After(&PinnedAsksDemo::TypeForBehind);
+  }
+
+  // Closed while another tab is shown, it asks and sleeps too.
+  void TypeForBehind() {
+    checks_.Check(Sleeps(asks_) && !PageWithDialogForDemo(), "double_click_keeps_it");
+    TypeInto({asks_}, &PinnedAsksDemo::CloseBehind);
+  }
+  void CloseBehind() {
+    model()->ActivateTab(other_.Get());
+    CloseRow(asks_);
+    AwaitQuestion(asks_, &PinnedAsksDemo::KeepQuestion);
+  }
+  // Its question stays open until it is answered, though another page that Chromium asks as its tab
+  // closes, with nothing to say, answers meanwhile.
+  void KeepQuestion() { After(&PinnedAsksDemo::CloseUntouched); }
+  void CloseUntouched() {
+    CloseRow(untouched_, TabCloseTypes::CLOSE_NONE);
+    WaitFor("a page with nothing to say to close", &PinnedAsksDemo::IsGone, untouched_,
+            &PinnedAsksDemo::KeepQuestionOn);
+  }
+  void KeepQuestionOn() { After(&PinnedAsksDemo::LeaveBehind); }
+  void LeaveBehind() {
+    checks_.Check(Stays(asks_) && Asks(asks_), "asks_until_answered");
+    Leave();
+    WaitFor("the page left behind to sleep", &PinnedAsksDemo::Sleeps, asks_,
+            &PinnedAsksDemo::Duplicate);
+  }
+
+  // Three closed together (a pinned group's Close), two of them pages of one renderer, whose first
+  // question blocks the other: it is asked once the first has answered. Only the page that may be
+  // left sleeps, with the quiet one, and none of the three is woken to be shown.
+  void Duplicate() {
+    AddTwin();
+    TypeInto({asks_, twin_, quiet_}, &PinnedAsksDemo::CloseTogether);
+  }
+  void AddTwin() {
+    model()->ActivateTab(asks_.Get());
+    twin_ =
+        tabs::TabInterface::GetFromContents(chrome::DuplicateTabAt(browser_.get(), IndexOf(asks_)))
+            ->GetHandle();
+  }
+  void ExpectOneRenderer() {
+    checks_.Expect(asks_.Get()->GetContents()->GetPrimaryMainFrame()->GetProcess() ==
+                       twin_.Get()->GetContents()->GetPrimaryMainFrame()->GetProcess(),
+                   "the duplicate shares its page's renderer");
+  }
+  void CloseTogether() {
+    ExpectOneRenderer();
+    UnloadAllBut({asks_, twin_, quiet_});
+    SleepPinnedTabs(*model(), {quiet_.Get(), asks_.Get(), twin_.Get()});
+    AwaitQuestion(asks_, &PinnedAsksDemo::StayFirst);
+  }
+  void StayFirst() {
+    // The other page's half a second to answer passes while this question is open.
+    After(&PinnedAsksDemo::StayFirstLater);
+  }
+  void StayFirstLater() {
+    checks_.Check(Stays(asks_) && Stays(twin_) && !IsAsleep(*quiet_.Get()), "asked_in_turn");
+    Stay();
+    AwaitQuestion(twin_, &PinnedAsksDemo::LeaveSecond);
+  }
+  void LeaveSecond() {
+    Leave();
+    WaitFor("those that may be left to sleep", &PinnedAsksDemo::Sleeps, twin_,
+            &PinnedAsksDemo::CloseWithQuiet);
+  }
+  void CloseWithQuiet() {
+    checks_.Check(Stays(asks_) && Sleeps(quiet_) && OthersSleep(), "each_as_answered");
+    // The shown page asks; the quiet one, awake, is the tab used last, but it sleeps too.
+    TypeInto({quiet_, asks_}, &PinnedAsksDemo::CloseBoth);
+  }
+  void CloseBoth() {
+    UnloadAllBut({asks_, quiet_});
+    SleepPinnedTabs(*model(), {quiet_.Get(), asks_.Get()});
+    AwaitQuestion(asks_, &PinnedAsksDemo::LeaveBoth);
+  }
+  void LeaveBoth() {
+    Leave();
+    WaitFor("both to sleep", &PinnedAsksDemo::Sleeps, asks_, &PinnedAsksDemo::TypeQuietShown);
+  }
+  // The quiet one is shown, and the other cancels: it is shown, and no other tab is.
+  void TypeQuietShown() {
+    checks_.Check(Sleeps(quiet_) && model()->count() == tabs_, "sleeping_together_none_wakes");
+    TypeInto({asks_, quiet_}, &PinnedAsksDemo::CloseBothQuietShown);
+  }
+  void CloseBothQuietShown() {
+    UnloadAllBut({asks_, quiet_});
+    SleepPinnedTabs(*model(), {quiet_.Get(), asks_.Get()});
+    AwaitQuestion(asks_, &PinnedAsksDemo::StayBehindQuiet);
+  }
+  void StayBehindQuiet() {
+    Stay();
+    WaitFor("the quiet page to sleep", &PinnedAsksDemo::Sleeps, quiet_,
+            &PinnedAsksDemo::TypeForMixed);
+  }
+  // Closed together with a today tab of its renderer, whose page Chromium asks: the pinned one is
+  // asked once that has answered.
+  void TypeForMixed() {
+    checks_.Check(Stays(asks_) && OthersSleep(), "cancel_opens_no_other");
+    TypeInto({twin_, asks_}, &PinnedAsksDemo::CloseMixed);
+  }
+  void CloseMixed() {
+    model()->SetTabPinned(IndexOf(twin_), false);
+    model()->SelectTabAt(IndexOf(twin_));
+    CommandW();
+    AwaitQuestion(twin_, &PinnedAsksDemo::StayToday);
+  }
+  void StayToday() { After(&PinnedAsksDemo::StayTodayLater); }
+  void StayTodayLater() {
+    checks_.Check(Stays(asks_), "asked_after_a_today_tab");
+    Stay();
+    AwaitQuestion(asks_, &PinnedAsksDemo::LeaveMixed);
+  }
+  void LeaveMixed() {
+    Leave();
+    WaitFor("the one closed with a today tab to sleep", &PinnedAsksDemo::Sleeps, asks_,
+            &PinnedAsksDemo::SplitView);
+  }
+
+  // Whether every tab but those closed together is still asleep, and none was added.
+  bool OthersSleep() {
+    int awake = 0;
+    for (const tabs::TabInterface* tab : *model()) {
+      awake += IsAsleep(*tab) ? 0 : 1;
+    }
+    return awake == 1 && model()->count() == tabs_;
+  }
+
+  // A split view of two that ask stays while neither may be left, and comes apart as one sleeps.
+  void SplitView() {
+    checks_.Check(twin_.Get() && !twin_.Get()->IsPinned(), "cancel_keeps_the_today_tab");
+    model()->SetTabPinned(IndexOf(twin_), true);
+    TypeInto({twin_, asks_}, &PinnedAsksDemo::CloseSplit);
+  }
+  void CloseSplit() {
+    model()->AddToNewSplit({IndexOf(twin_)}, split_tabs::SplitTabVisualData(),
+                           split_tabs::SplitTabCreatedSource::kDragAndDropTab);
+    checks_.Expect(InSplit(), "the split view");
+    SleepPinnedTabs(*model(), {asks_.Get(), twin_.Get()});
+    AwaitQuestion(asks_, &PinnedAsksDemo::StaySplitFirst);
+  }
+  bool InSplit() {
+    return asks_.Get()->IsSplit() && asks_.Get()->GetSplit() == twin_.Get()->GetSplit();
+  }
+  void StaySplitFirst() {
+    Stay();
+    AwaitQuestion(twin_, &PinnedAsksDemo::StaySplitSecond);
+  }
+  void StaySplitSecond() {
+    Stay();
+    After(&PinnedAsksDemo::LeaveSplit);
+  }
+  void LeaveSplit() {
+    checks_.Check(InSplit() && Stays(asks_) && Stays(twin_), "cancel_keeps_the_split_view");
+    SleepPinnedTabs(*model(), {twin_.Get()});
+    AwaitQuestion(twin_, &PinnedAsksDemo::LeaveSplitHalf);
+  }
+  void LeaveSplitHalf() {
+    Leave();
+    WaitFor("half a split view to sleep", &PinnedAsksDemo::Sleeps, twin_,
+            &PinnedAsksDemo::TypeForTurns);
+  }
+
+  // Two pages of one renderer, in closes of their own, wait for another's answer. One is unpinned
+  // meanwhile: Chromium asks it as its tab closes for good, and the other is asked after that.
+  void TypeForTurns() {
+    checks_.Check(!asks_.Get()->IsSplit() && Stays(asks_), "split_view_comes_apart");
+    first_ = AddPinned(/*asks=*/true);
+    TypeInto({twin_, asks_, first_}, &PinnedAsksDemo::CloseFirst);
+  }
+  void CloseFirst() {
+    ExpectOneRenderer();
+    CloseRow(first_);
+    AwaitQuestion(first_, &PinnedAsksDemo::CloseNext);
+  }
+  void CloseNext() {
+    CloseRow(twin_);
+    After(&PinnedAsksDemo::CloseLast);
+  }
+  void CloseLast() {
+    CloseRow(asks_);
+    After(&PinnedAsksDemo::LeaveFirst);
+  }
+  void LeaveFirst() {
+    checks_.Check(Stays(twin_) && Stays(asks_) && Asks(first_), "closes_wait_their_turn");
+    model()->SetTabPinned(IndexOf(twin_), false);
+    Leave();
+    AwaitQuestion(twin_, &PinnedAsksDemo::KeepNext);
+  }
+  void KeepNext() { After(&PinnedAsksDemo::LeaveNext); }
+  void LeaveNext() {
+    checks_.Check(Sleeps(first_) && Stays(asks_) && Asks(twin_), "unpinned_it_has_its_turn");
+    Leave();
+    AwaitQuestion(asks_, &PinnedAsksDemo::KeepLast);
+  }
+  void KeepLast() { After(&PinnedAsksDemo::LeaveLast); }
+  void LeaveLast() {
+    checks_.Check(IsGone(twin_) && Stays(asks_) && Asks(asks_), "asked_after_one_that_closed");
+    Leave();
+    WaitFor("the last one closed to sleep", &PinnedAsksDemo::Sleeps, asks_,
+            &PinnedAsksDemo::DuplicateAgain);
+  }
+
+  // Closed together with the one asked first, both are unpinned meanwhile: they have their turns
+  // all the same.
+  void DuplicateAgain() {
+    AddTwin();
+    TypeInto({first_, asks_, twin_}, &PinnedAsksDemo::CloseThree);
+  }
+  void CloseThree() {
+    ExpectOneRenderer();
+    SleepPinnedTabs(*model(), {first_.Get(), asks_.Get(), twin_.Get()});
+    AwaitQuestion(first_, &PinnedAsksDemo::UnpinTwo);
+  }
+  void UnpinTwo() {
+    model()->SetTabPinned(IndexOf(asks_), false);
+    model()->SetTabPinned(IndexOf(twin_), false);
+    Leave();
+    AwaitQuestion(asks_, &PinnedAsksDemo::KeepUnpinned);
+  }
+  // Chromium gives a page it closes as long again to unload.
+  void KeepUnpinned() { After(&PinnedAsksDemo::StayUnpinned, base::Milliseconds(1500)); }
+  void StayUnpinned() {
+    checks_.Check(Asks(asks_) && twin_.Get(), "both_unpinned_asked_in_turn");
+    Stay();
+    AwaitQuestion(twin_, &PinnedAsksDemo::LeaveUnpinned);
+  }
+  void LeaveUnpinned() {
+    Leave();
+    WaitFor("the unpinned one that is left to close", &PinnedAsksDemo::IsGone, twin_,
+            &PinnedAsksDemo::TypeForUnpin);
+  }
+
+  // Unpinned while it is asked, or while the page of one closed with it is, a tab closes for good,
+  // as any today tab.
+  void TypeForUnpin() {
+    model()->SetTabPinned(IndexOf(asks_), true);
+    TypeInto({quiet_, asks_}, &PinnedAsksDemo::CloseForUnpin);
+  }
+  void CloseForUnpin() {
+    SleepPinnedTabs(*model(), {quiet_.Get(), asks_.Get()});
+    AwaitQuestion(asks_, &PinnedAsksDemo::UnpinAndLeave);
+  }
+  void UnpinAndLeave() {
+    model()->SetTabPinned(IndexOf(asks_), false);
+    model()->SetTabPinned(IndexOf(quiet_), false);
+    Leave();
+    WaitFor("the unpinned tab to close", &PinnedAsksDemo::IsGone, asks_,
+            &PinnedAsksDemo::AwaitQuietGone);
+  }
+  void AwaitQuietGone() {
+    WaitFor("the one unpinned as it waited to close", &PinnedAsksDemo::IsGone, quiet_,
+            &PinnedAsksDemo::TypeForExtension);
+  }
+
+  // So does one that something else closes while it is asked, once its page is left: not at once,
+  // though Chromium would ask it nothing more by then.
+  void TypeForExtension() { TypeInto({first_}, &PinnedAsksDemo::CloseForExtension); }
+  void CloseForExtension() {
+    CloseRow(first_);
+    AwaitQuestion(first_, &PinnedAsksDemo::KeepForExtension);
+  }
+  void KeepForExtension() { After(&PinnedAsksDemo::ExtensionCloses); }
+  void ExtensionCloses() {
+    CloseRow(first_, TabCloseTypes::CLOSE_NONE);
+    checks_.Check(Asks(first_) && Stays(first_), "another_close_waits_for_the_answer");
+    Leave();
+    WaitFor("the tab something else closed to go", &PinnedAsksDemo::IsGone, first_,
+            &PinnedAsksDemo::TypeForCancelled);
+  }
+
+  // The user's cancelled close of a today tab doesn't count for a later one that isn't theirs.
+  void TypeForCancelled() {
+    asks_ = Add(PageThatListens(/*asks=*/true));
+    TypeInto({asks_}, &PinnedAsksDemo::CloseToCancel);
+  }
+  void CloseToCancel() {
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::CancelClose);
+  }
+  void CancelClose() {
+    Stay();
+    After(&PinnedAsksDemo::PinAndClose);
+  }
+  void PinAndClose() {
+    model()->SetTabPinned(IndexOf(asks_), true);
+    CloseRow(asks_, TabCloseTypes::CLOSE_NONE);
+    AwaitQuestion(asks_, &PinnedAsksDemo::LeaveForGood);
+  }
+  void LeaveForGood() {
+    Leave();
+    WaitFor("a close that isn't the user's to close for good", &PinnedAsksDemo::IsGone, asks_,
+            &PinnedAsksDemo::TypeForNoAnswer);
+  }
+
+  // Something else closes a tab whose page is being asked, then the user does, and Chromium waits
+  // no longer for the page's answer (one paused in the developer tools, say): the tab goes.
+  void TypeForNoAnswer() {
+    asks_ = AddPinned(/*asks=*/true);
+    TypeInto({asks_}, &PinnedAsksDemo::CloseForNoAnswer);
+  }
+  void CloseForNoAnswer() {
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::WaitForNoAnswer);
+  }
+  void WaitForNoAnswer() { After(&PinnedAsksDemo::CloseUnanswered); }
+  void CloseUnanswered() {
+    CloseRow(asks_, TabCloseTypes::CLOSE_NONE);
+    checks_.Expect(Stays(asks_), "a tab being asked went before its page was left");
+    CloseRow(asks_);
+    WaitFor("a tab closed for good to go unanswered", &PinnedAsksDemo::IsGone, asks_,
+            &PinnedAsksDemo::UnansweredIsGone);
+  }
+  void UnansweredIsGone() {
+    checks_.Check(!PageWithDialogForDemo(), "goes_without_an_answer");
+    TypeForRemove();
+  }
+
+  void TypeForRemove() {
+    quiet_ = AddPinned(/*asks=*/false);
+    TypeInto({quiet_}, &PinnedAsksDemo::SleepForRemove);
+  }
+  void SleepForRemove() {
+    CloseRow(quiet_);
+    // Later than the second click of a double click would come.
+    WaitFor("the last one to sleep", &PinnedAsksDemo::Sleeps, quiet_,
+            &PinnedAsksDemo::WaitForRemove);
+  }
+  void WaitForRemove() { After(&PinnedAsksDemo::RemoveSleeping); }
+  void RemoveSleeping() {
+    CloseRow(quiet_);
+    checks_.Check(IsGone(quiet_) && !PageWithDialogForDemo(), "asleep_it_is_removed");
+    Finish();
+  }
+
+  // Reports, and closes what the demo opened: a page that then asks is left.
+  void Finish() {
+    ReportDemo(kAsksMode, checks_.ok, checks_.detail);
+    Stay();
+    for (const tabs::TabHandle& tab : {quiet_, asks_, twin_, first_, untouched_, other_}) {
+      if (browser_ && tab.Get()) {
+        CloseRow(tab, TabCloseTypes::CLOSE_NONE);
+      }
+    }
+    LeaveAll(/*tries=*/20);
+  }
+  void LeaveAll(int tries) {
+    Leave();
+    if (tries > 0) {
+      PostDemoTask(base::BindOnce(&PinnedAsksDemo::LeaveAll, base::Unretained(this), tries - 1),
+                   base::Milliseconds(100));
+    }
+  }
+
+  base::WeakPtr<BrowserWindowInterface> browser_;
+  tabs::TabHandle quiet_, asks_, twin_, first_, untouched_, other_;
+  std::vector<tabs::TabHandle> to_type_;
+  Step after_typing_ = nullptr;
+  bool typed_ = false;
+  int tabs_ = 0;
+  DemoChecks checks_;
+};
 
 // --------------------------------------------------------------- tab-drop-split
 
@@ -3366,6 +3917,11 @@ bool MaybeRunSidebarEditsDemo(BrowserWindowInterface* browser, const std::string
   }
   if (mode == kFreshMode) {
     RunPinnedFreshDemo(browser);
+    return true;
+  }
+  if (mode == kAsksMode) {
+    static base::NoDestructor<PinnedAsksDemo> demo;
+    demo->Start(browser);
     return true;
   }
   if (mode == kDropSplitMode) {

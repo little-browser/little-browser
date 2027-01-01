@@ -100,9 +100,9 @@ public final class PinnedGroups {
         return commands;
     }
 
-    /** What closing a pinned group does, given each of its tabs' state. */
-    public static Close close(boolean[] asleep, boolean[] hiddenAfterClose) {
-        int[] result = PinnedGroupsJni.get().close(asleep, hiddenAfterClose);
+    /** What closing a pinned group does, given which of its tabs are asleep. */
+    public static Close close(boolean[] asleep) {
+        int[] result = PinnedGroupsJni.get().close(asleep);
         int[] tabs = new int[result.length - 1];
         System.arraycopy(result, 1, tabs, 0, tabs.length);
         return new Close(result[0] != 0, tabs);
@@ -139,7 +139,7 @@ public final class PinnedGroups {
         int[] menu(boolean allTabsAsleep);
 
         /** remove (0/1), then the indexes of the tabs it acts on. */
-        int[] close(boolean[] asleep, boolean[] hiddenAfterClose);
+        int[] close(boolean[] asleep);
 
         @JniType("std::string")
         String groupAfterMove(

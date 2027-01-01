@@ -150,7 +150,7 @@ PinnedGroupClose DecidePinnedGroupClose(const std::vector<PinnedGroupTab>& tabs)
   std::vector<core::PinnedGroupTab> list;
   list.reserve(tabs.size());
   for (const PinnedGroupTab& tab : tabs) {
-    list.push_back({.asleep = tab.asleep, .hidden_after_close = tab.hidden_after_close});
+    list.push_back({.asleep = tab.asleep});
   }
   const core::PinnedGroupClose decided = core::decide_pinned_group_close(
       rust::Slice<const core::PinnedGroupTab>(list.data(), list.size()));

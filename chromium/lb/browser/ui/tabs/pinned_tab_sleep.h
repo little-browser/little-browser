@@ -10,6 +10,10 @@
 
 class TabStripModel;
 
+namespace content {
+class WebContents;
+}  // namespace content
+
 namespace tabs {
 class TabInterface;
 }  // namespace tabs
@@ -21,19 +25,27 @@ namespace lb {
 // to close (patches/lb/pinned-tab-sleep.patch). Returns true when `tab` stays; the sleep itself
 // runs right after the close call returns, since the model can't change while it closes tabs.
 // Closing a pinned tab that is already asleep removes it; so do closing the window, closes that
-// aren't the user's, and closing a pinned tab in a split view. A page that may hold unsaved input
-// (typed into, and asking before it is left) is only hidden, not unloaded; closing it again
-// closes it, after Chromium asks the page (as does closing it while it isn't shown). The rule is
-// lb::DecidePinnedClose (lb/browser/tabs/pinned_close.h).
+// aren't the user's, and closing a pinned tab in a split view. The rule is lb::DecidePinnedClose
+// (lb/browser/tabs/pinned_close.h).
+//
+// A page that may hold unsaved input (typed into, with a beforeunload handler) is asked first, as
+// before a close; SleepOnceAsked takes its answer. Of the tabs closed together, such pages are
+// asked one after another, then those that may be left sleep together with the others: the tab
+// shown instead of the shown one is never one of them. A tab that something else closes (sync, an
+// extension) while its page is being asked also stays until then, and closes once it is left.
 bool SleepInsteadOfClose(const TabStripModel& model,
                          const tabs::TabInterface& tab,
                          uint32_t close_types);
 
-// Puts pinned `tabs` of `model` to sleep together, as closing each of them by hand would (a page
-// that may hold unsaved input is only hidden, or, if it isn't shown, closed once the page agrees),
-// for a pinned group's Close (docs/ux.md §6.1). A
-// split view among them comes apart first, as a sleeping tab can't be shown in one. The tab shown
-// instead of the shown one is never one of them.
+// The page in `contents` has answered whether it may be left (UnloadController::BeforeUnloadFired;
+// `proceed`: it may, or the user chose to leave). Returns true when it was asked for its pinned
+// tab to sleep, and the tab sleeps: it must not close. `closing_window`: the window is closing, so
+// the answer is for that.
+bool SleepOnceAsked(content::WebContents* contents, bool proceed, bool closing_window);
+
+// Puts the awake ones of pinned `tabs` of `model` to sleep, as the user closing them together
+// does, for a pinned group's Close (docs/ux.md §6.1). A split view comes apart as one of its tabs
+// goes to sleep, which can't be shown in one.
 void SleepPinnedTabs(TabStripModel& model, const std::vector<tabs::TabInterface*>& tabs);
 
 // Whether `tab`'s page isn't loaded: put to sleep (discarded), or not loaded yet since a restart
@@ -45,10 +57,6 @@ bool IsAsleep(const tabs::TabInterface& tab);
 // there is none: before its page leaves for another window (lb::SidebarController's shared
 // spaces). Returns whether `tab` is no longer the one shown.
 bool ShowAnotherTabInstead(TabStripModel& model, const tabs::TabInterface* tab);
-
-// Whether a close only hid `tab`, as its page may hold unsaved input, or let the page ask before
-// it is left: its next close really closes it.
-bool IsHiddenAfterClose(const tabs::TabInterface& tab);
 
 }  // namespace lb
 

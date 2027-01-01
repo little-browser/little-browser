@@ -30,7 +30,7 @@ public final class TabInfo {
 
     /**
      * Its page may hold unsaved input: it has a beforeunload handler, and the user typed into it.
-     * Read only for the tab being closed (LbPhoneShell.handleClose, through TabRules.pageInput).
+     * Read only for a tab being closed (LbPhoneShell.closing, through TabRules.pageInput).
      */
     public boolean asksBeforeLeaving;
 

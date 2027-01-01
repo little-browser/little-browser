@@ -162,8 +162,12 @@ lb/browser/command_bar/command_bar_bounds.*  desktop: where the command bar goes
                                     always on the screen (unit tested)
 lb/browser/command_bar/new_tab_rules.*  desktop: where a Cmd+T pick opens, and when a window opens
                                     with the command bar up (unit tested)
-lb/browser/tabs/pinned_close.*      what closing a tab does: close, sleep or only hide (lb-core's
-                                    tabs.rs, over Chromium's types; unit tested)
+lb/browser/tabs/pinned_close.*      what closing a tab does: close, sleep, or sleep once its page
+                                    is asked (lb-core's tabs.rs, over Chromium's types; unit tested)
+lb/browser/tabs/page_input.*        what tells whether a page may hold unsaved input: its beforeunload
+                                    handler and the user's typing, read from Chromium, every platform
+lb/browser/tabs/sleep_queue.h       desktop: the pinned tabs on their way to sleep: which page is
+                                    asked next, and which tabs sleep together (unit tested)
 lb/browser/tabs/tab_to_show.*       which tab to show when the shown pinned tab goes to sleep (lb-core)
 lb/browser/tabs/window_buttons_row.*  Linux: where the window buttons end in the title row, and
                                     whether they hide, as frame view properties (unit tested)
@@ -284,7 +288,7 @@ lb/browser/ui/
                                        --lb-sidebar-demo=archive (below)
   views/sidebar/sidebar_shared_space.cc  windows sharing a space: their tabs kept alike, a page moving
                                        to the window that shows it (SidebarController)
-  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll, =sidebar-sections, =incognito-window
+  views/sidebar/sidebar_edits_demo.*   --lb-sidebar-demo=hidden-sidebar, =tab-names, =load-progress, =sidebar-toolbar, =pinned-fresh, =pinned-asks, =tab-drop-split, =tab-drop-split-mouse, =move-to-space, =shared-space(-quit, -restart), =sidebar-scroll, =sidebar-sections, =incognito-window
                                        and =other-apps (below)
   views/sidebar/new_space_dialog.*     new space: name, profile, colour, icon
   views/command_bar/command_bar.*      the command bar (Cmd+T / Cmd+L / Cmd+Option+N)
@@ -416,6 +420,13 @@ no-cache` that sets `window.lbScript` to a value that changes with every respons
 it to sleep and shows it again, loading it as showing does: its title and `window.lbScript` must
 be new ones (the page and its script asked the server, not the cache; a page without the script
 logs its script as not checked);
+`=pinned-asks` types into pinned pages that listen for being left and closes them: one that never
+asks must sleep without a question; one that asks "Leave site?" must ask until it is answered, stay
+as it was after *Cancel* and sleep after *Leave*, shown, behind another tab, in a split view or
+closed together with others, which are asked in turn, after a today tab's page, and sleep together;
+the second click of a double click must not remove it; unpinned before it sleeps, or closed by
+something else than the user, it must close for good, but not before its page is left; and closing a
+sleeping one must remove it;
 `=sidebar-scroll` adds two pinned tabs and forty more: one scroll view around the tab strip must
 overflow while neither list scrolls on its own, the wheel over a tab must scroll the whole sidebar,
 and showing the last tab, then the first pinned one, must bring each into sight;

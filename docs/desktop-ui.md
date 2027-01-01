@@ -220,9 +220,9 @@ in its most readable colour). A header's click collapses and expands, a double c
 and its menu (`lb::PinnedGroupMenu`) has Rename, Colour, Unpin Group (the tabs become a Chromium
 group with the same name, colour and collapsed state, expanded when it holds the shown tab), Ungroup
 and Close: `lb::DecidePinnedGroupClose` picks the awake tabs, which `lb::SleepPinnedTabs` puts to
-sleep together (a split comes apart first, and the shown tab sleeps first so none of the group is
-shown instead), or Remove once they all sleep. A tab in a collapsed pinned group counts as collapsed
-for Chromium too (`TabStripModel::IsTabCollapsed`), so Ctrl+Tab and the choice of the next tab skip
+sleep together (a split comes apart as its tab sleeps, and none of the group is shown instead of
+another), or Remove once they all sleep. A tab in a collapsed pinned group counts as collapsed for
+Chromium too (`TabStripModel::IsTabCollapsed`), so Ctrl+Tab and the choice of the next tab skip
 it. The same patch makes the tab menu's Add to New Group and Tab > Group Tab make a pinned group of
 pinned tabs where pinned groups show (`lb::AddToNewPinnedGroup`, placed by
 `lb::NewPinnedGroupPosition`, its name being edited; `lb::TogglePinnedGroup` also takes tabs out),
@@ -250,31 +250,49 @@ groups dropped above that middle pins them, any other dragged tabs with them
 
 **Sleeping pinned tabs.** Every tab close passes through `lb::SleepInsteadOfClose`
 (`lb/browser/ui/tabs/pinned_tab_sleep.*`, hooked into `TabStripModel::CloseTabs` by
-`patches/lb/pinned-tab-sleep.patch`). A pinned tab the user closes is kept, and right after the
-close returns another tab is shown (the one focused last, preferring tabs outside collapsed groups
-and awake tabs and leaving out tabs closed together with it, or a new tab; `lb::ChooseTabToShow`;
-a collapsed pinned group counts as a collapsed group) and the pinned tab's page is unloaded with Chromium's
-own discard (`TabLifecycleUnitExternal::DiscardTab`, the call `chrome.tabs.discard` makes, which
-has no eligibility policy), marked `NeedsReload()` so it loads again whenever it is shown. A tab
-closed while it showed another page than its link gets `TabCustom::wakes_at_link`
-(`lb::AfterPinnedSleep`), kept with its name and link in the session and the space's saved tabs;
-when its window next shows it, `SidebarController::OnTabStripModelChanged` posts
-`lb::OnTabShownForNames` (not inside the notification: it changes the tab's data and starts a
-load), which loads the link if the tab is still shown (`lb::OnTabShown`). Chromium may already have
-started reloading the old page as the tab was shown; the link's load replaces it. A restored tab
-that is already shown no longer wakes at its link (`lb::RestoredTabCustom`). A tab muted on its own stays muted. A page with a beforeunload handler that the user has typed into
-(`PageNode::HadUserEdits`, the check Chromium's memory saver makes before a discard) may hold
-unsaved input, so it is only hidden, not unloaded; a handler alone doesn't count, as many pages
-register one and never ask. The next close of such a page, or a close while it isn't shown, goes
-through Chromium's own close, which asks the page first. These rules are lb-core's
-(`decide_pinned_close` in `core/lb-core/src/tabs.rs`), which `lb::DecidePinnedClose`
-(`lb/browser/tabs/pinned_close.h`) calls. The patch also makes a discard clear the old page's media, capture and
-device alerts, which Chromium otherwise keeps, since its own policy never discards such tabs; a
-tab replaced in a split view closes with `CLOSE_NONE`, so it doesn't sleep.
+`patches/lb/pinned-tab-sleep.patch`). A pinned tab the user closes is kept, and goes to sleep right
+after the close returns, together with the pinned tabs closed with it (`lb::SleepQueue`).
 
-Closing a pinned tab that is already asleep removes it, as do closes without a user gesture,
-closing the window, and closing a pinned tab in a split view (Chromium takes it out of the split). A pinned tab counts as asleep when it is discarded or not loaded yet (as after a
-restart or a space switch). A restored session loads only the shown tab
+A page with a beforeunload handler that the user has typed into (`PageNode::HadUserEdits`, the check
+Chromium's memory saver makes before a discard) may hold unsaved input, so it is asked first, as
+Chromium asks before it closes a tab (`TabStripModelDelegate::RunUnloadListenerBeforeClosing`);
+other pages aren't. The answer comes to `UnloadController::BeforeUnloadFired`, where
+`lb::SleepOnceAsked` takes it: the tab may sleep if the page may be left, which includes the many
+pages that have a handler and never ask, and stays as it was if the user stays, so its next close
+asks again. Unpinned before it sleeps, or closed by something else (sync, an extension), it closes
+for good, but not before a page that is being asked is left. Pages are asked one at a time, over all
+closes, and none while Chromium asks one of a tab it closes: an open question holds up every page of
+its renderer, and Chromium takes a page that hasn't answered within half a second for one that may
+be left. That would go for the page of the open question too, so it is asked only once, unless its
+tab gets another page or the user closes the tab again. A page paused in the developer tools answers
+only when it runs on, and the others wait for it. The tabs of a close sleep once it has no page left
+to ask.
+
+As they sleep, another tab is shown if one of them is (the one focused last, preferring tabs outside
+collapsed groups and awake tabs and leaving out tabs on their way to sleep, or a new tab;
+`lb::ChooseTabToShow`; a collapsed pinned group counts as a collapsed group), a split view one is in
+comes apart, and each page is unloaded with Chromium's own discard
+(`TabLifecycleUnitExternal::DiscardTab`, the call `chrome.tabs.discard` makes, which has no
+eligibility policy), marked `NeedsReload()` so it loads again whenever it is shown. A tab closed
+while it showed another page than its link gets `TabCustom::wakes_at_link` (`lb::AfterPinnedSleep`),
+kept with its name and link in the session and the space's saved tabs; when its window next shows
+it, `SidebarController::OnTabStripModelChanged` posts `lb::OnTabShownForNames` (not inside the
+notification: it changes the tab's data and starts a load), which loads the link if the tab is still
+shown (`lb::OnTabShown`). Chromium may already have started reloading the old page as the tab was
+shown; the link's load replaces it. A restored tab that is already shown no longer wakes at its link
+(`lb::RestoredTabCustom`). A tab muted on its own stays muted. The patch also makes a discard clear
+the old page's media, capture and device alerts, which Chromium otherwise keeps, since its own
+policy never discards such tabs; a tab replaced in a split view closes with `CLOSE_NONE`, so it
+doesn't sleep.
+
+What a close does to a tab is lb-core's rule (`decide_pinned_close` in `core/lb-core/src/tabs.rs`),
+which `lb::DecidePinnedClose` (`lb/browser/tabs/pinned_close.h`) calls.
+
+Closing a pinned tab that is already asleep removes it, as do closes without a user gesture, closing
+the window, and closing a pinned tab in a split view (Chromium takes it out of the split); not while
+it is on its way to sleep, nor within a double click's time of it falling asleep. A pinned tab
+counts as asleep when it is discarded or not loaded yet (as after a restart or a space switch). A
+restored session loads only the shown tab
 (`patches/lb/no-restore-background-load.patch`); Chromium would load up to 20 restored tabs in
 the background, pinned tabs first, waking every sleeping pinned tab at start. It also adds the
 selected tab to a restored window first (`patches/lb/restore-selected-first.patch`,

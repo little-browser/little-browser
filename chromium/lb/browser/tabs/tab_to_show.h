@@ -12,7 +12,8 @@
 
 namespace lb {
 
-// One of the window's other tabs, as seen when the shown tab goes to sleep.
+// One of the window's other tabs, as seen when the shown tab goes to sleep. Those that go to sleep
+// together with it aren't among them.
 struct TabToShowCandidate {
   bool asleep = false;
   base::Time last_focused;

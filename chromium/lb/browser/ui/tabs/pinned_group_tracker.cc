@@ -449,7 +449,7 @@ void PinnedGroupTracker::Move(const std::string& id, size_t pinned_tabs_before) 
 bool PinnedGroupTracker::AllTabsAsleep(const std::string& id) const {
   std::vector<PinnedGroupTab> states;
   for (const tabs::TabInterface* tab : TabsOf(id)) {
-    states.push_back({.asleep = IsAsleep(*tab), .hidden_after_close = IsHiddenAfterClose(*tab)});
+    states.push_back({.asleep = IsAsleep(*tab)});
   }
   return DecidePinnedGroupClose(states).remove;
 }
@@ -458,7 +458,7 @@ void PinnedGroupTracker::Close(const std::string& id) {
   const std::vector<tabs::TabInterface*> tabs = TabsOf(id);
   std::vector<PinnedGroupTab> states;
   for (const tabs::TabInterface* tab : tabs) {
-    states.push_back({.asleep = IsAsleep(*tab), .hidden_after_close = IsHiddenAfterClose(*tab)});
+    states.push_back({.asleep = IsAsleep(*tab)});
   }
   const PinnedGroupClose close = DecidePinnedGroupClose(states);
   std::vector<tabs::TabInterface*> chosen;

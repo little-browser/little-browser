@@ -21,7 +21,9 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.PopupMenu;
 
+import org.chromium.base.ActivityState;
 import org.chromium.base.ApiCompatibilityUtils;
+import org.chromium.base.ApplicationStatus;
 import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.IntentUtils;
@@ -68,6 +70,7 @@ import app.littlebrowser.lb.tabs.PinnedGroups;
 import app.littlebrowser.lb.tabs.TabNames;
 import app.littlebrowser.lb.tabs.TabPreviews;
 import app.littlebrowser.lb.tabs.TabRules;
+import app.littlebrowser.lb.tabs.TabRules.CloseOutcome;
 import app.littlebrowser.lb.toolbar.AddressHint;
 
 import java.util.ArrayList;
@@ -345,6 +348,26 @@ public class LbPhoneShell {
     private boolean mArranging;
     private @Nullable AllTabsView mAllTabs;
 
+    // Puts the pinned tabs the user closes to sleep.
+    private final PinnedSleeper mSleeper =
+            new PinnedSleeper(
+                    new PinnedSleeper.Window() {
+                        @Override
+                        public @Nullable TabInfo closing(Tab tab) {
+                            return LbPhoneShell.this.closing(tab);
+                        }
+
+                        @Override
+                        public void sleep(List<Tab> tabs) {
+                            putToSleep(tabs);
+                        }
+
+                        @Override
+                        public void closeForGood(Tab tab) {
+                            LbPhoneShell.this.closeForGood(tab);
+                        }
+                    });
+
     /** What a tab keeps besides Chromium's state. */
     static final class TabExtra {
         TabNames.Custom custom = TabNames.Custom.NONE;
@@ -353,7 +376,6 @@ public class LbPhoneShell {
         int pinnedGroupColor;
         boolean pinnedGroupCollapsed;
         boolean asleep;
-        boolean hidden;
         // The id sync knows the tab by, and TabPreviews its picture: from giveTabsSyncIds, or its
         // record's; kept as the tab is pinned or unpinned.
         String syncId = "";
@@ -441,7 +463,6 @@ public class LbPhoneShell {
                 public void didSelectTab(Tab tab, @TabSelectionType int type, int lastId) {
                     if (lastId != tab.getId()) mShownBefore = lastId;
                     TabExtra extra = extra(tab);
-                    extra.hidden = false;
                     // Shown, it loads: it no longer sleeps, though its page hasn't loaded yet.
                     extra.asleep = false;
                     if (TabNames.loadsLinkWhenShown(extra.custom)) {
@@ -450,7 +471,14 @@ public class LbPhoneShell {
                     extra.custom = TabNames.shown(extra.custom);
                     scheduleSave();
                     if (!reselectedOnClose(tab, type, lastId)) {
+                        boolean fromHome = homeIsShown();
+                        boolean inClosedOnesPlace = mShownTabClosing;
                         updateHome(/* shownTabChanged= */ true);
+                        if (mSleeper.isAsked(tab)) {
+                            noteLeftToAsk(/* homeWent= */ fromHome && !homeIsShown());
+                        } else if (!inClosedOnesPlace) {
+                            mLeftToAsk = null;
+                        }
                     }
                     watchShownTab();
                 }
@@ -620,6 +648,7 @@ public class LbPhoneShell {
     // The incognito tabs shown, or the regular ones again: home follows.
     private final Callback<TabModel> mModelSelected =
             model -> {
+                noteIncognitoLeft();
                 updateHome(/* shownTabChanged= */ true, /* modelSwitched= */ true);
                 updateSpaceButton();
                 watchShownTab();
@@ -3214,27 +3243,114 @@ public class LbPhoneShell {
         }
     }
 
+    /**
+     * Takes from the user's close of {@code params}' tabs the pinned ones that go to sleep instead
+     * (PinnedClose); any others close as usual. Returns false when there is none to take.
+     */
     private boolean handleClose(TabClosureParams params, boolean allowDialog) {
-        if (!allowDialog || params.isAllTabs || params.tabs == null || params.tabs.size() != 1) {
-            return false;
+        if (!allowDialog || params.isAllTabs || params.tabs == null) return false;
+        List<Tab> sleeping = new ArrayList<>();
+        List<Tab> others = new ArrayList<>();
+        for (Tab tab : params.tabs) {
+            boolean closes = mSleeper.outcomeOf(tab) == CloseOutcome.CLOSE;
+            (closes ? others : sleeping).add(tab);
         }
-        Tab tab = params.tabs.get(0);
+        if (sleeping.isEmpty()) return false;
         TabModel model = regularModel();
-        int index = model.indexOf(tab);
-        if (index < 0) return false;
-        boolean shown = index == model.index();
-        TabInfo closing = info(tab, shown);
-        WebContents contents = tab.getIsPinned() ? tab.getWebContents() : null;
-        if (contents != null) {
-            int input = TabRules.pageInput(contents);
-            closing.asksBeforeLeaving = (input & TabRules.ASKS_BEFORE_LEAVING) != 0;
-            closing.hadUserEdits = (input & TabRules.HAD_USER_EDITS) != 0;
+        // The others first: Chromium then picks what to show, and that may be one going to sleep.
+        if (!others.isEmpty()) {
+            model.getTabRemover().closeTabs(params.toBuilder(others).build(), allowDialog);
         }
+        // Several selected tabs closed together (a tablet's): none stays selected.
+        if (params.tabs.size() > 1) model.clearMultiSelection(/* notifyObservers= */ true);
+        sleepClosed(sleeping, () -> {});
+        return true;
+    }
+
+    /**
+     * Puts {@code tabs}, pinned and closed by the user together, to sleep (PinnedSleeper): at once,
+     * or, with pages to ask first, once those have answered. Then {@code left} runs, unless the
+     * user stayed on one of them: its tab is shown, as Chromium shows a tab to ask its page.
+     */
+    private void sleepClosed(List<Tab> tabs, Runnable left) {
+        boolean done =
+                mSleeper.close(
+                        tabs,
+                        allLeft -> {
+                            if (mModelsGone) return;
+                            if (allLeft && mLeftToAsk != null) mLeftToAsk.run();
+                            mLeftToAsk = null;
+                            // Another window's home may list the tabs too.
+                            refreshHomes();
+                            if (allLeft) left.run();
+                        });
+        if (done) left.run();
+    }
+
+    /** {@code tab} as PinnedClose sees it closing, or null if it isn't one of the regular tabs. */
+    private @Nullable TabInfo closing(Tab tab) {
+        if (mModelsGone || regularModel().indexOf(tab) < 0) return null;
+        TabInfo info = info(tab, /* active= */ false);
+        WebContents page = tab.getIsPinned() ? tab.getWebContents() : null;
+        if (page != null) {
+            int input = TabRules.pageInput(page);
+            info.asksBeforeLeaving = (input & TabRules.ASKS_BEFORE_LEAVING) != 0;
+            info.hadUserEdits = (input & TabRules.HAD_USER_EDITS) != 0;
+        }
+        return info;
+    }
+
+    /** Puts awake pinned {@code tabs} to sleep, showing another first if one of them is shown. */
+    private void putToSleep(List<Tab> tabs) {
+        Tab shown = shownTab();
+        if (shown != null && tabs.contains(shown)) keepIncognito(() -> showInsteadOf(tabs));
+        for (Tab tab : tabs) {
+            TabExtra extra = extra(tab);
+            extra.custom = TabNames.afterPinnedSleep(extra.custom, tab.getUrl().getSpec());
+            extra.asleep = true;
+            tab.discard();
+        }
+        scheduleSave();
+    }
+
+    /**
+     * Shows a tab instead of the shown one, which goes to sleep with the others of {@code tabs}
+     * (tabToShowInstead).
+     */
+    private void showInsteadOf(List<Tab> tabs) {
+        Tab next = tabToShowInstead(tabs);
+        if (next != null) {
+            showInsteadOfShown(next);
+            return;
+        }
+        noteShownTabClosing();
+        // Nothing else to show: a new tab, as the sidebar opens one.
+        regularModel()
+                .getTabCreator()
+                .createNewTab(
+                        new LoadUrlParams("chrome-native://newtab/"),
+                        TabLaunchType.FROM_CHROME_UI,
+                        null);
+    }
+
+    /** Shows {@code next} instead of the shown tab, as if that closed: home stays (noteClosing). */
+    private void showInsteadOfShown(Tab next) {
+        noteShownTabClosing();
+        TabModel model = regularModel();
+        model.setIndex(model.indexOf(next), TabSelectionType.FROM_USER);
+    }
+
+    /**
+     * The regular tab to show once {@code tabs} are gone or asleep, but for one whose close still
+     * waits for an answer, which may sleep any moment; null if there is none.
+     */
+    private @Nullable Tab tabToShowInstead(List<Tab> tabs) {
+        TabModel model = regularModel();
         List<TabInfo> others = new ArrayList<>();
         List<Tab> otherTabs = new ArrayList<>();
         for (int i = 0; i < model.getCount(); i++) {
             Tab other = model.getTabAt(i);
-            if (i == index || other == null) continue;
+            if (other == null || tabs.contains(other) || mSleeper.isLeaving(other)) continue;
             others.add(info(other, false));
             otherTabs.add(other);
         }
@@ -3243,31 +3359,85 @@ public class LbPhoneShell {
         for (int i = 0; i < lastShown.length; i++) {
             lastShown[i] = Math.max(0, otherTabs.get(i).getTimestampMillis());
         }
-        TabExtra extra = extra(tab);
-        PinnedClose.Decision decision =
-                PinnedClose.decide(closing, shown, extra.hidden, others, lastShown);
-        if (decision.close) return false;
-        // The shown pinned tab goes to sleep or hides, as a close: home stays (noteClosing).
-        if (shown) noteShownTabClosing();
-        if (decision.show >= 0 && decision.show < otherTabs.size()) {
-            model.setIndex(model.indexOf(otherTabs.get(decision.show)), TabSelectionType.FROM_USER);
-        } else if (shown) {
-            // Nothing else to show: a new tab, as the sidebar opens one.
-            model.getTabCreator()
-                    .createNewTab(
-                            new LoadUrlParams("chrome-native://newtab/"),
-                            TabLaunchType.FROM_CHROME_UI,
-                            null);
+        int show = PinnedClose.tabToShow(others, lastShown);
+        return show >= 0 && show < otherTabs.size() ? otherTabs.get(show) : null;
+    }
+
+    /** Closes regular {@code tab} for good, asking nothing. */
+    private void closeForGood(Tab tab) {
+        TabClosureParams.Builder params = TabClosureParams.closeTab(tab).allowUndo(false);
+        keepIncognito(
+                () -> {
+                    if (mSelector.isIncognitoSelected()) showBehindIncognito(tab, params);
+                    regularModel()
+                            .getTabRemover()
+                            .closeTabs(params.build(), /* allowDialog= */ false);
+                });
+    }
+
+    /**
+     * Keeps the regular tab shown last, under the incognito tabs, as {@code closing} closes, or
+     * shows another if that is the one: Chromium would take the first, whichever one closes. That
+     * one loads only with no incognito tab open, so with some, none is shown that would load, nor
+     * while a search for a new one is typed, which ends as a tab is shown.
+     */
+    private void showBehindIncognito(Tab closing, TabClosureParams.Builder params) {
+        if (shownTab() != closing) {
+            params.recommendedNextTab(shownTab());
+            return;
         }
-        if (decision.sleep) {
-            extra.custom = TabNames.afterPinnedSleep(extra.custom, tab.getUrl().getSpec());
-            extra.asleep = true;
-            tab.discard();
-        } else if (decision.hide) {
-            extra.hidden = true;
+        Tab next = tabToShowInstead(List.of(closing));
+        if (next == null) return;
+        boolean loads = info(next, false).asleep || info(closing, false).asleep;
+        boolean open = mSelector.getModel(/* incognito= */ true).getCount() > 0;
+        if (open && (loads || NewTabSearch.isOn(mActivity))) return;
+        showInsteadOfShown(next);
+    }
+
+    /**
+     * Runs {@code close}, which may show another regular tab instead of the one shown last: the
+     * incognito tabs, or home's page of them, stay on screen if they are.
+     */
+    private void keepIncognito(Runnable close) {
+        boolean incognito = mSelector.isIncognitoSelected();
+        boolean page = incognitoPageIsShown();
+        close.run();
+        if (incognito) showIncognitoAgain(page);
+    }
+
+    /** Shows the incognito tabs after a regular one took their place, or home's page of them. */
+    private void showIncognitoAgain(boolean page) {
+        if (mSelector.isIncognitoSelected()) return;
+        if (page) {
+            openIncognitoTabs();
+        } else if (mSelector.getModel(/* incognito= */ true).getCount() > 0) {
+            selectModelUnderHome(/* incognito= */ true);
         }
-        scheduleSave();
-        return true;
+    }
+
+    private boolean incognitoPageIsShown() {
+        return mAllTabs != null && mAllTabs.isShown() && mAllTabs.isIncognito();
+    }
+
+    /**
+     * Notes that the regular tabs take the place of the incognito ones, which home isn't switching
+     * (selectModelUnderHome): Chromium selects them first, then the tab it shows, in the same task,
+     * and the note ends with that.
+     */
+    private void noteIncognitoLeft() {
+        if (mSelector.isIncognitoSelected() || mHomeSwitchingModels) return;
+        boolean page = incognitoPageIsShown();
+        mIncognitoLeft = () -> showIncognitoAgain(page);
+        mHandler.post(() -> mIncognitoLeft = null);
+    }
+
+    /** Notes what a pinned tab took the place of as it was shown for its page's question. */
+    private void noteLeftToAsk(boolean homeWent) {
+        if (mIncognitoLeft != null) {
+            mLeftToAsk = mIncognitoLeft;
+        } else if (homeWent) {
+            mLeftToAsk = this::openAllTabs;
+        }
     }
 
     // ------------------------------------------------------------------ views
@@ -3284,6 +3454,10 @@ public class LbPhoneShell {
         capturePreview();
     }
 
+    private boolean homeIsShown() {
+        return mAllTabs != null && mAllTabs.isShown();
+    }
+
     /** The shown tab's preview is taken in a while, once its page has drawn. */
     private void capturePreviewSoon() {
         mHandler.removeCallbacks(mCaptureShown);
@@ -3295,7 +3469,7 @@ public class LbPhoneShell {
      * captured any more: its preview is taken now. Home, if it is up, took it as it opened.
      */
     private void captureBeforeLeaving() {
-        if (mAllTabs == null || !mAllTabs.isShown()) captureUnlessListedBeside();
+        if (!homeIsShown()) captureUnlessListedBeside();
     }
 
     /**
@@ -4659,7 +4833,7 @@ public class LbPhoneShell {
             List<TabInfo> open = owner.snapshot();
             int at = SpaceTabs.indexOfTab(open, index, tab);
             if (at >= 0 && !SpaceTabs.sleptSince(tab, open.get(at))) {
-                owner.closeFromAnotherHome(open.get(at));
+                owner.closeFromAnotherHome(open.get(at), this);
             }
         } else if (!windowRestoring(spaceId)) {
             List<SpaceStore.SavedTab> saved = SpaceStore.tabs(spaceId);
@@ -4674,36 +4848,31 @@ public class LbPhoneShell {
     }
 
     /**
-     * Another window's home closes {@code tab} of this one, which is behind it: as this one's own
-     * ✕ does, but with no question (Chromium asks one for a group's last tab), which nobody would
+     * The home of window {@code from} closes {@code tab} of this one, which is behind it: as this
+     * one's own ✕ does, but without Chromium's question for a group's last tab, which nobody would
      * see here; without leaving the incognito tabs or their page, if shown; and saved at once, since
-     * leaving the app saves only the window in front.
+     * leaving the app saves only the window in front. Asking a pinned tab's page brings this window
+     * to the front with its question: {@code from} is brought back once the page is left.
      */
-    private void closeFromAnotherHome(TabInfo tab) {
-        boolean incognito = mSelector.isIncognitoSelected();
-        boolean incognitoPage =
-                incognito && mAllTabs != null && mAllTabs.isShown() && mAllTabs.isIncognito();
-        if (tab.pinned) {
-            closeFromHome(tab.id, /* incognito= */ false);
+    private void closeFromAnotherHome(TabInfo tab, LbPhoneShell from) {
+        Tab open = regularModel().getTabById(tab.id);
+        if (open == null) return;
+        Runnable closed =
+                () -> {
+                    saveNow();
+                    if (isInFront() && !from.isInFront() && !from.mModelsGone) bringToFront(from);
+                };
+        if (mSleeper.outcomeOf(open) == CloseOutcome.CLOSE) {
+            closeForGood(open);
+            closed.run();
         } else {
-            TabModel model = regularModel();
-            Tab open = model.getTabById(tab.id);
-            if (open == null) return;
-            model.getTabRemover()
-                    .closeTabs(
-                            TabClosureParams.closeTab(open).allowUndo(false).build(),
-                            /* allowDialog= */ false);
+            sleepClosed(List.of(open), closed);
         }
-        // A tab shown in the closed one's place shows the regular tabs, and home's page of the
-        // incognito ones goes.
-        if (incognito && !mSelector.isIncognitoSelected()) {
-            if (incognitoPage) {
-                openIncognitoTabs();
-            } else {
-                selectModelUnderHome(/* incognito= */ true);
-            }
-        }
-        saveNow();
+    }
+
+    /** Whether the window is one the user can act in just now. */
+    private boolean isInFront() {
+        return ApplicationStatus.getStateForActivity(mActivity) == ActivityState.RESUMED;
     }
 
     /**
@@ -4747,6 +4916,14 @@ public class LbPhoneShell {
 
     /** Whether the shown tab is closing (noteClosing). */
     private boolean mShownTabClosing;
+
+    // The incognito tabs went in this task, as the regular ones were selected: brings them back.
+    private @Nullable Runnable mIncognitoLeft;
+
+    // Brings back what a pinned tab took the place of as it was shown for its page's question, home
+    // or the incognito tabs, once the close's pages are left (sleepClosed). Null if nothing comes
+    // back, as once another tab was opened.
+    private @Nullable Runnable mLeftToAsk;
 
     // Home is selecting Chromium's incognito or regular tabs for its page (selectModelUnderHome).
     private boolean mHomeSwitchingModels;
@@ -5335,15 +5512,21 @@ public class LbPhoneShell {
                 }
             }
             case CLOSE, REMOVE -> {
-                // One at a time, as a pinned tab closes (handleClose): Close Group puts the awake
-                // ones to sleep; Remove Group, once all sleep, closes them for good.
-                for (Tab tab : tabs) {
-                    boolean asleep = extra(tab).asleep || tab.isFrozen();
-                    if (action == GroupMenu.Action.CLOSE && asleep) continue;
-                    model.getTabRemover()
-                            .closeTabs(
-                                    TabClosureParams.closeTab(tab).allowUndo(false).build(),
-                                    /* allowDialog= */ true);
+                // Close Group puts the awake ones to sleep, together; Remove Group, once all sleep,
+                // closes them for good.
+                boolean[] asleep = new boolean[tabs.size()];
+                for (int i = 0; i < asleep.length; i++) {
+                    asleep[i] = info(tabs.get(i), /* active= */ false).asleep;
+                }
+                PinnedGroups.Close close = PinnedGroups.close(asleep);
+                // The menu was drawn before the tabs changed: its item does no more than it said.
+                if (close.remove != (action == GroupMenu.Action.REMOVE)) break;
+                List<Tab> closing = new ArrayList<>();
+                for (int i : close.tabs) closing.add(tabs.get(i));
+                if (close.remove) {
+                    for (Tab tab : closing) closeForGood(tab);
+                } else {
+                    sleepClosed(closing, () -> {});
                 }
             }
             case DELETE -> {

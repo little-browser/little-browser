@@ -240,18 +240,15 @@ TEST(PinnedGroupsTest, WhatAGroupDropDoes) {
   EXPECT_EQ(DecideGroupDrop(false, std::nullopt, 0), GroupDrop::kNothing);
 }
 
-TEST(PinnedGroupsTest, CloseSleepsTheAwakeTabsAndLeavesHiddenOnes) {
-  const PinnedGroupClose close = DecidePinnedGroupClose(
-      {{.asleep = false}, {.asleep = true}, {.hidden_after_close = true}, {.asleep = false}});
+TEST(PinnedGroupsTest, CloseSleepsTheAwakeTabs) {
+  const PinnedGroupClose close =
+      DecidePinnedGroupClose({{.asleep = false}, {.asleep = true}, {.asleep = false}});
   EXPECT_FALSE(close.remove);
-  EXPECT_THAT(close.tabs, ElementsAre(0u, 3u));
+  EXPECT_THAT(close.tabs, ElementsAre(0u, 2u));
 }
 
-TEST(PinnedGroupsTest, CloseRemovesOnceEveryTabSleepsOrIsHidden) {
-  PinnedGroupClose close = DecidePinnedGroupClose({{.asleep = true}, {.hidden_after_close = true}});
-  EXPECT_TRUE(close.remove);
-  EXPECT_THAT(close.tabs, ElementsAre(0u, 1u));
-  close = DecidePinnedGroupClose({{.asleep = true}, {.asleep = true}});
+TEST(PinnedGroupsTest, CloseRemovesOnceEveryTabSleeps) {
+  const PinnedGroupClose close = DecidePinnedGroupClose({{.asleep = true}, {.asleep = true}});
   EXPECT_TRUE(close.remove);
   EXPECT_THAT(close.tabs, ElementsAre(0u, 1u));
 }

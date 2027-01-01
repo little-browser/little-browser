@@ -18,11 +18,10 @@ core::PinnedCloseState ToCore(const PinnedCloseState& state) {
       .pinned = state.pinned,
       .split = state.split,
       .asleep = state.asleep,
-      .shown = state.shown,
-      .hidden_by_earlier_close = state.hidden_by_earlier_close,
-      .sleep_pending = state.sleep_pending,
+      .closed_already = state.closed_already,
       .asks_before_leaving = state.asks_before_leaving,
       .had_user_edits = state.had_user_edits,
+      .page_agreed = state.page_agreed,
   };
 }
 
@@ -36,12 +35,10 @@ PinnedCloseOutcome DecidePinnedClose(const PinnedCloseState& state) {
   switch (core::decide_pinned_close(ToCore(state))) {
     case core::PinnedCloseOutcome::Close:
       return PinnedCloseOutcome::kClose;
-    case core::PinnedCloseOutcome::CloseAskingFirst:
-      return PinnedCloseOutcome::kCloseAskingFirst;
     case core::PinnedCloseOutcome::Sleep:
       return PinnedCloseOutcome::kSleep;
-    case core::PinnedCloseOutcome::Hide:
-      return PinnedCloseOutcome::kHide;
+    case core::PinnedCloseOutcome::SleepAskingFirst:
+      return PinnedCloseOutcome::kSleepAskingFirst;
     case core::PinnedCloseOutcome::AlreadySleeping:
       return PinnedCloseOutcome::kAlreadySleeping;
   }

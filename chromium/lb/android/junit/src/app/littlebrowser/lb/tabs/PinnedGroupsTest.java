@@ -77,13 +77,13 @@ public class PinnedGroupsTest {
     @Test
     public void closeSplitsRemoveFromTheTabs() {
         boolean[] asleep = {true, false, false};
-        boolean[] hidden = {false, true, false};
-        doReturn(new int[] {0, 2}).when(mNatives).close(asleep, hidden);
-        PinnedGroups.Close close = PinnedGroups.close(asleep, hidden);
+        doReturn(new int[] {0, 1, 2}).when(mNatives).close(asleep);
+        PinnedGroups.Close close = PinnedGroups.close(asleep);
         assertFalse(close.remove);
-        assertArrayEquals(new int[] {2}, close.tabs);
-        doReturn(new int[] {1, 0, 1, 2}).when(mNatives).close(asleep, asleep);
-        close = PinnedGroups.close(asleep, asleep);
+        assertArrayEquals(new int[] {1, 2}, close.tabs);
+        boolean[] allAsleep = {true, true, true};
+        doReturn(new int[] {1, 0, 1, 2}).when(mNatives).close(allAsleep);
+        close = PinnedGroups.close(allAsleep);
         assertTrue(close.remove);
         assertArrayEquals(new int[] {0, 1, 2}, close.tabs);
     }

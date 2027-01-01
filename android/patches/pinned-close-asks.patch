@@ -1,0 +1,42 @@
+# Little Browser (Android): closing a pinned tab puts it to sleep (docs/ux.md §6), and a page that may
+# hold unsaved input is asked first, as before a close. Chromium asks pages only inside a close, on
+# desktop-class devices, with its AndroidBeforeUnloadSupport on, which is off by default: its
+# question is made a function of its own, which the shell calls (PinnedSleeper). The late answer of
+# a page that has gone meanwhile closes no pinned tab either.
+
+--- a/chrome/browser/tabmodel/android/java/src/org/chromium/chrome/browser/tabmodel/BeforeUnloadTabClosePrompter.java
++++ b/chrome/browser/tabmodel/android/java/src/org/chromium/chrome/browser/tabmodel/BeforeUnloadTabClosePrompter.java
+@@ -31,12 +31,22 @@
+         WebContents webContents = webContentsNeedingBeforeUnload(tabClosureParams, tab);
+         if (webContents == null) return false;
+ 
++        ask(tab, webContents, onProceed, onCancel);
++        return true;
++    }
++
++    /**
++     * Little Browser: asks {@code tab}'s page whether it may be left, for a close or for a pinned
++     * tab that goes to sleep instead (PinnedSleeper, on phones too). The tab stays open whatever
++     * the answer: {@code onProceed} or {@code onCancel} does what follows.
++     */
++    public static void ask(
++            Tab tab, WebContents webContents, Runnable onProceed, Runnable onCancel) {
+         // The closure owns the teardown, so the completion this dispatch produces must not let
+         // Content close the page on its own.
+         tab.setSuppressBeforeUnloadAutoClose(/* suppress= */ true);
+         tab.addObserver(new BeforeUnloadResultObserver(tab, webContents, onProceed, onCancel));
+         webContents.dispatchBeforeUnload(/* autoCancel= */ false);
+-        return true;
+     }
+ 
+     /**
+@@ -127,6 +137,9 @@
+         @Override
+         public void onDidFinishNavigationInPrimaryMainFrame(Tab tab, NavigationHandle navigation) {
+             if (navigation.hasCommitted() && !navigation.isSameDocument()) {
++                // Little Browser: the page that went may still answer, and the mark that keeps
++                // Content from closing the tab on that went with it. A pinned tab stays.
++                if (tab.getIsPinned()) tab.setSuppressBeforeUnloadAutoClose(/* suppress= */ true);
+                 resolve(/* proceed= */ false);
+             }
+         }

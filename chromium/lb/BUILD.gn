@@ -404,6 +404,8 @@ source_set("browser") {
     "browser/sync/space_sync.h",
     "browser/sync/sync_service.cc",
     "browser/sync/sync_service.h",
+    "browser/tabs/page_input.cc",
+    "browser/tabs/page_input.h",
     "browser/unlock/system_unlock.cc",
     "browser/unlock/system_unlock.h",
   ]
@@ -435,6 +437,7 @@ source_set("browser") {
     "//components/content_settings/core/common",
     "//components/os_crypt/async/browser",  # sync: its secrets, encrypted
     "//components/os_crypt/async/common",
+    "//components/performance_manager",  # page_input.cc's page nodes
     "//components/prefs",
     "//components/search_engines",
     "//components/subresource_filter/content/browser",
@@ -478,7 +481,6 @@ source_set("browser") {
     ]
     deps += [
       "//chrome/browser/picture_in_picture",  # auto_pip_android.cc: leaving the app
-      "//components/performance_manager",  # tab_rules_android.cc's page nodes
       "//lb/android:jni_headers",
     ]
   } else {
@@ -540,6 +542,7 @@ if (!is_android) {
       "browser/tabs/restore_order.h",
       "browser/tabs/sidebar_width.cc",
       "browser/tabs/sidebar_width.h",
+      "browser/tabs/sleep_queue.h",
       "browser/tabs/split_focus.cc",
       "browser/tabs/split_focus.h",
       "browser/tabs/tab_mirror.cc",
@@ -737,6 +740,7 @@ if (!is_android) {
       "browser/tabs/restore_order_unittest.cc",
       "browser/tabs/load_progress_unittest.cc",
       "browser/tabs/sidebar_width_unittest.cc",
+      "browser/tabs/sleep_queue_unittest.cc",
       "browser/tabs/split_focus_unittest.cc",
       "browser/tabs/tab_mirror_unittest.cc",
       "browser/tabs/tab_drop_split_unittest.cc",

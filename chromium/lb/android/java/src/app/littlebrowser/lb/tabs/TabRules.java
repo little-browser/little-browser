@@ -28,9 +28,8 @@ public final class TabRules {
     /** What closing a tab does (lb-core's PinnedCloseOutcome, in its order). */
     @IntDef({
         CloseOutcome.CLOSE,
-        CloseOutcome.CLOSE_ASKING_FIRST,
         CloseOutcome.SLEEP,
-        CloseOutcome.HIDE,
+        CloseOutcome.SLEEP_ASKING_FIRST,
         CloseOutcome.ALREADY_SLEEPING
     })
     @Retention(RetentionPolicy.SOURCE)
@@ -38,22 +37,19 @@ public final class TabRules {
         /** Closes as usual. */
         int CLOSE = 0;
 
-        /** Closes as usual; the page asks first, and its follow-up close isn't stopped. */
-        int CLOSE_ASKING_FIRST = 1;
-
         /** Stays in place and unloads. */
-        int SLEEP = 2;
+        int SLEEP = 1;
 
-        /** Stays in place, loaded: unloading could lose unsaved input. */
-        int HIDE = 3;
+        /** Stays in place; its page is asked before it is left, then it sleeps. */
+        int SLEEP_ASKING_FIRST = 2;
 
-        /** Closed again before its sleep ran: nothing more to do. */
-        int ALREADY_SLEEPING = 4;
+        /** It sleeps already, or is about to: nothing more to do. */
+        int ALREADY_SLEEPING = 3;
     }
 
     /**
-     * The tab being closed (lb-core's PinnedCloseState), with its defaults: the user closing the
-     * shown, awake pinned tab, with nothing typed into it.
+     * The tab being closed (lb-core's PinnedCloseState), with its defaults: the user closing an
+     * awake pinned tab, with nothing typed into it.
      */
     public static final class CloseState {
         /** The user closed it (not the browser, an extension or a window close). */
@@ -70,20 +66,24 @@ public final class TabRules {
         /** Its page isn't loaded. */
         public boolean asleep;
 
-        /** The window's active tab. */
-        public boolean shown = true;
-
-        /** An earlier close only hid it, or let its page ask before leaving. */
-        public boolean hiddenByEarlierClose;
-
-        /** Closed already, and its sleep hasn't run yet. */
-        public boolean sleepPending;
+        /**
+         * Closed already, while it was awake: its sleep hasn't run yet, or ran so lately that this
+         * close can only be the rest of that one (a double tap's second on its "✕", which is "−"
+         * by then).
+         */
+        public boolean closedAlready;
 
         /** Its page has a beforeunload handler (many register one and never ask). */
         public boolean asksBeforeLeaving;
 
         /** The user has typed into the page (forms or contenteditable). */
         public boolean hadUserEdits;
+
+        /**
+         * Its page was asked first (SLEEP_ASKING_FIRST) and may be left: the close goes on, with
+         * the tab as it is by now.
+         */
+        public boolean pageAgreed;
     }
 
     /** A tab that could be shown instead (lb-core's TabToShowCandidate). */
@@ -111,11 +111,10 @@ public final class TabRules {
                         state.pinned,
                         state.split,
                         state.asleep,
-                        state.shown,
-                        state.hiddenByEarlierClose,
-                        state.sleepPending,
+                        state.closedAlready,
                         state.asksBeforeLeaving,
-                        state.hadUserEdits);
+                        state.hadUserEdits,
+                        state.pageAgreed);
     }
 
     /**
@@ -191,11 +190,10 @@ public final class TabRules {
                 boolean pinned,
                 boolean split,
                 boolean asleep,
-                boolean shown,
-                boolean hiddenByEarlierClose,
-                boolean sleepPending,
+                boolean closedAlready,
                 boolean asksBeforeLeaving,
-                boolean hadUserEdits);
+                boolean hadUserEdits,
+                boolean pageAgreed);
 
         int chooseTabToShow(boolean[] asleep, long[] lastFocused, boolean[] inCollapsedGroup);
 

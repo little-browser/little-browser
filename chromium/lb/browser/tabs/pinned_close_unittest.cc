@@ -11,7 +11,7 @@ namespace {
 
 using Outcome = PinnedCloseOutcome;
 
-// The user closes the shown, awake pinned tab of an ordinary page.
+// The user closes the awake pinned tab of an ordinary page.
 PinnedCloseState Awake() {
   return PinnedCloseState();
 }
@@ -27,19 +27,11 @@ TEST(PinnedCloseTest, AwakePinnedTabSleeps) {
   EXPECT_EQ(DecidePinnedClose(Awake()), Outcome::kSleep);
 }
 
-TEST(PinnedCloseTest, AwakePinnedTabNotShownSleeps) {
-  PinnedCloseState state = Awake();
-  state.shown = false;
-  EXPECT_EQ(DecidePinnedClose(state), Outcome::kSleep);
-}
-
 // Many pages register a beforeunload handler and never ask: they must still unload, stay
-// pinned and keep their place, whether shown or not.
+// pinned and keep their place.
 TEST(PinnedCloseTest, BeforeUnloadHandlerWithoutTypingSleeps) {
   PinnedCloseState state = Awake();
   state.asks_before_leaving = true;
-  EXPECT_EQ(DecidePinnedClose(state), Outcome::kSleep);
-  state.shown = false;
   EXPECT_EQ(DecidePinnedClose(state), Outcome::kSleep);
 }
 
@@ -50,28 +42,33 @@ TEST(PinnedCloseTest, TypingWithoutBeforeUnloadHandlerSleeps) {
   EXPECT_EQ(DecidePinnedClose(state), Outcome::kSleep);
 }
 
-TEST(PinnedCloseTest, UnsavedInputShownIsOnlyHidden) {
-  EXPECT_EQ(DecidePinnedClose(WithUnsavedInput()), Outcome::kHide);
+// The page is asked first, and then it sleeps too: no close deletes an awake pinned tab.
+TEST(PinnedCloseTest, UnsavedInputIsAskedFirst) {
+  EXPECT_EQ(DecidePinnedClose(WithUnsavedInput()), Outcome::kSleepAskingFirst);
 }
 
-TEST(PinnedCloseTest, UnsavedInputClosedAgainAsksAndCloses) {
+// Once its page agrees, the tab sleeps; it closes only if it isn't pinned any more, or its window
+// is closing.
+TEST(PinnedCloseTest, APageThatAgreesSleeps) {
   PinnedCloseState state = WithUnsavedInput();
-  state.shown = false;  // hiding it showed another tab
-  state.hidden_by_earlier_close = true;
-  EXPECT_EQ(DecidePinnedClose(state), Outcome::kCloseAskingFirst);
-}
+  state.page_agreed = true;
+  EXPECT_EQ(DecidePinnedClose(state), Outcome::kSleep);
 
-TEST(PinnedCloseTest, UnsavedInputNotShownAsksAndCloses) {
-  PinnedCloseState state = WithUnsavedInput();
-  state.shown = false;
-  EXPECT_EQ(DecidePinnedClose(state), Outcome::kCloseAskingFirst);
-}
+  PinnedCloseState asleep = state;
+  asleep.asleep = true;
+  EXPECT_EQ(DecidePinnedClose(asleep), Outcome::kAlreadySleeping);
 
-// The page's "Leave" closes the tab again: that close must not be stopped.
-TEST(PinnedCloseTest, CloseAfterThePageAskedIsNotStopped) {
-  PinnedCloseState state = WithUnsavedInput();
-  state.hidden_by_earlier_close = true;
-  EXPECT_EQ(DecidePinnedClose(state), Outcome::kCloseAskingFirst);
+  PinnedCloseState split = state;
+  split.split = true;
+  EXPECT_EQ(DecidePinnedClose(split), Outcome::kSleep);
+
+  PinnedCloseState unpinned = state;
+  unpinned.pinned = false;
+  EXPECT_EQ(DecidePinnedClose(unpinned), Outcome::kClose);
+
+  PinnedCloseState window = state;
+  window.closing_all = true;
+  EXPECT_EQ(DecidePinnedClose(window), Outcome::kClose);
 }
 
 TEST(PinnedCloseTest, AsleepPinnedTabCloses) {
@@ -80,10 +77,16 @@ TEST(PinnedCloseTest, AsleepPinnedTabCloses) {
   EXPECT_EQ(DecidePinnedClose(state), Outcome::kClose);
 }
 
-// A second close (a double click, or Cmd+W pressed twice) before the sleep has run.
-TEST(PinnedCloseTest, ClosedAgainBeforeSleepingDoesNothingMore) {
+// The second click of a double click, before the sleep has run or right after.
+TEST(PinnedCloseTest, ClosedAgainRightAwayDoesNothingMore) {
   PinnedCloseState state = Awake();
-  state.sleep_pending = true;
+  state.closed_already = true;
+  EXPECT_EQ(DecidePinnedClose(state), Outcome::kAlreadySleeping);
+  state.asleep = true;
+  EXPECT_EQ(DecidePinnedClose(state), Outcome::kAlreadySleeping);
+  // The page isn't asked again.
+  state = WithUnsavedInput();
+  state.closed_already = true;
   EXPECT_EQ(DecidePinnedClose(state), Outcome::kAlreadySleeping);
 }
 

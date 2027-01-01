@@ -46,7 +46,7 @@ public class TabRulesTest {
 
     // The defaults, in the order the native method takes the fields: lb-core's PinnedCloseState.
     private static final boolean[] DEFAULTS = {
-        true, false, true, false, false, true, false, false, false, false
+        true, false, true, false, false, false, false, false, false
     };
 
     /** The default state with only the field at {@code index} flipped. */
@@ -58,18 +58,17 @@ public class TabRulesTest {
             case 2 -> state.pinned = !state.pinned;
             case 3 -> state.split = !state.split;
             case 4 -> state.asleep = !state.asleep;
-            case 5 -> state.shown = !state.shown;
-            case 6 -> state.hiddenByEarlierClose = !state.hiddenByEarlierClose;
-            case 7 -> state.sleepPending = !state.sleepPending;
-            case 8 -> state.asksBeforeLeaving = !state.asksBeforeLeaving;
-            case 9 -> state.hadUserEdits = !state.hadUserEdits;
+            case 5 -> state.closedAlready = !state.closedAlready;
+            case 6 -> state.asksBeforeLeaving = !state.asksBeforeLeaving;
+            case 7 -> state.hadUserEdits = !state.hadUserEdits;
+            case 8 -> state.pageAgreed = !state.pageAgreed;
             default -> throw new IllegalArgumentException();
         }
         return state;
     }
 
     private static void verifyDecideClose(TabRules.Natives natives, boolean[] v) {
-        verify(natives).decideClose(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
+        verify(natives).decideClose(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
     }
 
     // The same defaults as lb-core's: a caller sets only what differs.
@@ -97,7 +96,7 @@ public class TabRulesTest {
                 .when(mNatives)
                 .decideClose(
                         anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
-                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
+                        anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
         assertEquals(TabRules.CloseOutcome.SLEEP, TabRules.decideClose(new TabRules.CloseState()));
     }
 
@@ -106,10 +105,9 @@ public class TabRulesTest {
     @Test
     public void closeOutcomesKeepTheirValues() {
         assertEquals(0, TabRules.CloseOutcome.CLOSE);
-        assertEquals(1, TabRules.CloseOutcome.CLOSE_ASKING_FIRST);
-        assertEquals(2, TabRules.CloseOutcome.SLEEP);
-        assertEquals(3, TabRules.CloseOutcome.HIDE);
-        assertEquals(4, TabRules.CloseOutcome.ALREADY_SLEEPING);
+        assertEquals(1, TabRules.CloseOutcome.SLEEP);
+        assertEquals(2, TabRules.CloseOutcome.SLEEP_ASKING_FIRST);
+        assertEquals(3, TabRules.CloseOutcome.ALREADY_SLEEPING);
     }
 
     @Test

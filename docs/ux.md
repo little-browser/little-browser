@@ -284,15 +284,16 @@ The centre of the browser. A floating palette in the middle of the window.
   restore, a menu) don't, nor do a page's scripts, unless the script passes on the user's own
   Cmd+click (as Gmail's links do).
 - **Pinned** tabs are the space's permanent set. Closing a pinned tab (Cmd+W, its ✕, the tab menu,
-  a middle click) puts it to sleep instead of deleting it, without asking: it keeps its place, its
-  page unloads, it is drawn faded, and clicking it loads the page again. The sidebar shows the tab
-  used last instead, preferring tabs that are awake and tabs that aren't hidden in a collapsed
-  group (a new tab if there is none). A sleeping pinned tab's button is "−", which removes it;
-  closing it any other way removes it too, but a double click on "✕" only puts it to sleep. A page
-  you have typed into that asks before it is left (it may hold unsaved input) is only hidden, not
-  unloaded; closing it
-  again closes it once the page has asked, and so does closing it while it isn't shown. A pinned
-  tab in a split view closes as usual. A pinned tab that hasn't loaded since a
+  a middle click) puts it to sleep instead of deleting it: it keeps its place, its page unloads, it
+  is drawn faded, and clicking it loads the page again. The sidebar shows the tab used last
+  instead, preferring tabs that are awake and tabs that aren't hidden in a collapsed group (a new
+  tab if there is none). A sleeping pinned tab's button is "−", which removes it; closing it any
+  other way while it sleeps removes it too, but a double click on "✕" only puts it to sleep. A page
+  you have typed into may hold unsaved input, so it is asked first, as when a page is left: if it
+  answers with "Leave site?", *Leave* puts the tab to sleep and *Cancel* leaves it open as it was;
+  a page with nothing to ask sleeps at once. Of several closed together (a pinned group, selected
+  tabs), the pages that ask do so one after another, and then those that may be left sleep
+  together. A pinned tab in a split view closes as usual. A pinned tab that hasn't loaded since a
   restart or a space switch counts as sleeping.
 - A tab that loads its page again when it is shown (a sleeping pinned tab, a tab restored at
   startup or by a space switch) asks the site for a newer version, as a reload does, rather than
@@ -490,7 +491,7 @@ groups, Teal makes cyan); the group menu changes it.
   tooltip names; as in a tab, it asks before a form is sent again). Esc, ⌘W or a left click on the
   backdrop also close it; Esc closes it even on a page that uses Esc itself (to close its own
   menu, say), as the page never gets it. A page that asks before it is left ("Leave site?") asks
-  first; on Android closing the Peek doesn't ask, as closing a tab there doesn't.
+  first; on Android closing the Peek doesn't ask, and nor does closing a tab that isn't pinned.
 - **Find** (⌘F, ⌘G, ⇧⌘G) searches the Peek's page, in Chromium's find bar at the card's top right.
   Esc closes the find bar first, wherever the keyboard is, and the next Esc the Peek. The find bar
   closes when the Peek shows another page or its page becomes a tab.
@@ -726,11 +727,13 @@ bottom sheet, its header naming the site; its Reload button loads the page again
 button opens it as a tab (no reload), and dragging it down, Back, its Close button or a tap beside
 it closes it, without asking first.
 
-**Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back
-to its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename
-Tab…, and for a pinned tab Edit Link… and Use Current Page as Link. Pinned groups are rows among
-the pinned tabs. Closed tabs can't be reopened: no Recently closed list and no Undo after a close.
-A link opened in a new tab shows the "Opened in a new tab" notice (section 6).
+**Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back to
+its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename Tab…, and
+for a pinned tab Edit Link… and Use Current Page as Link. The page of a pinned tab that asks before
+it is left is shown with its question; once it is left, home or the incognito tabs are back if the
+question took them away, in the window the tab was closed from. Pinned groups are rows among the
+pinned tabs. Closed tabs can't be reopened: no Recently closed list and no Undo after a close. A
+link opened in a new tab shows the "Opened in a new tab" notice (section 6).
 
 **Ads** — the blocker works as on desktop; the page panel's Site settings (or its ads line) →
 Cookies and site data has the **Ads** switch next to third-party cookies.

@@ -49,18 +49,16 @@ mod ffi {
         pinned: bool,
         split: bool,
         asleep: bool,
-        shown: bool,
-        hidden_by_earlier_close: bool,
-        sleep_pending: bool,
+        closed_already: bool,
         asks_before_leaving: bool,
         had_user_edits: bool,
+        page_agreed: bool,
     }
 
     enum PinnedCloseOutcome {
         Close,
-        CloseAskingFirst,
         Sleep,
-        Hide,
+        SleepAskingFirst,
         AlreadySleeping,
     }
 
@@ -103,7 +101,6 @@ mod ffi {
     // Pinned groups (lb_core::pinned_groups).
     struct PinnedGroupTab {
         asleep: bool,
-        hidden_after_close: bool,
     }
 
     struct PinnedGroupClose {
@@ -303,11 +300,10 @@ fn close_state(s: &ffi::PinnedCloseState) -> tabs::PinnedCloseState {
         pinned: s.pinned,
         split: s.split,
         asleep: s.asleep,
-        shown: s.shown,
-        hidden_by_earlier_close: s.hidden_by_earlier_close,
-        sleep_pending: s.sleep_pending,
+        closed_already: s.closed_already,
         asks_before_leaving: s.asks_before_leaving,
         had_user_edits: s.had_user_edits,
+        page_agreed: s.page_agreed,
     }
 }
 
@@ -318,9 +314,8 @@ fn may_hold_unsaved_input(state: &ffi::PinnedCloseState) -> bool {
 fn decide_pinned_close(state: &ffi::PinnedCloseState) -> ffi::PinnedCloseOutcome {
     match tabs::decide_pinned_close(&close_state(state)) {
         tabs::PinnedCloseOutcome::Close => ffi::PinnedCloseOutcome::Close,
-        tabs::PinnedCloseOutcome::CloseAskingFirst => ffi::PinnedCloseOutcome::CloseAskingFirst,
         tabs::PinnedCloseOutcome::Sleep => ffi::PinnedCloseOutcome::Sleep,
-        tabs::PinnedCloseOutcome::Hide => ffi::PinnedCloseOutcome::Hide,
+        tabs::PinnedCloseOutcome::SleepAskingFirst => ffi::PinnedCloseOutcome::SleepAskingFirst,
         tabs::PinnedCloseOutcome::AlreadySleeping => ffi::PinnedCloseOutcome::AlreadySleeping,
     }
 }
@@ -488,10 +483,7 @@ fn restored_tab_group(saved: &str, before: &str, after: &str) -> String {
 fn decide_pinned_group_close(tabs: &[ffi::PinnedGroupTab]) -> ffi::PinnedGroupClose {
     let tabs: Vec<pinned_groups::PinnedGroupTab> = tabs
         .iter()
-        .map(|t| pinned_groups::PinnedGroupTab {
-            asleep: t.asleep,
-            hidden_after_close: t.hidden_after_close,
-        })
+        .map(|t| pinned_groups::PinnedGroupTab { asleep: t.asleep })
         .collect();
     let close = pinned_groups::decide_pinned_group_close(&tabs);
     ffi::PinnedGroupClose {
