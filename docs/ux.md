@@ -727,13 +727,14 @@ bottom sheet, its header naming the site; its Reload button loads the page again
 button opens it as a tab (no reload), and dragging it down, Back, its Close button or a tap beside
 it closes it, without asking first.
 
-**Tabs work as on desktop** (section 6): closing a pinned tab puts it to sleep and takes it back to
-its link, its row shows its link's title while it sleeps, and a tab's hold menu has Rename Tab…, and
-for a pinned tab Edit Link… and Use Current Page as Link. The page of a pinned tab that asks before
-it is left is shown with its question; once it is left, home or the incognito tabs are back if the
-question took them away, in the window the tab was closed from. Pinned groups are rows among the
-pinned tabs. Closed tabs can't be reopened: no Recently closed list and no Undo after a close. A
-link opened in a new tab shows the "Opened in a new tab" notice (section 6).
+**Tabs work as on desktop** (section 6): closing a pinned tab, with a keyboard's Ctrl+W too, puts it
+to sleep and takes it back to its link, its row shows its link's title while it sleeps, and a tab's
+hold menu has Rename Tab…, and for a pinned tab Edit Link… and Use Current Page as Link. The page of
+a pinned tab that asks before it is left is shown with its question; once it is left, home or the
+incognito tabs are back if the question took them away, in the window the tab was closed from.
+Pinned groups are rows among the pinned tabs. Closed tabs can't be reopened: no Recently closed list
+and no Undo after a close. A link opened in a new tab shows the "Opened in a new tab" notice
+(section 6).
 
 **Ads** — the blocker works as on desktop; the page panel's Site settings (or its ads line) →
 Cookies and site data has the **Ads** switch next to third-party cookies.

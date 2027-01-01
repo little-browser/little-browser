@@ -6446,6 +6446,30 @@ public class LbPhoneShellTest {
         verify(mine).discard();
     }
 
+    // Ctrl+W puts a shown pinned tab to sleep at once, where Chromium asks for the keys to be
+    // pressed again before it closes one, along with those selected with it. Any other tab's
+    // Ctrl+W is Chromium's.
+    @Test
+    public void ctrlWPutsAPinnedTabToSleep() {
+        useFakes();
+        Window w = new Window("Default");
+        Tab pinned = w.tab("https://pin/", true);
+        Tab today = w.tab("https://today/", false);
+        Tab secret = w.tab("https://secret/", true);
+        doReturn(true).when(secret).isIncognito();
+        w.restored(pinned, today).switchesModels(secret).closesAsChromium().start();
+        doReturn(List.of(pinned)).when(w.model).getOrderedMultiSelectedTabs();
+        int ctrlW = chromiumId(w.activity, "close_tab");
+        assertNotEquals(0, ctrlW);
+        assertTrue(LbPhoneShell.onMenuItem(w.activity, ctrlW));
+        verify(pinned).discard();
+        assertSame(today, w.shown());
+        assertFalse(LbPhoneShell.onMenuItem(w.activity, ctrlW));
+        w.selector.selectModel(true);
+        assertFalse(LbPhoneShell.onMenuItem(w.activity, ctrlW));
+        assertEquals(List.of("https://pin/", "https://today/"), w.urls());
+    }
+
     // Shown after a switch, a pinned tab is awake at once: closing it puts it to sleep, rather
     // than closing it for good, before its page has loaded.
     @Test

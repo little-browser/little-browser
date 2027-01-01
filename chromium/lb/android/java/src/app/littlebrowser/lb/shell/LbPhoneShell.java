@@ -41,6 +41,7 @@ import org.chromium.chrome.browser.tab.TabObscuringHandler;
 import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.chrome.browser.tab.TabSelectionType;
 import org.chromium.chrome.browser.tab_ui.TabContentManager;
+import org.chromium.chrome.browser.tabmodel.TabClosingSource;
 import org.chromium.chrome.browser.tabmodel.TabClosureParams;
 import org.chromium.chrome.browser.tabmodel.TabGroupMergeNotificationType;
 import org.chromium.chrome.browser.tabmodel.TabModel;
@@ -1120,11 +1121,15 @@ public class LbPhoneShell {
     }
 
     /**
-     * A ⋯ menu item was chosen in {@code activity}: carries out the shell's own (R.id.lb_menu_*)
-     * and returns true, false for Chromium's.
+     * A ⋯ menu item was chosen in {@code activity}, or a key pressed for one: carries out the
+     * shell's own (R.id.lb_menu_*) and returns true, false for Chromium's, but for its Ctrl+W on a
+     * pinned tab.
      */
     public static boolean onMenuItem(@Nullable Activity activity, int id) {
         LbPhoneShell shell = activity == null ? null : sShells.get(activity);
+        if (shell != null && id == shell.chromiumId("close_tab")) {
+            return shell.closeShownPinnedTab();
+        }
         int space = PhoneMenu.spaceIndex(id);
         int goSpace = PhoneMenu.goSpaceIndex(id);
         if (shell != null && goSpace >= 0) {
@@ -3438,6 +3443,25 @@ public class LbPhoneShell {
         } else if (homeWent) {
             mLeftToAsk = this::openAllTabs;
         }
+    }
+
+    /**
+     * Ctrl+W on a shown pinned tab closes it, and those selected with it, as its ✕ does: a pinned
+     * tab only goes to sleep, so Chromium's second press to confirm isn't needed. Returns false
+     * when no pinned tab is shown.
+     */
+    private boolean closeShownPinnedTab() {
+        Tab shown = mSelector.getCurrentTab();
+        if (shown == null || shown.isIncognito() || !shown.getIsPinned()) return false;
+        TabModel model = regularModel();
+        model.getTabRemover()
+                .closeTabs(
+                        TabClosureParams.closeTabs(model.getOrderedMultiSelectedTabs())
+                                .allowUndo(false)
+                                .tabClosingSource(TabClosingSource.KEYBOARD_SHORTCUT)
+                                .build(),
+                        /* allowDialog= */ true);
+        return true;
     }
 
     // ------------------------------------------------------------------ views
