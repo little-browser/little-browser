@@ -113,6 +113,7 @@ browser-lock-hides.patch            # what is outside the app (assistant, Recent
 browser-lock-setting.patch          # Privacy and security has the browser's lock, over the incognito lock
 browser-lock-incognito-deps.patch   # incognito's Java depends on ours (native half of the next)
 browser-lock-incognito.patch        # unlocking the browser unlocks incognito too
+incognito-lock-stays.patch          # the lock over the incognito tabs stays as a regular tab under them goes
 settings-no-google-deps.patch       # the search engine settings Java depends on ours (native half of the next)
 settings-no-google.patch            # Settings has no Google services or Password Manager; suggestions' switch on Search engine
 #

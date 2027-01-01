@@ -1,0 +1,16 @@
+# Little Browser (Android): the lock over the incognito tabs stays until they are unlocked. A regular
+# tab that goes to sleep or closes under them gives way to another with the regular tabs selected
+# for a moment (LbPhoneShell), and Chromium takes the lock away in the task after that.
+
+--- a/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImpl.java
++++ b/chrome/browser/incognito/android/java/src/org/chromium/chrome/browser/incognito/reauth/IncognitoReauthControllerImpl.java
+@@ -365,6 +365,9 @@
+     /** Override from {@link IncognitoReauthDialogDelegate}. */
+     @Override
+     public void onAfterRegularTabModelChanged() {
++        // Little Browser: Chromium tells in a later task. The incognito tabs may be back by then,
++        // as locked as before: only a regular tab under them went.
++        if (mTabModelSelector.isIncognitoBrandedModelSelected()) return;
+         hideDialogIfShowing(DialogDismissalCause.DIALOG_INTERACTION_DEFERRED);
+     }
+ 
