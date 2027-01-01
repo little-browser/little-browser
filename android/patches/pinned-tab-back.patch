@@ -1,0 +1,62 @@
+# Little Browser (Android): Back at a tab's first page closes the tab if a link or another app opened
+# it, but not a pinned one, which stays (docs/ux.md §6): Back takes the app away then, as from a tab
+# the user opened. Chromium looks at that as a tab is shown; it looks again as the shown one is
+# pinned or unpinned.
+
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -5352,6 +5352,8 @@
+         if (!tab.isInitialized() || tab.isClosing() || tab.isDestroyed()) {
+             return false;
+         }
++        // Little Browser: a pinned tab stays, whatever opened it (docs/ux.md §6).
++        if (tab.getIsPinned()) return false;
+         TabModel tabModel = mTabModelSelector.getModel(tab.isIncognitoBranded());
+         if (!DataSharingTabGroupUtils.getSyncedGroupsDestroyedByTabRemoval(
+                         tabModel, Collections.singletonList(tab))
+--- a/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java
++++ b/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java
+@@ -22,7 +22,9 @@
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.tab.CurrentTabObserver;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabObserver;
+ import org.chromium.chrome.browser.ui.native_page.NativePage;
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+ import org.chromium.components.browser_ui.widget.gesture.OnSystemNavigationObserver;
+@@ -60,6 +62,7 @@
+     private final Callback<Tab> mCloseTabUponMinimization;
+     private final Callback<@Nullable Tab> mOnTabChanged = this::onTabChanged;
+     private final NullableObservableSupplier<Tab> mActivityTabSupplier;
++    private final CurrentTabObserver mPinObserver;
+     private final boolean mUseSystemBack;
+ 
+     private static @Nullable Integer sVersionForTesting;
+@@ -158,6 +161,17 @@
+         mUseSystemBack = shouldUseSystemBack();
+ 
+         mActivityTabSupplier.addSyncObserverAndPostIfNonNull(mOnTabChanged);
++        // Little Browser: Back closes no pinned tab, so it does something else once the tab is
++        // pinned or unpinned.
++        mPinObserver =
++                new CurrentTabObserver(
++                        mActivityTabSupplier,
++                        new TabObserver() {
++                            @Override
++                            public void onTabPinnedStateChanged(Tab tab, boolean isPinned) {
++                                onTabChanged(tab);
++                            }
++                        });
+         // Init system back arm, using the current tab to determine whether back press should be
+         // handled.
+         onTabChanged(mActivityTabSupplier.get());
+@@ -249,6 +263,7 @@
+     @Override
+     public void destroy() {
+         mActivityTabSupplier.removeObserver(mOnTabChanged);
++        mPinObserver.destroy();
+     }
+ 
+     private void onTabChanged(@Nullable Tab tab) {

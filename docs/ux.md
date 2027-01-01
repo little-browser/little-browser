@@ -718,9 +718,10 @@ then never again; a question that went away with its window wasn't answered, and
 a site, Android's own question follows your *Allow*; if you refuse it, the site isn't allowed
 either. An allowed site's messages come with no tab of it open too (web push, design.md §5).
 
-**Pages** — Back is the system's back gesture. Switching space closes the shown space's tabs and
-brings back the other's unloaded, each loading when it is shown; back history isn't kept across a
-switch.
+**Pages** — Back is the system's back gesture. On the first page of a tab that a link or another app
+opened, it closes the tab; a pinned tab stays open, and Back leaves the app. Switching space closes
+the shown space's tabs and brings back the other's unloaded, each loading when it is shown; back
+history isn't kept across a switch.
 
 **Peek** — holding a link and picking **Preview page** opens our **Peek sheet**: a scrollable
 bottom sheet, its header naming the site; its Reload button loads the page again, its open-in-tab
