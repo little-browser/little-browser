@@ -17,6 +17,27 @@
 
 namespace lb {
 
+namespace {
+
+constexpr base::TimeDelta kPollEvery = base::Milliseconds(16);
+
+void PollForDemo(base::RepeatingCallback<bool()> done,
+                 base::OnceClosure next,
+                 base::OnceClosure timed_out,
+                 base::TimeTicks deadline) {
+  if (done.Run()) {
+    std::move(next).Run();
+  } else if (base::TimeTicks::Now() >= deadline) {
+    std::move(timed_out).Run();
+  } else {
+    PostDemoTask(base::BindOnce(&PollForDemo, std::move(done), std::move(next),
+                                std::move(timed_out), deadline),
+                 kPollEvery);
+  }
+}
+
+}  // namespace
+
 bool ReportDemo(const std::string& mode, bool pass, const std::string& detail) {
   static base::NoDestructor<std::set<std::string>> reported;
   if (!reported->insert(mode).second) {
@@ -36,6 +57,14 @@ void FailDemoAfter(const std::string& mode, base::TimeDelta limit) {
 void PostDemoTask(base::OnceClosure task, base::TimeDelta delay) {
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, std::move(task),
                                                                      delay);
+}
+
+void WaitForDemo(base::RepeatingCallback<bool()> done,
+                 base::OnceClosure next,
+                 base::OnceClosure timed_out,
+                 base::TimeDelta limit) {
+  PollForDemo(std::move(done), std::move(next), std::move(timed_out),
+              base::TimeTicks::Now() + limit);
 }
 
 }  // namespace lb

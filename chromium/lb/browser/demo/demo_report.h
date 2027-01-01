@@ -12,6 +12,9 @@
 #include "base/functional/callback_forward.h"
 #include "base/time/time.h"
 #include "lb/browser/demo/demo_log.h"  // IWYU pragma: export
+#include "ui/events/keycodes/dom/dom_code.h"
+#include "ui/events/keycodes/dom/dom_key.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/views/view_utils.h"
 
@@ -84,6 +87,22 @@ bool WindowMenuHasForDemo(BrowserWindowInterface* browser, int command);
 
 // The page in `browser`'s active tab, or null (no window, no tab).
 content::WebContents* ActiveContentsForDemo(BrowserWindowInterface* browser);
+
+// A key press the page in `contents` gets first, as from the keyboard; keys it leaves alone come
+// back to its window (its accelerators, then the browser's commands).
+void PressKeyForDemo(content::WebContents* contents,
+                     ui::KeyboardCode code,
+                     ui::DomKey key,
+                     ui::DomCode dom_code,
+                     int modifiers);
+// Types an "a" into the page's focused field, as the user does.
+void TypeForDemo(content::WebContents* contents);
+
+// The page whose dialog is up (an alert, or its question before it is left, "Leave site?"), or
+// null.
+content::WebContents* PageWithDialogForDemo();
+// Answers that dialog: OK or Leave (`accept`), or Cancel.
+void AnswerPageDialogForDemo(bool accept);
 
 // The sidebar row of `tab`, or null.
 TabView* FindTabViewForDemo(BrowserWindowInterface* browser, const tabs::TabInterface* tab);

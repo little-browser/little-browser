@@ -28,6 +28,13 @@ void FailDemoAfter(const std::string& mode, base::TimeDelta limit);
 // Runs `task` on the current thread after `delay`.
 void PostDemoTask(base::OnceClosure task, base::TimeDelta delay);
 
+// Runs `next` once `done` holds, at once if it does already, checking again every frame or so; or
+// `timed_out`, if it still doesn't after `limit`.
+void WaitForDemo(base::RepeatingCallback<bool()> done,
+                 base::OnceClosure next,
+                 base::OnceClosure timed_out,
+                 base::TimeDelta limit);
+
 }  // namespace lb
 
 #endif  // LB_BROWSER_DEMO_DEMO_LOG_H_

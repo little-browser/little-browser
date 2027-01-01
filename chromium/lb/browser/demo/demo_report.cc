@@ -15,13 +15,21 @@
 #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+#include "components/input/native_web_keyboard_event.h"
+#include "components/javascript_dialogs/app_modal_dialog_controller.h"
+#include "components/javascript_dialogs/app_modal_dialog_queue.h"
+#include "components/javascript_dialogs/app_modal_dialog_view.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/web_contents.h"
 #include "lb/browser/media/auto_pip.h"
 #include "lb/browser/spaces/archive_store.h"
 #include "lb/browser/ui/views/importer/import_dialog.h"
 #include "lb/browser/ui/views/password/password_manager_choice_dialog.h"
 #include "lb/browser/ui/views/search/search_choice_dialog.h"
+#include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/base/models/menu_model.h"
 #include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
@@ -59,6 +67,68 @@ void ClickViewForDemo(views::View* view, std::optional<gfx::Point> point) {
                                       ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON));
   view->OnMouseReleased(ui::MouseEvent(ui::EventType::kMouseReleased, at, at, ui::EventTimeForNow(),
                                        ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON));
+}
+
+namespace {
+
+// Sends the page in `contents` a key's `types`, with `text` as what it types (0 for nothing).
+void SendKeyForDemo(content::WebContents* contents,
+                    ui::KeyboardCode code,
+                    ui::DomKey key,
+                    ui::DomCode dom_code,
+                    int modifiers,
+                    char16_t text,
+                    const std::vector<blink::WebInputEvent::Type>& types) {
+  content::RenderWidgetHostView* view = contents->GetRenderWidgetHostView();
+  if (!view) {
+    return;
+  }
+  for (blink::WebInputEvent::Type type : types) {
+    input::NativeWebKeyboardEvent event(type, modifiers, ui::EventTimeForNow());
+    event.windows_key_code = code;
+    event.dom_key = key;
+    event.dom_code = static_cast<int>(dom_code);
+    event.text[0] = text;
+    event.unmodified_text[0] = text;
+    view->GetRenderWidgetHost()->ForwardKeyboardEvent(event);
+  }
+}
+
+}  // namespace
+
+void PressKeyForDemo(content::WebContents* contents,
+                     ui::KeyboardCode code,
+                     ui::DomKey key,
+                     ui::DomCode dom_code,
+                     int modifiers) {
+  SendKeyForDemo(contents, code, key, dom_code, modifiers, 0,
+                 {blink::WebInputEvent::Type::kRawKeyDown, blink::WebInputEvent::Type::kKeyUp});
+}
+
+void TypeForDemo(content::WebContents* contents) {
+  SendKeyForDemo(contents, ui::VKEY_A, ui::DomKey::FromCharacter('a'), ui::DomCode::US_A, 0, u'a',
+                 {blink::WebInputEvent::Type::kRawKeyDown, blink::WebInputEvent::Type::kChar,
+                  blink::WebInputEvent::Type::kKeyUp});
+}
+
+content::WebContents* PageWithDialogForDemo() {
+  auto* dialogs = javascript_dialogs::AppModalDialogQueue::GetInstance();
+  return dialogs->HasActiveDialog() && dialogs->active_dialog()->view()
+             ? dialogs->active_dialog()->web_contents()
+             : nullptr;
+}
+
+void AnswerPageDialogForDemo(bool accept) {
+  if (!PageWithDialogForDemo()) {
+    return;
+  }
+  javascript_dialogs::AppModalDialogView* dialog =
+      javascript_dialogs::AppModalDialogQueue::GetInstance()->active_dialog()->view();
+  if (accept) {
+    dialog->AcceptAppModalDialog();
+  } else {
+    dialog->CancelAppModalDialog();
+  }
 }
 
 std::vector<views::View*> ViewTreeForDemo(views::View* root) {

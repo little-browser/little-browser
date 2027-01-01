@@ -4,6 +4,8 @@
 
 #include "lb/browser/demo/demo_log.h"
 
+#include <string>
+
 #include "base/functional/bind.h"
 #include "base/test/task_environment.h"
 #include "base/time/time.h"
@@ -45,6 +47,43 @@ TEST(DemoLogTest, PostDemoTaskRunsAfterTheDelay) {
   EXPECT_FALSE(ran);
   env.FastForwardBy(base::Seconds(1));
   EXPECT_TRUE(ran);
+}
+
+TEST(DemoLogTest, WaitForDemoGoesOnOnceItsConditionHolds) {
+  base::test::SingleThreadTaskEnvironment env(base::test::TaskEnvironment::TimeSource::MOCK_TIME);
+  bool holds = false;
+  std::string went;
+  const auto wait = [&] {
+    WaitForDemo(base::BindRepeating([](bool* holds) { return *holds; }, &holds),
+                base::BindOnce([](std::string* went) { *went += "next "; }, &went),
+                base::BindOnce([](std::string* went) { *went += "timed out "; }, &went),
+                base::Seconds(10));
+  };
+  wait();
+  env.FastForwardBy(base::Seconds(5));
+  EXPECT_EQ(went, "");
+  holds = true;
+  env.FastForwardBy(base::Seconds(1));
+  EXPECT_EQ(went, "next ");
+  env.FastForwardBy(base::Seconds(10));  // its limit is over: nothing more
+  EXPECT_EQ(went, "next ");
+  wait();  // it holds already
+  EXPECT_EQ(went, "next next ");
+}
+
+TEST(DemoLogTest, WaitForDemoTimesOut) {
+  base::test::SingleThreadTaskEnvironment env(base::test::TaskEnvironment::TimeSource::MOCK_TIME);
+  std::string went;
+  WaitForDemo(base::BindRepeating([] { return false; }),
+              base::BindOnce([](std::string* went) { *went += "next "; }, &went),
+              base::BindOnce([](std::string* went) { *went += "timed out "; }, &went),
+              base::Seconds(10));
+  env.FastForwardBy(base::Seconds(9));
+  EXPECT_EQ(went, "");
+  env.FastForwardBy(base::Seconds(2));
+  EXPECT_EQ(went, "timed out ");
+  env.FastForwardBy(base::Seconds(20));
+  EXPECT_EQ(went, "timed out ");
 }
 
 }  // namespace

@@ -48,10 +48,6 @@
 #include "components/find_in_page/find_types.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_types.h"
-#include "components/input/native_web_keyboard_event.h"
-#include "components/javascript_dialogs/app_modal_dialog_controller.h"
-#include "components/javascript_dialogs/app_modal_dialog_queue.h"
-#include "components/javascript_dialogs/app_modal_dialog_view.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/strings/grit/components_strings.h"
 #include "components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h"
@@ -108,7 +104,6 @@ namespace {
 constexpr char kMode[] = "peek";
 constexpr char kDemoSpace[] = "lb-demo-peek-keys";
 constexpr char kRenamedSpace[] = "Peek demo";  // what the space is called for a while
-constexpr base::TimeDelta kPollEvery = base::Milliseconds(16);
 constexpr base::TimeDelta kStepLimit = base::Seconds(15);
 
 // The page the links are clicked on: the left half is a link to b.html, the right half a
@@ -201,31 +196,6 @@ void ShiftClick(content::WebContents* contents, float x, float y) {
   Click(contents, x, y, blink::WebInputEvent::kShiftKey);
 }
 
-// A key press the page gets first, as from the keyboard; keys it leaves alone come back to its
-// window (the Peek's accelerators, then the browser's commands).
-void PressKey(content::WebContents* contents,
-              ui::KeyboardCode code,
-              ui::DomKey key,
-              ui::DomCode dom_code,
-              int modifiers) {
-  content::RenderWidgetHostView* view = contents->GetRenderWidgetHostView();
-  if (!view) {
-    return;
-  }
-  for (blink::WebInputEvent::Type type :
-       {blink::WebInputEvent::Type::kRawKeyDown, blink::WebInputEvent::Type::kKeyUp}) {
-    input::NativeWebKeyboardEvent event(type, modifiers, ui::EventTimeForNow());
-    event.windows_key_code = code;
-    event.dom_key = key;
-    event.dom_code = static_cast<int>(dom_code);
-    view->GetRenderWidgetHost()->ForwardKeyboardEvent(event);
-  }
-}
-
-javascript_dialogs::AppModalDialogQueue* Dialogs() {
-  return javascript_dialogs::AppModalDialogQueue::GetInstance();
-}
-
 class PeekDemo {
  public:
   explicit PeekDemo(BrowserWindowInterface* browser) : browser_(browser->GetWeakPtr()) {}
@@ -245,32 +215,28 @@ class PeekDemo {
   TabStripModel* model() { return browser_->GetTabStripModel(); }
   content::WebContents* peek() { return GetPeekContentsForTesting(browser_.get()); }
 
-  // Runs `next` once `done` holds, checking every kPollEvery; fails the demo after kStepLimit.
+  // Runs `next` once `done` holds, or the window has closed; fails the demo after kStepLimit.
   void WaitFor(const std::string& what, Condition done, Step next) {
-    deadline_ = base::TimeTicks::Now() + kStepLimit;
-    Poll(what, std::move(done), next);
+    WaitForDemo(
+        base::BindRepeating(&PeekDemo::GoneOr, base::Unretained(this), std::move(done)),
+        base::BindOnce(&PeekDemo::Go, base::Unretained(this), next),
+        base::BindOnce(&PeekDemo::Finish, base::Unretained(this), "timed out waiting for " + what),
+        kStepLimit);
   }
-  void Poll(const std::string& what, Condition done, Step next) {
+  bool GoneOr(Condition done) { return !browser_ || done.Run(); }
+  void Go(Step next) {
     if (!browser_) {
       ReportDemo(kMode, false, "the window closed");
       return;
     }
-    if (done.Run()) {
-      return (this->*next)();
-    }
-    if (base::TimeTicks::Now() > deadline_) {
-      return Finish("timed out waiting for " + what);
-    }
-    PostDemoTask(
-        base::BindOnce(&PeekDemo::Poll, base::Unretained(this), what, std::move(done), next),
-        kPollEvery);
+    (this->*next)();
   }
   Condition Is(bool (PeekDemo::*test)()) {
     return base::BindRepeating(test, base::Unretained(this));
   }
   // Runs `next` after `delay`, for things that must not happen.
   void After(base::TimeDelta delay, Step next) {
-    PostDemoTask(base::BindOnce(next, base::Unretained(this)), delay);
+    PostDemoTask(base::BindOnce(&PeekDemo::Go, base::Unretained(this), next), delay);
   }
 
   void Check(const std::string& name, bool ok) {
@@ -430,7 +396,7 @@ class PeekDemo {
     if (OneMoreTab()) {
       return true;
     }
-    if (page_ && clicks_++ % 60 == 0) {  // kPollEvery * 60: about a second
+    if (page_ && clicks_++ % 60 == 0) {  // about a second (WaitForDemo)
       Click(page_.get(), 0.75f, 0.5f, blink::WebInputEvent::kMetaKey);
     }
     return false;
@@ -837,7 +803,7 @@ class PeekDemo {
   }
   void EscInFind() {
     Check("find_next_and_previous", true);
-    PressKey(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
+    PressKeyForDemo(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
     WaitFor("Esc to close the find bar", Is(&PeekDemo::FindClosed), &PeekDemo::CheckEscInFind);
   }
   void CheckEscInFind() {
@@ -879,7 +845,7 @@ class PeekDemo {
 
   // 3. Esc closes it, though its page takes Esc for itself.
   void PressEsc() {
-    PressKey(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
+    PressKeyForDemo(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
     WaitFor("Esc to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::CheckEsc);
   }
   void CheckEsc() {
@@ -991,8 +957,8 @@ class PeekDemo {
     PeekB(&PeekDemo::PressCmdW);
   }
   void PressCmdW() {
-    PressKey(peek(), ui::VKEY_W, ui::DomKey::FromCharacter('w'), ui::DomCode::US_W,
-             blink::WebInputEvent::kMetaKey);
+    PressKeyForDemo(peek(), ui::VKEY_W, ui::DomKey::FromCharacter('w'), ui::DomCode::US_W,
+                    blink::WebInputEvent::kMetaKey);
     WaitFor("Cmd+W to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::PeekForCloseTab);
   }
   void PeekForCloseTab() {
@@ -1209,11 +1175,11 @@ class PeekDemo {
         content::ISOLATED_WORLD_ID_GLOBAL);
     WaitFor("the alert", Is(&PeekDemo::DialogShown), &PeekDemo::AcceptAlert);
   }
-  bool DialogShown() { return Dialogs()->HasActiveDialog() && Dialogs()->active_dialog()->view(); }
-  bool NoDialog() { return !Dialogs()->HasActiveDialog(); }
+  bool DialogShown() { return PageWithDialogForDemo() == peek(); }
+  bool NoDialog() { return !PageWithDialogForDemo(); }
   void AcceptAlert() {
     Check("alert_shows", true);
-    Dialogs()->active_dialog()->view()->AcceptAppModalDialog();
+    AnswerPageDialogForDemo(/*accept=*/true);
     WaitFor("the alert to go", Is(&PeekDemo::NoDialog), &PeekDemo::RequestFullscreen);
   }
   void RequestFullscreen() {
@@ -1548,12 +1514,12 @@ class PeekDemo {
     After(base::Milliseconds(300), &PeekDemo::LeaveD);
   }
   void LeaveD() {
-    PressKey(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
+    PressKeyForDemo(peek(), ui::VKEY_ESCAPE, ui::DomKey::ESCAPE, ui::DomCode::ESCAPE, 0);
     WaitFor("Leave site?", Is(&PeekDemo::DialogShown), &PeekDemo::AnswerLeave);
   }
   void AnswerLeave() {
     Check("leave_site_asks", peek() && peek()->GetLastCommittedURL() == url_d_);
-    Dialogs()->active_dialog()->view()->AcceptAppModalDialog();
+    AnswerPageDialogForDemo(/*accept=*/true);
     WaitFor("Leave to close Peek", Is(&PeekDemo::PeekClosed), &PeekDemo::OpenLittleA);
   }
 
@@ -1803,12 +1769,12 @@ class PeekDemo {
   // tabs, and the button's label follows; the little window stays as it is.
   void PressSpaceNumber(content::WebContents* contents, size_t index) {
     const int digit = static_cast<int>(index);
-    PressKey(contents, static_cast<ui::KeyboardCode>(ui::VKEY_1 + digit),
-             ui::DomKey::FromCharacter('1' + digit),
-             static_cast<ui::DomCode>(static_cast<int>(ui::DomCode::DIGIT1) + digit),
-             SpaceNumberModifiers() & ui::EF_SHIFT_DOWN
-                 ? blink::WebInputEvent::kControlKey | blink::WebInputEvent::kShiftKey
-                 : blink::WebInputEvent::kControlKey);
+    PressKeyForDemo(contents, static_cast<ui::KeyboardCode>(ui::VKEY_1 + digit),
+                    ui::DomKey::FromCharacter('1' + digit),
+                    static_cast<ui::DomCode>(static_cast<int>(ui::DomCode::DIGIT1) + digit),
+                    SpaceNumberModifiers() & ui::EF_SHIFT_DOWN
+                        ? blink::WebInputEvent::kControlKey | blink::WebInputEvent::kShiftKey
+                        : blink::WebInputEvent::kControlKey);
   }
   void KeyInLittleWindow() {
     if (SpaceCount() > 9) {
@@ -1966,7 +1932,6 @@ class PeekDemo {
   bool peek_was_active_ = false;
   bool question_was_active_ = false;
   bool page_had_keyboard_ = false;
-  base::TimeTicks deadline_;
   base::TimeTicks next_click_;
   bool pass_ = true;
   std::string detail_;
