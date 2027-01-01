@@ -175,10 +175,15 @@ void LoadOwnPage(tabs::TabInterface* tab) {
   controller.LoadIfNecessary();
 }
 
-// Closes `tab` of `model` without history; a tab is added first if it is the window's last, as
-// Chromium closes a window whose strip empties.
+// Closes `tab` of `model` without history; a tab is added first if no other is to stay, as
+// Chromium closes a window whose strip empties. One that is closing may still be there, for its
+// page to be left.
 void CloseKeepingWindow(TabStripModel* model, tabs::TabInterface* tab) {
-  if (model->count() <= 1) {
+  bool another_stays = false;
+  for (const tabs::TabInterface* other : *model) {
+    another_stays = another_stays || (other != tab && !IsClosing(*other));
+  }
+  if (!another_stays) {
     model->delegate()->AddTabAt(GURL(), -1, /*foreground=*/true);
   }
   if (const int index = model->GetIndexOfTab(tab); index != TabStripModel::kNoTab) {

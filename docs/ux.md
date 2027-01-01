@@ -1043,7 +1043,8 @@ the basics). How it works and why our servers can't read it: [design.md](design.
   search engine. Other settings stay on each device. What a tab shows now, whether it
   sleeps, which tab is shown, split views and whether a group is collapsed stay on each device: a
   tab that follows a link on one device stays the same tab on another, on the page it shows
-  there, and a link never closes or moves a tab. A tab new from another device comes asleep at
+  there, and a link never closes or moves a tab. A window whose last tabs are closed on another
+  device stays open, with a new tab. A tab new from another device comes asleep at
   its link, and a group new from another device comes collapsed, as an imported one does
   (expanded if it holds the shown tab), and a collapsed group a synced tab joins stays collapsed
   unless that tab is the one shown. Everything is end-to-end encrypted on the device before

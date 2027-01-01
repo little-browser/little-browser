@@ -43,6 +43,10 @@ bool SleepInsteadOfClose(const TabStripModel& model,
 // the answer is for that.
 bool SleepOnceAsked(content::WebContents* contents, bool proceed, bool closing_window);
 
+// Whether `tab` is closing for good: it goes once its page is left, which may ask first, or run
+// what it does as it goes. Not a pinned one that is to sleep.
+bool IsClosing(const tabs::TabInterface& tab);
+
 // Puts the awake ones of pinned `tabs` of `model` to sleep, as the user closing them together
 // does, for a pinned group's Close (docs/ux.md §6.1). A split view comes apart as one of its tabs
 // goes to sleep, which can't be shown in one.

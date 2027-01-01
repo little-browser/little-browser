@@ -86,6 +86,7 @@
 #include "lb/browser/demo/demo_report.h"
 #include "lb/browser/spaces/space_store.h"
 #include "lb/browser/spaces/spaces_menu.h"
+#include "lb/browser/sync/pinned_sync.h"
 #include "lb/browser/tabs/page_input.h"
 #include "lb/browser/tabs/sidebar_width.h"
 #include "lb/browser/tabs/tab_drop_split.h"
@@ -2190,7 +2191,107 @@ class PinnedAsksDemo {
   void RemoveSleeping() {
     CloseRow(quiet_);
     checks_.Check(IsGone(quiet_) && !PageWithDialogForDemo(), "asleep_it_is_removed");
+    TypeForSync();
+  }
+
+  // Another device closes the window's other tab while a pinned one asks before it sleeps: that one
+  // stays either way, so no new tab opens over it.
+  void TypeForSync() {
+    asks_ = AddPinned(/*asks=*/true);
+    other_ = Add(GURL("data:text/html,<title>Other</title>Other"));
+    TypeInto({asks_}, &PinnedAsksDemo::AskForSync);
+  }
+  void AskForSync() {
+    for (tabs::TabInterface* tab :
+         std::vector<tabs::TabInterface*>(model()->begin(), model()->end())) {
+      if (tab != asks_.Get() && tab != other_.Get()) {
+        CloseRow(tab->GetHandle(), TabCloseTypes::CLOSE_NONE);
+      }
+    }
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::CloseOtherBySync);
+  }
+  void CloseOtherBySync() {
+    SyncTabs({asks_, other_}, /*pinned_stays=*/true);
+    checks_.Expect(IsGone(other_), "a tab closed elsewhere stayed");
+    Stay();
+    After(&PinnedAsksDemo::KeptAlone);
+  }
+  void KeptAlone() {
+    checks_.Check(ShownAndStays(asks_) && model()->count() == 1, "closed_elsewhere_no_tab_opens");
+    // Unpinned as it is asked, it goes: then one does.
+    other_ = Add(GURL("data:text/html,<title>Other</title>Other"));
+    TypeInto({asks_}, &PinnedAsksDemo::AskToUnpin);
+  }
+  void AskToUnpin() {
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::UnpinAndCloseOther);
+  }
+  void UnpinAndCloseOther() {
+    model()->SetTabPinned(IndexOf(asks_), false);
+    ForgetSyncId(asks_.Get());  // else that closes it too
+    SyncTabs({other_}, /*pinned_stays=*/false);
+    Leave();
+    WaitFor("the unpinned tab to go", &PinnedAsksDemo::IsGone, asks_,
+            &PinnedAsksDemo::WaitForUnpinned);
+  }
+  void WaitForUnpinned() { After(&PinnedAsksDemo::UnpinnedIsGone); }
+  void UnpinnedIsGone() {
+    checks_.Check(IsGone(other_) && model()->count() == 1, "unpinned_the_window_stays");
+    TypeForAll();
+  }
+
+  // Then all the window has, one tab with a page that is being asked already and one that has
+  // something to do as it goes: once they are left, the window stays, with a new tab.
+  void TypeForAll() {
+    for (tabs::TabInterface* tab :
+         std::vector<tabs::TabInterface*>(model()->begin(), model()->end())) {
+      untouched_ = tab->GetHandle();
+    }
+    asks_ = AddPinned(/*asks=*/true);
+    first_ =
+        Add(GURL("data:text/html,<title>Hides</title><textarea id=t></textarea>"
+                 "<script>addEventListener('pagehide',()=>{});</script>"));
+    other_ = Add(GURL("data:text/html,<title>Other</title>Other"));
+    TypeInto({first_, asks_}, &PinnedAsksDemo::AskForAll);
+  }
+  void AskForAll() {
+    CloseRow(untouched_, TabCloseTypes::CLOSE_NONE);
+    CommandW();
+    AwaitQuestion(asks_, &PinnedAsksDemo::CloseAllBySync);
+  }
+  void CloseAllBySync() {
+    SyncTabs({asks_, first_, other_}, /*pinned_stays=*/false);
+    After(&PinnedAsksDemo::LeaveSynced);
+  }
+  void LeaveSynced() {
+    checks_.Expect(IsGone(other_) && Stays(asks_), "the wrong tab went before the page was left");
+    Leave();
+    WaitFor("the tab closed elsewhere to go", &PinnedAsksDemo::IsGone, asks_,
+            &PinnedAsksDemo::WaitForWindow);
+  }
+  void WaitForWindow() { After(&PinnedAsksDemo::WindowStays); }
+  void WindowStays() {
+    checks_.Check(IsGone(first_) && model()->count() == 1, "closed_elsewhere_the_window_stays");
     Finish();
+  }
+  // Another device closes `known`, the tabs of the window that sync knows; pinned asks_ stays, if
+  // `pinned_stays`.
+  void SyncTabs(const std::vector<tabs::TabHandle>& known, bool pinned_stays) {
+    for (const tabs::TabHandle& tab : known) {
+      TabCustom custom = GetTabCustom(tab.Get());
+      custom.sync_id = base::NumberToString(tab.raw_value());
+      SetTabCustom(tab.Get(), std::move(custom));
+    }
+    std::vector<SavedTab> saved;
+    if (pinned_stays) {
+      saved.push_back({.url = PageThatListens(/*asks=*/true),
+                       .pinned = true,
+                       .custom = GetTabCustom(asks_.Get())});
+    }
+    const std::string space = SidebarController::FromBrowser(browser_.get())->GetActiveSpaceId();
+    WriteSpaceTabs(*g_browser_process->local_state(), space, saved);
+    checks_.Expect(ShowSyncedTabsForDemo(space), "the window doesn't show its space");
   }
 
   // Reports, and closes what the demo opened: a page that then asks is left.

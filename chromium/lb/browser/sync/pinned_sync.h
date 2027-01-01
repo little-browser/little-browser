@@ -34,6 +34,9 @@ void SetPinnedSyncShell(PinnedSyncShell* shell);
 void SaveShownSpacesForSync();
 void FollowSpaceForSync(const std::string& space_id, const std::string& new_id);
 
+// The shell's ShowSyncedTabs, for a demo that changes the saved tabs as sync does.
+bool ShowSyncedTabsForDemo(const std::string& space_id);
+
 // Pinned tabs and pinned groups, and today tabs and today groups, follow sync (docs/design.md
 // section 8.3; docs/ux.md section 15): each space's saved tabs (Local State lb.space_tabs) are
 // mirrored into tab and tab_group records (lb-core's sync/tabs.rs), whose `space` is the space's

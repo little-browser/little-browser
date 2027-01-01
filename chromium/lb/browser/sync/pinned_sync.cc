@@ -314,6 +314,10 @@ void FollowSpaceForSync(const std::string& space_id, const std::string& new_id) 
   }
 }
 
+bool ShowSyncedTabsForDemo(const std::string& space_id) {
+  return g_shell && g_shell->ShowSyncedTabs(space_id);
+}
+
 void StartPinnedSync() {
   static base::NoDestructor<SpaceTabsSync> sync;
   sync->Start();

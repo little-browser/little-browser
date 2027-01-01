@@ -349,13 +349,25 @@ bool SleepInsteadOfClose(const TabStripModel& model,
   if (Queue().LetClose(contents)) {
     // Something else than the user, who can't while its question is open, closes it: once it is
     // left. Chromium would close it at once, as it does one asked a while ago.
-    return !state.user_gesture && !state.closing_all;
+    if (state.user_gesture || state.closing_all) {
+      return false;
+    }
+    TabCloseTypesData::CreateForWebContents(contents, close_types);  // as Chromium does (IsClosing)
+    return true;
   }
   if (contents->NeedToFireBeforeUnload()) {
     AskedPageWatcher::CreateForWebContents(contents);
     Queue().AskedElsewhere(*contents);
   }
   return false;
+}
+
+bool IsClosing(const tabs::TabInterface& tab) {
+  content::WebContents* contents = tab.GetContents();
+  // Chromium notes how a tab closes while it can't yet. One unpinned since it was closed is only in
+  // the queue.
+  return TabCloseTypesData::FromWebContents(contents) ||
+         (!tab.IsPinned() && (Queue().IsToBeAsked(contents) || Queue().WillSleep(contents)));
 }
 
 bool SleepOnceAsked(content::WebContents* contents, bool proceed, bool closing_window) {
