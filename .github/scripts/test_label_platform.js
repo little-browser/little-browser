@@ -131,6 +131,7 @@ test('an opened issue gets its platform, whatever the device', () => {
   }
   assert.deepEqual(label('iOS'), change('platform: iOS'));
   assert.deepEqual(label('Linux'), change('platform: Linux'));
+  assert.deepEqual(label('Windows'), change('platform: Windows'));
   assert.deepEqual(label('All platforms'), change());
 });
 

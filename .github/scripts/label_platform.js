@@ -17,6 +17,7 @@ const LABELS = new Map([
   ['Chromebook', 'platform: Android'],
   ['iOS', 'platform: iOS'],
   ['Linux', 'platform: Linux'],
+  ['Windows', 'platform: Windows'],
 ]);
 const COLOR = 'c5def5';
 // How long to wait before each retry of a call GitHub failed to answer, in milliseconds.

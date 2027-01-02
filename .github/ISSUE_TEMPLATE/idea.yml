@@ -11,7 +11,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Little Browser stays small on purpose, so on macOS and Linux an extension is often the answer for optional features. [What it does, and will do](https://github.com/little-browser/little-browser/blob/main/docs/ux.md) may already cover your idea.
+        Little Browser stays small on purpose, so on macOS, Linux and Windows an extension is often the answer for optional features. [What it does, and will do](https://github.com/little-browser/little-browser/blob/main/docs/ux.md) may already cover your idea.
   - type: dropdown
     id: platform
     attributes:
@@ -24,6 +24,7 @@ body:
         - Chromebook
         - iOS
         - Linux
+        - Windows
     validations:
       required: true
   - type: textarea
