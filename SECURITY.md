@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please **do not** open a public issue. Report privately through GitHub's private vulnerability
-reporting: open the **Security** tab of
+reporting: open the **Security and quality** tab of
 [github.com/little-browser/little-browser](https://github.com/little-browser/little-browser) and choose
 **Report a vulnerability**.
 
