@@ -163,14 +163,15 @@ patch-layers:
     - python3 -I chromium/scripts/check_series.py
 
 # The JavaScript tested in Node: the website's logic, which build of which release it offers
-# (site/downloads.js) and the rules of the home page demo (site/demo.js), and the media check's
-# page (chromium/scripts/media-check/check.js, docs/media-check.md).
+# (site/downloads.js) and the rules of the home page demo (site/demo.js), the media check's page
+# (chromium/scripts/media-check/check.js, docs/media-check.md), and the script that labels GitHub
+# issues with their platform (.github/scripts/label_platform.js), its workflow and the issue forms.
 node-tests:
   extends: .check
   tags: [lb-linux]
   image: node:24-slim
   script:
-    - node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js chromium/scripts/test_media_check.js
+    - node --test desktop/scripts/test_site_downloads.js desktop/scripts/test_site_demo.js chromium/scripts/test_media_check.js .github/scripts/test_label_platform.js
 
 # Gate: the website's translations are complete and the translated copies in site/ are up to date
 # (site/AGENTS.md).

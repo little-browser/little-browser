@@ -1,0 +1,11 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The page people choose an issue form on. Blank issues are off for everyone but maintainers, so
+# each report says its platform.
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/little-browser/little-browser/security/advisories/new
+    about: Please report it privately here, not in a public issue.

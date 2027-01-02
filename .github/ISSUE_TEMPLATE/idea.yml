@@ -1,0 +1,47 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Platform comes first and keeps its label: .github/scripts/label_platform.js reads the answer under
+# the issue's first "### Platform" heading, and its tests check that it knows every option here.
+name: Idea
+description: Suggest a feature or an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Little Browser stays small on purpose, so on macOS and Linux an extension is often the answer for optional features. [What it does, and will do](https://github.com/little-browser/little-browser/blob/main/docs/ux.md) may already cover your idea.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - All platforms
+        - macOS
+        - Android phone
+        - Android tablet
+        - Chromebook
+        - iOS
+        - Linux
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem, or what is awkward today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you would like it to work.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Other browsers or extensions that do this, or screenshots. Issues are public, so hide anything private first.

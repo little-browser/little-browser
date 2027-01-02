@@ -5,7 +5,8 @@ Thanks for helping. A few rules keep the project small and maintainable.
 ## Where the code lives
 
 Development happens on GitLab; [github.com/little-browser/little-browser](https://github.com/little-browser/little-browser)
-is a read-only mirror of `main` and the release tags, so it has no pull requests. Bug reports and ideas are welcome as GitHub issues.
+is a read-only mirror of `main` and the release tags, so it has no pull requests. Bug reports and ideas are welcome as
+[GitHub issues](https://github.com/little-browser/little-browser/issues/new/choose): each has a form that asks for the platform.
 
 ## Sign your commits (DCO)
 
